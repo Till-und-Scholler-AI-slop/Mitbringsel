@@ -19,3 +19,7 @@ docs/bug-screenshots
 
 # Screenshots attached to bug reports
 /docs/bug-screenshots/
+
+# Claude Code local state
+/.claude/settings.local.json
+/.claude/worktrees/
