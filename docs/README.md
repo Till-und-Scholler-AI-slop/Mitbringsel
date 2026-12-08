@@ -5,7 +5,7 @@
 | [overview.md](overview.md) | Ziele, Zielgruppe, Funktionsumfang |
 | [tech-stack.md](tech-stack.md) | Technologien und Dependency-Grundsatz |
 | [architecture.md](architecture.md) | Repo-Struktur, Backend- und Frontend-Schichten, REST/WebSocket |
-| [sync.md](sync.md) | Live-Sync, Offline, Konfliktauflösung, WebSocket-Protokoll |
+| [sync.md](sync.md) | Live-Sync, Offline, Konfliktauflösung; leitet zu den Details in [sync/](sync/) (Protokoll, Server, Client, Offline) |
 | [auth.md](auth.md) | Google Login, Sessions, Einladungen, Dev-Login |
 | [data-model.md](data-model.md) | Tabellen, `server_seq`, Indizes |
 | [conventions.md](conventions.md) | SOLID, Code-Regeln, Basis-Komponenten, i18n |
