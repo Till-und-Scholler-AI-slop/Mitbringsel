@@ -77,6 +77,8 @@ jobs:
             1. Read AGENTS.md, docs/conventions.md and docs/testing.md.
                Read further files in docs/ only where the PR touches their
                topic (e.g. docs/sync.md for sync, docs/auth.md for auth).
+               docs/sync.md routes to topic files in docs/sync/: read only
+               the ones the PR touches.
             2. Get the change with `gh pr diff` and the description with
                `gh pr view`. Read the surrounding code wherever you need it
                to judge a change.
