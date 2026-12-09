@@ -97,11 +97,22 @@ Gib dem Nutzer einen direkt kopierbaren Handover-Block im folgenden Format aus:
 - **Rahmenbedingungen:** `AGENTS.md`, `docs/conventions.md`, `docs/testing.md`, `Closes #<n>` im PR, KI als Co-Autor.
 ```
 
+### C) Fester Phasenwechsel: Planung → Umsetzung → Review
+
+Jede Phase läuft in einer **eigenen Sitzung** mit dem Modell und Effort aus [references/model-routing.md](./references/model-routing.md). Eine Planungs-Sitzung wird nach der Freigabe **nicht** für die Umsetzung weiterbenutzt, sonst läuft die Umsetzung mit dem teureren Planungs-Effort.
+
+1. **Planung:** Auftrag „nur planen, kein Code“. Nach dem OK des Nutzers schreibt der Planer den freigegebenen Plan mit allen Entscheidungen nach `PLAN.md` im Worktree (git-excluded, nie committen) und stoppt.
+2. **Umsetzung:** Planungs-Sitzung beenden, neue Sitzung mit dem Umsetzungs-Modell/-Effort im selben Worktree starten; Auftrag: `PLAN.md` umsetzen, Tests/Lint, PR mit `Closes #<n>` und Co-Autor des **umsetzenden** Modells.
+3. **Review:** Größere PRs (mehrere Schichten, Schema, Sync/LWW) prüft eine eigene Review-Sitzung (Rolle „kritische Reviews“ in der Routing-Tabelle). Der Orchestrator liest den Diff nicht selbst, sondern fasst nur das Ergebnis zusammen und leitet Nachbesserungen an die Umsetzungs-Sitzung weiter.
+
+Vor jedem Start prüft der Orchestrator, dass Modell und Effort der Sitzung zur Phase passen (z. B. Startzeile des Agents lesen).
+
 ---
 
 ## Schritt 5: Abschluss & Einordnung
 
 Wenn der Nutzer mit dem Ergebnis eines Schritts oder einem gemergten PR zurückkommt:
 - Kurz einordnen (gemäß `AGENTS.md`): **Was steht? Was ist angebunden? Was fehlt?**
+- Geschlossene Issues im Project prüfen: Stehen sie nicht auf `Done`, von Hand setzen (`docs/issues.md`). Worktrees, lokale Branches und Agent-Tabs des Schritts aufräumen.
 - Aufgedeckte Folgepunkte ggf. als Backlog-Issue nach `docs/issues.md` festhalten.
 - Nächsten sinnvollen Schritt inkl. Modell-Routing vorschlagen und auf Freigabe warten.
