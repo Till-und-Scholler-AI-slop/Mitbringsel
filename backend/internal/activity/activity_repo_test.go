@@ -1,0 +1,298 @@
+package activity
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"tuolino/internal/group"
+	"tuolino/internal/list"
+	"tuolino/internal/platform/db/dbtest"
+	"tuolino/internal/platform/db/sqlcgen"
+)
+
+func newTestUser(t *testing.T, pool *pgxpool.Pool, name string, avatar *string) uuid.UUID {
+	t.Helper()
+	u, err := sqlcgen.New(pool).UpsertUserByGoogleSub(context.Background(), sqlcgen.UpsertUserByGoogleSubParams{
+		GoogleSub:   "activity-test-" + name,
+		Email:       name + "@example.com",
+		DisplayName: name,
+		NameGiven:   true,
+		AvatarURL:   avatar,
+	})
+	if err != nil {
+		t.Fatalf("create user %s: %v", name, err)
+	}
+	return u.ID
+}
+
+func strPtr(s string) *string { return &s }
+func intPtr(n int) *int       { return &n }
+
+func TestPostgresRepository(t *testing.T) {
+	pool := dbtest.NewPool(t)
+	ctx := context.Background()
+	queries := sqlcgen.New(pool)
+	groupRepo := group.NewPostgresRepository(pool)
+	groups := group.NewService(groupRepo, nil)
+	lists := list.NewService(list.NewPostgresRepository(queries), groupRepo, nil)
+	repo := NewPostgresRepository(queries)
+	svc := NewService(repo, groupRepo)
+
+	t.Run("paging with identical timestamps, archived lists, and pre-join visibility", func(t *testing.T) {
+		avatar := "https://example.com/anna.png"
+		anna := newTestUser(t, pool, "Anna", &avatar)
+		ben := newTestUser(t, pool, "Ben", nil)
+
+		g, err := groups.Create(ctx, anna, "WG")
+		if err != nil {
+			t.Fatalf("create group: %v", err)
+		}
+		activeList, err := lists.Create(ctx, anna, g.ID, "Supermarkt", list.IconSupermarket)
+		if err != nil {
+			t.Fatalf("create active list: %v", err)
+		}
+		archivedList, err := lists.Create(ctx, anna, g.ID, "Party", list.IconGeneral)
+		if err != nil {
+			t.Fatalf("create archived list: %v", err)
+		}
+
+		// Two entries with the exact same timestamp test the (created_at, id) tie-breaker.
+		tOld := time.Date(2026, 6, 10, 10, 0, 0, 0, time.UTC)
+		tSame := time.Date(2026, 6, 10, 11, 0, 0, 0, time.UTC)
+		tNew := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+
+		eOld, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: archivedList.ID, ActorID: &anna,
+			Kind: KindAdded, ItemName: strPtr("Chips"), CreatedAt: tOld,
+		})
+		if err != nil {
+			t.Fatalf("create eOld: %v", err)
+		}
+		eTie1, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: activeList.ID, ActorID: &anna,
+			Kind: KindChecked, ItemName: strPtr("Milch"), CreatedAt: tSame,
+		})
+		if err != nil {
+			t.Fatalf("create eTie1: %v", err)
+		}
+		eTie2, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: activeList.ID, ActorID: &anna,
+			Kind: KindCheckedRemoved, Detail: &Detail{Count: intPtr(3)}, CreatedAt: tSame,
+		})
+		if err != nil {
+			t.Fatalf("create eTie2: %v", err)
+		}
+		eNew, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: activeList.ID, ActorID: &anna,
+			Kind: KindMoved, ItemName: strPtr("Brot"),
+			Detail: &Detail{FromListID: &archivedList.ID}, CreatedAt: tNew,
+		})
+		if err != nil {
+			t.Fatalf("create eNew: %v", err)
+		}
+
+		// Archive the list and add Ben AFTER the entries were written.
+		if _, err := lists.Archive(ctx, anna, archivedList.ID); err != nil {
+			t.Fatalf("archive list: %v", err)
+		}
+		if err := groupRepo.AddMember(ctx, g.ID, ben, group.RoleMember); err != nil {
+			t.Fatalf("add ben: %v", err)
+		}
+
+		// Ben pages through all 4 entries with limit=2 (splits right between the two tied timestamps).
+		page1, err := svc.ListForGroup(ctx, ben, g.ID, "", 2)
+		if err != nil {
+			t.Fatalf("page1: %v", err)
+		}
+		if len(page1.Entries) != 2 || page1.NextCursor == "" {
+			t.Fatalf("page1 len=%d nextCursor=%q, want 2 and non-empty", len(page1.Entries), page1.NextCursor)
+		}
+		if page1.Entries[0].ID != eNew.ID {
+			t.Errorf("page1[0].ID = %v, want %v", page1.Entries[0].ID, eNew.ID)
+		}
+		if page1.Entries[0].ActorName != "Anna" || page1.Entries[0].ActorAvatarURL != avatar {
+			t.Errorf("actor = (%q, %q), want (Anna, %q)", page1.Entries[0].ActorName, page1.Entries[0].ActorAvatarURL, avatar)
+		}
+		if page1.Entries[0].Detail == nil || page1.Entries[0].Detail.FromListID == nil || *page1.Entries[0].Detail.FromListID != archivedList.ID {
+			t.Errorf("page1[0].Detail = %+v, want fromListId=%v", page1.Entries[0].Detail, archivedList.ID)
+		}
+
+		page2, err := svc.ListForGroup(ctx, ben, g.ID, page1.NextCursor, 2)
+		if err != nil {
+			t.Fatalf("page2: %v", err)
+		}
+		if len(page2.Entries) != 2 || page2.NextCursor != "" {
+			t.Fatalf("page2 len=%d nextCursor=%q, want 2 and empty", len(page2.Entries), page2.NextCursor)
+		}
+
+		// Verify all 4 entries appeared exactly once and in descending (created_at, id) order.
+		all := append(page1.Entries, page2.Entries...)
+		if all[3].ID != eOld.ID {
+			t.Errorf("oldest entry = %v, want %v (archived list entry)", all[3].ID, eOld.ID)
+		}
+		wantTieFirst, wantTieSecond := eTie2.ID, eTie1.ID
+		if eTie1.ID.String() > eTie2.ID.String() {
+			wantTieFirst, wantTieSecond = eTie1.ID, eTie2.ID
+		}
+		if all[1].ID != wantTieFirst || all[2].ID != wantTieSecond {
+			t.Errorf("tie order = [%v, %v], want [%v, %v]", all[1].ID, all[2].ID, wantTieFirst, wantTieSecond)
+		}
+	})
+
+	t.Run("deleting a list cascades its activity entries", func(t *testing.T) {
+		owner := newTestUser(t, pool, "CascadeOwner", nil)
+		g, err := groups.Create(ctx, owner, "CascadeGroup")
+		if err != nil {
+			t.Fatalf("create group: %v", err)
+		}
+		l1, err := lists.Create(ctx, owner, g.ID, "Keep", list.IconGeneral)
+		if err != nil {
+			t.Fatalf("create l1: %v", err)
+		}
+		l2, err := lists.Create(ctx, owner, g.ID, "Drop", list.IconGeneral)
+		if err != nil {
+			t.Fatalf("create l2: %v", err)
+		}
+		now := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+		if _, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l1.ID, ActorID: &owner, Kind: KindAdded, ItemName: strPtr("Apfel"), CreatedAt: now,
+		}); err != nil {
+			t.Fatalf("create l1 entry: %v", err)
+		}
+		if _, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l2.ID, ActorID: &owner, Kind: KindAdded, ItemName: strPtr("Birne"), CreatedAt: now.Add(time.Second),
+		}); err != nil {
+			t.Fatalf("create l2 entry: %v", err)
+		}
+
+		if err := lists.Delete(ctx, owner, l2.ID); err != nil {
+			t.Fatalf("delete l2: %v", err)
+		}
+
+		page, err := svc.ListForGroup(ctx, owner, g.ID, "", 10)
+		if err != nil {
+			t.Fatalf("list activity: %v", err)
+		}
+		if len(page.Entries) != 1 || page.Entries[0].ListID != l1.ID {
+			t.Fatalf("entries = %+v, want only l1 entry", page.Entries)
+		}
+	})
+
+	t.Run("deleting an actor leaves actor fields empty", func(t *testing.T) {
+		owner := newTestUser(t, pool, "StayOwner", nil)
+		leaverAvatar := "https://example.com/leaver.png"
+		leaver := newTestUser(t, pool, "DeletedUser", &leaverAvatar)
+
+		g, err := groups.Create(ctx, owner, "ActorGroup")
+		if err != nil {
+			t.Fatalf("create group: %v", err)
+		}
+		if err := groupRepo.AddMember(ctx, g.ID, leaver, group.RoleMember); err != nil {
+			t.Fatalf("add leaver: %v", err)
+		}
+		l, err := lists.Create(ctx, owner, g.ID, "Liste", list.IconGeneral)
+		if err != nil {
+			t.Fatalf("create list: %v", err)
+		}
+		if _, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l.ID, ActorID: &leaver,
+			Kind: KindAdded, ItemName: strPtr("Kaffee"), CreatedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("create entry: %v", err)
+		}
+
+		if _, err := pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, leaver); err != nil {
+			t.Fatalf("delete user: %v", err)
+		}
+
+		page, err := svc.ListForGroup(ctx, owner, g.ID, "", 10)
+		if err != nil {
+			t.Fatalf("list activity: %v", err)
+		}
+		if len(page.Entries) != 1 {
+			t.Fatalf("len(entries) = %d, want 1", len(page.Entries))
+		}
+		e := page.Entries[0]
+		if e.ActorID != nil || e.ActorName != "" || e.ActorAvatarURL != "" {
+			t.Errorf("actor = (%v, %q, %q), want nil and empty strings", e.ActorID, e.ActorName, e.ActorAvatarURL)
+		}
+	})
+
+	t.Run("DeleteOld removes entries older than 30 days", func(t *testing.T) {
+		owner := newTestUser(t, pool, "CleanupOwner", nil)
+		g, err := groups.Create(ctx, owner, "CleanupGroup")
+		if err != nil {
+			t.Fatalf("create group: %v", err)
+		}
+		l, err := lists.Create(ctx, owner, g.ID, "Liste", list.IconGeneral)
+		if err != nil {
+			t.Fatalf("create list: %v", err)
+		}
+
+		now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+		oldTime := now.Add(-Retention - time.Minute)
+		recentTime := now.Add(-Retention + time.Minute)
+
+		if _, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l.ID, ActorID: &owner, Kind: KindAdded, ItemName: strPtr("Alt"), CreatedAt: oldTime,
+		}); err != nil {
+			t.Fatalf("create old entry: %v", err)
+		}
+		recent, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l.ID, ActorID: &owner, Kind: KindAdded, ItemName: strPtr("Neu"), CreatedAt: recentTime,
+		})
+		if err != nil {
+			t.Fatalf("create recent entry: %v", err)
+		}
+
+		cleanupSvc := NewService(repo, groupRepo)
+		cleanupSvc.now = func() time.Time { return now }
+
+		deleted, err := cleanupSvc.DeleteOld(ctx)
+		if err != nil {
+			t.Fatalf("DeleteOld: %v", err)
+		}
+		if deleted < 1 {
+			t.Errorf("deleted = %d, want >= 1", deleted)
+		}
+
+		page, err := svc.ListForGroup(ctx, owner, g.ID, "", 10)
+		if err != nil {
+			t.Fatalf("list activity: %v", err)
+		}
+		if len(page.Entries) != 1 || page.Entries[0].ID != recent.ID {
+			t.Errorf("remaining entries = %+v, want only recent (%v)", page.Entries, recent.ID)
+		}
+	})
+
+	t.Run("check constraint enforces item_name per kind", func(t *testing.T) {
+		owner := newTestUser(t, pool, "ConstraintOwner", nil)
+		g, err := groups.Create(ctx, owner, "ConstraintGroup")
+		if err != nil {
+			t.Fatalf("create group: %v", err)
+		}
+		l, err := lists.Create(ctx, owner, g.ID, "Liste", list.IconGeneral)
+		if err != nil {
+			t.Fatalf("create list: %v", err)
+		}
+
+		// checkedRemoved must not have item_name
+		if _, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l.ID, ActorID: &owner,
+			Kind: KindCheckedRemoved, ItemName: strPtr("Milch"), CreatedAt: time.Now().UTC(),
+		}); err == nil {
+			t.Errorf("expected CHECK violation for checkedRemoved with item_name")
+		}
+		// added must have item_name
+		if _, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l.ID, ActorID: &owner,
+			Kind: KindAdded, ItemName: nil, CreatedAt: time.Now().UTC(),
+		}); err == nil {
+			t.Errorf("expected CHECK violation for added without item_name")
+		}
+	})
+}

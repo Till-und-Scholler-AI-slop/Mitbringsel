@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/auth"
 	"tuolino/internal/cleanup"
 	"tuolino/internal/config"
@@ -97,6 +98,7 @@ func run() error {
 	// Items check access through the list service and publish their changes
 	// to the broadcaster.
 	items := item.NewService(item.NewPostgresRepository(pool), lists, broadcaster)
+	activities := activity.NewService(activity.NewPostgresRepository(queries), groupRepo)
 	itemClock, err := newItemClock()
 	if err != nil {
 		return err
@@ -125,6 +127,7 @@ func run() error {
 			Invites:       invites,
 			Lists:         lists,
 			Items:         items,
+			Activities:    activities,
 			ItemClock:     itemClock,
 			Hub:           hub,
 			WSHandlers:    &wsHandlers,
@@ -151,6 +154,7 @@ func run() error {
 			{Name: "expired sessions", Run: sessions.DeleteExpired},
 			{Name: "stale invites", Run: invites.DeleteStale},
 			{Name: "item tombstones", Run: items.DeleteOldTombstones},
+			{Name: "old activity", Run: activities.DeleteOld},
 		})
 	}()
 

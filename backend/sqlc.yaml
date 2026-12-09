@@ -16,6 +16,7 @@ sql:
         # Go spells initialisms in all caps (URL, ID); sqlc only knows "id".
         rename:
           avatar_url: AvatarURL
+          actor_avatar_url: ActorAvatarURL
         # Plain Go types instead of pgx's pgtype wrappers.
         overrides:
           - db_type: uuid

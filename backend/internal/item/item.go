@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"tuolino/internal/activity"
 )
 
 const (
@@ -255,4 +257,8 @@ type Repository interface {
 	// DeleteTombstones removes the items deleted before cutoff for good and
 	// returns how many.
 	DeleteTombstones(ctx context.Context, cutoff time.Time) (int64, error)
+	// RecordActivity stores an activity entry for an accepted item change.
+	// Called inside InTx so item state and activity commit or roll back
+	// together.
+	RecordActivity(ctx context.Context, entry activity.NewEntry) (activity.Entry, error)
 }

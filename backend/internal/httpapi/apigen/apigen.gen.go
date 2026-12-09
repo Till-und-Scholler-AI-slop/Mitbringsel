@@ -9,6 +9,63 @@ import (
 	"github.com/google/uuid"
 )
 
+// Defines values for ActivityChangedField.
+const (
+	ActivityChangedFieldName     ActivityChangedField = "name"
+	ActivityChangedFieldNote     ActivityChangedField = "note"
+	ActivityChangedFieldQuantity ActivityChangedField = "quantity"
+	ActivityChangedFieldUnit     ActivityChangedField = "unit"
+)
+
+// Valid indicates whether the value is a known member of the ActivityChangedField enum.
+func (e ActivityChangedField) Valid() bool {
+	switch e {
+	case ActivityChangedFieldName:
+		return true
+	case ActivityChangedFieldNote:
+		return true
+	case ActivityChangedFieldQuantity:
+		return true
+	case ActivityChangedFieldUnit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ActivityKind.
+const (
+	ActivityKindAdded          ActivityKind = "added"
+	ActivityKindChanged        ActivityKind = "changed"
+	ActivityKindChecked        ActivityKind = "checked"
+	ActivityKindCheckedRemoved ActivityKind = "checkedRemoved"
+	ActivityKindDeleted        ActivityKind = "deleted"
+	ActivityKindMoved          ActivityKind = "moved"
+	ActivityKindUnchecked      ActivityKind = "unchecked"
+)
+
+// Valid indicates whether the value is a known member of the ActivityKind enum.
+func (e ActivityKind) Valid() bool {
+	switch e {
+	case ActivityKindAdded:
+		return true
+	case ActivityKindChanged:
+		return true
+	case ActivityKindChecked:
+		return true
+	case ActivityKindCheckedRemoved:
+		return true
+	case ActivityKindDeleted:
+		return true
+	case ActivityKindMoved:
+		return true
+	case ActivityKindUnchecked:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorCode.
 const (
 	ErrorCodeCrossOrigin         ErrorCode = "CROSS_ORIGIN_REQUEST"
@@ -460,6 +517,61 @@ func (e Unit) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// ActivityChangedField defines model for ActivityChangedField.
+type ActivityChangedField string
+
+// ActivityDetail Kind-specific extra data:
+// - `changed`: `fields` lists which fields changed, accompanied by the new values (including both `quantity` and `unit` when either changed; a cleared field is listed in `fields` and omitted or null).
+// - `moved`: `fromListId` is the list the item came from.
+// - `checkedRemoved`: `count` is how many checked items were removed.
+type ActivityDetail struct {
+	Count      *int                    `json:"count,omitempty"`
+	Fields     *[]ActivityChangedField `json:"fields,omitempty"`
+	FromListID *uuid.UUID              `json:"fromListId,omitempty"`
+	Name       *string                 `json:"name,omitempty"`
+	Note       *string                 `json:"note,omitempty"`
+	Quantity   *float64                `json:"quantity,omitempty"`
+	Unit       *Unit                   `json:"unit,omitempty"`
+}
+
+// ActivityEntry defines model for ActivityEntry.
+type ActivityEntry struct {
+	// ActorAvatarURL null if that person has no avatar or deleted their account.
+	ActorAvatarURL *string `json:"actorAvatarUrl"`
+
+	// ActorID null if that person deleted their account.
+	ActorID *uuid.UUID `json:"actorId"`
+
+	// ActorName null if that person deleted their account.
+	ActorName *string `json:"actorName"`
+
+	// CreatedAt Server time when the change was accepted.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Detail Extra data depending on `kind`; null when none.
+	Detail  *ActivityDetail `json:"detail"`
+	GroupID uuid.UUID       `json:"groupId"`
+	ID      uuid.UUID       `json:"id"`
+
+	// ItemName Item name at the time of the change; null for `checkedRemoved`.
+	ItemName *string      `json:"itemName"`
+	Kind     ActivityKind `json:"kind"`
+
+	// ListID For `moved`, this is the destination list.
+	ListID uuid.UUID `json:"listId"`
+}
+
+// ActivityKind defines model for ActivityKind.
+type ActivityKind string
+
+// ActivityList defines model for ActivityList.
+type ActivityList struct {
+	Entries []ActivityEntry `json:"entries"`
+
+	// NextCursor Pass as `before` to load older entries; null on the last page.
+	NextCursor *string `json:"nextCursor"`
 }
 
 // CreateItemRequest defines model for CreateItemRequest.
@@ -1022,6 +1134,17 @@ type GoogleLoginParams struct {
 	// backslash or control characters, at most 512 bytes); anything
 	// else is ignored and the login ends on `/`.
 	Next *string `form:"next,omitempty" json:"next,omitempty"`
+}
+
+// ListGroupActivityParams defines parameters for ListGroupActivity.
+type ListGroupActivityParams struct {
+	// Before Opaque cursor from a previous response's `nextCursor` to fetch
+	// older entries. An invalid cursor gives `INVALID_REQUEST`.
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+
+	// Limit Maximum number of entries to return (1 to 100, default 30). Out of
+	// range or non-integer values give `INVALID_REQUEST`.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListListsParams defines parameters for ListLists.

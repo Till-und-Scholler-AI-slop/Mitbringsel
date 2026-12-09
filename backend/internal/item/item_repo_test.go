@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/group"
 	"tuolino/internal/list"
 	"tuolino/internal/platform/db/dbtest"
@@ -859,6 +860,90 @@ func TestPostgresRepository(t *testing.T) {
 			if got.Name != "Neuer" || got.Clocks[FieldName] != newer {
 				t.Fatalf("round %d: name %q with clock %q, want Neuer with %q", i, got.Name, got.Clocks[FieldName], newer)
 			}
+		}
+	})
+
+	t.Run("item changes write activity entries atomically", func(t *testing.T) {
+		anna := newTestUser(t, pool, "act-anna")
+		g, err := groups.Create(ctx, anna, "ActGroup")
+		if err != nil {
+			t.Fatalf("create group: %v", err)
+		}
+		l1, err := lists.Create(ctx, anna, g.ID, "Supermarkt", list.IconSupermarket)
+		if err != nil {
+			t.Fatalf("create l1: %v", err)
+		}
+		l2, err := lists.Create(ctx, anna, g.ID, "Bäcker", list.IconBakery)
+		if err != nil {
+			t.Fatalf("create l2: %v", err)
+		}
+
+		// Perform create, check, move+rename, delete, and removeChecked.
+		it1, err := svc.Create(ctx, anna, l1.ID, NewItem{ID: newItemID(t), Name: "Milch"}, clock(t, 0, "anna"))
+		if err != nil {
+			t.Fatalf("Create it1: %v", err)
+		}
+		if _, err := svc.Update(ctx, anna, it1.ID, Change{Checked: Some(true)}, clock(t, time.Minute, "anna")); err != nil {
+			t.Fatalf("Check it1: %v", err)
+		}
+		if _, err := svc.Update(ctx, anna, it1.ID, Change{Name: Some("Hafermilch"), ListID: Some(l2.ID)}, clock(t, 2*time.Minute, "anna")); err != nil {
+			t.Fatalf("Move+rename it1: %v", err)
+		}
+		if _, err := svc.Delete(ctx, anna, it1.ID); err != nil {
+			t.Fatalf("Delete it1: %v", err)
+		}
+
+		it2, err := svc.Create(ctx, anna, l1.ID, NewItem{ID: newItemID(t), Name: "Brot"}, clock(t, 3*time.Minute, "anna"))
+		if err != nil {
+			t.Fatalf("Create it2: %v", err)
+		}
+		if _, err := svc.Update(ctx, anna, it2.ID, Change{Checked: Some(true)}, clock(t, 4*time.Minute, "anna")); err != nil {
+			t.Fatalf("Check it2: %v", err)
+		}
+		if _, err := svc.RemoveChecked(ctx, anna, l1.ID, []uuid.UUID{it2.ID}); err != nil {
+			t.Fatalf("RemoveChecked: %v", err)
+		}
+
+		actSvc := activity.NewService(activity.NewPostgresRepository(sqlcgen.New(pool)), groupRepo)
+		page, err := actSvc.ListForGroup(ctx, anna, g.ID, "", 20)
+		if err != nil {
+			t.Fatalf("ListForGroup: %v", err)
+		}
+		// Newest first: checkedRemoved, checked, added (it2), deleted, moved, changed, checked, added (it1).
+		wantKinds := []activity.Kind{
+			activity.KindCheckedRemoved,
+			activity.KindChecked,
+			activity.KindAdded,
+			activity.KindDeleted,
+			activity.KindMoved,
+			activity.KindChanged,
+			activity.KindChecked,
+			activity.KindAdded,
+		}
+		gotKinds := make([]activity.Kind, len(page.Entries))
+		for i, e := range page.Entries {
+			gotKinds[i] = e.Kind
+		}
+		if !slices.Equal(gotKinds, wantKinds) {
+			t.Errorf("activity kinds = %v, want %v", gotKinds, wantKinds)
+		}
+
+		// Atomicity check: an error returned after Create inside InTx rolls back the item too.
+		rolledBackID := newItemID(t)
+		boom := errors.New("boom")
+		err = repo.InTx(ctx, func(tx Repository) error {
+			if _, err := tx.Create(ctx, Item{
+				ID: rolledBackID, ListID: l1.ID, Name: "Rollback", CreatedBy: &anna, Clocks: Clocks{},
+			}); err != nil {
+				return err
+			}
+			return boom
+		})
+		if !errors.Is(err, boom) {
+			t.Fatalf("InTx error = %v, want boom", err)
+		}
+		if _, err := repo.Get(ctx, rolledBackID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Get(rolledBackID) error = %v, want ErrNotFound", err)
 		}
 	})
 }
