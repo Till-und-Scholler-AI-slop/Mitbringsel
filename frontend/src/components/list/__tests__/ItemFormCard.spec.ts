@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { defineComponent, h } from 'vue'
 
 import { createAppI18n } from '@/i18n'
 import type { Item, List } from '@/types/api'
@@ -35,13 +36,27 @@ const tomatoes: Item = {
   clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
 }
 
-// The form inside is not under test here.
+// The form inside is not under test here; the stub renders the slot and lets
+// a test report a change like the real form does.
+const ItemFormStub = defineComponent({
+  emits: ['dirty'],
+  setup(_, { slots, emit }) {
+    return () =>
+      h('div', { class: 'form-stub' }, [
+        h('button', { class: 'make-dirty', onClick: () => emit('dirty', true) }),
+        slots.details?.(),
+      ])
+  },
+})
+
 function mountCard(props: Record<string, unknown>, locale: 'de' | 'en' = 'de') {
   return mount(ItemFormCard, {
     props: { list, ...props },
-    global: { plugins: [createAppI18n([locale], null)], stubs: { ItemForm: true } },
+    global: { plugins: [createAppI18n([locale], null)], stubs: { ItemForm: ItemFormStub } },
   })
 }
+
+const created = { who: { kind: 'member', name: 'Sophie' }, at: '2026-12-09T09:12:00Z' } as const
 
 describe('ItemFormCard', () => {
   it('shows the bar of a new item collapsed', async () => {
@@ -83,5 +98,29 @@ describe('ItemFormCard', () => {
 
   it('has no collapse button without an overview', () => {
     expect(mountCard({}).find('.collapse').exists()).toBe(false)
+  })
+
+  it('shows "not saved yet" in the bar only after the form was changed', async () => {
+    const wrapper = mountCard({ item: tomatoes })
+    expect(wrapper.find('.bar-summary').exists()).toBe(false)
+
+    await wrapper.get('.make-dirty').trigger('click')
+    await wrapper.setProps({ collapsed: true })
+
+    expect(wrapper.get('.bar-summary').text()).toBe('Noch nicht gespeichert · in Supermarkt')
+  })
+
+  it('shows the box and the link to a new item only when editing', async () => {
+    const wrapper = mountCard({ item: tomatoes, created })
+
+    expect(wrapper.text()).toContain('Eingetragen von Sophie')
+    expect(wrapper.get('.tag').text()).toBe('In Supermarkt')
+
+    await wrapper.get('.to-new').trigger('click')
+    expect(wrapper.emitted('new')).toHaveLength(1)
+
+    const fresh = mountCard({})
+    expect(fresh.find('.to-new').exists()).toBe(false)
+    expect(fresh.text()).not.toContain('Eingetragen von')
   })
 })

@@ -117,6 +117,18 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     newItemOpen.value = true
   }
 
+  // The link "create a new item instead" in the edit card: an empty form,
+  // whatever was typed is dropped. The focus goes into the name, not back to
+  // where the edit was opened from.
+  function switchToNew() {
+    opener = null
+    editingId.value = null
+    newItemName.value = ''
+    newItemKey.value++
+    newItemOpen.value = true
+    void showForm()
+  }
+
   // In the card the focus goes back to where the form was opened from, if
   // that is still there (a deleted item takes its row along).
   async function close() {
@@ -200,6 +212,7 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     openNew,
     close,
     removeEditing,
+    switchToNew,
     expandForm,
     expandOverview,
   }

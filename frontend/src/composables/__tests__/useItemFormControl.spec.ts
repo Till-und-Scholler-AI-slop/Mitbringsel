@@ -259,6 +259,20 @@ describe('useItemFormControl', () => {
     expect(document.activeElement).toBe(document.body)
   })
 
+  it('switches from editing to an empty new item, dropping the edit', async () => {
+    const { form } = setup()
+    await loadItems(item('i1', 'Milch'))
+
+    form.startEdit(item('i1', 'Milch'))
+    const keyBefore = form.newItemKey.value
+    form.switchToNew()
+
+    expect(form.editingId.value).toBeNull()
+    expect(form.newItemOpen.value).toBe(true)
+    expect(form.newItemName.value).toBe('')
+    expect(form.newItemKey.value).not.toBe(keyBefore)
+  })
+
   it('starts a new empty form after closing, so the card does not keep the old input', async () => {
     const { form } = setup()
 

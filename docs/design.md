@@ -73,7 +73,7 @@ Immer ist genau eine Karte offen. Sie nimmt die restliche Höhe ein und scrollt 
   - *Zweite Liste:* Chips der anderen aktiven Listen zur Auswahl, Kopf mit Icon, Name und „3 offen“, eigenes Quick-Add, kompakte Zeilen (Haken, Name, Notiz, Menge). Zugeklappt: „Bäcker · 3 offen · zuletzt Zimtschnecken“.
 - **Erstellen/Bearbeiten** mit dem Formular (`ItemForm`).
   - *Neu:* Kopf „Neuer Artikel“, Marke „Neu in Supermarkt“. Zugeklappt: „Neuer Artikel · In Supermarkt · mit Menge, Einheit und Notiz“.
-  - *Bearbeiten:* Kopf mit dem Artikelnamen, Marke „In Supermarkt“; ein Kasten „Eingetragen von Sophie · heute, 09:12“ und „Zuletzt geändert von Mehmet · vor 4 Min.“ (ein früheres Mitglied heißt „ehemaliges Mitglied“); Chips „In andere Liste verschieben“; „Löschen“ und „Speichern“; der Link „Stattdessen neuen Artikel anlegen“. Zugeklappt: „Tomaten bearbeiten · Noch nicht gespeichert · in Supermarkt“.
+  - *Bearbeiten:* Kopf mit dem Artikelnamen, Marke „In Supermarkt“; ein Kasten „Eingetragen von Sophie · heute, 09:12“ und „Zuletzt geändert von Mehmet · vor 4 Min.“ (ein früheres Mitglied heißt „einem ehemaligen Mitglied“, ein gelöschter Account „einem gelöschten Konto“; die zweite Zeile fehlt, solange niemand den Artikel nach dem Anlegen geändert hat; Zeiten: „heute, 09:12“, „gestern, 09:12“, älter „3. Dez., 09:12“); Chips „In andere Liste verschieben“; „Löschen“ und „Speichern“; der Link „Stattdessen neuen Artikel anlegen“. Zugeklappt: „Tomaten bearbeiten · Noch nicht gespeichert · in Supermarkt“; ohne geänderte Eingabe steht dort nur „In Supermarkt“.
 
 ### Verhalten
 

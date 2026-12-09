@@ -113,6 +113,16 @@ export function useItemForm(options: UseItemFormOptions) {
   })
   const noteError = computed(() => (noteTooLong.value ? errorText(LIMIT_ERRORS.note) : null))
 
+  // Whether the fields differ from the opening: an edit with something to
+  // save (a new item counts once something is typed).
+  const dirty = computed(
+    () =>
+      name.value.trim() !== opened.name ||
+      quantity.value.trim() !== opened.quantity ||
+      unit.value !== opened.unit ||
+      note.value.trim() !== opened.note,
+  )
+
   const invalid = computed(
     () => nameProblem.value !== null || !parsedQuantity.value.ok || noteTooLong.value,
   )
@@ -174,6 +184,7 @@ export function useItemForm(options: UseItemFormOptions) {
     quantityError,
     noteError,
     submitting,
+    dirty,
     submit,
     clear,
   }

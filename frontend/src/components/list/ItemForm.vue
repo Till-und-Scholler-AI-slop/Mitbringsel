@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseButton from '@/components/base/BaseButton.vue'
@@ -39,6 +39,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   close: []
   remove: [fromKeyboard: boolean]
+  // Whether the fields differ from what the form opened with.
+  dirty: [dirty: boolean]
 }>()
 
 const { t } = useI18n()
@@ -52,6 +54,7 @@ const {
   quantityError,
   noteError,
   submitting,
+  dirty,
   submit,
   clear,
 } = useItemForm({
@@ -60,6 +63,8 @@ const {
   initialName: () => props.initialName,
   item: () => props.item,
 })
+
+watch(dirty, (now) => emit('dirty', now))
 
 const meta = computed(() => {
   if (!props.item) return t('list.itemForm.newIn', { list: props.listName })
@@ -118,6 +123,7 @@ defineExpose({ focusName })
       :placeholder="t('list.itemForm.notePlaceholder')"
       :error="noteError"
     />
+    <slot name="details" />
     <div v-if="item" class="actions">
       <BaseButton variant="danger" class="remove" @click="onRemove">
         <BaseIcon name="trash" :size="18" />
@@ -172,9 +178,11 @@ defineExpose({ focusName })
   flex: 1.5;
 }
 
-/* As wide as its word; saving takes the rest, as in the design. */
+/* As wide as its word; saving takes the rest, as in the design. Outlined
+   only, without the red fill of the base variant. */
 .remove {
   flex: none;
+  background: transparent;
 }
 
 .remove + .submit {
