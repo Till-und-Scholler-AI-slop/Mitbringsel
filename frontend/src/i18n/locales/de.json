@@ -301,7 +301,13 @@
         "collapseNew": "Erstellen einklappen und Überblick öffnen",
         "collapseEdit": "Bearbeiten einklappen und Überblick öffnen",
         "barSummaryNew": "In {list} · mit Menge, Einheit und Notiz",
-        "barTitleEdit": "{name} bearbeiten"
+        "barTitleEdit": "{name} bearbeiten",
+        "createdBy": "Eingetragen von",
+        "updatedBy": "Zuletzt geändert von",
+        "formerMember": "einem ehemaligen Mitglied",
+        "deletedAccount": "einem gelöschten Konto",
+        "switchToNew": "Stattdessen neuen Artikel anlegen",
+        "barSummaryEditDirty": "Noch nicht gespeichert · in {list}"
       }
     },
     "itemForm": {

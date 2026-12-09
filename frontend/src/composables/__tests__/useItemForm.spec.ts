@@ -204,4 +204,16 @@ describe('useItemForm', () => {
       }),
     )
   })
+
+  it('is dirty only while the fields differ from the opening', () => {
+    const { form } = setupForm({ item: makeItem() })
+    expect(form.dirty.value).toBe(false)
+
+    form.name.value = 'Cherrytomaten'
+    expect(form.dirty.value).toBe(true)
+
+    // Typing it back is no change, and spaces around do not count.
+    form.name.value = ' Tomaten '
+    expect(form.dirty.value).toBe(false)
+  })
 })

@@ -3,6 +3,7 @@ import ContextColumn from '@/components/list/ContextColumn.vue'
 import ItemFormCard from '@/components/list/ItemFormCard.vue'
 import ItemFormDialog from '@/components/list/ItemFormDialog.vue'
 import OverviewCard from '@/components/list/OverviewCard.vue'
+import { createdOf, updatedOf } from '@/services/personName'
 import { useContextOverview } from '@/composables/useContextOverview'
 import {
   useItemFormControl,
@@ -32,6 +33,7 @@ const {
   formExpanded,
   close,
   removeEditing,
+  switchToNew,
   expandForm,
   expandOverview,
 } = useItemFormControl()
@@ -88,12 +90,14 @@ function setOverviewCard(instance: unknown) {
       :list="list"
       :item="editing"
       :initial-name="editing ? undefined : newItemName"
-      :creator-name="editing ? creatorOf(editing) : undefined"
+      :created="editing ? createdOf(editing, members) : undefined"
+      :updated="editing ? updatedOf(editing, members) : undefined"
       :focus-on-mount="newItemOpen || editing !== undefined"
       :collapsed="!formExpanded"
       :collapsible="overviewAvailable"
       @close="close"
       @remove="removeEditing"
+      @new="switchToNew"
       @expand="expandForm"
       @collapse="expandOverview"
     />

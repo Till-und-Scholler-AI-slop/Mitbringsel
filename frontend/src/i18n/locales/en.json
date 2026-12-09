@@ -301,7 +301,13 @@
         "collapseNew": "Collapse create and open overview",
         "collapseEdit": "Collapse edit and open overview",
         "barSummaryNew": "In {list} · with quantity, unit and note",
-        "barTitleEdit": "Edit {name}"
+        "barTitleEdit": "Edit {name}",
+        "createdBy": "Added by",
+        "updatedBy": "Last changed by",
+        "formerMember": "a former member",
+        "deletedAccount": "a deleted account",
+        "switchToNew": "Create a new item instead",
+        "barSummaryEditDirty": "Not saved yet · in {list}"
       }
     },
     "itemForm": {

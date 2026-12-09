@@ -3,9 +3,17 @@ const MINUTE_MS = 60 * SECOND_MS
 const HOUR_MS = 60 * MINUTE_MS
 const DAY_MS = 24 * HOUR_MS
 
-/** "2 days ago", "just now": how long ago something happened, in the given language. */
-export function timeAgo(from: Date, now: Date, locale: string): string {
-  const formatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+/**
+ * "2 days ago", "just now": how long ago something happened, in the given
+ * language. `style: 'short'` abbreviates the unit ("4 min. ago").
+ */
+export function timeAgo(
+  from: Date,
+  now: Date,
+  locale: string,
+  style: 'long' | 'short' = 'long',
+): string {
+  const formatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style })
   const elapsed = Math.max(0, now.getTime() - from.getTime())
   if (elapsed < MINUTE_MS) return formatter.format(0, 'second')
   if (elapsed < HOUR_MS) return formatter.format(-Math.floor(elapsed / MINUTE_MS), 'minute')
@@ -28,4 +36,26 @@ export function timeLeft(until: Date, now: Date): TimeLeft {
   if (left >= DAY_MS) return { unit: 'day', count: Math.ceil(left / DAY_MS) }
   if (left >= HOUR_MS) return { unit: 'hour', count: Math.ceil(left / HOUR_MS) }
   return { unit: 'minute', count: Math.max(1, Math.ceil(left / MINUTE_MS)) }
+}
+
+function startOfDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
+/**
+ * When something happened, as a day and a time: "today, 09:12", "yesterday,
+ * 09:12", and for older ones the short date: "3 Dec, 09:12". Days count in
+ * the local time zone, not as 24-hour spans.
+ */
+export function formatWhen(at: Date, now: Date, locale: string): string {
+  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(at)
+  // Rounded, as a day with a daylight-saving change is 23 or 25 hours long.
+  const days = Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS)
+  let day: string
+  if (days === 0 || days === 1) {
+    day = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-days, 'day')
+  } else {
+    day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(at)
+  }
+  return `${day}, ${time}`
 }

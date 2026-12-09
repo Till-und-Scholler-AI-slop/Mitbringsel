@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { timeAgo, timeLeft } from '../relativeTime'
+import { formatWhen, timeAgo, timeLeft } from '../relativeTime'
 
 const NOW = new Date('2026-11-04T12:00:00Z')
 
@@ -43,5 +43,27 @@ describe('timeLeft', () => {
     [-5, { unit: 'minute', count: 1 }],
   ])('%f minutes left is %j', (minutes, expected) => {
     expect(timeLeft(minutesFromNow(minutes), NOW)).toEqual(expected)
+  })
+})
+
+describe('timeAgo short', () => {
+  it('abbreviates the unit', () => {
+    expect(timeAgo(minutesFromNow(-4), NOW, 'de', 'short')).toBe('vor 4 Min.')
+  })
+})
+
+describe('formatWhen', () => {
+  // Local dates, as the days count in the local time zone.
+  const now = new Date(2026, 11, 9, 14, 30)
+
+  it('says today and yesterday with the time', () => {
+    expect(formatWhen(new Date(2026, 11, 9, 9, 12), now, 'de')).toBe('heute, 09:12')
+    expect(formatWhen(new Date(2026, 11, 8, 23, 59), now, 'de')).toBe('gestern, 23:59')
+    expect(formatWhen(new Date(2026, 11, 9, 9, 12), now, 'en')).toMatch(/^today, 09:12/)
+  })
+
+  it('names the date of older ones', () => {
+    expect(formatWhen(new Date(2026, 11, 3, 9, 12), now, 'de')).toBe('3. Dez., 09:12')
+    expect(formatWhen(new Date(2026, 11, 7, 9, 12), now, 'de')).toBe('7. Dez., 09:12')
   })
 })

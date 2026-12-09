@@ -2,16 +2,20 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseSticker from '@/components/base/BaseSticker.vue'
 import ContextCard from '@/components/list/ContextCard.vue'
 import ItemForm from '@/components/list/ItemForm.vue'
+import ItemMetaBox, { type Action } from '@/components/list/ItemMetaBox.vue'
 import type { Item, List } from '@/types/api'
 
 // The item form as a card of the context column (design
 // "markt2-kontext-fhd-neu-hell", "...-details-dunkel"). Without `item` it
 // adds new items and stays open after each one; with `item` it edits that
-// item. Not modal: the list stays usable beside it, so the card handles
+// item, with a box that says who added and last changed it (`created`,
+// `updated`; see ItemMetaBox) and a link that switches to a new item
+// instead. Not modal: the list stays usable beside it, so the card handles
 // Escape itself. focusOnMount: the user just opened it (not on page load).
 // collapsed: the card is a bar while the overview card above it is open.
 // collapsible: it has a button that collapses it (there is an overview).
@@ -19,7 +23,8 @@ const props = defineProps<{
   list: List
   item?: Item
   initialName?: string
-  creatorName?: string | null
+  created?: Action
+  updated?: Action
   focusOnMount?: boolean
   collapsed?: boolean
   collapsible?: boolean
@@ -28,6 +33,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   remove: [fromKeyboard: boolean]
+  new: []
   expand: []
   collapse: []
 }>()
@@ -36,14 +42,10 @@ const { t } = useI18n()
 const form = ref<InstanceType<typeof ItemForm> | null>(null)
 
 const title = computed(() => props.item?.name ?? t('list.itemForm.newTitle'))
-// Where the item goes. While editing also who added it, until the card shows
-// that in its own box (#178).
-const tag = computed(() => {
-  if (!props.item) return t('list.itemForm.newIn', { list: props.list.name })
-  return props.creatorName
-    ? t('list.itemForm.by', { name: props.creatorName, list: props.list.name })
-    : t('list.itemForm.in', { list: props.list.name })
-})
+// Where the item goes.
+const tag = computed(() =>
+  t(props.item ? 'list.itemForm.in' : 'list.itemForm.newIn', { list: props.list.name }),
+)
 
 const editing = computed(() => props.item !== undefined)
 const barTitle = computed(() =>
@@ -51,11 +53,14 @@ const barTitle = computed(() =>
     ? t('list.context.form.barTitleEdit', { name: props.item.name })
     : t('list.itemForm.newTitle'),
 )
-const barSummary = computed(() =>
-  props.item
-    ? t('list.itemForm.in', { list: props.list.name })
-    : t('list.context.form.barSummaryNew', { list: props.list.name }),
-)
+// Whether the edited fields differ from the item (reported by the form).
+const dirty = ref(false)
+const barSummary = computed(() => {
+  if (!props.item) return t('list.context.form.barSummaryNew', { list: props.list.name })
+  return t(dirty.value ? 'list.context.form.barSummaryEditDirty' : 'list.itemForm.in', {
+    list: props.list.name,
+  })
+})
 
 function focusName() {
   form.value?.focusName()
@@ -100,13 +105,21 @@ defineExpose({ focusName })
       :list-name="list.name"
       :initial-name="initialName"
       :item="item"
-      :creator-name="creatorName"
       hide-meta
       stay-after-add
       :autofocus="false"
       @close="emit('close')"
       @remove="emit('remove', $event)"
-    />
+      @dirty="dirty = $event"
+    >
+      <template v-if="item && created" #details>
+        <ItemMetaBox :created="created" :updated="updated" />
+      </template>
+    </ItemForm>
+    <!-- Below the buttons of the form, so it is a link and not a third one. -->
+    <BaseButton v-if="item" variant="ghost" class="to-new" @click="emit('new')">
+      {{ t('list.context.form.switchToNew') }}
+    </BaseButton>
   </ContextCard>
 </template>
 
@@ -119,6 +132,11 @@ defineExpose({ focusName })
   font-weight: var(--font-weight-display);
   letter-spacing: -0.025em;
   overflow-wrap: break-word;
+}
+
+.to-new {
+  display: flex;
+  margin: var(--space-1) auto 0;
 }
 
 .bar-icon {
