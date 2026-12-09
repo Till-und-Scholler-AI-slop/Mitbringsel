@@ -573,6 +573,58 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
 
+  /groups/{groupId}/activity:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listGroupActivity
+      summary: List recent activity of a group
+      description: |
+        Item changes in the household, newest first, paged with `before` and
+        `limit`. Visible to all members, including entries from before they
+        joined and from archived lists. Entries of deleted lists are removed
+        with the list; entries older than 30 days are cleaned up. A group the
+        user is not a member of looks like a group that does not exist
+        (`GROUP_NOT_FOUND`).
+      tags: [activity]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: before
+          in: query
+          required: false
+          description: |
+            Opaque cursor from a previous response's `nextCursor` to fetch
+            older entries. An invalid cursor gives `INVALID_REQUEST`.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: |
+            Maximum number of entries to return (1 to 100, default 30). Out of
+            range or non-integer values give `INVALID_REQUEST`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        "200":
+          description: A page of activity entries, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+
   /lists/{listId}:
     parameters:
       - $ref: "#/components/parameters/ListId"
@@ -1533,6 +1585,147 @@ components:
       type: string
       description: How a quantity is measured; the frontend translates it.
       enum: [piece, g, kg, ml, l, pack]
+
+    ActivityList:
+      type: object
+      required: [entries, nextCursor]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActivityEntry"
+        nextCursor:
+          type: string
+          nullable: true
+          description: Pass as `before` to load older entries; null on the last page.
+
+    ActivityEntry:
+      type: object
+      required:
+        - id
+        - groupId
+        - listId
+        - actorId
+        - actorName
+        - actorAvatarUrl
+        - kind
+        - itemName
+        - detail
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        groupId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        listId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: For `moved`, this is the destination list.
+        actorId:
+          type: string
+          format: uuid
+          nullable: true
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: null if that person deleted their account.
+        actorName:
+          type: string
+          nullable: true
+          description: null if that person deleted their account.
+        actorAvatarUrl:
+          type: string
+          nullable: true
+          description: null if that person has no avatar or deleted their account.
+        kind:
+          $ref: "#/components/schemas/ActivityKind"
+        itemName:
+          type: string
+          nullable: true
+          description: Item name at the time of the change; null for `checkedRemoved`.
+        detail:
+          allOf:
+            - $ref: "#/components/schemas/ActivityDetail"
+          nullable: true
+          description: Extra data depending on `kind`; null when none.
+        createdAt:
+          type: string
+          format: date-time
+          description: Server time when the change was accepted.
+
+    ActivityKind:
+      type: string
+      enum:
+        - added
+        - checked
+        - unchecked
+        - changed
+        - moved
+        - deleted
+        - checkedRemoved
+      x-enum-varnames:
+        - Added
+        - Checked
+        - Unchecked
+        - Changed
+        - Moved
+        - Deleted
+        - CheckedRemoved
+
+    ActivityChangedField:
+      type: string
+      enum: [name, quantity, unit, note]
+      x-enum-varnames:
+        - Name
+        - Quantity
+        - Unit
+        - Note
+
+    ActivityDetail:
+      type: object
+      description: |
+        Kind-specific extra data:
+        - `changed`: `fields` lists which fields changed, accompanied by the new values (including both `quantity` and `unit` when either changed; a cleared field is listed in `fields` and omitted or null).
+        - `moved`: `fromListId` is the list the item came from.
+        - `checkedRemoved`: `count` is how many checked items were removed.
+      properties:
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActivityChangedField"
+        name:
+          type: string
+        quantity:
+          type: number
+          format: double
+          nullable: true
+        unit:
+          allOf:
+            - $ref: "#/components/schemas/Unit"
+          nullable: true
+        note:
+          type: string
+          nullable: true
+        fromListId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        count:
+          type: integer
+          minimum: 1
 
     Invite:
       type: object

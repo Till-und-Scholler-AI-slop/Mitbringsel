@@ -10,6 +10,17 @@ import (
 	"github.com/google/uuid"
 )
 
+type ActivityEntry struct {
+	ID        uuid.UUID
+	GroupID   uuid.UUID
+	ListID    uuid.UUID
+	ActorID   *uuid.UUID
+	Kind      string
+	ItemName  *string
+	Detail    []byte
+	CreatedAt time.Time
+}
+
 type Group struct {
 	ID        uuid.UUID
 	Name      string

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/list"
 )
 
@@ -25,9 +26,13 @@ type fakeRepo struct {
 	// failCommit makes InTx return errRepo after fn has run, like a commit
 	// that fails.
 	failCommit bool
-	seq        int64
+	// failActivity makes RecordActivity return errRepo.
+	failActivity bool
+	seq          int64
 	// cutoff is the one of the last DeleteTombstones.
 	cutoff time.Time
+	// activities collects the entries written via RecordActivity.
+	activities []activity.NewEntry
 }
 
 func newFakeRepo() *fakeRepo {
@@ -190,6 +195,23 @@ func (r *fakeRepo) MarkCheckedDeleted(_ context.Context, listID uuid.UUID, itemI
 		out = append(out, it)
 	}
 	return out, nil
+}
+
+func (r *fakeRepo) RecordActivity(_ context.Context, entry activity.NewEntry) (activity.Entry, error) {
+	if r.fail || r.failActivity {
+		return activity.Entry{}, errRepo
+	}
+	r.activities = append(r.activities, entry)
+	return activity.Entry{
+		ID:        uuid.New(),
+		GroupID:   entry.GroupID,
+		ListID:    entry.ListID,
+		ActorID:   entry.ActorID,
+		Kind:      entry.Kind,
+		ItemName:  entry.ItemName,
+		Detail:    entry.Detail,
+		CreatedAt: entry.CreatedAt,
+	}, nil
 }
 
 // fakeGroupID is the group every fake list belongs to.

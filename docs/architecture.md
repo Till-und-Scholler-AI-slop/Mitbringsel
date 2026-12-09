@@ -19,8 +19,9 @@ einkaufsliste/
 │   │   ├── group/                # Domäne: Gruppen, Mitgliedschaften, Einladungen
 │   │   ├── list/                 # Domäne: Listen
 │   │   ├── item/                 # Domäne: Artikel
+│   │   ├── activity/             # Domäne: Aktivitätsprotokoll eines Haushalts
 │   │   ├── realtime/             # WebSocket-Hub, Räume pro Gruppe
-│   │   ├── cleanup/              # Aufräum-Job (abgelaufene Sessions, alte Einladungen, alte Tombstones)
+│   │   ├── cleanup/              # Aufräum-Job (abgelaufene Sessions, alte Einladungen, alte Tombstones, alte Aktivität)
 │   │   ├── httpapi/              # Routing, Handler, Middleware, Fehlerformat
 │   │   │   └── apigen/           # aus api/openapi.yaml generierte Typen
 │   │   └── platform/db/          # pgx-Pool, sqlc-Code, Transaktionen

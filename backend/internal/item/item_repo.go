@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/platform/db/sqlcgen"
 )
 
@@ -169,6 +170,10 @@ func (r *PostgresRepository) MarkCheckedDeleted(ctx context.Context, listID uuid
 
 func (r *PostgresRepository) DeleteTombstones(ctx context.Context, cutoff time.Time) (int64, error) {
 	return r.q.DeleteItemTombstones(ctx, cutoff)
+}
+
+func (r *PostgresRepository) RecordActivity(ctx context.Context, entry activity.NewEntry) (activity.Entry, error) {
+	return activity.CreateIn(ctx, r.q, entry)
 }
 
 func fromRow(row sqlcgen.Item) (Item, error) {

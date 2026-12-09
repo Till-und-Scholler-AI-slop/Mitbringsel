@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/list"
 )
 
@@ -97,24 +98,42 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 	// A new item stamps all its fields with the clock of its creation, so
 	// an edit made before it existed cannot win. Merge also limits a clock
 	// that runs too far ahead.
+	now := s.now()
 	stamps := Clocks{}
 	for _, f := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList} {
 		stamps[f] = clock
 	}
-	clocks, err := Merge(nil, stamps, false, s.now())
+	clocks, err := Merge(nil, stamps, false, now)
 	if err != nil {
 		return Item{}, fmt.Errorf("create item: %w", err)
 	}
 
-	created, err := s.repo.Create(ctx, Item{
-		ID:        n.ID,
-		ListID:    listID,
-		Name:      name,
-		Quantity:  quantity,
-		Unit:      unit,
-		Note:      note,
-		CreatedBy: &actor,
-		Clocks:    clocks,
+	var created Item
+	err = s.repo.InTx(ctx, func(tx Repository) error {
+		var err error
+		created, err = tx.Create(ctx, Item{
+			ID:        n.ID,
+			ListID:    listID,
+			Name:      name,
+			Quantity:  quantity,
+			Unit:      unit,
+			Note:      note,
+			CreatedBy: &actor,
+			Clocks:    clocks,
+		})
+		if err != nil {
+			return err
+		}
+		itemName := created.Name
+		_, err = tx.RecordActivity(ctx, activity.NewEntry{
+			GroupID:   l.GroupID,
+			ListID:    created.ListID,
+			ActorID:   &actor,
+			Kind:      activity.KindAdded,
+			ItemName:  &itemName,
+			CreatedAt: now,
+		})
+		return err
 	})
 	if errors.Is(err, ErrIDTaken) {
 		existing, getErr := s.repo.Get(ctx, n.ID)
@@ -264,7 +283,15 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 			update.CheckedAt = &now
 		}
 		result, err = tx.Apply(ctx, found.ID, update)
-		return err
+		if err != nil {
+			return err
+		}
+		for _, entry := range activityForUpdate(l.GroupID, actor, current, result, won, now) {
+			if _, err := tx.RecordActivity(ctx, entry); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidHLC) || errors.Is(err, ErrUnknownField) ||
@@ -288,14 +315,42 @@ func (s *Service) Delete(ctx context.Context, actor, itemID uuid.UUID) (Item, er
 	if err != nil {
 		return Item{}, err
 	}
-	deleted, err := s.repo.MarkDeleted(ctx, found.ID)
+	var (
+		deleted     Item
+		justDeleted bool
+	)
+	err = s.repo.InTx(ctx, func(tx Repository) error {
+		current, err := tx.GetForUpdate(ctx, found.ID)
+		if err != nil {
+			return err
+		}
+		if current.Deleted() {
+			deleted = current
+			return nil
+		}
+		deleted, err = tx.MarkDeleted(ctx, found.ID)
+		if err != nil {
+			return err
+		}
+		justDeleted = true
+		itemName := current.Name
+		_, err = tx.RecordActivity(ctx, activity.NewEntry{
+			GroupID:   l.GroupID,
+			ListID:    current.ListID,
+			ActorID:   &actor,
+			Kind:      activity.KindDeleted,
+			ItemName:  &itemName,
+			CreatedAt: s.now(),
+		})
+		return err
+	})
 	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return Item{}, ErrNotFound
+		}
 		return Item{}, fmt.Errorf("delete item: %w", err)
 	}
-	// found is the state before the deletion: only the first delete changed
-	// something. Two deletes at the same moment may both see a live item and
-	// publish twice with the same serverSeq; clients drop the second one.
-	if !found.Deleted() {
+	if justDeleted {
 		s.pub.ItemDeleted(ctx, l.GroupID, actor, deleted)
 	}
 	return deleted, nil
@@ -317,7 +372,27 @@ func (s *Service) RemoveChecked(ctx context.Context, actor, listID uuid.UUID, it
 		return nil, fmt.Errorf("%w: more than %d", ErrTooManyItems, MaxRemoveItems)
 	}
 
-	deleted, err := s.repo.MarkCheckedDeleted(ctx, listID, itemIDs)
+	var deleted []Item
+	err = s.repo.InTx(ctx, func(tx Repository) error {
+		var err error
+		deleted, err = tx.MarkCheckedDeleted(ctx, listID, itemIDs)
+		if err != nil {
+			return err
+		}
+		if len(deleted) == 0 {
+			return nil
+		}
+		count := len(deleted)
+		_, err = tx.RecordActivity(ctx, activity.NewEntry{
+			GroupID:   l.GroupID,
+			ListID:    listID,
+			ActorID:   &actor,
+			Kind:      activity.KindCheckedRemoved,
+			Detail:    &activity.Detail{Count: &count},
+			CreatedAt: s.now(),
+		})
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("remove checked items: %w", err)
 	}

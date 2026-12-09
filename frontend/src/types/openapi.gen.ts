@@ -347,6 +347,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/groups/{groupId}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List recent activity of a group
+         * @description Item changes in the household, newest first, paged with `before` and
+         *     `limit`. Visible to all members, including entries from before they
+         *     joined and from archived lists. Entries of deleted lists are removed
+         *     with the list; entries older than 30 days are cleaned up. A group the
+         *     user is not a member of looks like a group that does not exist
+         *     (`GROUP_NOT_FOUND`).
+         */
+        get: operations["listGroupActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/lists/{listId}": {
         parameters: {
             query?: never;
@@ -835,6 +862,62 @@ export interface components {
          * @enum {string}
          */
         Unit: "piece" | "g" | "kg" | "ml" | "l" | "pack";
+        ActivityList: {
+            entries: components["schemas"]["ActivityEntry"][];
+            /** @description Pass as `before` to load older entries; null on the last page. */
+            nextCursor: string | null;
+        };
+        ActivityEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            groupId: string;
+            /**
+             * Format: uuid
+             * @description For `moved`, this is the destination list.
+             */
+            listId: string;
+            /**
+             * Format: uuid
+             * @description null if that person deleted their account.
+             */
+            actorId: string | null;
+            /** @description null if that person deleted their account. */
+            actorName: string | null;
+            /** @description null if that person has no avatar or deleted their account. */
+            actorAvatarUrl: string | null;
+            kind: components["schemas"]["ActivityKind"];
+            /** @description Item name at the time of the change; null for `checkedRemoved`. */
+            itemName: string | null;
+            /** @description Extra data depending on `kind`; null when none. */
+            detail: components["schemas"]["ActivityDetail"] | null;
+            /**
+             * Format: date-time
+             * @description Server time when the change was accepted.
+             */
+            createdAt: string;
+        };
+        /** @enum {string} */
+        ActivityKind: "added" | "checked" | "unchecked" | "changed" | "moved" | "deleted" | "checkedRemoved";
+        /** @enum {string} */
+        ActivityChangedField: "name" | "quantity" | "unit" | "note";
+        /**
+         * @description Kind-specific extra data:
+         *     - `changed`: `fields` lists which fields changed, accompanied by the new values (including both `quantity` and `unit` when either changed; a cleared field is listed in `fields` and omitted or null).
+         *     - `moved`: `fromListId` is the list the item came from.
+         *     - `checkedRemoved`: `count` is how many checked items were removed.
+         */
+        ActivityDetail: {
+            fields?: components["schemas"]["ActivityChangedField"][];
+            name?: string;
+            /** Format: double */
+            quantity?: number | null;
+            unit?: components["schemas"]["Unit"] | null;
+            note?: string | null;
+            /** Format: uuid */
+            fromListId?: string;
+            count?: number;
+        };
         Invite: {
             /** Format: uuid */
             id: string;
@@ -1653,6 +1736,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupItemList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listGroupActivity: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Opaque cursor from a previous response's `nextCursor` to fetch
+                 *     older entries. An invalid cursor gives `INVALID_REQUEST`.
+                 */
+                before?: string;
+                /**
+                 * @description Maximum number of entries to return (1 to 100, default 30). Out of
+                 *     range or non-integer values give `INVALID_REQUEST`.
+                 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of activity entries, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityList"];
                 };
             };
             400: components["responses"]["Error"];
