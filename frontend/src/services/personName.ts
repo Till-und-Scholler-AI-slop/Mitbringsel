@@ -1,4 +1,3 @@
-import type { Action } from '@/components/list/ItemMetaBox.vue'
 import type { GroupMember, Item } from '@/types/api'
 
 /**
@@ -7,6 +6,13 @@ import type { GroupMember, Item } from '@/types/api'
  * (the server sends null).
  */
 export type Person = { kind: 'member'; name: string } | { kind: 'former' } | { kind: 'deleted' }
+
+/** Who did something to an item, and when. */
+export interface Action {
+  who: Person
+  /** ISO date-time. */
+  at: string
+}
 
 export function personOf(userId: string | null, members: GroupMember[]): Person {
   if (userId === null) return { kind: 'deleted' }

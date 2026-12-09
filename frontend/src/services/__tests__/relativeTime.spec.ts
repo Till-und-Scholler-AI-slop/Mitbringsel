@@ -66,4 +66,14 @@ describe('formatWhen', () => {
     expect(formatWhen(new Date(2026, 11, 3, 9, 12), now, 'de')).toBe('3. Dez., 09:12')
     expect(formatWhen(new Date(2026, 11, 7, 9, 12), now, 'de')).toBe('7. Dez., 09:12')
   })
+
+  it('adds the year for another calendar year', () => {
+    // Yesterday across New Year stays "yesterday": only older dates get a year.
+    expect(formatWhen(new Date(2025, 11, 3, 9, 12), now, 'de')).toBe('3. Dez. 2025, 09:12')
+    expect(formatWhen(new Date(2025, 11, 3, 9, 12), now, 'en')).toMatch(/^Dec 3, 2025, 09:12/)
+    expect(formatWhen(new Date(2026, 11, 3, 9, 12), now, 'en')).toMatch(/^Dec 3, 09:12/)
+    expect(formatWhen(new Date(2025, 11, 31, 9, 12), new Date(2026, 0, 1, 8, 0), 'de')).toBe(
+      'gestern, 09:12',
+    )
+  })
 })

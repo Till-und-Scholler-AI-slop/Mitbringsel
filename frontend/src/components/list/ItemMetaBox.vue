@@ -3,17 +3,12 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useLocale } from '@/composables/useLocale'
-import type { Person } from '@/services/personName'
+import type { Action, Person } from '@/services/personName'
 import { formatWhen, timeAgo } from '@/services/relativeTime'
 
 // The box of the edit card (design "KontextDesktop"): who added the item and
 // when, and who changed it last. `updated` is missing for an item nobody
 // changed since it was added: then only the first line shows.
-export interface Action {
-  who: Person
-  /** ISO date-time. */
-  at: string
-}
 const props = defineProps<{ created: Action; updated?: Action }>()
 
 const { t } = useI18n()

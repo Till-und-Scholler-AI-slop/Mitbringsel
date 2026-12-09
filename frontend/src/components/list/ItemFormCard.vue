@@ -7,7 +7,8 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseSticker from '@/components/base/BaseSticker.vue'
 import ContextCard from '@/components/list/ContextCard.vue'
 import ItemForm from '@/components/list/ItemForm.vue'
-import ItemMetaBox, { type Action } from '@/components/list/ItemMetaBox.vue'
+import ItemMetaBox from '@/components/list/ItemMetaBox.vue'
+import type { Action } from '@/services/personName'
 import type { Item, List } from '@/types/api'
 
 // The item form as a card of the context column (design

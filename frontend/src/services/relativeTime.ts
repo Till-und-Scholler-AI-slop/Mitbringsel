@@ -44,7 +44,7 @@ function startOfDay(date: Date): number {
 
 /**
  * When something happened, as a day and a time: "today, 09:12", "yesterday,
- * 09:12", and for older ones the short date: "3 Dec, 09:12". Days count in
+ * 09:12", and for older ones the short date: "3 Dec, 09:12", with the year if it is not this one. Days count in
  * the local time zone, not as 24-hour spans.
  */
 export function formatWhen(at: Date, now: Date, locale: string): string {
@@ -55,7 +55,9 @@ export function formatWhen(at: Date, now: Date, locale: string): string {
   if (days === 0 || days === 1) {
     day = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-days, 'day')
   } else {
-    day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(at)
+    // The year only for another calendar year, as it is obvious otherwise.
+    const year = at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' as const }
+    day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', ...year }).format(at)
   }
   return `${day}, ${time}`
 }
