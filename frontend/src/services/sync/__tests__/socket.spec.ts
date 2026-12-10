@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { makeActivityEntry } from '@/test/fixtures'
 import type { ServerMessage } from '@/types/api'
 
 import { createLiveSocket, parseServerMessage, socketUrl, type LiveSocket } from '../socket'
@@ -17,19 +18,15 @@ const LIST_DELETED: ServerMessage = {
 const ACTIVITY_CREATED: ServerMessage = {
   type: 'activityCreated',
   payload: {
-    entry: {
+    entry: makeActivityEntry({
       id: '0190a8c4-0000-7000-8000-0000000000e1',
       groupId: GROUP,
       listId: LIST,
       actorId: ANNA,
       actorName: 'Anna',
-      actorAvatarUrl: null,
-      kind: 'added',
       itemName: 'Milch',
-      listName: null,
-      detail: null,
       createdAt: '2026-06-15T12:00:00Z',
-    },
+    }),
   },
 }
 

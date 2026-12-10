@@ -2,17 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
-import type { GroupMember } from '@/types/api'
+import { makeMember } from '@/test/fixtures'
 
 import MemberRow from '../MemberRow.vue'
 
-const MEMBER: GroupMember = {
-  userId: 'u1',
-  displayName: 'Lena',
-  avatarUrl: null,
-  role: 'admin',
-  joinedAt: '2026-01-01T10:00:00Z',
-}
+const MEMBER = makeMember({ role: 'admin' })
 
 function mountRow(props: { isMe?: boolean; canAct?: boolean; offline?: boolean } = {}) {
   return mount(MemberRow, {

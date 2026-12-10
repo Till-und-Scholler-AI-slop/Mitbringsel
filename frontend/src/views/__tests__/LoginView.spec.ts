@@ -8,6 +8,7 @@ import { ApiError } from '@/services/api/client'
 import type { AuthService } from '@/services/api/auth'
 import { redirectTo } from '@/services/navigation'
 import { defineAuthStore, type AuthStatus } from '@/stores/auth'
+import { makeUser } from '@/test/fixtures'
 import type { DevLoginRequest } from '@/types/api'
 
 import LoginView from '../LoginView.vue'
@@ -40,14 +41,13 @@ async function mountLogin({
   const service = {
     getMe: vi.fn(() =>
       loggedIn
-        ? Promise.resolve({
-            id: '0190a8c4-0000-7000-8000-000000000001',
-            email: DEV_USER.email,
-            displayName: 'Dev',
-            avatarUrl: null,
-            locale: 'de' as const,
-            theme: 'system' as const,
-          })
+        ? Promise.resolve(
+            makeUser({
+              id: '0190a8c4-0000-7000-8000-000000000001',
+              email: DEV_USER.email,
+              displayName: 'Dev',
+            }),
+          )
         : Promise.reject(new ApiError('UNAUTHENTICATED', 401)),
     ),
     devLogin: vi.fn(() => {

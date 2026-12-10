@@ -18,7 +18,7 @@ export default defineConfigWithVueTs(
 
   {
     ...pluginVitest.configs.recommended,
-    files: ['src/**/__tests__/*', 'src/test/*'],
+    files: ['src/**/__tests__/*', 'src/test/**/*'],
   },
 
   skipFormatting,

@@ -4,41 +4,15 @@ import { defineComponent, h } from 'vue'
 
 import { createAppI18n } from '@/i18n'
 import type { ItemChange } from '@/stores/items'
+import { makeItem, makeList } from '@/test/fixtures'
 import type { Item, List } from '@/types/api'
 
 import ItemFormCard from '../ItemFormCard.vue'
 
-const list: List = {
-  id: 'l1',
-  groupId: 'g1',
-  name: 'Supermarkt',
-  icon: 'supermarket',
-  archivedAt: null,
-  createdAt: '2026-01-01T10:00:00Z',
-  updatedAt: '2026-01-01T10:00:00Z',
-  serverSeq: 1,
-}
-
-const tomatoes: Item = {
-  id: 'i1',
-  listId: 'l1',
-  name: 'Tomaten',
-  quantity: null,
-  unit: null,
-  note: null,
-  checked: false,
-  checkedBy: null,
-  checkedAt: null,
-  createdBy: 'u1',
-  createdAt: '2026-01-01T10:00:00Z',
-  updatedBy: 'u1',
-  updatedAt: '2026-01-01T10:00:00Z',
-  serverSeq: 1,
-  clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-}
-
-const garden: List = { ...list, id: 'l2', name: 'Gartenmarkt', icon: 'garden' }
-const pharmacy: List = { ...list, id: 'l3', name: 'Apotheke', icon: 'pharmacy' }
+const list: List = makeList({ icon: 'supermarket' })
+const tomatoes: Item = makeItem({ name: 'Tomaten' })
+const garden: List = makeList({ id: 'l2', name: 'Gartenmarkt', icon: 'garden' })
+const pharmacy: List = makeList({ id: 'l3', name: 'Apotheke', icon: 'pharmacy' })
 
 // What the stub's editChanges() returns: null for an invalid form.
 let formChanges: ItemChange | null = {}

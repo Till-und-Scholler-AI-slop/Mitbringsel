@@ -10,6 +10,7 @@ import type { AuthService } from '@/services/api/auth'
 import type { OutboxEntry } from '@/services/sync/outbox'
 import { useAuthStore } from '@/stores/auth'
 import { useToastsStore } from '@/stores/toasts'
+import { makeUser } from '@/test/fixtures'
 
 import { useLogout, type OutboxReader } from '../useLogout'
 
@@ -70,14 +71,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
   setOnline(true)
-  authService.getMe.mockResolvedValue({
-    id: 'u1',
-    email: 'lena@example.com',
-    displayName: 'Lena',
-    avatarUrl: null,
-    locale: 'en',
-    theme: 'system',
-  })
+  authService.getMe.mockResolvedValue(makeUser({ locale: 'en' }))
   authService.logout.mockResolvedValue()
 })
 

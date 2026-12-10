@@ -10,6 +10,7 @@ import type { ListsService } from '@/services/api/lists'
 import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
 import { useToastsStore } from '@/stores/toasts'
+import { makeGroup, makeList } from '@/test/fixtures'
 import type { Group, List, ServerMessage } from '@/types/api'
 
 import { useLeaveDeletedList } from '../useLeaveDeletedList'
@@ -64,25 +65,9 @@ vi.mock('@/stores/lists', async (importOriginal) => {
   }
 })
 
-const group: Group = {
-  id: 'g1',
-  name: 'WG',
-  role: 'owner',
-  members: [],
-  createdAt: '2026-01-01T10:00:00Z',
-  updatedAt: '2026-01-01T10:00:00Z',
-}
+const group: Group = makeGroup({ name: 'WG', members: [] })
 
-const list = (id: string, name: string): List => ({
-  id,
-  groupId: 'g1',
-  name,
-  icon: 'general',
-  archivedAt: null,
-  createdAt: '2026-01-01T10:00:00Z',
-  updatedAt: '2026-01-01T10:00:00Z',
-  serverSeq: 1,
-})
+const list = (id: string, name: string): List => makeList({ id, name })
 
 const deleted = (listId: string, actorId = OTHER): ServerMessage => ({
   type: 'listDeleted',

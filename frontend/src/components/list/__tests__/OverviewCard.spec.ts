@@ -12,7 +12,7 @@ import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
-import { makeActivityEntry, makeItem, makeList } from '@/test/fixtures'
+import { makeActivityEntry, makeItem, makeList, makeUser } from '@/test/fixtures'
 import type { ActivityEntry, Item, List } from '@/types/api'
 
 import OverviewCard from '../OverviewCard.vue'
@@ -94,14 +94,7 @@ async function mountCard(
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
-  auth.user = {
-    id: 'u1',
-    displayName: 'Anna',
-    email: 'anna@example.com',
-    avatarUrl: null,
-    locale: 'de',
-    theme: 'system',
-  }
+  auth.user = makeUser({ displayName: 'Anna', email: 'anna@example.com' })
 
   listsService.list.mockResolvedValue(allLists)
   await useListsStore().load('g1')
