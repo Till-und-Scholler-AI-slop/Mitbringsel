@@ -1083,9 +1083,30 @@ describe('ListView: editing items', () => {
     await wrapper.get('dialog[open] [role="group"] button').trigger('click')
     await flushPromises()
 
+    expect(itemsService.update).toHaveBeenCalledWith(
+      'i1',
+      expect.objectContaining({ listId: 'l2' }),
+    )
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
     expect(openNames(wrapper)).toEqual(['Brot'])
     expect(wrapper.get('.toast .text').text()).toBe('“Milch” is now in Baumarkt.')
+    wrapper.unmount()
+  })
+
+  it('shows all active lists as move targets in the dialog when the current list is archived', async () => {
+    listsService.list.mockResolvedValue([
+      list('l1', 'Supermarkt', '2026-01-02T10:00:00Z'),
+      list('l2', 'Baumarkt'),
+      list('l4', 'Apotheke'),
+    ])
+    itemsService.list.mockResolvedValue(makeItems())
+    const { wrapper } = await mountView()
+
+    await wrapper.findAll('.open .edit')[0]!.trigger('click')
+
+    expect(
+      wrapper.findAll('dialog[open] [role="group"] button').map((chip) => chip.text()),
+    ).toEqual(['Baumarkt', 'Apotheke'])
     wrapper.unmount()
   })
 })

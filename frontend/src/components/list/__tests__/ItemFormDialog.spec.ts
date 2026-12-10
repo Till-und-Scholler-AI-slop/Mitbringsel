@@ -363,7 +363,7 @@ describe('ItemFormDialog: editing', () => {
 
     expect(wrapper.emitted('move')).toBeUndefined()
     expect(wrapper.get('[role="alert"]').text()).toBe('Bitte gib einen Namen ein.')
-    expect(wrapper.props('open')).toBe(true)
+    expect(wrapper.emitted('update:open')).toBeUndefined()
     expect(wrapper.find('dialog[open]').exists()).toBe(true)
     wrapper.unmount()
   })
