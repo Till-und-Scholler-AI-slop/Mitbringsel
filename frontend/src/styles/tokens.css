@@ -156,6 +156,10 @@
   --color-qty-border: #16181d;
   --color-selected-bg: #16181d;
   --color-selected-text: #ffffff;
+  /* Selected sticker tile in ListIconPicker (light tomato in light, accent in dark). */
+  --color-tile-selected-bg: var(--color-qty-bg);
+  --color-tile-selected-text: var(--color-qty-text);
+  --color-tile-selected-border: var(--color-border);
   --color-divider: #d5dee8;
   --color-house-bg: #1f7a3a;
   --color-house-text: #ffffff;
@@ -238,6 +242,9 @@
     --color-qty-border: #8a4a50;
     --color-selected-bg: #dce3ee;
     --color-selected-text: #16181d;
+    --color-tile-selected-bg: var(--color-primary);
+    --color-tile-selected-text: var(--color-primary-contrast);
+    --color-tile-selected-border: var(--color-border);
     --color-divider: #2a3550;
     --color-house-bg: #6bcb86;
     --color-house-text: #16181d;
@@ -311,6 +318,9 @@
   --color-qty-border: #8a4a50;
   --color-selected-bg: #dce3ee;
   --color-selected-text: #16181d;
+  --color-tile-selected-bg: var(--color-primary);
+  --color-tile-selected-text: var(--color-primary-contrast);
+  --color-tile-selected-border: var(--color-border);
   --color-divider: #2a3550;
   --color-house-bg: #6bcb86;
   --color-house-text: #16181d;

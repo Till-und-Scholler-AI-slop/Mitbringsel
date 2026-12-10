@@ -104,8 +104,9 @@ const name = useId()
 }
 
 .tile--on {
-  background: var(--color-qty-bg);
-  color: var(--color-qty-text);
+  border-color: var(--color-tile-selected-border);
+  background: var(--color-tile-selected-bg);
+  color: var(--color-tile-selected-text);
   box-shadow: inset 0 3px 0 color-mix(in srgb, var(--color-on-accent) 12%, transparent);
   transform: translateY(3px);
 }
