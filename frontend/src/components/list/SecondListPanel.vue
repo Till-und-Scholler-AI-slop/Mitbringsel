@@ -8,6 +8,7 @@ import BaseSpinner from '@/components/base/BaseSpinner.vue'
 import BaseSticker from '@/components/base/BaseSticker.vue'
 import CompactItemRow from '@/components/list/CompactItemRow.vue'
 import QuickAddBar from '@/components/list/QuickAddBar.vue'
+import SecondListChips from '@/components/list/SecondListChips.vue'
 import { useContextOverview } from '@/composables/useContextOverview'
 import { useOpenCounts } from '@/composables/useOpenCounts'
 import { useItemsStore } from '@/stores/items'
@@ -38,6 +39,7 @@ defineExpose({ focusAdd })
 
 <template>
   <div v-if="pinnedList" class="panel">
+    <SecondListChips />
     <div class="head">
       <BaseSticker :icon="pinnedList.icon" :size="44" />
       <h2 class="name">{{ pinnedList.name }}</h2>

@@ -38,8 +38,44 @@ export function timeLeft(until: Date, now: Date): TimeLeft {
   return { unit: 'minute', count: Math.max(1, Math.ceil(left / MINUTE_MS)) }
 }
 
-function startOfDay(date: Date): number {
+/** Start of the local calendar day of `date` in ms since epoch. */
+export function startOfDay(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
+function dayDiff(at: Date, now: Date): number {
+  // Rounded, as a day with a daylight-saving change is 23 or 25 hours long.
+  return Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS)
+}
+
+/**
+ * Day heading for the activity feed: "today", "yesterday" (CSS uppercases it),
+ * or "Mon, 3 Dec" (with year if it is a different calendar year).
+ */
+export function dayLabel(at: Date, now: Date, locale: string): string {
+  const days = dayDiff(at, now)
+  if (days === 0 || days === 1) {
+    return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-days, 'day')
+  }
+  const year = at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' as const }
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...year,
+  }).format(at)
+}
+
+/**
+ * Timestamp of one activity entry: relative short form under 1 hour
+ * ("just now", "4 min. ago"), otherwise HH:MM in the local time zone.
+ */
+export function entryTime(at: Date, now: Date, locale: string): string {
+  const elapsed = Math.max(0, now.getTime() - at.getTime())
+  if (elapsed < HOUR_MS) {
+    return timeAgo(at, now, locale, 'short')
+  }
+  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(at)
 }
 
 /**
@@ -49,8 +85,7 @@ function startOfDay(date: Date): number {
  */
 export function formatWhen(at: Date, now: Date, locale: string): string {
   const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(at)
-  // Rounded, as a day with a daylight-saving change is 23 or 25 hours long.
-  const days = Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS)
+  const days = dayDiff(at, now)
   let day: string
   if (days === 0 || days === 1) {
     day = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-days, 'day')

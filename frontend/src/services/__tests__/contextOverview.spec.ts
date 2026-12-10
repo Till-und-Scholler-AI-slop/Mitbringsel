@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { pinnedListFor, readOverview, rememberPinnedList } from '../contextOverview'
+import { pinnedListFor, readOverview, rememberPinnedList, rememberTab } from '../contextOverview'
 
 const lists = [{ id: 'l1' }, { id: 'l2' }, { id: 'l3' }]
 
@@ -81,5 +81,27 @@ describe('pinnedListFor', () => {
 
   it('has nothing to pin with only the current list', () => {
     expect(pinnedListFor(undefined, [{ id: 'l1' }], 'l1')).toBeUndefined()
+  })
+})
+
+describe('rememberTab', () => {
+  it('remembers the tab per household and keeps pinnedListId independent', () => {
+    rememberPinnedList('g1', 'l2')
+    rememberTab('g1', 'second')
+    rememberTab('g2', 'activity')
+
+    expect(readOverview('g1')).toEqual({ pinnedListId: 'l2', tab: 'second' })
+    expect(readOverview('g2')).toEqual({ tab: 'activity' })
+
+    rememberPinnedList('g1', null)
+    expect(readOverview('g1')).toEqual({ tab: 'second' })
+  })
+
+  it('ignores invalid stored tab values', () => {
+    localStorage.setItem(
+      'mitbringsel.overview',
+      JSON.stringify({ g1: { pinnedListId: 'l2', tab: 'bogus' } }),
+    )
+    expect(readOverview('g1')).toEqual({ pinnedListId: 'l2' })
   })
 })

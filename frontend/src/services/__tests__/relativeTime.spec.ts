@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatWhen, timeAgo, timeLeft } from '../relativeTime'
+import { dayLabel, entryTime, formatWhen, timeAgo, timeLeft } from '../relativeTime'
 
 const NOW = new Date('2026-11-04T12:00:00Z')
 
@@ -75,5 +75,44 @@ describe('formatWhen', () => {
     expect(formatWhen(new Date(2025, 11, 31, 9, 12), new Date(2026, 0, 1, 8, 0), 'de')).toBe(
       'gestern, 09:12',
     )
+  })
+})
+
+describe('dayLabel', () => {
+  const now = new Date(2026, 11, 9, 14, 30)
+
+  it('says today and yesterday for 0 and 1 day ago', () => {
+    expect(dayLabel(new Date(2026, 11, 9, 9, 12), now, 'de')).toBe('heute')
+    expect(dayLabel(new Date(2026, 11, 8, 23, 59), now, 'de')).toBe('gestern')
+    expect(dayLabel(new Date(2026, 11, 9, 9, 12), now, 'en')).toBe('today')
+    expect(dayLabel(new Date(2026, 11, 8, 23, 59), now, 'en')).toBe('yesterday')
+  })
+
+  it('formats older days with weekday, day and month, plus year for another calendar year', () => {
+    expect(dayLabel(new Date(2026, 11, 3, 9, 12), now, 'de')).toBe('Do., 3. Dez.')
+    expect(dayLabel(new Date(2025, 11, 3, 9, 12), now, 'de')).toBe('Mi., 3. Dez. 2025')
+    expect(dayLabel(new Date(2026, 11, 3, 9, 12), now, 'en')).toMatch(/Thu.*Dec.*3/)
+    expect(dayLabel(new Date(2025, 11, 3, 9, 12), now, 'en')).toMatch(/Wed.*Dec.*3.*2025/)
+  })
+
+  it('counts days across a daylight-saving transition', () => {
+    // 2026-03-29 is spring DST in Europe; 2026-03-30 minus 2026-03-29 is 23h at midnight-to-midnight.
+    const afterDst = new Date(2026, 2, 30, 8, 0)
+    expect(dayLabel(new Date(2026, 2, 29, 9, 0), afterDst, 'de')).toBe('gestern')
+  })
+})
+
+describe('entryTime', () => {
+  const now = new Date(2026, 11, 9, 14, 30)
+
+  it('uses short relative time under 1 hour', () => {
+    expect(entryTime(new Date(2026, 11, 9, 14, 29, 40), now, 'de')).toBe('jetzt')
+    expect(entryTime(new Date(2026, 11, 9, 14, 26), now, 'de')).toBe('vor 4 Min.')
+    expect(entryTime(new Date(2026, 11, 9, 14, 26), now, 'en')).toBe('4 min. ago')
+  })
+
+  it('formats as HH:MM at 1 hour or older', () => {
+    expect(entryTime(new Date(2026, 11, 9, 13, 30), now, 'de')).toBe('13:30')
+    expect(entryTime(new Date(2026, 11, 8, 9, 5), now, 'de')).toBe('09:05')
   })
 })

@@ -1,0 +1,204 @@
+import { defineComponent } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import { createAppI18n } from '@/i18n'
+import { useAuthStore } from '@/stores/auth'
+import { useListsStore } from '@/stores/lists'
+import type { ActivityEntry, List } from '@/types/api'
+
+import { useActivityText } from '../useActivityText'
+
+function entry(overrides: Partial<ActivityEntry> = {}): ActivityEntry {
+  return {
+    id: 'a1',
+    groupId: 'g1',
+    listId: 'l1',
+    actorId: 'u2',
+    actorName: 'Ben',
+    actorAvatarUrl: null,
+    kind: 'added',
+    itemName: 'Milch',
+    detail: null,
+    createdAt: '2026-04-10T10:00:00Z',
+    ...overrides,
+  }
+}
+
+function list(id: string, name: string): List {
+  return {
+    id,
+    groupId: 'g1',
+    name,
+    icon: 'general',
+    archivedAt: null,
+    createdAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-01T10:00:00Z',
+    serverSeq: 1,
+  }
+}
+
+function setupText(locale: 'de' | 'en' = 'de', userId: string | null = 'u1') {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const auth = useAuthStore()
+  auth.user = userId
+    ? {
+        id: userId,
+        displayName: 'Anna',
+        email: 'anna@example.com',
+        avatarUrl: null,
+        locale: 'de',
+        theme: 'system',
+      }
+    : null
+
+  const lists = useListsStore()
+
+  let result!: ReturnType<typeof useActivityText>
+  const Host = defineComponent({
+    setup() {
+      result = useActivityText()
+      return () => null
+    },
+  })
+  const i18n = createAppI18n([locale], locale)
+  mount(Host, { global: { plugins: [pinia, i18n] } })
+  return { ...result, lists }
+}
+
+describe('useActivityText', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('formats added, checked, unchecked and deleted for other, self and deleted account', () => {
+    const { plain, format } = setupText('de', 'u1')
+
+    expect(plain(entry({ kind: 'added' }))).toBe('Ben hat Milch eingetragen')
+    expect(plain(entry({ kind: 'added', actorId: 'u1', actorName: 'Anna' }))).toBe(
+      'Du hast Milch eingetragen',
+    )
+    expect(plain(entry({ kind: 'added', actorId: null, actorName: null }))).toBe(
+      'Gelöschtes Konto hat Milch eingetragen',
+    )
+
+    expect(plain(entry({ kind: 'checked' }))).toBe('Ben hat Milch abgehakt')
+    expect(plain(entry({ kind: 'unchecked' }))).toBe('Ben hat Milch wieder auf die Liste gesetzt')
+    expect(plain(entry({ kind: 'deleted' }))).toBe('Ben hat Milch gelöscht')
+
+    expect(format(entry({ kind: 'added' }))).toEqual({
+      keypath: 'list.context.activity.kinds.added.other',
+      params: { name: 'Ben', item: 'Milch' },
+    })
+  })
+
+  it('formats all changed variants including cleared fields omitted from detail', () => {
+    const { plain } = setupText('de', 'u1')
+
+    // Quantity set (with unit)
+    expect(
+      plain(
+        entry({
+          kind: 'changed',
+          detail: { fields: ['quantity', 'unit'], quantity: 2, unit: 'l' },
+        }),
+      ),
+    ).toBe('Ben hat Milch auf 2 l geändert')
+
+    // Quantity cleared (omitted from detail)
+    expect(
+      plain(
+        entry({
+          kind: 'changed',
+          detail: { fields: ['quantity', 'unit'] },
+        }),
+      ),
+    ).toBe('Ben hat bei Milch die Menge entfernt')
+
+    // Name only
+    expect(
+      plain(
+        entry({
+          kind: 'changed',
+          itemName: 'Hafermilch',
+          detail: { fields: ['name'], name: 'Hafermilch' },
+        }),
+      ),
+    ).toBe('Ben hat einen Artikel in Hafermilch umbenannt')
+
+    // Note set
+    expect(
+      plain(
+        entry({
+          kind: 'changed',
+          detail: { fields: ['note'], note: 'Bio' },
+        }),
+      ),
+    ).toBe('Ben hat die Notiz zu Milch geändert')
+
+    // Note cleared (omitted from detail)
+    expect(
+      plain(
+        entry({
+          kind: 'changed',
+          detail: { fields: ['note'] },
+        }),
+      ),
+    ).toBe('Ben hat die Notiz zu Milch entfernt')
+
+    // Multiple fields
+    expect(
+      plain(
+        entry({
+          kind: 'changed',
+          detail: { fields: ['name', 'note'], name: 'Milch', note: 'Bio' },
+        }),
+      ),
+    ).toBe('Ben hat Milch geändert')
+  })
+
+  it('formats moved with known and unknown destination list', async () => {
+    const { plain, lists } = setupText('de', 'u1')
+
+    expect(plain(entry({ kind: 'moved', listId: 'l2', detail: { fromListId: 'l1' } }))).toBe(
+      'Ben hat Milch verschoben',
+    )
+
+    // Load a list into the store via stubbed fetch
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (async () =>
+      Response.json({ lists: [list('l2', 'Drogerie')] })) as typeof fetch
+    try {
+      await lists.load('g1')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+
+    expect(plain(entry({ kind: 'moved', listId: 'l2', detail: { fromListId: 'l1' } }))).toBe(
+      'Ben hat Milch nach Drogerie verschoben',
+    )
+  })
+
+  it('formats checkedRemoved with pluralization in de and en', () => {
+    const de = setupText('de', 'u1')
+    expect(de.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 1 } }))).toBe(
+      'Ben hat 1 Artikel aus Erledigt entfernt',
+    )
+    expect(de.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 5 } }))).toBe(
+      'Ben hat 5 Artikel aus Erledigt entfernt',
+    )
+
+    const en = setupText('en', 'u1')
+    expect(en.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 1 } }))).toBe(
+      'Ben removed 1 item from Done',
+    )
+    expect(en.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 5 } }))).toBe(
+      'Ben removed 5 items from Done',
+    )
+    expect(en.plain(entry({ kind: 'unchecked', actorId: 'u1', actorName: 'Anna' }))).toBe(
+      'You put Milch back on the list',
+    )
+  })
+})

@@ -3,9 +3,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h, ref } from 'vue'
 
+import type { ActivityService } from '@/services/api/activity'
 import type { ItemsService } from '@/services/api/items'
 import type { ListsService } from '@/services/api/lists'
-import { readOverview, rememberPinnedList } from '@/services/contextOverview'
+import { readOverview, rememberPinnedList, rememberTab } from '@/services/contextOverview'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import type { List } from '@/types/api'
@@ -16,7 +17,7 @@ import {
   type ContextOverview,
 } from '../useContextOverview'
 
-const { listsService, itemsService } = vi.hoisted(() => ({
+const { listsService, itemsService, activityService } = vi.hoisted(() => ({
   listsService: {
     list: vi.fn<ListsService['list']>(),
     create: vi.fn<ListsService['create']>(),
@@ -31,6 +32,9 @@ const { listsService, itemsService } = vi.hoisted(() => ({
     update: vi.fn<ItemsService['update']>(),
     remove: vi.fn<ItemsService['remove']>(),
     removeChecked: vi.fn<ItemsService['removeChecked']>(),
+  },
+  activityService: {
+    list: vi.fn<ActivityService['list']>(),
   },
 }))
 
@@ -52,6 +56,13 @@ vi.mock('@/stores/items', async (importOriginal) => {
     useItemsStore: original.defineItemsStore(itemsService, () => 'u1', serverEvents, undefined, {
       openOutbox: outbox.open,
     }),
+  }
+})
+vi.mock('@/stores/activity', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/stores/activity')>()
+  return {
+    ...original,
+    useActivityStore: original.defineActivityStore(activityService, () => 'u1', serverEvents),
   }
 })
 
@@ -113,6 +124,7 @@ beforeEach(() => {
   outbox.clear()
   outbox.auto(itemsService)
   itemsService.list.mockResolvedValue([])
+  activityService.list.mockResolvedValue({ entries: [], nextCursor: null })
   stubColumnMode(true)
 })
 
@@ -122,14 +134,38 @@ afterEach(() => {
 })
 
 describe('useContextOverview', () => {
-  it('pins the first other active list by default', async () => {
+  it('defaults to activity tab and pins the first other active list', async () => {
     await loadLists('g1', list('l1'), list('l2'), list('l3'))
     const { overview, wrapper } = setup('l1')
 
+    expect(overview.tab.value).toBe('activity')
+    expect(overview.secondAvailable.value).toBe(true)
     expect(overview.others.value.map((l) => l.id)).toEqual(['l2', 'l3'])
     expect(overview.pinnedList.value?.id).toBe('l2')
     expect(overview.available.value).toBe(true)
+    expect(overview.sidebarPinId.value).toBeUndefined()
+
+    overview.selectTab('second')
+    expect(overview.tab.value).toBe('second')
     expect(overview.sidebarPinId.value).toBe('l2')
+    expect(readOverview('g1')).toEqual({ tab: 'second' })
+    wrapper.unmount()
+  })
+
+  it('falls back to activity when second is remembered with only one active list, keeping the stored preference', async () => {
+    rememberTab('g1', 'second')
+    await loadLists('g1', list('l1'), list('l2', 'g1', '2026-01-02T10:00:00Z'))
+    const { overview, wrapper } = setup('l1')
+
+    expect(overview.available.value).toBe(true)
+    expect(overview.secondAvailable.value).toBe(false)
+    expect(overview.tab.value).toBe('activity')
+    expect(overview.sidebarPinId.value).toBeUndefined()
+    expect(readOverview('g1')).toEqual({ tab: 'second' })
+
+    // Selecting second while unavailable is ignored
+    overview.selectTab('second')
+    expect(overview.tab.value).toBe('activity')
     wrapper.unmount()
   })
 
@@ -230,24 +266,30 @@ describe('useContextOverview', () => {
     await flushPromises()
 
     expect(readOverview('g1')).toEqual({ pinnedListId: 'l2' })
-    expect(overview.available.value).toBe(false)
+    expect(overview.available.value).toBe(true)
+    expect(overview.secondAvailable.value).toBe(false)
     wrapper.unmount()
   })
 
-  it('is not available with one active list', async () => {
+  it('is still available with one active list for the activity tab', async () => {
     await loadLists('g1', list('l1'), list('l2', 'g1', '2026-01-02T10:00:00Z'))
     const { overview, wrapper } = setup('l1')
 
     expect(overview.pinnedList.value).toBeUndefined()
-    expect(overview.available.value).toBe(false)
+    expect(overview.available.value).toBe(true)
+    expect(overview.secondAvailable.value).toBe(false)
     expect(overview.sidebarPinId.value).toBeUndefined()
     wrapper.unmount()
   })
 
-  it('loads the items of the pinned list when it has none yet, not when it has', async () => {
+  it('loads the items of the pinned list only in the second tab when it has none yet', async () => {
     await loadLists('g1', list('l1'), list('l2'))
     const items = useItemsStore()
-    const { wrapper } = setup('l1')
+    const { overview, wrapper } = setup('l1')
+    await flushPromises()
+    expect(itemsService.list).not.toHaveBeenCalled()
+
+    overview.selectTab('second')
     await flushPromises()
     expect(itemsService.list).toHaveBeenCalledWith('l2')
     expect(items.statusOf('l2')).toBe('ready')
@@ -260,6 +302,19 @@ describe('useContextOverview', () => {
     again.wrapper.unmount()
   })
 
+  it('loads activity in column mode on the activity tab, not below 80rem or on the second tab', async () => {
+    rememberTab('g1', 'second')
+    await loadLists('g1', list('l1'), list('l2'))
+    const { overview, wrapper } = setup('l1')
+    await flushPromises()
+    expect(activityService.list).not.toHaveBeenCalled()
+
+    overview.selectTab('activity')
+    await flushPromises()
+    expect(activityService.list).toHaveBeenCalledWith('g1')
+    wrapper.unmount()
+  })
+
   it('does nothing below the context column width', async () => {
     stubColumnMode(false)
     rememberPinnedList('g1', 'l7')
@@ -270,6 +325,7 @@ describe('useContextOverview', () => {
     expect(overview.available.value).toBe(false)
     expect(overview.sidebarPinId.value).toBeUndefined()
     expect(itemsService.list).not.toHaveBeenCalled()
+    expect(activityService.list).not.toHaveBeenCalled()
     expect(readOverview('g1')).toEqual({ pinnedListId: 'l7' })
 
     rememberPinnedList('g1', 'l2')

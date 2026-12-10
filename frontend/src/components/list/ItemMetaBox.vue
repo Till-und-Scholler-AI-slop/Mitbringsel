@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useLocale } from '@/composables/useLocale'
+import { useNow } from '@/composables/useNow'
 import type { Action, Person } from '@/services/personName'
 import { formatWhen, timeAgo } from '@/services/relativeTime'
 
@@ -13,12 +14,7 @@ const props = defineProps<{ created: Action; updated?: Action }>()
 
 const { t } = useI18n()
 const { locale } = useLocale()
-
-// "4 min. ago" must not stand still while the card stays open.
-const TICK_MS = 30_000
-const now = ref(new Date())
-const timer = setInterval(() => (now.value = new Date()), TICK_MS)
-onBeforeUnmount(() => clearInterval(timer))
+const now = useNow()
 
 // The name is a separate part, so it can be bold.
 function nameOf(who: Person): string {

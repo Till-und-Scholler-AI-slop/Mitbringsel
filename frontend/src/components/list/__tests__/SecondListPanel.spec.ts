@@ -7,6 +7,7 @@ import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { ItemsService } from '@/services/api/items'
 import type { ListsService } from '@/services/api/lists'
+import { rememberTab } from '@/services/contextOverview'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { provideContextOverview } from '@/composables/useContextOverview'
@@ -118,6 +119,7 @@ beforeEach(async () => {
   outbox.clear()
   outbox.auto(itemsService)
   localStorage.clear()
+  rememberTab('g1', 'second')
   listsService.list.mockResolvedValue([list('l1', 'Supermarkt'), list('l2', 'Bäcker')])
   itemsService.list.mockResolvedValue([])
   await useListsStore().load('g1')
