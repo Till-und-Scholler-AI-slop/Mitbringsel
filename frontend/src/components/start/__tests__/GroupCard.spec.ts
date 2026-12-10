@@ -55,6 +55,7 @@ function activity(): ActivityEntry {
     actorAvatarUrl: null,
     kind: 'added',
     itemName: 'Hafermilch',
+    listName: null,
     detail: null,
     createdAt: '2026-12-10T10:00:00Z',
   }

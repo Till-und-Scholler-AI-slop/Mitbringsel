@@ -22,6 +22,7 @@ function entry(overrides: Partial<ActivityEntry> = {}): ActivityEntry {
     actorAvatarUrl: null,
     kind: 'added',
     itemName: 'Hafermilch',
+    listName: null,
     detail: null,
     createdAt: CREATED,
     ...overrides,
@@ -123,5 +124,20 @@ describe('GroupCardActivity', () => {
     const wrapper = mountRow(entry({ kind: 'moved' }), at(1))
 
     expect(wrapper.get('.sentence').text()).toBe('Mehmet moved Hafermilch to Drogerie')
+  })
+
+  it('fills the from slot of a renamed list', () => {
+    const wrapper = mountRow(
+      entry({
+        kind: 'listRenamed',
+        itemName: null,
+        listName: 'Drinks',
+        detail: { fromName: 'Groceries' },
+      }),
+      at(1),
+    )
+
+    expect(wrapper.get('.sentence').text()).toBe('Mehmet renamed the list Groceries to Drinks')
+    expect(wrapper.findAll('.sentence strong').map((s) => s.text())).toEqual(['Mehmet', 'Drinks'])
   })
 })

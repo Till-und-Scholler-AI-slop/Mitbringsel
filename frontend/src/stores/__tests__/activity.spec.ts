@@ -22,6 +22,7 @@ function entry(id: string, overrides: Partial<ActivityEntry> = {}): ActivityEntr
     actorAvatarUrl: null,
     kind: 'added',
     itemName: 'Milch',
+    listName: null,
     detail: null,
     createdAt: '2026-04-10T10:00:00Z',
     ...overrides,
@@ -459,16 +460,32 @@ describe('activity store', () => {
       await second
       expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['fresh'])
     })
-    it('removes entries on listDeleted and forgets group on groupRemoved', async () => {
+    it('removes earlier entries on listDeleted while keeping listDeleted entries, and forgets group on groupRemoved', async () => {
       listMock.mockResolvedValueOnce({
-        entries: [entry('a1', { listId: 'l1' }), entry('a2', { listId: 'l2' })],
+        entries: [
+          entry('a1', { listId: 'l1', kind: 'added' }),
+          entry('a1-created', {
+            listId: 'l1',
+            kind: 'listCreated',
+            itemName: null,
+            listName: 'Supermarkt',
+          }),
+          entry('a1-deleted', {
+            listId: 'l1',
+            kind: 'listDeleted',
+            itemName: null,
+            listName: 'Supermarkt',
+            createdAt: '2026-04-10T11:00:00Z',
+          }),
+          entry('a2', { listId: 'l2' }),
+        ],
         nextCursor: null,
       })
       const store = createStore()
       await store.ensureLoaded('g1')
 
       events.emit({ type: 'listDeleted', payload: { groupId: 'g1', listId: 'l1', actorId: 'u2' } })
-      expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a2'])
+      expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a1-deleted', 'a2'])
 
       events.emit({
         type: 'groupRemoved',

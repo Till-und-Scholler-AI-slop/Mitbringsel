@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/group"
 )
 
@@ -24,14 +26,18 @@ type Publisher interface {
 	// ListDeleted gets the list as it was before the deletion; ID and
 	// GroupID are what matters.
 	ListDeleted(ctx context.Context, actor uuid.UUID, l List)
+	// ActivityCreated announces an activity entry written in the same
+	// transaction as the list change.
+	ActivityCreated(ctx context.Context, entry activity.Entry)
 }
 
 // noPublisher is the Publisher for callers without live connections (the
 // seed command, tests). It does nothing.
 type noPublisher struct{}
 
-func (noPublisher) ListChanged(context.Context, uuid.UUID, List) {}
-func (noPublisher) ListDeleted(context.Context, uuid.UUID, List) {}
+func (noPublisher) ListChanged(context.Context, uuid.UUID, List)    {}
+func (noPublisher) ListDeleted(context.Context, uuid.UUID, List)    {}
+func (noPublisher) ActivityCreated(context.Context, activity.Entry) {}
 
 // Service holds the rules for lists. Every method takes the acting user
 // (actor) and checks what they may do, so a handler cannot forget it.
@@ -42,6 +48,7 @@ type Service struct {
 	repo    Repository
 	members MemberLookup
 	pub     Publisher
+	now     func() time.Time
 }
 
 // NewService returns a service backed by the given repository. members is
@@ -51,7 +58,7 @@ func NewService(repo Repository, members MemberLookup, pub Publisher) *Service {
 	if pub == nil {
 		pub = noPublisher{}
 	}
-	return &Service{repo: repo, members: members, pub: pub}
+	return &Service{repo: repo, members: members, pub: pub, now: time.Now}
 }
 
 // Create adds a list to the group. An empty icon means DefaultIcon.
@@ -79,11 +86,35 @@ func (s *Service) Create(ctx context.Context, actor, groupID uuid.UUID, name str
 	if count >= MaxListsPerGroup {
 		return List{}, ErrTooManyLists
 	}
-	l, err := s.repo.Create(ctx, groupID, name, icon)
-	if err != nil {
-		return List{}, fmt.Errorf("create list: %w", err)
+	var (
+		l     List
+		entry activity.Entry
+	)
+	if err := s.repo.InTx(ctx, func(tx Repository) error {
+		created, err := tx.Create(ctx, groupID, name, icon)
+		if err != nil {
+			return fmt.Errorf("create list: %w", err)
+		}
+		listName := created.Name
+		recorded, err := tx.RecordActivity(ctx, activity.NewEntry{
+			GroupID:   created.GroupID,
+			ListID:    created.ID,
+			ActorID:   &actor,
+			Kind:      activity.KindListCreated,
+			ListName:  &listName,
+			CreatedAt: s.now().UTC(),
+		})
+		if err != nil {
+			return fmt.Errorf("record list created activity: %w", err)
+		}
+		l = created
+		entry = recorded
+		return nil
+	}); err != nil {
+		return List{}, err
 	}
 	s.pub.ListChanged(ctx, actor, l)
+	s.pub.ActivityCreated(ctx, entry)
 	return l, nil
 }
 
@@ -128,11 +159,46 @@ func (s *Service) Update(ctx context.Context, actor, listID uuid.UUID, name stri
 	if current.Name == name && current.Icon == icon {
 		return current, nil
 	}
-	l, err := s.repo.Update(ctx, listID, name, icon)
-	if err != nil {
-		return List{}, fmt.Errorf("update list: %w", err)
+	// Icon-only changes are not recorded in the household activity feed.
+	if current.Name == name {
+		l, err := s.repo.Update(ctx, listID, name, icon)
+		if err != nil {
+			return List{}, fmt.Errorf("update list: %w", err)
+		}
+		s.pub.ListChanged(ctx, actor, l)
+		return l, nil
+	}
+	var (
+		l     List
+		entry activity.Entry
+	)
+	if err := s.repo.InTx(ctx, func(tx Repository) error {
+		updated, err := tx.Update(ctx, listID, name, icon)
+		if err != nil {
+			return fmt.Errorf("update list: %w", err)
+		}
+		oldName := current.Name
+		newName := updated.Name
+		recorded, err := tx.RecordActivity(ctx, activity.NewEntry{
+			GroupID:   updated.GroupID,
+			ListID:    updated.ID,
+			ActorID:   &actor,
+			Kind:      activity.KindListRenamed,
+			ListName:  &newName,
+			Detail:    &activity.Detail{FromName: &oldName},
+			CreatedAt: s.now().UTC(),
+		})
+		if err != nil {
+			return fmt.Errorf("record list renamed activity: %w", err)
+		}
+		l = updated
+		entry = recorded
+		return nil
+	}); err != nil {
+		return List{}, err
 	}
 	s.pub.ListChanged(ctx, actor, l)
+	s.pub.ActivityCreated(ctx, entry)
 	return l, nil
 }
 
@@ -156,11 +222,47 @@ func (s *Service) setArchived(ctx context.Context, actor, listID uuid.UUID, arch
 	if current.Archived() == archived {
 		return current, nil
 	}
-	l, err := s.repo.SetArchived(ctx, listID, archived)
-	if err != nil {
-		return List{}, fmt.Errorf("set list archived: %w", err)
+	kind := activity.KindListUnarchived
+	if archived {
+		kind = activity.KindListArchived
+	}
+	var (
+		l       List
+		changed bool
+		entry   activity.Entry
+	)
+	if err := s.repo.InTx(ctx, func(tx Repository) error {
+		updated, didChange, err := tx.SetArchived(ctx, listID, archived)
+		if err != nil {
+			return fmt.Errorf("set list archived: %w", err)
+		}
+		l = updated
+		if !didChange {
+			return nil
+		}
+		listName := updated.Name
+		recorded, err := tx.RecordActivity(ctx, activity.NewEntry{
+			GroupID:   updated.GroupID,
+			ListID:    updated.ID,
+			ActorID:   &actor,
+			Kind:      kind,
+			ListName:  &listName,
+			CreatedAt: s.now().UTC(),
+		})
+		if err != nil {
+			return fmt.Errorf("record list archive activity: %w", err)
+		}
+		changed = true
+		entry = recorded
+		return nil
+	}); err != nil {
+		return List{}, err
+	}
+	if !changed {
+		return l, nil
 	}
 	s.pub.ListChanged(ctx, actor, l)
+	s.pub.ActivityCreated(ctx, entry)
 	return l, nil
 }
 
@@ -174,14 +276,36 @@ func (s *Service) Delete(ctx context.Context, actor, listID uuid.UUID) error {
 	if role != group.RoleOwner && role != group.RoleAdmin {
 		return ErrForbidden
 	}
-	// Two deletes at once: the second finds no row and returns ErrNotFound
-	// from the repository, so only the first one publishes.
-	if err := s.repo.Delete(ctx, listID); err != nil {
-		return fmt.Errorf("delete list: %w", err)
+	var entry activity.Entry
+	if err := s.repo.InTx(ctx, func(tx Repository) error {
+		// Two deletes at once: the second finds no row and returns ErrNotFound
+		// from the repository, so only the first one records and publishes.
+		// Using the name returned by DELETE reflects any concurrent rename.
+		deletedName, err := tx.Delete(ctx, listID)
+		if err != nil {
+			return fmt.Errorf("delete list: %w", err)
+		}
+		l.Name = deletedName
+		recorded, err := tx.RecordActivity(ctx, activity.NewEntry{
+			GroupID:   l.GroupID,
+			ListID:    l.ID,
+			ActorID:   &actor,
+			Kind:      activity.KindListDeleted,
+			ListName:  &deletedName,
+			CreatedAt: s.now().UTC(),
+		})
+		if err != nil {
+			return fmt.Errorf("record list deleted activity: %w", err)
+		}
+		entry = recorded
+		return nil
+	}); err != nil {
+		return err
 	}
 	// The items go with the list without an event of their own: clients
 	// drop them together with the list.
 	s.pub.ListDeleted(ctx, actor, l)
+	s.pub.ActivityCreated(ctx, entry)
 	return nil
 }
 

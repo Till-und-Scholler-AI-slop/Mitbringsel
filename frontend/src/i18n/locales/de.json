@@ -370,6 +370,30 @@
           "checkedRemoved": {
             "other": "{name} hat {item} aus Erledigt entfernt",
             "self": "{name} hast {item} aus Erledigt entfernt"
+          },
+          "listCreated": {
+            "other": "{name} hat die Liste {item} angelegt",
+            "self": "{name} hast die Liste {item} angelegt"
+          },
+          "listRenamed": {
+            "other": "{name} hat die Liste {from} in {item} umbenannt",
+            "self": "{name} hast die Liste {from} in {item} umbenannt"
+          },
+          "listArchived": {
+            "other": "{name} hat die Liste {item} archiviert",
+            "self": "{name} hast die Liste {item} archiviert"
+          },
+          "listUnarchived": {
+            "other": "{name} hat die Liste {item} wiederhergestellt",
+            "self": "{name} hast die Liste {item} wiederhergestellt"
+          },
+          "listDeleted": {
+            "other": "{name} hat die Liste {item} gelöscht",
+            "self": "{name} hast die Liste {item} gelöscht"
+          },
+          "unknown": {
+            "other": "{name} hat etwas geändert",
+            "self": "{name} hast etwas geändert"
           }
         }
       },

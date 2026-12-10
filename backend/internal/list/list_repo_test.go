@@ -5,10 +5,12 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/group"
 	"tuolino/internal/platform/db/dbtest"
 	"tuolino/internal/platform/db/sqlcgen"
@@ -36,7 +38,7 @@ func TestPostgresRepository(t *testing.T) {
 	pool := dbtest.NewPool(t)
 	groupRepo := group.NewPostgresRepository(pool)
 	groups := group.NewService(groupRepo, nil)
-	repo := NewPostgresRepository(sqlcgen.New(pool))
+	repo := NewPostgresRepository(pool)
 	svc := NewService(repo, groupRepo, nil)
 	ctx := context.Background()
 
@@ -216,6 +218,20 @@ func TestPostgresRepository(t *testing.T) {
 		if err != nil || restored.Archived() {
 			t.Errorf("Unarchive() = %+v, %v, want an active list", restored, err)
 		}
+
+		// Calling SetArchived directly when already in the target state is a no-op.
+		sameActive, changed, err := repo.SetArchived(ctx, l.ID, false)
+		if err != nil || changed || sameActive.ServerSeq != restored.ServerSeq {
+			t.Errorf("repo.SetArchived(false) on active list = (%+v, changed=%v, err=%v), want unchanged", sameActive, changed, err)
+		}
+		nowArchived, changed, err := repo.SetArchived(ctx, l.ID, true)
+		if err != nil || !changed || !nowArchived.Archived() {
+			t.Fatalf("repo.SetArchived(true) = (%+v, changed=%v, err=%v), want changed", nowArchived, changed, err)
+		}
+		sameArchived, changed, err := repo.SetArchived(ctx, l.ID, true)
+		if err != nil || changed || sameArchived.ServerSeq != nowArchived.ServerSeq || !sameArchived.ArchivedAt.Equal(*nowArchived.ArchivedAt) {
+			t.Errorf("second repo.SetArchived(true) = (%+v, changed=%v, err=%v), want unchanged", sameArchived, changed, err)
+		}
 	})
 
 	t.Run("delete takes the items along, admins may, members may not", func(t *testing.T) {
@@ -287,6 +303,110 @@ func TestPostgresRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("transaction rolls back list and activity on error", func(t *testing.T) {
+		anna := newTestUser(t, pool, "tx-rollback-anna")
+		groupID := newGroup(t, anna)
+		sentinel := errors.New("abort tx")
+		var createdID uuid.UUID
+
+		err := repo.InTx(ctx, func(tx Repository) error {
+			l, err := tx.Create(ctx, groupID, "Abgebrochen", DefaultIcon)
+			if err != nil {
+				return err
+			}
+			createdID = l.ID
+			name := l.Name
+			if _, err := tx.RecordActivity(ctx, activity.NewEntry{
+				GroupID:   groupID,
+				ListID:    l.ID,
+				ActorID:   &anna,
+				Kind:      activity.KindListCreated,
+				ListName:  &name,
+				CreatedAt: time.Now().UTC(),
+			}); err != nil {
+				return err
+			}
+			return sentinel
+		})
+		if !errors.Is(err, sentinel) {
+			t.Fatalf("InTx() error = %v, want %v", err, sentinel)
+		}
+		if _, err := repo.Get(ctx, createdID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Get() after rollback = %v, want %v", err, ErrNotFound)
+		}
+		actRepo := activity.NewPostgresRepository(sqlcgen.New(pool))
+		entries, err := actRepo.ListForGroup(ctx, groupID, nil, 10)
+		if err != nil {
+			t.Fatalf("ListForGroup: %v", err)
+		}
+		if len(entries) != 0 {
+			t.Errorf("activity entries after rollback = %+v, want none", entries)
+		}
+	})
+
+	t.Run("delete removes item and list entries of the list and keeps listDeleted", func(t *testing.T) {
+		anna := newTestUser(t, pool, "del-act-anna")
+		groupID := newGroup(t, anna)
+		keepList, err := svc.Create(ctx, anna, groupID, "Behalten", DefaultIcon)
+		if err != nil {
+			t.Fatalf("Create keepList: %v", err)
+		}
+		dropList, err := svc.Create(ctx, anna, groupID, "Weg", DefaultIcon)
+		if err != nil {
+			t.Fatalf("Create dropList: %v", err)
+		}
+		if _, err := svc.Update(ctx, anna, dropList.ID, "Ganz weg", DefaultIcon); err != nil {
+			t.Fatalf("Update dropList: %v", err)
+		}
+		// Add an item activity entry for each list.
+		queries := sqlcgen.New(pool)
+		milch := "Milch"
+		brot := "Brot"
+		if _, err := activity.CreateIn(ctx, queries, activity.NewEntry{
+			GroupID: groupID, ListID: keepList.ID, ActorID: &anna,
+			Kind: activity.KindAdded, ItemName: &milch, CreatedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("create keepList item activity: %v", err)
+		}
+		if _, err := activity.CreateIn(ctx, queries, activity.NewEntry{
+			GroupID: groupID, ListID: dropList.ID, ActorID: &anna,
+			Kind: activity.KindAdded, ItemName: &brot, CreatedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("create dropList item activity: %v", err)
+		}
+
+		if err := svc.Delete(ctx, anna, dropList.ID); err != nil {
+			t.Fatalf("Delete dropList: %v", err)
+		}
+		// A second delete (via service or repository) must return ErrNotFound
+		// and must not remove the listDeleted entry written by the first delete.
+		if err := svc.Delete(ctx, anna, dropList.ID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("second svc.Delete() error = %v, want %v", err, ErrNotFound)
+		}
+		if _, err := repo.Delete(ctx, dropList.ID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("second repo.Delete() error = %v, want %v", err, ErrNotFound)
+		}
+
+		actRepo := activity.NewPostgresRepository(queries)
+		entries, err := actRepo.ListForGroup(ctx, groupID, nil, 20)
+		if err != nil {
+			t.Fatalf("ListForGroup: %v", err)
+		}
+		// Expect: listDeleted for dropList, plus keepList's added and listCreated.
+		if len(entries) != 3 {
+			t.Fatalf("got %d entries, want 3: %+v", len(entries), entries)
+		}
+		if entries[0].Kind != activity.KindListDeleted || entries[0].ListID != dropList.ID ||
+			entries[0].ListName == nil || *entries[0].ListName != "Ganz weg" {
+			t.Errorf("entries[0] = %+v, want listDeleted for dropList named 'Ganz weg'", entries[0])
+		}
+		for _, e := range entries[1:] {
+			if e.ListID != keepList.ID {
+				t.Errorf("remaining entry %+v belongs to %v, want only keepList %v", e, e.ListID, keepList.ID)
+			}
+		}
+	})
+
 	t.Run("unknown ids are not found", func(t *testing.T) {
 		unknown := uuid.New()
 		if _, err := repo.Get(ctx, unknown); !errors.Is(err, ErrNotFound) {
@@ -295,10 +415,10 @@ func TestPostgresRepository(t *testing.T) {
 		if _, err := repo.Update(ctx, unknown, "x", DefaultIcon); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Update() error = %v, want %v", err, ErrNotFound)
 		}
-		if _, err := repo.SetArchived(ctx, unknown, true); !errors.Is(err, ErrNotFound) {
+		if _, _, err := repo.SetArchived(ctx, unknown, true); !errors.Is(err, ErrNotFound) {
 			t.Errorf("SetArchived() error = %v, want %v", err, ErrNotFound)
 		}
-		if err := repo.Delete(ctx, unknown); !errors.Is(err, ErrNotFound) {
+		if _, err := repo.Delete(ctx, unknown); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Delete() error = %v, want %v", err, ErrNotFound)
 		}
 	})

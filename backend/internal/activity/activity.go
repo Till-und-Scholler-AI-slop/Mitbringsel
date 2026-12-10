@@ -1,6 +1,6 @@
 // Package activity holds the household activity log domain: reading the feed
-// with keyset paging and cleaning up old entries. Item changes write into the
-// same table inside their own transactions via CreateIn.
+// with keyset paging and cleaning up old entries. Item and list changes write
+// into the same table inside their own transactions via CreateIn.
 package activity
 
 import (
@@ -34,8 +34,8 @@ var (
 	ErrInvalidLimit = errors.New("invalid activity limit")
 )
 
-// Kind says what happened to an item. The set is fixed (docs/data-model.md)
-// and checked by the database.
+// Kind says what happened to an item or a list. The set is fixed
+// (docs/data-model.md) and checked by the database.
 type Kind string
 
 const (
@@ -46,6 +46,12 @@ const (
 	KindMoved          Kind = "moved"
 	KindDeleted        Kind = "deleted"
 	KindCheckedRemoved Kind = "checkedRemoved"
+
+	KindListCreated    Kind = "listCreated"
+	KindListRenamed    Kind = "listRenamed"
+	KindListArchived   Kind = "listArchived"
+	KindListUnarchived Kind = "listUnarchived"
+	KindListDeleted    Kind = "listDeleted"
 )
 
 // ChangedField names an item field that changed in a KindChanged entry.
@@ -66,6 +72,7 @@ type Detail struct {
 	Unit       *string        `json:"unit,omitempty"`
 	Note       *string        `json:"note,omitempty"`
 	FromListID *uuid.UUID     `json:"fromListId,omitempty"`
+	FromName   *string        `json:"fromName,omitempty"`
 	Count      *int           `json:"count,omitempty"`
 }
 
@@ -76,6 +83,7 @@ type NewEntry struct {
 	ActorID   *uuid.UUID
 	Kind      Kind
 	ItemName  *string
+	ListName  *string
 	Detail    *Detail
 	CreatedAt time.Time
 }
@@ -91,8 +99,11 @@ type Entry struct {
 	ActorName      string
 	ActorAvatarURL string
 	Kind           Kind
-	// ItemName is nil for KindCheckedRemoved.
-	ItemName  *string
+	// ItemName is nil for KindCheckedRemoved and list kinds.
+	ItemName *string
+	// ListName is the list name at the time of the action; set for list
+	// kinds, nil for item kinds.
+	ListName  *string
 	Detail    *Detail
 	CreatedAt time.Time
 }

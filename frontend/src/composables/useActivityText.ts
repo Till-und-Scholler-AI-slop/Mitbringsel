@@ -10,6 +10,7 @@ export interface ActivityTextParams {
   item: string
   quantity?: string
   list?: string
+  from?: string
 }
 
 export interface ActivityText {
@@ -31,6 +32,12 @@ type KindVariant =
   | 'movedUnknown'
   | 'deleted'
   | 'checkedRemoved'
+  | 'listCreated'
+  | 'listRenamed'
+  | 'listArchived'
+  | 'listUnarchived'
+  | 'listDeleted'
+  | 'unknown'
 
 /**
  * Turns an activity entry into `{ keypath, params }` for `<i18n-t>` (so `name`
@@ -82,6 +89,7 @@ export function useActivityText() {
     let item = entry.itemName ?? ''
     let quantity: string | undefined
     let list: string | undefined
+    let from: string | undefined
 
     switch (entry.kind) {
       case 'added':
@@ -111,11 +119,31 @@ export function useActivityText() {
         item = t('list.context.activity.items', entry.detail?.count ?? 0)
         break
       }
+      case 'listCreated':
+      case 'listArchived':
+      case 'listUnarchived':
+      case 'listDeleted': {
+        variant = entry.kind
+        item = entry.listName ?? ''
+        break
+      }
+      case 'listRenamed': {
+        variant = 'listRenamed'
+        item = entry.listName ?? ''
+        from = entry.detail?.fromName
+        break
+      }
+      default: {
+        // Fallback so future server kinds never render raw i18n keys after a frontend rollback.
+        variant = 'unknown'
+        break
+      }
     }
 
     const params: ActivityTextParams = { name, item }
     if (quantity !== undefined) params.quantity = quantity
     if (list !== undefined) params.list = list
+    if (from !== undefined) params.from = from
 
     return {
       keypath: `list.context.activity.kinds.${variant}.${actor}`,

@@ -52,6 +52,7 @@ function entry(id: string, overrides: Partial<ActivityEntry> = {}): ActivityEntr
     actorAvatarUrl: null,
     kind: 'added',
     itemName: 'Milch',
+    listName: null,
     detail: null,
     createdAt: '2026-12-09T14:26:00',
     ...overrides,
@@ -316,6 +317,48 @@ describe('ActivityPanel', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Das war alles aus den letzten 30 Tagen.')
+    wrapper.unmount()
+  })
+
+  it('renders listRenamed with plain from slot and listDeleted without list chip', async () => {
+    const { wrapper, activity, lists } = mountPanel()
+    listsService.list.mockResolvedValueOnce([list('l1', 'Getränke')])
+    await lists.load('g1')
+
+    activityService.list.mockResolvedValueOnce({
+      entries: [
+        entry('a2', {
+          listId: 'l-deleted',
+          kind: 'listDeleted',
+          itemName: null,
+          listName: 'Urlaub',
+          createdAt: new Date(2026, 11, 9, 14, 28).toISOString(),
+        }),
+        entry('a1', {
+          listId: 'l1',
+          kind: 'listRenamed',
+          itemName: null,
+          listName: 'Getränke',
+          detail: { fromName: 'Supermarkt' },
+          createdAt: new Date(2026, 11, 9, 14, 26).toISOString(),
+        }),
+      ],
+      nextCursor: null,
+    })
+    await activity.ensureLoaded('g1')
+    await flushPromises()
+
+    const rows = wrapper.findAll('li')
+    expect(rows).toHaveLength(2)
+
+    expect(rows[0]!.text()).toContain('Ben hat die Liste Urlaub gelöscht')
+    expect(rows[0]!.findAll('strong').map((s) => s.text())).toEqual(['Ben', 'Urlaub'])
+    expect(rows[0]!.find('.list-chip').exists()).toBe(false)
+
+    expect(rows[1]!.text()).toContain('Ben hat die Liste Supermarkt in Getränke umbenannt')
+    expect(rows[1]!.findAll('strong').map((s) => s.text())).toEqual(['Ben', 'Getränke'])
+    expect(rows[1]!.find('.list-chip').text()).toBe('Getränke')
+
     wrapper.unmount()
   })
 })

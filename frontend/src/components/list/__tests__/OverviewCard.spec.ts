@@ -105,6 +105,7 @@ function entry(id: string, overrides: Partial<ActivityEntry> = {}): ActivityEntr
     actorAvatarUrl: null,
     kind: 'added',
     itemName: 'Milch',
+    listName: null,
     detail: null,
     createdAt: new Date(2026, 11, 9, 14, 26).toISOString(),
     ...overrides,

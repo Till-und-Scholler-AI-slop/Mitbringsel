@@ -580,11 +580,12 @@ paths:
       operationId: listGroupActivity
       summary: List recent activity of a group
       description: |
-        Item changes in the household, newest first, paged with `before` and
-        `limit`. Visible to all members, including entries from before they
-        joined and from archived lists. Entries of deleted lists are removed
-        with the list; entries older than 30 days are cleaned up. A group the
-        user is not a member of looks like a group that does not exist
+        Item and list changes in the household, newest first, paged with
+        `before` and `limit`. Visible to all members, including entries from
+        before they joined and from archived lists. Earlier entries of a
+        deleted list are removed with the list, leaving only the `listDeleted`
+        entry; entries older than 30 days are cleaned up. A group the user is
+        not a member of looks like a group that does not exist
         (`GROUP_NOT_FOUND`).
       tags: [activity]
       security:
@@ -1610,6 +1611,7 @@ components:
         - actorAvatarUrl
         - kind
         - itemName
+        - listName
         - detail
         - createdAt
       properties:
@@ -1631,7 +1633,7 @@ components:
           x-go-type: uuid.UUID
           x-go-type-import:
             path: github.com/google/uuid
-          description: For `moved`, this is the destination list.
+          description: For `moved`, this is the destination list; for `listDeleted`, the ID of the deleted list.
         actorId:
           type: string
           format: uuid
@@ -1653,7 +1655,13 @@ components:
         itemName:
           type: string
           nullable: true
-          description: Item name at the time of the change; null for `checkedRemoved`.
+          description: Item name at the time of the change; null for `checkedRemoved` and list kinds.
+        listName:
+          type: string
+          minLength: 1
+          maxLength: 50
+          nullable: true
+          description: List name at the time of the action (for `listRenamed`, the new name); set for list kinds, null for item kinds.
         detail:
           allOf:
             - $ref: "#/components/schemas/ActivityDetail"
@@ -1674,6 +1682,11 @@ components:
         - moved
         - deleted
         - checkedRemoved
+        - listCreated
+        - listRenamed
+        - listArchived
+        - listUnarchived
+        - listDeleted
       x-enum-varnames:
         - Added
         - Checked
@@ -1682,6 +1695,11 @@ components:
         - Moved
         - Deleted
         - CheckedRemoved
+        - ListCreated
+        - ListRenamed
+        - ListArchived
+        - ListUnarchived
+        - ListDeleted
 
     ActivityChangedField:
       type: string
@@ -1699,6 +1717,7 @@ components:
         - `changed`: `fields` lists which fields changed, accompanied by the new values (including both `quantity` and `unit` when either changed; a cleared field is listed in `fields` and omitted or null).
         - `moved`: `fromListId` is the list the item came from.
         - `checkedRemoved`: `count` is how many checked items were removed.
+        - `listRenamed`: `fromName` is the list's previous name.
       properties:
         fields:
           type: array
@@ -1723,6 +1742,10 @@ components:
           x-go-type: uuid.UUID
           x-go-type-import:
             path: github.com/google/uuid
+        fromName:
+          type: string
+          minLength: 1
+          maxLength: 50
         count:
           type: integer
           minimum: 1
@@ -2262,7 +2285,7 @@ components:
 
     ActivityCreatedPayload:
       type: object
-      description: The new activity entry, in the same shape as `GET /groups/{groupId}/activity`. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events.
+      description: The new activity entry, in the same shape as `GET /groups/{groupId}/activity`, sent after item and list events. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events.
       required: [entry]
       properties:
         entry:

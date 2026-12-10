@@ -55,6 +55,11 @@ const (
 	ActivityKindChecked        ActivityKind = "checked"
 	ActivityKindCheckedRemoved ActivityKind = "checkedRemoved"
 	ActivityKindDeleted        ActivityKind = "deleted"
+	ActivityKindListArchived   ActivityKind = "listArchived"
+	ActivityKindListCreated    ActivityKind = "listCreated"
+	ActivityKindListDeleted    ActivityKind = "listDeleted"
+	ActivityKindListRenamed    ActivityKind = "listRenamed"
+	ActivityKindListUnarchived ActivityKind = "listUnarchived"
 	ActivityKindMoved          ActivityKind = "moved"
 	ActivityKindUnchecked      ActivityKind = "unchecked"
 )
@@ -71,6 +76,16 @@ func (e ActivityKind) Valid() bool {
 	case ActivityKindCheckedRemoved:
 		return true
 	case ActivityKindDeleted:
+		return true
+	case ActivityKindListArchived:
+		return true
+	case ActivityKindListCreated:
+		return true
+	case ActivityKindListDeleted:
+		return true
+	case ActivityKindListRenamed:
+		return true
+	case ActivityKindListUnarchived:
 		return true
 	case ActivityKindMoved:
 		return true
@@ -539,7 +554,7 @@ type ActivityChangedField string
 
 // ActivityCreatedMessage Server to client: a new activity entry was recorded for a household.
 type ActivityCreatedMessage struct {
-	// Payload The new activity entry, in the same shape as `GET /groups/{groupId}/activity`. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events.
+	// Payload The new activity entry, in the same shape as `GET /groups/{groupId}/activity`, sent after item and list events. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events.
 	Payload ActivityCreatedPayload     `json:"payload"`
 	Type    ActivityCreatedMessageType `json:"type"`
 }
@@ -547,7 +562,7 @@ type ActivityCreatedMessage struct {
 // ActivityCreatedMessageType defines model for ActivityCreatedMessage.Type.
 type ActivityCreatedMessageType string
 
-// ActivityCreatedPayload The new activity entry, in the same shape as `GET /groups/{groupId}/activity`. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events.
+// ActivityCreatedPayload The new activity entry, in the same shape as `GET /groups/{groupId}/activity`, sent after item and list events. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events.
 type ActivityCreatedPayload struct {
 	Entry ActivityEntry `json:"entry"`
 }
@@ -556,10 +571,12 @@ type ActivityCreatedPayload struct {
 // - `changed`: `fields` lists which fields changed, accompanied by the new values (including both `quantity` and `unit` when either changed; a cleared field is listed in `fields` and omitted or null).
 // - `moved`: `fromListId` is the list the item came from.
 // - `checkedRemoved`: `count` is how many checked items were removed.
+// - `listRenamed`: `fromName` is the list's previous name.
 type ActivityDetail struct {
 	Count      *int                    `json:"count,omitempty"`
 	Fields     *[]ActivityChangedField `json:"fields,omitempty"`
 	FromListID *uuid.UUID              `json:"fromListId,omitempty"`
+	FromName   *string                 `json:"fromName,omitempty"`
 	Name       *string                 `json:"name,omitempty"`
 	Note       *string                 `json:"note,omitempty"`
 	Quantity   *float64                `json:"quantity,omitempty"`
@@ -585,12 +602,15 @@ type ActivityEntry struct {
 	GroupID uuid.UUID       `json:"groupId"`
 	ID      uuid.UUID       `json:"id"`
 
-	// ItemName Item name at the time of the change; null for `checkedRemoved`.
+	// ItemName Item name at the time of the change; null for `checkedRemoved` and list kinds.
 	ItemName *string      `json:"itemName"`
 	Kind     ActivityKind `json:"kind"`
 
-	// ListID For `moved`, this is the destination list.
+	// ListID For `moved`, this is the destination list; for `listDeleted`, the ID of the deleted list.
 	ListID uuid.UUID `json:"listId"`
+
+	// ListName List name at the time of the action (for `listRenamed`, the new name); set for list kinds, null for item kinds.
+	ListName *string `json:"listName"`
 }
 
 // ActivityKind defines model for ActivityKind.

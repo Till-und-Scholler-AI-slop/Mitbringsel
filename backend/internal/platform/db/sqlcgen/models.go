@@ -19,6 +19,7 @@ type ActivityEntry struct {
 	ItemName  *string
 	Detail    []byte
 	CreatedAt time.Time
+	ListName  *string
 }
 
 type Group struct {

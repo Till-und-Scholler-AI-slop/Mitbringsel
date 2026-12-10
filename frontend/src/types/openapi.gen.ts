@@ -358,11 +358,12 @@ export interface paths {
         };
         /**
          * List recent activity of a group
-         * @description Item changes in the household, newest first, paged with `before` and
-         *     `limit`. Visible to all members, including entries from before they
-         *     joined and from archived lists. Entries of deleted lists are removed
-         *     with the list; entries older than 30 days are cleaned up. A group the
-         *     user is not a member of looks like a group that does not exist
+         * @description Item and list changes in the household, newest first, paged with
+         *     `before` and `limit`. Visible to all members, including entries from
+         *     before they joined and from archived lists. Earlier entries of a
+         *     deleted list are removed with the list, leaving only the `listDeleted`
+         *     entry; entries older than 30 days are cleaned up. A group the user is
+         *     not a member of looks like a group that does not exist
          *     (`GROUP_NOT_FOUND`).
          */
         get: operations["listGroupActivity"];
@@ -874,7 +875,7 @@ export interface components {
             groupId: string;
             /**
              * Format: uuid
-             * @description For `moved`, this is the destination list.
+             * @description For `moved`, this is the destination list; for `listDeleted`, the ID of the deleted list.
              */
             listId: string;
             /**
@@ -887,8 +888,10 @@ export interface components {
             /** @description null if that person has no avatar or deleted their account. */
             actorAvatarUrl: string | null;
             kind: components["schemas"]["ActivityKind"];
-            /** @description Item name at the time of the change; null for `checkedRemoved`. */
+            /** @description Item name at the time of the change; null for `checkedRemoved` and list kinds. */
             itemName: string | null;
+            /** @description List name at the time of the action (for `listRenamed`, the new name); set for list kinds, null for item kinds. */
+            listName: string | null;
             /** @description Extra data depending on `kind`; null when none. */
             detail: components["schemas"]["ActivityDetail"] | null;
             /**
@@ -898,7 +901,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        ActivityKind: "added" | "checked" | "unchecked" | "changed" | "moved" | "deleted" | "checkedRemoved";
+        ActivityKind: "added" | "checked" | "unchecked" | "changed" | "moved" | "deleted" | "checkedRemoved" | "listCreated" | "listRenamed" | "listArchived" | "listUnarchived" | "listDeleted";
         /** @enum {string} */
         ActivityChangedField: "name" | "quantity" | "unit" | "note";
         /**
@@ -906,6 +909,7 @@ export interface components {
          *     - `changed`: `fields` lists which fields changed, accompanied by the new values (including both `quantity` and `unit` when either changed; a cleared field is listed in `fields` and omitted or null).
          *     - `moved`: `fromListId` is the list the item came from.
          *     - `checkedRemoved`: `count` is how many checked items were removed.
+         *     - `listRenamed`: `fromName` is the list's previous name.
          */
         ActivityDetail: {
             fields?: components["schemas"]["ActivityChangedField"][];
@@ -916,6 +920,7 @@ export interface components {
             note?: string | null;
             /** Format: uuid */
             fromListId?: string;
+            fromName?: string;
             count?: number;
         };
         Invite: {
@@ -1189,7 +1194,7 @@ export interface components {
             type: "activityCreated";
             payload: components["schemas"]["ActivityCreatedPayload"];
         };
-        /** @description The new activity entry, in the same shape as `GET /groups/{groupId}/activity`. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events. */
+        /** @description The new activity entry, in the same shape as `GET /groups/{groupId}/activity`, sent after item and list events. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events. */
         ActivityCreatedPayload: {
             entry: components["schemas"]["ActivityEntry"];
         };

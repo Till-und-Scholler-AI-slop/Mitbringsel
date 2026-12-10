@@ -42,6 +42,7 @@ func CreateIn(ctx context.Context, q *sqlcgen.Queries, entry NewEntry) (Entry, e
 		ActorID:   entry.ActorID,
 		Kind:      string(entry.Kind),
 		ItemName:  entry.ItemName,
+		ListName:  entry.ListName,
 		Detail:    detailBytes,
 		CreatedAt: entry.CreatedAt,
 	})
@@ -51,8 +52,14 @@ func CreateIn(ctx context.Context, q *sqlcgen.Queries, entry NewEntry) (Entry, e
 	return fromFields(
 		row.ID, row.GroupID, row.ListID,
 		row.ActorID, row.ActorName, row.ActorAvatarURL,
-		row.Kind, row.ItemName, row.Detail, row.CreatedAt,
+		row.Kind, row.ItemName, row.ListName, row.Detail, row.CreatedAt,
 	)
+}
+
+// DeleteForListIn removes all activity entries of a list on q, typically
+// inside the transaction that deletes the list (before recording listDeleted).
+func DeleteForListIn(ctx context.Context, q *sqlcgen.Queries, listID uuid.UUID) error {
+	return q.DeleteActivityForList(ctx, listID)
 }
 
 func (r *PostgresRepository) ListForGroup(ctx context.Context, groupID uuid.UUID, before *Cursor, limit int) ([]Entry, error) {
@@ -73,7 +80,7 @@ func (r *PostgresRepository) ListForGroup(ctx context.Context, groupID uuid.UUID
 			e, err := fromFields(
 				row.ID, row.GroupID, row.ListID,
 				row.ActorID, row.ActorName, row.ActorAvatarURL,
-				row.Kind, row.ItemName, row.Detail, row.CreatedAt,
+				row.Kind, row.ItemName, row.ListName, row.Detail, row.CreatedAt,
 			)
 			if err != nil {
 				return nil, err
@@ -97,7 +104,7 @@ func (r *PostgresRepository) ListForGroup(ctx context.Context, groupID uuid.UUID
 		e, err := fromFields(
 			row.ID, row.GroupID, row.ListID,
 			row.ActorID, row.ActorName, row.ActorAvatarURL,
-			row.Kind, row.ItemName, row.Detail, row.CreatedAt,
+			row.Kind, row.ItemName, row.ListName, row.Detail, row.CreatedAt,
 		)
 		if err != nil {
 			return nil, err
@@ -116,7 +123,7 @@ func fromFields(
 	actorID *uuid.UUID,
 	actorName, actorAvatarURL *string,
 	kind string,
-	itemName *string,
+	itemName, listName *string,
 	detailRaw []byte,
 	createdAt time.Time,
 ) (Entry, error) {
@@ -135,6 +142,7 @@ func fromFields(
 		ActorID:   actorID,
 		Kind:      Kind(kind),
 		ItemName:  itemName,
+		ListName:  listName,
 		Detail:    detail,
 		CreatedAt: createdAt,
 	}
