@@ -37,6 +37,7 @@ type KindVariant =
   | 'listArchived'
   | 'listUnarchived'
   | 'listDeleted'
+  | 'unknown'
 
 /**
  * Turns an activity entry into `{ keypath, params }` for `<i18n-t>` (so `name`
@@ -130,6 +131,11 @@ export function useActivityText() {
         variant = 'listRenamed'
         item = entry.listName ?? ''
         from = entry.detail?.fromName
+        break
+      }
+      default: {
+        // Fallback so future server kinds never render raw i18n keys after a frontend rollback.
+        variant = 'unknown'
         break
       }
     }

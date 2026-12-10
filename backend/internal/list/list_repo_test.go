@@ -218,6 +218,20 @@ func TestPostgresRepository(t *testing.T) {
 		if err != nil || restored.Archived() {
 			t.Errorf("Unarchive() = %+v, %v, want an active list", restored, err)
 		}
+
+		// Calling SetArchived directly when already in the target state is a no-op.
+		sameActive, changed, err := repo.SetArchived(ctx, l.ID, false)
+		if err != nil || changed || sameActive.ServerSeq != restored.ServerSeq {
+			t.Errorf("repo.SetArchived(false) on active list = (%+v, changed=%v, err=%v), want unchanged", sameActive, changed, err)
+		}
+		nowArchived, changed, err := repo.SetArchived(ctx, l.ID, true)
+		if err != nil || !changed || !nowArchived.Archived() {
+			t.Fatalf("repo.SetArchived(true) = (%+v, changed=%v, err=%v), want changed", nowArchived, changed, err)
+		}
+		sameArchived, changed, err := repo.SetArchived(ctx, l.ID, true)
+		if err != nil || changed || sameArchived.ServerSeq != nowArchived.ServerSeq || !sameArchived.ArchivedAt.Equal(*nowArchived.ArchivedAt) {
+			t.Errorf("second repo.SetArchived(true) = (%+v, changed=%v, err=%v), want unchanged", sameArchived, changed, err)
+		}
 	})
 
 	t.Run("delete takes the items along, admins may, members may not", func(t *testing.T) {
@@ -364,6 +378,14 @@ func TestPostgresRepository(t *testing.T) {
 		if err := svc.Delete(ctx, anna, dropList.ID); err != nil {
 			t.Fatalf("Delete dropList: %v", err)
 		}
+		// A second delete (via service or repository) must return ErrNotFound
+		// and must not remove the listDeleted entry written by the first delete.
+		if err := svc.Delete(ctx, anna, dropList.ID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("second svc.Delete() error = %v, want %v", err, ErrNotFound)
+		}
+		if _, err := repo.Delete(ctx, dropList.ID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("second repo.Delete() error = %v, want %v", err, ErrNotFound)
+		}
 
 		actRepo := activity.NewPostgresRepository(queries)
 		entries, err := actRepo.ListForGroup(ctx, groupID, nil, 20)
@@ -393,10 +415,10 @@ func TestPostgresRepository(t *testing.T) {
 		if _, err := repo.Update(ctx, unknown, "x", DefaultIcon); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Update() error = %v, want %v", err, ErrNotFound)
 		}
-		if _, err := repo.SetArchived(ctx, unknown, true); !errors.Is(err, ErrNotFound) {
+		if _, _, err := repo.SetArchived(ctx, unknown, true); !errors.Is(err, ErrNotFound) {
 			t.Errorf("SetArchived() error = %v, want %v", err, ErrNotFound)
 		}
-		if err := repo.Delete(ctx, unknown); !errors.Is(err, ErrNotFound) {
+		if _, err := repo.Delete(ctx, unknown); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Delete() error = %v, want %v", err, ErrNotFound)
 		}
 	})

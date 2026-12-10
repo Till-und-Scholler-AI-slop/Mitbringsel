@@ -29,6 +29,9 @@ type fakeRepo struct {
 	failWrites bool
 	// failActivity makes RecordActivity return errRepo, to test rollback.
 	failActivity bool
+	// onInTx runs right before fn inside InTx, to simulate concurrent changes
+	// between the service's initial read and the transaction.
+	onInTx func()
 	// writes counts the calls that store something, successful or not.
 	writes int
 }
@@ -49,6 +52,9 @@ func newFakeRepo() *fakeRepo {
 func (r *fakeRepo) InTx(_ context.Context, fn func(tx Repository) error) error {
 	if r.fail {
 		return errRepo
+	}
+	if r.onInTx != nil {
+		r.onInTx()
 	}
 	savedLists := maps.Clone(r.lists)
 	savedActivities := slices.Clone(r.activities)
@@ -124,31 +130,34 @@ func (r *fakeRepo) Update(_ context.Context, listID uuid.UUID, name string, icon
 	return l, nil
 }
 
-func (r *fakeRepo) SetArchived(_ context.Context, listID uuid.UUID, archived bool) (List, error) {
+func (r *fakeRepo) SetArchived(_ context.Context, listID uuid.UUID, archived bool) (List, bool, error) {
 	l, err := r.Get(context.Background(), listID)
 	if err != nil {
-		return List{}, err
+		return List{}, false, err
+	}
+	if l.Archived() == archived {
+		return l, false, nil
 	}
 	if err := r.write(); err != nil {
-		return List{}, err
+		return List{}, false, err
 	}
-	switch {
-	case !archived:
-		l.ArchivedAt = nil
-	case l.ArchivedAt == nil:
+	if archived {
 		now := time.Now()
 		l.ArchivedAt = &now
+	} else {
+		l.ArchivedAt = nil
 	}
 	r.lists[listID] = l
-	return l, nil
+	return l, true, nil
 }
 
-func (r *fakeRepo) Delete(_ context.Context, listID uuid.UUID) error {
-	if _, err := r.Get(context.Background(), listID); err != nil {
-		return err
+func (r *fakeRepo) Delete(_ context.Context, listID uuid.UUID) (string, error) {
+	l, err := r.Get(context.Background(), listID)
+	if err != nil {
+		return "", err
 	}
 	if err := r.write(); err != nil {
-		return err
+		return "", err
 	}
 	delete(r.lists, listID)
 	kept := r.activities[:0]
@@ -158,7 +167,7 @@ func (r *fakeRepo) Delete(_ context.Context, listID uuid.UUID) error {
 		}
 	}
 	r.activities = kept
-	return nil
+	return l.Name, nil
 }
 
 func (r *fakeRepo) RecordActivity(_ context.Context, entry activity.NewEntry) (activity.Entry, error) {
@@ -398,7 +407,7 @@ func TestService_ListForGroup(t *testing.T) {
 	f := newFixture()
 	active := f.newList(t, "Supermarkt")
 	archived := f.newList(t, "Baumarkt")
-	if _, err := f.repo.SetArchived(ctx, archived.ID, true); err != nil {
+	if _, _, err := f.repo.SetArchived(ctx, archived.ID, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -666,7 +675,7 @@ func TestService_publishes(t *testing.T) {
 			name: "unarchive",
 			setup: func(t *testing.T, f fixture) List {
 				l := f.newList(t, "Supermarkt")
-				l, err := f.repo.SetArchived(ctx, l.ID, true)
+				l, _, err := f.repo.SetArchived(ctx, l.ID, true)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -749,7 +758,7 @@ func TestService_publishes(t *testing.T) {
 			name: "archive an archived list",
 			setup: func(t *testing.T, f fixture) List {
 				l := f.newList(t, "Supermarkt")
-				l, err := f.repo.SetArchived(ctx, l.ID, true)
+				l, _, err := f.repo.SetArchived(ctx, l.ID, true)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -955,6 +964,49 @@ func TestService_activity(t *testing.T) {
 				t.Errorf("events = %+v, want none after rollback", f.pub.events)
 			}
 		})
+	})
+
+	t.Run("concurrent archive before tx skips activity and events", func(t *testing.T) {
+		f := newFixture()
+		l := f.newList(t, "Supermarkt")
+		f.repo.onInTx = func() {
+			now := time.Now()
+			cur := f.repo.lists[l.ID]
+			cur.ArchivedAt = &now
+			f.repo.lists[l.ID] = cur
+		}
+		got, err := f.svc.Archive(ctx, f.member, l.ID)
+		if err != nil {
+			t.Fatalf("Archive() error = %v", err)
+		}
+		if !got.Archived() {
+			t.Error("Archive() returned active list, want archived")
+		}
+		if len(f.repo.activities) != 0 {
+			t.Errorf("activities = %+v, want none", f.repo.activities)
+		}
+		if len(f.pub.events) != 0 {
+			t.Errorf("events = %+v, want none", f.pub.events)
+		}
+	})
+
+	t.Run("delete records the name from DELETE RETURNING after a concurrent rename", func(t *testing.T) {
+		f := newFixture()
+		l := f.newList(t, "Alt")
+		f.repo.onInTx = func() {
+			cur := f.repo.lists[l.ID]
+			cur.Name = "Neu"
+			f.repo.lists[l.ID] = cur
+		}
+		if err := f.svc.Delete(ctx, f.owner, l.ID); err != nil {
+			t.Fatalf("Delete() error = %v", err)
+		}
+		if len(f.repo.activities) != 1 || f.repo.activities[0].ListName == nil || *f.repo.activities[0].ListName != "Neu" {
+			t.Errorf("activities = %+v, want listDeleted with ListName=Neu", f.repo.activities)
+		}
+		if len(f.pub.events) != 2 || f.pub.events[0].list.Name != "Neu" {
+			t.Errorf("events = %+v, want ListDeleted with Name=Neu", f.pub.events)
+		}
 	})
 }
 

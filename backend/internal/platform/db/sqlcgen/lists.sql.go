@@ -52,18 +52,20 @@ func (q *Queries) CreateList(ctx context.Context, arg CreateListParams) (List, e
 	return i, err
 }
 
-const deleteList = `-- name: DeleteList :execrows
+const deleteList = `-- name: DeleteList :one
 DELETE FROM lists
 WHERE id = $1
+RETURNING name
 `
 
-// The items go with the list (ON DELETE CASCADE).
-func (q *Queries) DeleteList(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteList, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// The items go with the list (ON DELETE CASCADE). Returning the deleted
+// list's name ensures listDeleted records the latest name even after a
+// concurrent rename.
+func (q *Queries) DeleteList(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, deleteList, id)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const getList = `-- name: GetList :one
@@ -132,10 +134,11 @@ func (q *Queries) ListListsForGroup(ctx context.Context, arg ListListsForGroupPa
 
 const setListArchived = `-- name: SetListArchived :one
 UPDATE lists
-SET archived_at = CASE WHEN $1::boolean THEN COALESCE(archived_at, now()) END,
+SET archived_at = CASE WHEN $1::boolean THEN now() ELSE NULL END,
     updated_at  = now(),
     server_seq  = nextval('change_seq')
 WHERE id = $2
+  AND (archived_at IS NULL) = $1::boolean
 RETURNING id, group_id, name, archived_at, created_at, updated_at, server_seq, icon
 `
 
@@ -144,7 +147,10 @@ type SetListArchivedParams struct {
 	ID       uuid.UUID
 }
 
-// Archiving an archived list keeps the original archived_at.
+// Only updates when the archive state actually changes, so concurrent
+// duplicate requests do not draw a new server_seq or record a second activity
+// entry. Returns pgx.ErrNoRows if the list does not exist or is already in the
+// wanted state.
 func (q *Queries) SetListArchived(ctx context.Context, arg SetListArchivedParams) (List, error) {
 	row := q.db.QueryRow(ctx, setListArchived, arg.Archived, arg.ID)
 	var i List

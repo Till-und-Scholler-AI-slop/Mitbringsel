@@ -32,15 +32,22 @@ WHERE id = $1
 RETURNING *;
 
 -- name: SetListArchived :one
--- Archiving an archived list keeps the original archived_at.
+-- Only updates when the archive state actually changes, so concurrent
+-- duplicate requests do not draw a new server_seq or record a second activity
+-- entry. Returns pgx.ErrNoRows if the list does not exist or is already in the
+-- wanted state.
 UPDATE lists
-SET archived_at = CASE WHEN sqlc.arg(archived)::boolean THEN COALESCE(archived_at, now()) END,
+SET archived_at = CASE WHEN sqlc.arg(archived)::boolean THEN now() ELSE NULL END,
     updated_at  = now(),
     server_seq  = nextval('change_seq')
 WHERE id = sqlc.arg(id)
+  AND (archived_at IS NULL) = sqlc.arg(archived)::boolean
 RETURNING *;
 
--- name: DeleteList :execrows
--- The items go with the list (ON DELETE CASCADE).
+-- name: DeleteList :one
+-- The items go with the list (ON DELETE CASCADE). Returning the deleted
+-- list's name ensures listDeleted records the latest name even after a
+-- concurrent rename.
 DELETE FROM lists
-WHERE id = $1;
+WHERE id = $1
+RETURNING name;

@@ -386,6 +386,10 @@
           "listDeleted": {
             "other": "{name} deleted the list {item}",
             "self": "{name} deleted the list {item}"
+          },
+          "unknown": {
+            "other": "{name} changed something",
+            "self": "{name} changed something"
           }
         }
       },

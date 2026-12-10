@@ -286,4 +286,20 @@ describe('useActivityText', () => {
       'Ben deleted the list Old List',
     )
   })
+
+  it('falls back to a neutral text for unknown future kinds', () => {
+    const unknownKind = 'futureKind' as ActivityEntry['kind']
+
+    const de = setupText('de', 'u1')
+    expect(de.plain(entry({ kind: unknownKind }))).toBe('Ben hat etwas geändert')
+    expect(de.plain(entry({ kind: unknownKind, actorId: 'u1', actorName: 'Anna' }))).toBe(
+      'Du hast etwas geändert',
+    )
+
+    const en = setupText('en', 'u1')
+    expect(en.plain(entry({ kind: unknownKind }))).toBe('Ben changed something')
+    expect(en.plain(entry({ kind: unknownKind, actorId: 'u1', actorName: 'Anna' }))).toBe(
+      'You changed something',
+    )
+  })
 })

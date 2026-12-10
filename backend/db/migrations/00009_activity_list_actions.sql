@@ -42,7 +42,9 @@ ALTER TABLE activity_entries
 -- +goose Down
 
 -- Only valid while no list-action entries exist and all list_id rows still
--- reference existing lists.
+-- reference existing lists. Clean up beforehand if needed:
+--   DELETE FROM activity_entries
+--   WHERE list_name IS NOT NULL OR list_id NOT IN (SELECT id FROM lists);
 ALTER TABLE activity_entries
     DROP CONSTRAINT activity_entries_names_check,
     DROP CONSTRAINT activity_entries_kind_check,

@@ -1658,6 +1658,8 @@ components:
           description: Item name at the time of the change; null for `checkedRemoved` and list kinds.
         listName:
           type: string
+          minLength: 1
+          maxLength: 50
           nullable: true
           description: List name at the time of the action (for `listRenamed`, the new name); set for list kinds, null for item kinds.
         detail:
@@ -1742,6 +1744,8 @@ components:
             path: github.com/google/uuid
         fromName:
           type: string
+          minLength: 1
+          maxLength: 50
         count:
           type: integer
           minimum: 1

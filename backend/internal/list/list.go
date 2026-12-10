@@ -127,12 +127,14 @@ type Repository interface {
 	// Update sets name and icon; the service passes the current value for
 	// whatever does not change.
 	Update(ctx context.Context, listID uuid.UUID, name string, icon Icon) (List, error)
-	// SetArchived archives or unarchives the list. Archiving an archived
-	// list keeps its original ArchivedAt.
-	SetArchived(ctx context.Context, listID uuid.UUID, archived bool) (List, error)
+	// SetArchived archives or unarchives the list. It reports whether the
+	// state actually changed; archiving an archived list (or unarchiving an
+	// active one) returns the unchanged list with changed == false.
+	SetArchived(ctx context.Context, listID uuid.UUID, archived bool) (l List, changed bool, err error)
 	// Delete removes the list together with its items and all existing
-	// activity entries of the list.
-	Delete(ctx context.Context, listID uuid.UUID) error
+	// activity entries of the list, returning the list's name at the moment
+	// of deletion.
+	Delete(ctx context.Context, listID uuid.UUID) (name string, err error)
 	// RecordActivity inserts an activity entry on the same connection or
 	// transaction and returns it enriched with the actor's profile.
 	RecordActivity(ctx context.Context, entry activity.NewEntry) (activity.Entry, error)

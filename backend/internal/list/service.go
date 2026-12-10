@@ -227,13 +227,18 @@ func (s *Service) setArchived(ctx context.Context, actor, listID uuid.UUID, arch
 		kind = activity.KindListArchived
 	}
 	var (
-		l     List
-		entry activity.Entry
+		l       List
+		changed bool
+		entry   activity.Entry
 	)
 	if err := s.repo.InTx(ctx, func(tx Repository) error {
-		updated, err := tx.SetArchived(ctx, listID, archived)
+		updated, didChange, err := tx.SetArchived(ctx, listID, archived)
 		if err != nil {
 			return fmt.Errorf("set list archived: %w", err)
+		}
+		l = updated
+		if !didChange {
+			return nil
 		}
 		listName := updated.Name
 		recorded, err := tx.RecordActivity(ctx, activity.NewEntry{
@@ -247,11 +252,14 @@ func (s *Service) setArchived(ctx context.Context, actor, listID uuid.UUID, arch
 		if err != nil {
 			return fmt.Errorf("record list archive activity: %w", err)
 		}
-		l = updated
+		changed = true
 		entry = recorded
 		return nil
 	}); err != nil {
 		return List{}, err
+	}
+	if !changed {
+		return l, nil
 	}
 	s.pub.ListChanged(ctx, actor, l)
 	s.pub.ActivityCreated(ctx, entry)
@@ -272,16 +280,18 @@ func (s *Service) Delete(ctx context.Context, actor, listID uuid.UUID) error {
 	if err := s.repo.InTx(ctx, func(tx Repository) error {
 		// Two deletes at once: the second finds no row and returns ErrNotFound
 		// from the repository, so only the first one records and publishes.
-		if err := tx.Delete(ctx, listID); err != nil {
+		// Using the name returned by DELETE reflects any concurrent rename.
+		deletedName, err := tx.Delete(ctx, listID)
+		if err != nil {
 			return fmt.Errorf("delete list: %w", err)
 		}
-		listName := l.Name
+		l.Name = deletedName
 		recorded, err := tx.RecordActivity(ctx, activity.NewEntry{
 			GroupID:   l.GroupID,
 			ListID:    l.ID,
 			ActorID:   &actor,
 			Kind:      activity.KindListDeleted,
-			ListName:  &listName,
+			ListName:  &deletedName,
 			CreatedAt: s.now().UTC(),
 		})
 		if err != nil {
