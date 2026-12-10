@@ -94,7 +94,7 @@ func run() error {
 	groups := group.NewService(groupRepo, broadcaster)
 	invites := group.NewInviteService(groupRepo, broadcaster)
 	// The group repository doubles as the list service's membership lookup.
-	lists := list.NewService(list.NewPostgresRepository(queries), groupRepo, broadcaster)
+	lists := list.NewService(list.NewPostgresRepository(pool), groupRepo, broadcaster)
 	// Items check access through the list service and publish their changes
 	// to the broadcaster.
 	items := item.NewService(item.NewPostgresRepository(pool), lists, broadcaster)

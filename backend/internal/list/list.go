@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/group"
 )
 
@@ -112,6 +113,9 @@ type MemberLookup interface {
 // Repository stores lists. The service has already checked who may do what;
 // methods that look up one list return ErrNotFound if it does not exist.
 type Repository interface {
+	// InTx runs fn inside one database transaction, passing a Repository
+	// bound to that transaction. Returning a non-nil error rolls back.
+	InTx(ctx context.Context, fn func(tx Repository) error) error
 	Create(ctx context.Context, groupID uuid.UUID, name string, icon Icon) (List, error)
 	Get(ctx context.Context, listID uuid.UUID) (List, error)
 	// ListForGroup returns the group's lists, oldest first. Archived lists
@@ -126,6 +130,10 @@ type Repository interface {
 	// SetArchived archives or unarchives the list. Archiving an archived
 	// list keeps its original ArchivedAt.
 	SetArchived(ctx context.Context, listID uuid.UUID, archived bool) (List, error)
-	// Delete removes the list together with its items.
+	// Delete removes the list together with its items and all existing
+	// activity entries of the list.
 	Delete(ctx context.Context, listID uuid.UUID) error
+	// RecordActivity inserts an activity entry on the same connection or
+	// transaction and returns it enriched with the actor's profile.
+	RecordActivity(ctx context.Context, entry activity.NewEntry) (activity.Entry, error)
 }

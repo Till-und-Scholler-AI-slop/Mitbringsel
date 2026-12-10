@@ -225,7 +225,7 @@ func TestBroadcaster_ActivityCreated(t *testing.T) {
 		}
 		requireKeys(t, "entry", entry,
 			"id", "groupId", "listId", "actorId", "actorName", "actorAvatarUrl",
-			"kind", "itemName", "detail", "createdAt",
+			"kind", "itemName", "listName", "detail", "createdAt",
 		)
 		requireString(t, "entry.id", entry["id"], entryID.String())
 		requireString(t, "entry.groupId", entry["groupId"], testGroupID.String())
@@ -237,6 +237,9 @@ func TestBroadcaster_ActivityCreated(t *testing.T) {
 		}
 		requireString(t, "entry.kind", entry["kind"], "changed")
 		requireString(t, "entry.itemName", entry["itemName"], "Hafermilch")
+		if got := string(entry["listName"]); got != "null" {
+			t.Errorf("entry.listName = %s, want null", got)
+		}
 		requireString(t, "entry.createdAt", entry["createdAt"], "2026-06-15T13:00:00Z")
 
 		var detail struct {

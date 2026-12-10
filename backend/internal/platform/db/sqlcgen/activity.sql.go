@@ -14,21 +14,22 @@ import (
 
 const createActivityEntry = `-- name: CreateActivityEntry :one
 WITH a AS (
-    INSERT INTO activity_entries (group_id, list_id, actor_id, kind, item_name, detail, created_at)
+    INSERT INTO activity_entries (group_id, list_id, actor_id, kind, item_name, list_name, detail, created_at)
     VALUES (
         $1,
         $2,
         $3,
         $4,
         $5,
-        $6::jsonb,
-        $7
+        $6,
+        $7::jsonb,
+        $8
     )
-    RETURNING id, group_id, list_id, actor_id, kind, item_name, detail, created_at
+    RETURNING id, group_id, list_id, actor_id, kind, item_name, detail, created_at, list_name
 )
 SELECT a.id, a.group_id, a.list_id, a.actor_id,
        u.display_name AS actor_name, u.avatar_url AS actor_avatar_url,
-       a.kind, a.item_name, a.detail, a.created_at
+       a.kind, a.item_name, a.list_name, a.detail, a.created_at
 FROM a
 LEFT JOIN users u ON u.id = a.actor_id
 `
@@ -39,6 +40,7 @@ type CreateActivityEntryParams struct {
 	ActorID   *uuid.UUID
 	Kind      string
 	ItemName  *string
+	ListName  *string
 	Detail    []byte
 	CreatedAt time.Time
 }
@@ -52,6 +54,7 @@ type CreateActivityEntryRow struct {
 	ActorAvatarURL *string
 	Kind           string
 	ItemName       *string
+	ListName       *string
 	Detail         []byte
 	CreatedAt      time.Time
 }
@@ -65,6 +68,7 @@ func (q *Queries) CreateActivityEntry(ctx context.Context, arg CreateActivityEnt
 		arg.ActorID,
 		arg.Kind,
 		arg.ItemName,
+		arg.ListName,
 		arg.Detail,
 		arg.CreatedAt,
 	)
@@ -78,10 +82,23 @@ func (q *Queries) CreateActivityEntry(ctx context.Context, arg CreateActivityEnt
 		&i.ActorAvatarURL,
 		&i.Kind,
 		&i.ItemName,
+		&i.ListName,
 		&i.Detail,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const deleteActivityForList = `-- name: DeleteActivityForList :exec
+DELETE FROM activity_entries
+WHERE list_id = $1
+`
+
+// Removes all existing activity entries of a list before deleting the list so
+// only the subsequent listDeleted entry remains.
+func (q *Queries) DeleteActivityForList(ctx context.Context, listID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteActivityForList, listID)
+	return err
 }
 
 const deleteOldActivityEntries = `-- name: DeleteOldActivityEntries :execrows
@@ -101,7 +118,7 @@ func (q *Queries) DeleteOldActivityEntries(ctx context.Context, cutoff time.Time
 const listGroupActivity = `-- name: ListGroupActivity :many
 SELECT a.id, a.group_id, a.list_id, a.actor_id,
        u.display_name AS actor_name, u.avatar_url AS actor_avatar_url,
-       a.kind, a.item_name, a.detail, a.created_at
+       a.kind, a.item_name, a.list_name, a.detail, a.created_at
 FROM activity_entries a
 LEFT JOIN users u ON u.id = a.actor_id
 WHERE a.group_id = $1
@@ -123,12 +140,14 @@ type ListGroupActivityRow struct {
 	ActorAvatarURL *string
 	Kind           string
 	ItemName       *string
+	ListName       *string
 	Detail         []byte
 	CreatedAt      time.Time
 }
 
 // Newest first. Includes entries from archived lists and from before the
-// caller joined; deleted lists are removed by ON DELETE CASCADE.
+// caller joined. Deleting a list removes its earlier entries explicitly in the
+// same transaction, leaving only the new listDeleted entry.
 // actor_id, actor_name and actor_avatar_url are NULL if the actor deleted
 // their account.
 func (q *Queries) ListGroupActivity(ctx context.Context, arg ListGroupActivityParams) ([]ListGroupActivityRow, error) {
@@ -149,6 +168,7 @@ func (q *Queries) ListGroupActivity(ctx context.Context, arg ListGroupActivityPa
 			&i.ActorAvatarURL,
 			&i.Kind,
 			&i.ItemName,
+			&i.ListName,
 			&i.Detail,
 			&i.CreatedAt,
 		); err != nil {
@@ -165,7 +185,7 @@ func (q *Queries) ListGroupActivity(ctx context.Context, arg ListGroupActivityPa
 const listGroupActivityBefore = `-- name: ListGroupActivityBefore :many
 SELECT a.id, a.group_id, a.list_id, a.actor_id,
        u.display_name AS actor_name, u.avatar_url AS actor_avatar_url,
-       a.kind, a.item_name, a.detail, a.created_at
+       a.kind, a.item_name, a.list_name, a.detail, a.created_at
 FROM activity_entries a
 LEFT JOIN users u ON u.id = a.actor_id
 WHERE a.group_id = $1
@@ -190,6 +210,7 @@ type ListGroupActivityBeforeRow struct {
 	ActorAvatarURL *string
 	Kind           string
 	ItemName       *string
+	ListName       *string
 	Detail         []byte
 	CreatedAt      time.Time
 }
@@ -219,6 +240,7 @@ func (q *Queries) ListGroupActivityBefore(ctx context.Context, arg ListGroupActi
 			&i.ActorAvatarURL,
 			&i.Kind,
 			&i.ItemName,
+			&i.ListName,
 			&i.Detail,
 			&i.CreatedAt,
 		); err != nil {

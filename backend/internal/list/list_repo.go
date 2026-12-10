@@ -7,23 +7,44 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/platform/db/sqlcgen"
 )
+
+// txStarter is the part of *pgxpool.Pool that begins transactions.
+type txStarter interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
 
 // PostgresRepository implements Repository with the sqlc queries. It only
 // translates types and errors; all rules live in the service.
 type PostgresRepository struct {
-	q *sqlcgen.Queries
+	// db starts transactions. It is nil inside a transaction, where InTx
+	// joins the running one instead of starting another.
+	db txStarter
+	q  *sqlcgen.Queries
 }
 
-// NewPostgresRepository returns a repository on the given queries. No
-// transactions are needed: every method is a single statement.
-func NewPostgresRepository(q *sqlcgen.Queries) *PostgresRepository {
-	return &PostgresRepository{q: q}
+// NewPostgresRepository takes the pool itself: InTx needs it to begin
+// transactions that keep list changes and their activity entries atomic.
+func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
+	return &PostgresRepository{db: pool, q: sqlcgen.New(pool)}
 }
 
 var _ Repository = (*PostgresRepository)(nil)
+
+func (r *PostgresRepository) InTx(ctx context.Context, fn func(tx Repository) error) error {
+	if r.db == nil {
+		return fn(r)
+	}
+	// BeginFunc commits if fn returns nil and rolls back otherwise, also
+	// when fn panics.
+	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		return fn(&PostgresRepository{q: r.q.WithTx(tx)})
+	})
+}
 
 func (r *PostgresRepository) Create(ctx context.Context, groupID uuid.UUID, name string, icon Icon) (List, error) {
 	row, err := r.q.CreateList(ctx, sqlcgen.CreateListParams{GroupID: groupID, Name: name, Icon: string(icon)})
@@ -75,6 +96,11 @@ func (r *PostgresRepository) SetArchived(ctx context.Context, listID uuid.UUID, 
 }
 
 func (r *PostgresRepository) Delete(ctx context.Context, listID uuid.UUID) error {
+	// Delete the list first: if a concurrent delete already removed it,
+	// return ErrNotFound without touching the listDeleted activity entry
+	// that the first delete wrote. Items cascade via FK; existing activity
+	// entries of the list are removed explicitly below because list_id has
+	// no FK to lists.
 	n, err := r.q.DeleteList(ctx, listID)
 	if err != nil {
 		return err
@@ -82,7 +108,11 @@ func (r *PostgresRepository) Delete(ctx context.Context, listID uuid.UUID) error
 	if n == 0 {
 		return fmt.Errorf("%w: no row affected", ErrNotFound)
 	}
-	return nil
+	return activity.DeleteForListIn(ctx, r.q, listID)
+}
+
+func (r *PostgresRepository) RecordActivity(ctx context.Context, entry activity.NewEntry) (activity.Entry, error) {
+	return activity.CreateIn(ctx, r.q, entry)
 }
 
 func fromRow(row sqlcgen.List) List {

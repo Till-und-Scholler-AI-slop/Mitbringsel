@@ -4,25 +4,31 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/group"
 )
 
 var errRepo = errors.New("repository failure")
 
-// fakeRepo keeps lists in a map.
+// fakeRepo keeps lists and activity entries in memory.
 type fakeRepo struct {
-	lists map[uuid.UUID]List
+	lists      map[uuid.UUID]List
+	activities []activity.Entry
 	// fail makes every method return errRepo.
 	fail bool
 	// failWrites makes only the methods that store something fail, so the
 	// service gets past its own lookup first.
 	failWrites bool
+	// failActivity makes RecordActivity return errRepo, to test rollback.
+	failActivity bool
 	// writes counts the calls that store something, successful or not.
 	writes int
 }
@@ -38,6 +44,20 @@ func (r *fakeRepo) write() error {
 
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{lists: map[uuid.UUID]List{}}
+}
+
+func (r *fakeRepo) InTx(_ context.Context, fn func(tx Repository) error) error {
+	if r.fail {
+		return errRepo
+	}
+	savedLists := maps.Clone(r.lists)
+	savedActivities := slices.Clone(r.activities)
+	if err := fn(r); err != nil {
+		r.lists = savedLists
+		r.activities = savedActivities
+		return err
+	}
+	return nil
 }
 
 func (r *fakeRepo) Create(_ context.Context, groupID uuid.UUID, name string, icon Icon) (List, error) {
@@ -131,27 +151,58 @@ func (r *fakeRepo) Delete(_ context.Context, listID uuid.UUID) error {
 		return err
 	}
 	delete(r.lists, listID)
+	kept := r.activities[:0]
+	for _, a := range r.activities {
+		if a.ListID != listID {
+			kept = append(kept, a)
+		}
+	}
+	r.activities = kept
 	return nil
+}
+
+func (r *fakeRepo) RecordActivity(_ context.Context, entry activity.NewEntry) (activity.Entry, error) {
+	if r.fail || r.failActivity {
+		return activity.Entry{}, errRepo
+	}
+	stored := activity.Entry{
+		ID:        uuid.New(),
+		GroupID:   entry.GroupID,
+		ListID:    entry.ListID,
+		ActorID:   entry.ActorID,
+		Kind:      entry.Kind,
+		ItemName:  entry.ItemName,
+		ListName:  entry.ListName,
+		Detail:    entry.Detail,
+		CreatedAt: entry.CreatedAt,
+	}
+	r.activities = append(r.activities, stored)
+	return stored, nil
 }
 
 // listEvent is one call to the publisher.
 type listEvent struct {
-	kind  string // "changed" or "deleted"
-	actor uuid.UUID
-	list  List
+	kind     string // "changed", "deleted", or "activity"
+	actor    uuid.UUID
+	list     List
+	activity activity.Entry
 }
 
-// fakePublisher records what the service publishes.
+// fakePublisher records what the service publishes in call order.
 type fakePublisher struct {
 	events []listEvent
 }
 
 func (p *fakePublisher) ListChanged(_ context.Context, actor uuid.UUID, l List) {
-	p.events = append(p.events, listEvent{"changed", actor, l})
+	p.events = append(p.events, listEvent{kind: "changed", actor: actor, list: l})
 }
 
 func (p *fakePublisher) ListDeleted(_ context.Context, actor uuid.UUID, l List) {
-	p.events = append(p.events, listEvent{"deleted", actor, l})
+	p.events = append(p.events, listEvent{kind: "deleted", actor: actor, list: l})
+}
+
+func (p *fakePublisher) ActivityCreated(_ context.Context, entry activity.Entry) {
+	p.events = append(p.events, listEvent{kind: "activity", activity: entry})
 }
 
 // fakeMembers maps group ID to user ID to role.
@@ -546,6 +597,9 @@ func TestService_publishes(t *testing.T) {
 		// wantKind is "changed", "deleted" or "" for no event. An event
 		// always carries the acting user and the list.
 		wantKind string
+		// wantActivity is the expected activity kind published right after
+		// wantKind, or "" when no activity entry should be recorded.
+		wantActivity activity.Kind
 		// wantWrite says whether the repository stored anything.
 		wantWrite bool
 		wantErr   error
@@ -558,8 +612,9 @@ func TestService_publishes(t *testing.T) {
 				_, err := f.svc.Create(ctx, f.member, f.groupID, "Supermarkt", "")
 				return err
 			},
-			wantKind:  "changed",
-			wantWrite: true,
+			wantKind:     "changed",
+			wantActivity: activity.KindListCreated,
+			wantWrite:    true,
 			check: func(t *testing.T, got List) {
 				if got.Name != "Supermarkt" {
 					t.Errorf("published name = %q, want Supermarkt", got.Name)
@@ -567,11 +622,12 @@ func TestService_publishes(t *testing.T) {
 			},
 		},
 		{
-			name:      "rename",
-			setup:     func(t *testing.T, f fixture) List { return f.newList(t, "Old") },
-			act:       func(f fixture, l List) error { _, err := f.svc.Update(ctx, f.member, l.ID, " New ", ""); return err },
-			wantKind:  "changed",
-			wantWrite: true,
+			name:         "rename",
+			setup:        func(t *testing.T, f fixture) List { return f.newList(t, "Old") },
+			act:          func(f fixture, l List) error { _, err := f.svc.Update(ctx, f.member, l.ID, " New ", ""); return err },
+			wantKind:     "changed",
+			wantActivity: activity.KindListRenamed,
+			wantWrite:    true,
 			check: func(t *testing.T, got List) {
 				if got.Name != "New" {
 					t.Errorf("published name = %q, want the stored name New", got.Name)
@@ -594,11 +650,12 @@ func TestService_publishes(t *testing.T) {
 			},
 		},
 		{
-			name:      "archive",
-			setup:     func(t *testing.T, f fixture) List { return f.newList(t, "Supermarkt") },
-			act:       func(f fixture, l List) error { _, err := f.svc.Archive(ctx, f.member, l.ID); return err },
-			wantKind:  "changed",
-			wantWrite: true,
+			name:         "archive",
+			setup:        func(t *testing.T, f fixture) List { return f.newList(t, "Supermarkt") },
+			act:          func(f fixture, l List) error { _, err := f.svc.Archive(ctx, f.member, l.ID); return err },
+			wantKind:     "changed",
+			wantActivity: activity.KindListArchived,
+			wantWrite:    true,
 			check: func(t *testing.T, got List) {
 				if !got.Archived() {
 					t.Error("published list is not archived")
@@ -615,9 +672,10 @@ func TestService_publishes(t *testing.T) {
 				}
 				return l
 			},
-			act:       func(f fixture, l List) error { _, err := f.svc.Unarchive(ctx, f.member, l.ID); return err },
-			wantKind:  "changed",
-			wantWrite: true,
+			act:          func(f fixture, l List) error { _, err := f.svc.Unarchive(ctx, f.member, l.ID); return err },
+			wantKind:     "changed",
+			wantActivity: activity.KindListUnarchived,
+			wantWrite:    true,
 			check: func(t *testing.T, got List) {
 				if got.Archived() {
 					t.Error("published list is still archived")
@@ -625,11 +683,12 @@ func TestService_publishes(t *testing.T) {
 			},
 		},
 		{
-			name:      "delete by the owner",
-			setup:     func(t *testing.T, f fixture) List { return f.newList(t, "Supermarkt") },
-			act:       func(f fixture, l List) error { return f.svc.Delete(ctx, f.owner, l.ID) },
-			wantKind:  "deleted",
-			wantWrite: true,
+			name:         "delete by the owner",
+			setup:        func(t *testing.T, f fixture) List { return f.newList(t, "Supermarkt") },
+			act:          func(f fixture, l List) error { return f.svc.Delete(ctx, f.owner, l.ID) },
+			wantKind:     "deleted",
+			wantActivity: activity.KindListDeleted,
+			wantWrite:    true,
 			check: func(t *testing.T, got List) {
 				if got.GroupID == uuid.Nil || got.Name != "Supermarkt" {
 					t.Errorf("published %+v, want the list as it was, with its group", got)
@@ -778,8 +837,12 @@ func TestService_publishes(t *testing.T) {
 				}
 				return
 			}
-			if len(f.pub.events) != 1 {
-				t.Fatalf("published %d events, want 1: %+v", len(f.pub.events), f.pub.events)
+			wantCount := 1
+			if tt.wantActivity != "" {
+				wantCount = 2
+			}
+			if len(f.pub.events) != wantCount {
+				t.Fatalf("published %d events, want %d: %+v", len(f.pub.events), wantCount, f.pub.events)
 			}
 			ev := f.pub.events[0]
 			if ev.kind != tt.wantKind || ev.list.GroupID != f.groupID {
@@ -794,8 +857,105 @@ func TestService_publishes(t *testing.T) {
 			if tt.check != nil {
 				tt.check(t, ev.list)
 			}
+			if tt.wantActivity != "" {
+				actEv := f.pub.events[1]
+				if actEv.kind != "activity" || actEv.activity.Kind != tt.wantActivity {
+					t.Errorf("second event = %+v, want activity %q", actEv, tt.wantActivity)
+				}
+				if actEv.activity.GroupID != f.groupID || actEv.activity.ListID != ev.list.ID {
+					t.Errorf("activity scope = (%v, %v), want (%v, %v)", actEv.activity.GroupID, actEv.activity.ListID, f.groupID, ev.list.ID)
+				}
+			}
 		})
 	}
+}
+
+func TestService_activity(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("rename with icon change records one listRenamed with fromName", func(t *testing.T) {
+		f := newFixture()
+		l := f.newList(t, "Supermarkt")
+
+		got, err := f.svc.Update(ctx, f.member, l.ID, "Getränke", IconDrinks)
+		if err != nil {
+			t.Fatalf("Update() error = %v", err)
+		}
+		if len(f.repo.activities) != 1 {
+			t.Fatalf("recorded %d activities, want 1", len(f.repo.activities))
+		}
+		a := f.repo.activities[0]
+		if a.Kind != activity.KindListRenamed || a.ListID != got.ID || a.ActorID == nil || *a.ActorID != f.member {
+			t.Errorf("activity = %+v, want listRenamed by member", a)
+		}
+		if a.ListName == nil || *a.ListName != "Getränke" || a.ItemName != nil {
+			t.Errorf("names = (list=%v, item=%v), want (Getränke, nil)", a.ListName, a.ItemName)
+		}
+		if a.Detail == nil || a.Detail.FromName == nil || *a.Detail.FromName != "Supermarkt" {
+			t.Errorf("detail = %+v, want fromName=Supermarkt", a.Detail)
+		}
+	})
+
+	t.Run("activity failure rolls back the list change and publishes nothing", func(t *testing.T) {
+		t.Run("create", func(t *testing.T) {
+			f := newFixture()
+			f.repo.failActivity = true
+			if _, err := f.svc.Create(ctx, f.member, f.groupID, "Supermarkt", ""); !errors.Is(err, errRepo) {
+				t.Fatalf("Create() error = %v, want %v", err, errRepo)
+			}
+			if len(f.repo.lists) != 0 {
+				t.Errorf("lists = %+v, want empty after rollback", f.repo.lists)
+			}
+			if len(f.pub.events) != 0 {
+				t.Errorf("events = %+v, want none after rollback", f.pub.events)
+			}
+		})
+
+		t.Run("rename", func(t *testing.T) {
+			f := newFixture()
+			l := f.newList(t, "Old")
+			f.repo.failActivity = true
+			if _, err := f.svc.Update(ctx, f.member, l.ID, "New", ""); !errors.Is(err, errRepo) {
+				t.Fatalf("Update() error = %v, want %v", err, errRepo)
+			}
+			if got := f.repo.lists[l.ID].Name; got != "Old" {
+				t.Errorf("name = %q, want Old after rollback", got)
+			}
+			if len(f.pub.events) != 0 {
+				t.Errorf("events = %+v, want none after rollback", f.pub.events)
+			}
+		})
+
+		t.Run("archive", func(t *testing.T) {
+			f := newFixture()
+			l := f.newList(t, "Supermarkt")
+			f.repo.failActivity = true
+			if _, err := f.svc.Archive(ctx, f.member, l.ID); !errors.Is(err, errRepo) {
+				t.Fatalf("Archive() error = %v, want %v", err, errRepo)
+			}
+			if f.repo.lists[l.ID].Archived() {
+				t.Error("list is archived, want active after rollback")
+			}
+			if len(f.pub.events) != 0 {
+				t.Errorf("events = %+v, want none after rollback", f.pub.events)
+			}
+		})
+
+		t.Run("delete", func(t *testing.T) {
+			f := newFixture()
+			l := f.newList(t, "Supermarkt")
+			f.repo.failActivity = true
+			if err := f.svc.Delete(ctx, f.owner, l.ID); !errors.Is(err, errRepo) {
+				t.Fatalf("Delete() error = %v, want %v", err, errRepo)
+			}
+			if _, ok := f.repo.lists[l.ID]; !ok {
+				t.Error("list was deleted, want kept after rollback")
+			}
+			if len(f.pub.events) != 0 {
+				t.Errorf("events = %+v, want none after rollback", f.pub.events)
+			}
+		})
+	})
 }
 
 func TestNewService_nilPublisher(t *testing.T) {

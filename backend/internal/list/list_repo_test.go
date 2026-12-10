@@ -5,10 +5,12 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/group"
 	"tuolino/internal/platform/db/dbtest"
 	"tuolino/internal/platform/db/sqlcgen"
@@ -36,7 +38,7 @@ func TestPostgresRepository(t *testing.T) {
 	pool := dbtest.NewPool(t)
 	groupRepo := group.NewPostgresRepository(pool)
 	groups := group.NewService(groupRepo, nil)
-	repo := NewPostgresRepository(sqlcgen.New(pool))
+	repo := NewPostgresRepository(pool)
 	svc := NewService(repo, groupRepo, nil)
 	ctx := context.Background()
 
@@ -284,6 +286,102 @@ func TestPostgresRepository(t *testing.T) {
 		}
 		if _, err := repo.Create(ctx, groupID, "", DefaultIcon); err == nil {
 			t.Error("Create() with an empty name succeeded, want a CHECK violation")
+		}
+	})
+
+	t.Run("transaction rolls back list and activity on error", func(t *testing.T) {
+		anna := newTestUser(t, pool, "tx-rollback-anna")
+		groupID := newGroup(t, anna)
+		sentinel := errors.New("abort tx")
+		var createdID uuid.UUID
+
+		err := repo.InTx(ctx, func(tx Repository) error {
+			l, err := tx.Create(ctx, groupID, "Abgebrochen", DefaultIcon)
+			if err != nil {
+				return err
+			}
+			createdID = l.ID
+			name := l.Name
+			if _, err := tx.RecordActivity(ctx, activity.NewEntry{
+				GroupID:   groupID,
+				ListID:    l.ID,
+				ActorID:   &anna,
+				Kind:      activity.KindListCreated,
+				ListName:  &name,
+				CreatedAt: time.Now().UTC(),
+			}); err != nil {
+				return err
+			}
+			return sentinel
+		})
+		if !errors.Is(err, sentinel) {
+			t.Fatalf("InTx() error = %v, want %v", err, sentinel)
+		}
+		if _, err := repo.Get(ctx, createdID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Get() after rollback = %v, want %v", err, ErrNotFound)
+		}
+		actRepo := activity.NewPostgresRepository(sqlcgen.New(pool))
+		entries, err := actRepo.ListForGroup(ctx, groupID, nil, 10)
+		if err != nil {
+			t.Fatalf("ListForGroup: %v", err)
+		}
+		if len(entries) != 0 {
+			t.Errorf("activity entries after rollback = %+v, want none", entries)
+		}
+	})
+
+	t.Run("delete removes item and list entries of the list and keeps listDeleted", func(t *testing.T) {
+		anna := newTestUser(t, pool, "del-act-anna")
+		groupID := newGroup(t, anna)
+		keepList, err := svc.Create(ctx, anna, groupID, "Behalten", DefaultIcon)
+		if err != nil {
+			t.Fatalf("Create keepList: %v", err)
+		}
+		dropList, err := svc.Create(ctx, anna, groupID, "Weg", DefaultIcon)
+		if err != nil {
+			t.Fatalf("Create dropList: %v", err)
+		}
+		if _, err := svc.Update(ctx, anna, dropList.ID, "Ganz weg", DefaultIcon); err != nil {
+			t.Fatalf("Update dropList: %v", err)
+		}
+		// Add an item activity entry for each list.
+		queries := sqlcgen.New(pool)
+		milch := "Milch"
+		brot := "Brot"
+		if _, err := activity.CreateIn(ctx, queries, activity.NewEntry{
+			GroupID: groupID, ListID: keepList.ID, ActorID: &anna,
+			Kind: activity.KindAdded, ItemName: &milch, CreatedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("create keepList item activity: %v", err)
+		}
+		if _, err := activity.CreateIn(ctx, queries, activity.NewEntry{
+			GroupID: groupID, ListID: dropList.ID, ActorID: &anna,
+			Kind: activity.KindAdded, ItemName: &brot, CreatedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("create dropList item activity: %v", err)
+		}
+
+		if err := svc.Delete(ctx, anna, dropList.ID); err != nil {
+			t.Fatalf("Delete dropList: %v", err)
+		}
+
+		actRepo := activity.NewPostgresRepository(queries)
+		entries, err := actRepo.ListForGroup(ctx, groupID, nil, 20)
+		if err != nil {
+			t.Fatalf("ListForGroup: %v", err)
+		}
+		// Expect: listDeleted for dropList, plus keepList's added and listCreated.
+		if len(entries) != 3 {
+			t.Fatalf("got %d entries, want 3: %+v", len(entries), entries)
+		}
+		if entries[0].Kind != activity.KindListDeleted || entries[0].ListID != dropList.ID ||
+			entries[0].ListName == nil || *entries[0].ListName != "Ganz weg" {
+			t.Errorf("entries[0] = %+v, want listDeleted for dropList named 'Ganz weg'", entries[0])
+		}
+		for _, e := range entries[1:] {
+			if e.ListID != keepList.ID {
+				t.Errorf("remaining entry %+v belongs to %v, want only keepList %v", e, e.ListID, keepList.ID)
+			}
 		}
 	})
 

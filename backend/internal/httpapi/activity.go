@@ -31,6 +31,7 @@ func newActivityEntryResponse(e activity.Entry) apigen.ActivityEntry {
 		ActorAvatarURL: nullIfEmpty(e.ActorAvatarURL),
 		Kind:           apigen.ActivityKind(e.Kind),
 		ItemName:       e.ItemName,
+		ListName:       e.ListName,
 		Detail:         newActivityDetailResponse(e.Detail),
 		CreatedAt:      e.CreatedAt.UTC(),
 	}
@@ -45,6 +46,7 @@ func newActivityDetailResponse(d *activity.Detail) *apigen.ActivityDetail {
 		Quantity:   d.Quantity,
 		Note:       d.Note,
 		FromListID: d.FromListID,
+		FromName:   d.FromName,
 		Count:      d.Count,
 	}
 	if len(d.Fields) > 0 {

@@ -84,9 +84,12 @@ func TestListGroupActivity(t *testing.T) {
 	t.Run("returns entries in UTC with details and nextCursor", func(t *testing.T) {
 		entryID1 := uuid.MustParse("0190a8c4-0000-7000-8000-0000000000c1")
 		entryID2 := uuid.MustParse("0190a8c4-0000-7000-8000-0000000000c2")
+		entryID3 := uuid.MustParse("0190a8c4-0000-7000-8000-0000000000c3")
 		listID := uuid.MustParse("0190a8c4-0000-7000-8000-0000000000d1")
 		actorID := testUserID
 		itemName := "Hafermilch"
+		listName := "Getränke"
+		fromName := "Supermarkt"
 		qty := 2.0
 		unit := "l"
 		count := 3
@@ -122,6 +125,17 @@ func TestListGroupActivity(t *testing.T) {
 						Detail:    &activity.Detail{Count: &count},
 						CreatedAt: ts.Add(-time.Minute),
 					},
+					{
+						ID:        entryID3,
+						GroupID:   testGroupID,
+						ListID:    listID,
+						ActorID:   &actorID,
+						ActorName: "Anna Müller",
+						Kind:      activity.KindListRenamed,
+						ListName:  &listName,
+						Detail:    &activity.Detail{FromName: &fromName},
+						CreatedAt: ts.Add(-2 * time.Minute),
+					},
 				},
 				NextCursor: "opaque-cursor",
 			},
@@ -141,8 +155,8 @@ func TestListGroupActivity(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatalf("decode response: %v", err)
 		}
-		if len(got.Entries) != 2 {
-			t.Fatalf("len(entries) = %d, want 2", len(got.Entries))
+		if len(got.Entries) != 3 {
+			t.Fatalf("len(entries) = %d, want 3", len(got.Entries))
 		}
 		if got.NextCursor == nil || *got.NextCursor != "opaque-cursor" {
 			t.Errorf("nextCursor = %v, want opaque-cursor", got.NextCursor)
@@ -151,15 +165,25 @@ func TestListGroupActivity(t *testing.T) {
 		if e0.ActorName == nil || *e0.ActorName != "Anna Müller" || e0.ActorAvatarURL == nil || *e0.ActorAvatarURL != "https://example.com/anna.png" {
 			t.Errorf("entry[0] actor = (%v, %v)", e0.ActorName, e0.ActorAvatarURL)
 		}
+		if e0.ListName != nil {
+			t.Errorf("entry[0] listName = %v, want nil", e0.ListName)
+		}
 		if e0.Detail == nil || e0.Detail.Quantity == nil || *e0.Detail.Quantity != 2 || e0.Detail.Unit == nil || *e0.Detail.Unit != apigen.UnitL {
 			t.Errorf("entry[0] detail = %+v", e0.Detail)
 		}
 		e1 := got.Entries[1]
-		if e1.ActorID != nil || e1.ActorName != nil || e1.ActorAvatarURL != nil || e1.ItemName != nil {
-			t.Errorf("entry[1] expected nil actor and itemName, got %+v", e1)
+		if e1.ActorID != nil || e1.ActorName != nil || e1.ActorAvatarURL != nil || e1.ItemName != nil || e1.ListName != nil {
+			t.Errorf("entry[1] expected nil actor, itemName and listName, got %+v", e1)
 		}
 		if e1.Detail == nil || e1.Detail.Count == nil || *e1.Detail.Count != 3 {
 			t.Errorf("entry[1] detail = %+v, want count=3", e1.Detail)
+		}
+		e2 := got.Entries[2]
+		if e2.Kind != apigen.ActivityKindListRenamed || e2.ItemName != nil || e2.ListName == nil || *e2.ListName != "Getränke" {
+			t.Errorf("entry[2] = %+v, want listRenamed with listName=Getränke and nil itemName", e2)
+		}
+		if e2.Detail == nil || e2.Detail.FromName == nil || *e2.Detail.FromName != "Supermarkt" {
+			t.Errorf("entry[2] detail = %+v, want fromName=Supermarkt", e2.Detail)
 		}
 	})
 

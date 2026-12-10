@@ -122,7 +122,7 @@ func TestPostgresRepository(t *testing.T) {
 	ctx := context.Background()
 	groupRepo := group.NewPostgresRepository(pool)
 	groups := group.NewService(groupRepo, nil)
-	lists := list.NewService(list.NewPostgresRepository(sqlcgen.New(pool)), groupRepo, nil)
+	lists := list.NewService(list.NewPostgresRepository(pool), groupRepo, nil)
 	repo := NewPostgresRepository(pool)
 	svc := NewService(repo, lists, nil)
 
@@ -1038,7 +1038,7 @@ func TestPostgresRepository(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ListForGroup: %v", err)
 		}
-		// Newest first: checkedRemoved, checked, added (it2), deleted, moved, changed, checked, added (it1).
+		// Newest first: checkedRemoved, checked, added (it2), deleted, moved, changed, checked, added (it1), listCreated (l2), listCreated (l1).
 		wantKinds := []activity.Kind{
 			activity.KindCheckedRemoved,
 			activity.KindChecked,
@@ -1048,6 +1048,8 @@ func TestPostgresRepository(t *testing.T) {
 			activity.KindChanged,
 			activity.KindChecked,
 			activity.KindAdded,
+			activity.KindListCreated,
+			activity.KindListCreated,
 		}
 		gotKinds := make([]activity.Kind, len(page.Entries))
 		for i, e := range page.Entries {

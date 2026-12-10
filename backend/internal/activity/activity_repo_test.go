@@ -9,10 +9,22 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"tuolino/internal/group"
-	"tuolino/internal/list"
 	"tuolino/internal/platform/db/dbtest"
 	"tuolino/internal/platform/db/sqlcgen"
 )
+
+func newTestList(t *testing.T, q *sqlcgen.Queries, groupID uuid.UUID, name string) sqlcgen.List {
+	t.Helper()
+	l, err := q.CreateList(context.Background(), sqlcgen.CreateListParams{
+		GroupID: groupID,
+		Name:    name,
+		Icon:    "general",
+	})
+	if err != nil {
+		t.Fatalf("create list %s: %v", name, err)
+	}
+	return l
+}
 
 func newTestUser(t *testing.T, pool *pgxpool.Pool, name string, avatar *string) uuid.UUID {
 	t.Helper()
@@ -38,7 +50,6 @@ func TestPostgresRepository(t *testing.T) {
 	queries := sqlcgen.New(pool)
 	groupRepo := group.NewPostgresRepository(pool)
 	groups := group.NewService(groupRepo, nil)
-	lists := list.NewService(list.NewPostgresRepository(queries), groupRepo, nil)
 	repo := NewPostgresRepository(queries)
 	svc := NewService(repo, groupRepo)
 
@@ -51,14 +62,8 @@ func TestPostgresRepository(t *testing.T) {
 		if err != nil {
 			t.Fatalf("create group: %v", err)
 		}
-		activeList, err := lists.Create(ctx, anna, g.ID, "Supermarkt", list.IconSupermarket)
-		if err != nil {
-			t.Fatalf("create active list: %v", err)
-		}
-		archivedList, err := lists.Create(ctx, anna, g.ID, "Party", list.IconGeneral)
-		if err != nil {
-			t.Fatalf("create archived list: %v", err)
-		}
+		activeList := newTestList(t, queries, g.ID, "Supermarkt")
+		archivedList := newTestList(t, queries, g.ID, "Party")
 
 		// Two entries with the exact same timestamp test the (created_at, id) tie-breaker.
 		tOld := time.Date(2026, 6, 10, 10, 0, 0, 0, time.UTC)
@@ -96,7 +101,7 @@ func TestPostgresRepository(t *testing.T) {
 		}
 
 		// Archive the list and add Ben AFTER the entries were written.
-		if _, err := lists.Archive(ctx, anna, archivedList.ID); err != nil {
+		if _, err := queries.SetListArchived(ctx, sqlcgen.SetListArchivedParams{ID: archivedList.ID, Archived: true}); err != nil {
 			t.Fatalf("archive list: %v", err)
 		}
 		if err := groupRepo.AddMember(ctx, g.ID, ben, group.RoleMember); err != nil {
@@ -143,20 +148,14 @@ func TestPostgresRepository(t *testing.T) {
 		}
 	})
 
-	t.Run("deleting a list cascades its activity entries", func(t *testing.T) {
+	t.Run("DeleteForListIn removes a list's entries and listDeleted survives after the list is gone", func(t *testing.T) {
 		owner := newTestUser(t, pool, "CascadeOwner", nil)
 		g, err := groups.Create(ctx, owner, "CascadeGroup")
 		if err != nil {
 			t.Fatalf("create group: %v", err)
 		}
-		l1, err := lists.Create(ctx, owner, g.ID, "Keep", list.IconGeneral)
-		if err != nil {
-			t.Fatalf("create l1: %v", err)
-		}
-		l2, err := lists.Create(ctx, owner, g.ID, "Drop", list.IconGeneral)
-		if err != nil {
-			t.Fatalf("create l2: %v", err)
-		}
+		l1 := newTestList(t, queries, g.ID, "Keep")
+		l2 := newTestList(t, queries, g.ID, "Drop")
 		now := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
 		if _, err := CreateIn(ctx, queries, NewEntry{
 			GroupID: g.ID, ListID: l1.ID, ActorID: &owner, Kind: KindAdded, ItemName: strPtr("Apfel"), CreatedAt: now,
@@ -169,16 +168,32 @@ func TestPostgresRepository(t *testing.T) {
 			t.Fatalf("create l2 entry: %v", err)
 		}
 
-		if err := lists.Delete(ctx, owner, l2.ID); err != nil {
+		// Simulate list deletion: delete list row, drop earlier entries, record listDeleted.
+		if _, err := queries.DeleteList(ctx, l2.ID); err != nil {
 			t.Fatalf("delete l2: %v", err)
+		}
+		if err := DeleteForListIn(ctx, queries, l2.ID); err != nil {
+			t.Fatalf("DeleteForListIn: %v", err)
+		}
+		if _, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l2.ID, ActorID: &owner, Kind: KindListDeleted, ListName: strPtr("Drop"), CreatedAt: now.Add(2 * time.Second),
+		}); err != nil {
+			t.Fatalf("create listDeleted entry: %v", err)
 		}
 
 		page, err := svc.ListForGroup(ctx, owner, g.ID, "", 10)
 		if err != nil {
 			t.Fatalf("list activity: %v", err)
 		}
-		if len(page.Entries) != 1 || page.Entries[0].ListID != l1.ID {
-			t.Fatalf("entries = %+v, want only l1 entry", page.Entries)
+		if len(page.Entries) != 2 {
+			t.Fatalf("entries = %+v, want listDeleted for l2 and item entry for l1", page.Entries)
+		}
+		if page.Entries[0].Kind != KindListDeleted || page.Entries[0].ListID != l2.ID ||
+			page.Entries[0].ListName == nil || *page.Entries[0].ListName != "Drop" || page.Entries[0].ItemName != nil {
+			t.Errorf("entries[0] = %+v, want listDeleted for l2 with ListName=Drop", page.Entries[0])
+		}
+		if page.Entries[1].ListID != l1.ID || page.Entries[1].Kind != KindAdded {
+			t.Errorf("entries[1] = %+v, want l1 added entry", page.Entries[1])
 		}
 	})
 
@@ -194,10 +209,7 @@ func TestPostgresRepository(t *testing.T) {
 		if err := groupRepo.AddMember(ctx, g.ID, leaver, group.RoleMember); err != nil {
 			t.Fatalf("add leaver: %v", err)
 		}
-		l, err := lists.Create(ctx, owner, g.ID, "Liste", list.IconGeneral)
-		if err != nil {
-			t.Fatalf("create list: %v", err)
-		}
+		l := newTestList(t, queries, g.ID, "Liste")
 		if _, err := CreateIn(ctx, queries, NewEntry{
 			GroupID: g.ID, ListID: l.ID, ActorID: &leaver,
 			Kind: KindAdded, ItemName: strPtr("Kaffee"), CreatedAt: time.Now().UTC(),
@@ -228,10 +240,7 @@ func TestPostgresRepository(t *testing.T) {
 		if err != nil {
 			t.Fatalf("create group: %v", err)
 		}
-		l, err := lists.Create(ctx, owner, g.ID, "Liste", list.IconGeneral)
-		if err != nil {
-			t.Fatalf("create list: %v", err)
-		}
+		l := newTestList(t, queries, g.ID, "Liste")
 
 		now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
 		oldTime := now.Add(-Retention - time.Minute)
@@ -269,30 +278,73 @@ func TestPostgresRepository(t *testing.T) {
 		}
 	})
 
-	t.Run("check constraint enforces item_name per kind", func(t *testing.T) {
+	t.Run("check constraints enforce item_name and list_name per kind and round trip list_name", func(t *testing.T) {
 		owner := newTestUser(t, pool, "ConstraintOwner", nil)
 		g, err := groups.Create(ctx, owner, "ConstraintGroup")
 		if err != nil {
 			t.Fatalf("create group: %v", err)
 		}
-		l, err := lists.Create(ctx, owner, g.ID, "Liste", list.IconGeneral)
-		if err != nil {
-			t.Fatalf("create list: %v", err)
-		}
+		l := newTestList(t, queries, g.ID, "Liste")
 
-		// checkedRemoved must not have item_name
+		// checkedRemoved must not have item_name or list_name
 		if _, err := CreateIn(ctx, queries, NewEntry{
 			GroupID: g.ID, ListID: l.ID, ActorID: &owner,
 			Kind: KindCheckedRemoved, ItemName: strPtr("Milch"), CreatedAt: time.Now().UTC(),
 		}); err == nil {
 			t.Errorf("expected CHECK violation for checkedRemoved with item_name")
 		}
-		// added must have item_name
+		if _, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l.ID, ActorID: &owner,
+			Kind: KindCheckedRemoved, ListName: strPtr("Liste"), CreatedAt: time.Now().UTC(),
+		}); err == nil {
+			t.Errorf("expected CHECK violation for checkedRemoved with list_name")
+		}
+		// added must have item_name and no list_name
 		if _, err := CreateIn(ctx, queries, NewEntry{
 			GroupID: g.ID, ListID: l.ID, ActorID: &owner,
 			Kind: KindAdded, ItemName: nil, CreatedAt: time.Now().UTC(),
 		}); err == nil {
 			t.Errorf("expected CHECK violation for added without item_name")
+		}
+		if _, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l.ID, ActorID: &owner,
+			Kind: KindAdded, ItemName: strPtr("Milch"), ListName: strPtr("Liste"), CreatedAt: time.Now().UTC(),
+		}); err == nil {
+			t.Errorf("expected CHECK violation for added with list_name")
+		}
+		// list kinds must have list_name and no item_name
+		if _, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l.ID, ActorID: &owner,
+			Kind: KindListCreated, ListName: nil, CreatedAt: time.Now().UTC(),
+		}); err == nil {
+			t.Errorf("expected CHECK violation for listCreated without list_name")
+		}
+		if _, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l.ID, ActorID: &owner,
+			Kind: KindListCreated, ListName: strPtr("Liste"), ItemName: strPtr("Milch"), CreatedAt: time.Now().UTC(),
+		}); err == nil {
+			t.Errorf("expected CHECK violation for listCreated with item_name")
+		}
+		// valid listRenamed round trip
+		created, err := CreateIn(ctx, queries, NewEntry{
+			GroupID: g.ID, ListID: l.ID, ActorID: &owner,
+			Kind: KindListRenamed, ListName: strPtr("Getränke"),
+			Detail: &Detail{FromName: strPtr("Liste")}, CreatedAt: time.Now().UTC(),
+		})
+		if err != nil {
+			t.Fatalf("create listRenamed: %v", err)
+		}
+		if created.ListName == nil || *created.ListName != "Getränke" || created.ItemName != nil ||
+			created.Detail == nil || created.Detail.FromName == nil || *created.Detail.FromName != "Liste" {
+			t.Errorf("created listRenamed = %+v, want ListName=Getränke and FromName=Liste", created)
+		}
+		page, err := svc.ListForGroup(ctx, owner, g.ID, "", 10)
+		if err != nil {
+			t.Fatalf("ListForGroup: %v", err)
+		}
+		if len(page.Entries) != 1 || page.Entries[0].ListName == nil || *page.Entries[0].ListName != "Getränke" ||
+			page.Entries[0].Detail == nil || page.Entries[0].Detail.FromName == nil || *page.Entries[0].Detail.FromName != "Liste" {
+			t.Errorf("read back entries = %+v, want listRenamed with ListName and FromName", page.Entries)
 		}
 	})
 }
