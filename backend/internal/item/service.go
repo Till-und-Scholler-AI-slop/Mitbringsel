@@ -38,6 +38,9 @@ type Publisher interface {
 	// ItemsDeleted gets the tombstones of several items of one list that
 	// were deleted at once; never an empty slice.
 	ItemsDeleted(ctx context.Context, groupID, listID, actor uuid.UUID, tombstones []Item)
+	// ActivityCreated gets an activity entry recorded for an item change,
+	// published right after the corresponding item event.
+	ActivityCreated(ctx context.Context, entry activity.Entry)
 }
 
 // noPublisher is the Publisher for callers without live connections (the
@@ -47,6 +50,7 @@ type noPublisher struct{}
 func (noPublisher) ItemChanged(context.Context, uuid.UUID, uuid.UUID, Item)               {}
 func (noPublisher) ItemDeleted(context.Context, uuid.UUID, uuid.UUID, Item)               {}
 func (noPublisher) ItemsDeleted(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, []Item) {}
+func (noPublisher) ActivityCreated(context.Context, activity.Entry)                       {}
 
 // Service holds the rules for items. Every method takes the acting user
 // (actor) and checks what they may do, so a handler cannot forget it.
@@ -108,7 +112,10 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 		return Item{}, fmt.Errorf("create item: %w", err)
 	}
 
-	var created Item
+	var (
+		created  Item
+		recorded activity.Entry
+	)
 	err = s.repo.InTx(ctx, func(tx Repository) error {
 		var err error
 		created, err = tx.Create(ctx, Item{
@@ -125,7 +132,7 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 			return err
 		}
 		itemName := created.Name
-		_, err = tx.RecordActivity(ctx, activity.NewEntry{
+		recorded, err = tx.RecordActivity(ctx, activity.NewEntry{
 			GroupID:   l.GroupID,
 			ListID:    created.ListID,
 			ActorID:   &actor,
@@ -157,6 +164,7 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 		return Item{}, fmt.Errorf("create item: %w", err)
 	}
 	s.pub.ItemChanged(ctx, l.GroupID, actor, created)
+	s.pub.ActivityCreated(ctx, recorded)
 	return created, nil
 }
 
@@ -242,12 +250,17 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 	}
 
 	var result Item
-	// changed is set inside the transaction and read after it: only a
-	// committed change is published.
-	var changed bool
+	// changed and recorded are set inside the transaction and read after it:
+	// only a committed change is published.
+	var (
+		changed  bool
+		recorded []activity.Entry
+	)
 	// One transaction with the row locked: another change to this item
 	// waits here until we are done, so it merges against our result.
 	err = s.repo.InTx(ctx, func(tx Repository) error {
+		changed = false
+		recorded = nil
 		current, err := tx.GetForUpdate(ctx, found.ID)
 		if err != nil {
 			return err
@@ -287,9 +300,11 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 			return err
 		}
 		for _, entry := range activityForUpdate(l.GroupID, actor, current, result, won, now) {
-			if _, err := tx.RecordActivity(ctx, entry); err != nil {
+			e, err := tx.RecordActivity(ctx, entry)
+			if err != nil {
 				return err
 			}
+			recorded = append(recorded, e)
 		}
 		return nil
 	})
@@ -304,6 +319,9 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 	// Nothing is published if no field won: nothing was stored.
 	if changed {
 		s.pub.ItemChanged(ctx, l.GroupID, actor, result)
+		for _, entry := range recorded {
+			s.pub.ActivityCreated(ctx, entry)
+		}
 	}
 	return result, nil
 }
@@ -318,8 +336,10 @@ func (s *Service) Delete(ctx context.Context, actor, itemID uuid.UUID) (Item, er
 	var (
 		deleted     Item
 		justDeleted bool
+		recorded    activity.Entry
 	)
 	err = s.repo.InTx(ctx, func(tx Repository) error {
+		justDeleted = false
 		current, err := tx.GetForUpdate(ctx, found.ID)
 		if err != nil {
 			return err
@@ -334,7 +354,7 @@ func (s *Service) Delete(ctx context.Context, actor, itemID uuid.UUID) (Item, er
 		}
 		justDeleted = true
 		itemName := current.Name
-		_, err = tx.RecordActivity(ctx, activity.NewEntry{
+		recorded, err = tx.RecordActivity(ctx, activity.NewEntry{
 			GroupID:   l.GroupID,
 			ListID:    current.ListID,
 			ActorID:   &actor,
@@ -352,6 +372,7 @@ func (s *Service) Delete(ctx context.Context, actor, itemID uuid.UUID) (Item, er
 	}
 	if justDeleted {
 		s.pub.ItemDeleted(ctx, l.GroupID, actor, deleted)
+		s.pub.ActivityCreated(ctx, recorded)
 	}
 	return deleted, nil
 }
@@ -372,7 +393,10 @@ func (s *Service) RemoveChecked(ctx context.Context, actor, listID uuid.UUID, it
 		return nil, fmt.Errorf("%w: more than %d", ErrTooManyItems, MaxRemoveItems)
 	}
 
-	var deleted []Item
+	var (
+		deleted  []Item
+		recorded activity.Entry
+	)
 	err = s.repo.InTx(ctx, func(tx Repository) error {
 		var err error
 		deleted, err = tx.MarkCheckedDeleted(ctx, listID, itemIDs)
@@ -383,7 +407,7 @@ func (s *Service) RemoveChecked(ctx context.Context, actor, listID uuid.UUID, it
 			return nil
 		}
 		count := len(deleted)
-		_, err = tx.RecordActivity(ctx, activity.NewEntry{
+		recorded, err = tx.RecordActivity(ctx, activity.NewEntry{
 			GroupID:   l.GroupID,
 			ListID:    listID,
 			ActorID:   &actor,
@@ -399,6 +423,7 @@ func (s *Service) RemoveChecked(ctx context.Context, actor, listID uuid.UUID, it
 	// One event for all of them, and none if nothing changed.
 	if len(deleted) > 0 {
 		s.pub.ItemsDeleted(ctx, l.GroupID, listID, actor, deleted)
+		s.pub.ActivityCreated(ctx, recorded)
 	}
 	return deleted, nil
 }

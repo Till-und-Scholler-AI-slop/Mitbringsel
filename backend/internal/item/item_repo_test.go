@@ -46,13 +46,16 @@ func newItemID(t *testing.T) uuid.UUID {
 // its own, at the moment the service publishes. A publish before the commit
 // would see the old row there.
 type storedSeqPublisher struct {
-	repo *PostgresRepository
+	repo       *PostgresRepository
+	activities *activity.PostgresRepository
 
 	mu sync.Mutex
 	// published and stored are the serverSeq of each event and the one the
 	// database had at that moment; storeErrs are failed reads.
-	published, stored []int64
-	storeErrs         []error
+	published, stored   []int64
+	publishedActivities []activity.Entry
+	storedActivityIDs   []uuid.UUID
+	storeErrs           []error
 }
 
 func (p *storedSeqPublisher) ItemChanged(ctx context.Context, _, _ uuid.UUID, it Item) {
@@ -66,6 +69,25 @@ func (p *storedSeqPublisher) ItemDeleted(ctx context.Context, _, _ uuid.UUID, it
 func (p *storedSeqPublisher) ItemsDeleted(ctx context.Context, _, _, _ uuid.UUID, tombstones []Item) {
 	for _, it := range tombstones {
 		p.record(ctx, it)
+	}
+}
+
+func (p *storedSeqPublisher) ActivityCreated(ctx context.Context, entry activity.Entry) {
+	entries, err := p.activities.ListForGroup(ctx, entry.GroupID, nil, 20)
+	var foundID uuid.UUID
+	for _, e := range entries {
+		if e.ID == entry.ID {
+			foundID = e.ID
+			break
+		}
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.publishedActivities = append(p.publishedActivities, entry)
+	p.storedActivityIDs = append(p.storedActivityIDs, foundID)
+	if err != nil {
+		p.storeErrs = append(p.storeErrs, err)
 	}
 }
 
@@ -787,7 +809,10 @@ func TestPostgresRepository(t *testing.T) {
 	// its clock is older. Repeated to give a missing lock a chance to show.
 	t.Run("publishes only after the commit", func(t *testing.T) {
 		anna, listID := newList(t, "publish-anna")
-		pub := &storedSeqPublisher{repo: NewPostgresRepository(pool)}
+		pub := &storedSeqPublisher{
+			repo:       NewPostgresRepository(pool),
+			activities: activity.NewPostgresRepository(sqlcgen.New(pool)),
+		}
 		pubSvc := NewService(repo, lists, pub)
 		it, err := pubSvc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: "Milch"}, clock(t, 0, "anna"))
 		if err != nil {
@@ -826,6 +851,29 @@ func TestPostgresRepository(t *testing.T) {
 		}
 		if !slices.Equal(pub.stored, want) {
 			t.Errorf("serverSeqs in the database at publishing = %v, want %v", pub.stored, want)
+		}
+
+		wantKinds := []activity.Kind{
+			activity.KindAdded,
+			activity.KindChanged,
+			activity.KindDeleted,
+			activity.KindAdded,
+			activity.KindChecked,
+			activity.KindCheckedRemoved,
+		}
+		if len(pub.publishedActivities) != len(wantKinds) {
+			t.Fatalf("published %d activities, want %d", len(pub.publishedActivities), len(wantKinds))
+		}
+		for i, got := range pub.publishedActivities {
+			if got.Kind != wantKinds[i] {
+				t.Errorf("activity[%d].Kind = %q, want %q", i, got.Kind, wantKinds[i])
+			}
+			if pub.storedActivityIDs[i] != got.ID {
+				t.Errorf("activity[%d] ID %v was not visible in DB at publish time (found %v)", i, got.ID, pub.storedActivityIDs[i])
+			}
+			if got.ActorName != "publish-anna" {
+				t.Errorf("activity[%d].ActorName = %q, want %q", i, got.ActorName, "publish-anna")
+			}
 		}
 	})
 

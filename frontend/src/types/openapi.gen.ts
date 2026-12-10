@@ -1180,6 +1180,19 @@ export interface components {
          * @enum {string}
          */
         GroupRemovedReason: "deleted" | "removed";
+        /** @description Server to client: a new activity entry was recorded for a household. */
+        ActivityCreatedMessage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "activityCreated";
+            payload: components["schemas"]["ActivityCreatedPayload"];
+        };
+        /** @description The new activity entry, in the same shape as `GET /groups/{groupId}/activity`. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events. */
+        ActivityCreatedPayload: {
+            entry: components["schemas"]["ActivityEntry"];
+        };
         /** @description Server to client: the server cannot continue, e.g. the message was invalid. The server usually closes the connection afterwards. */
         SocketErrorMessage: {
             /**
@@ -1194,7 +1207,7 @@ export interface components {
             code: components["schemas"]["ErrorCode"];
         };
         /** @description Any message the server may send. */
-        ServerMessage: components["schemas"]["ReadyMessage"] | components["schemas"]["PongMessage"] | components["schemas"]["ItemChangedMessage"] | components["schemas"]["ItemDeletedMessage"] | components["schemas"]["ItemsDeletedMessage"] | components["schemas"]["ListChangedMessage"] | components["schemas"]["ListDeletedMessage"] | components["schemas"]["GroupChangedMessage"] | components["schemas"]["GroupRemovedMessage"] | components["schemas"]["SocketErrorMessage"];
+        ServerMessage: components["schemas"]["ReadyMessage"] | components["schemas"]["PongMessage"] | components["schemas"]["ItemChangedMessage"] | components["schemas"]["ItemDeletedMessage"] | components["schemas"]["ItemsDeletedMessage"] | components["schemas"]["ListChangedMessage"] | components["schemas"]["ListDeletedMessage"] | components["schemas"]["GroupChangedMessage"] | components["schemas"]["GroupRemovedMessage"] | components["schemas"]["ActivityCreatedMessage"] | components["schemas"]["SocketErrorMessage"];
     };
     responses: {
         /** @description The request failed; `error.code` says why. */
