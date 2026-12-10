@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -682,6 +683,7 @@ func TestWS_activityCreatedReachesTheGroup(t *testing.T) {
 		if e.ID != entryID || e.GroupID != testGroupID || e.ListID != testListID ||
 			e.ActorID != testUserID || e.ActorName != "Anna" || e.Kind != "changed" ||
 			e.ItemName == nil || *e.ItemName != "Mehl" ||
+			!slices.Equal(e.Detail.Fields, []string{"name"}) ||
 			e.Detail.Name == nil || *e.Detail.Name != "Mehl" ||
 			e.CreatedAt != "2026-06-15T13:00:00Z" {
 			t.Errorf("%s: activityCreated payload = %s", name, msg.Payload)

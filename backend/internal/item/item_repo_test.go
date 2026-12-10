@@ -54,7 +54,7 @@ type storedSeqPublisher struct {
 	// database had at that moment; storeErrs are failed reads.
 	published, stored   []int64
 	publishedActivities []activity.Entry
-	storedActivityIDs   []uuid.UUID
+	storedActivityFound []bool
 	storeErrs           []error
 }
 
@@ -74,18 +74,20 @@ func (p *storedSeqPublisher) ItemsDeleted(ctx context.Context, _, _, _ uuid.UUID
 
 func (p *storedSeqPublisher) ActivityCreated(ctx context.Context, entry activity.Entry) {
 	entries, err := p.activities.ListForGroup(ctx, entry.GroupID, nil, 20)
-	var foundID uuid.UUID
-	for _, e := range entries {
-		if e.ID == entry.ID {
-			foundID = e.ID
-			break
+	found := false
+	if entry.ID != uuid.Nil {
+		for _, e := range entries {
+			if e.ID == entry.ID {
+				found = true
+				break
+			}
 		}
 	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.publishedActivities = append(p.publishedActivities, entry)
-	p.storedActivityIDs = append(p.storedActivityIDs, foundID)
+	p.storedActivityFound = append(p.storedActivityFound, found)
 	if err != nil {
 		p.storeErrs = append(p.storeErrs, err)
 	}
@@ -865,14 +867,93 @@ func TestPostgresRepository(t *testing.T) {
 			t.Fatalf("published %d activities, want %d", len(pub.publishedActivities), len(wantKinds))
 		}
 		for i, got := range pub.publishedActivities {
+			if got.ID == uuid.Nil {
+				t.Errorf("activity[%d].ID is nil", i)
+			}
 			if got.Kind != wantKinds[i] {
 				t.Errorf("activity[%d].Kind = %q, want %q", i, got.Kind, wantKinds[i])
 			}
-			if pub.storedActivityIDs[i] != got.ID {
-				t.Errorf("activity[%d] ID %v was not visible in DB at publish time (found %v)", i, got.ID, pub.storedActivityIDs[i])
+			if !pub.storedActivityFound[i] {
+				t.Errorf("activity[%d] ID %v was not visible in DB at publish time", i, got.ID)
 			}
 			if got.ActorName != "publish-anna" {
 				t.Errorf("activity[%d].ActorName = %q, want %q", i, got.ActorName, "publish-anna")
+			}
+		}
+	})
+
+	t.Run("combined update publishes changed, checked, moved in reverse of REST order", func(t *testing.T) {
+		anna, list1 := newList(t, "combined-order-anna")
+		l1, err := lists.Get(ctx, anna, list1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l2, err := lists.Create(ctx, anna, l1.GroupID, "Baumarkt", list.IconHardware)
+		if err != nil {
+			t.Fatal(err)
+		}
+		actRepo := activity.NewPostgresRepository(sqlcgen.New(pool))
+		pub := &storedSeqPublisher{
+			repo:       NewPostgresRepository(pool),
+			activities: actRepo,
+		}
+		pubSvc := NewService(repo, lists, pub)
+
+		it, err := pubSvc.Create(ctx, anna, list1, NewItem{ID: newItemID(t), Name: "Milch"}, clock(t, 0, "anna"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Reset collected activities so we only inspect the combined Update.
+		pub.mu.Lock()
+		pub.publishedActivities = nil
+		pub.storedActivityFound = nil
+		pub.mu.Unlock()
+
+		if _, err := pubSvc.Update(ctx, anna, it.ID, Change{
+			Name:    Some("Hafermilch"),
+			Checked: Some(true),
+			ListID:  Some(l2.ID),
+		}, clock(t, time.Minute, "anna")); err != nil {
+			t.Fatalf("combined Update: %v", err)
+		}
+
+		pub.mu.Lock()
+		published := slices.Clone(pub.publishedActivities)
+		found := slices.Clone(pub.storedActivityFound)
+		storeErrs := slices.Clone(pub.storeErrs)
+		pub.mu.Unlock()
+
+		if len(storeErrs) != 0 {
+			t.Fatalf("reading in the publisher failed: %v", storeErrs)
+		}
+		wantPubKinds := []activity.Kind{activity.KindChanged, activity.KindChecked, activity.KindMoved}
+		if len(published) != len(wantPubKinds) {
+			t.Fatalf("published %d activities, want %d", len(published), len(wantPubKinds))
+		}
+		for i, got := range published {
+			if got.ID == uuid.Nil || !found[i] {
+				t.Errorf("published[%d] ID %v not visible in DB at publish time", i, got.ID)
+			}
+			if got.Kind != wantPubKinds[i] {
+				t.Errorf("published[%d].Kind = %q, want %q", i, got.Kind, wantPubKinds[i])
+			}
+		}
+
+		// REST returns newest first (ORDER BY created_at DESC, id DESC):
+		// the three combined-update entries must appear in exact reverse order
+		// (moved, checked, changed) with identical IDs so prepending live events
+		// matches a REST reload.
+		entries, err := actRepo.ListForGroup(ctx, l1.GroupID, nil, 10)
+		if err != nil {
+			t.Fatalf("ListForGroup: %v", err)
+		}
+		if len(entries) < 3 {
+			t.Fatalf("ListForGroup returned %d entries, want at least 3", len(entries))
+		}
+		wantREST := []activity.Entry{published[2], published[1], published[0]}
+		for i, want := range wantREST {
+			if entries[i].ID != want.ID || entries[i].Kind != want.Kind {
+				t.Errorf("REST entry[%d] = (%v, %q), want (%v, %q)", i, entries[i].ID, entries[i].Kind, want.ID, want.Kind)
 			}
 		}
 	})
