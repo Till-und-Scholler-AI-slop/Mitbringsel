@@ -3520,4 +3520,29 @@ describe('items store: moving an item', () => {
     events.emit(deleted('l2', 'i2', 2))
     expect(store.isDeleted('i2')).toBe(true)
   })
+
+  it('counts an item that a pending removal hides as deleted', async () => {
+    const service = fakeService([
+      item('i1', 'Milch'),
+      item('i2', 'Brot', 'l1', true),
+      item('i3', 'Eier'),
+      item('i4', 'Käse', 'l1', true),
+    ])
+    const { store, outbox } = setup(service)
+    await store.load('l1')
+
+    store.startRemovingItem('i1')
+    store.startRemovingChecked('l1')
+    await store.remove('i3')
+    await flushPromises()
+
+    expect(store.isDeleted('i1')).toBe(true)
+    expect(store.isDeleted('i2')).toBe(true)
+    expect(store.isDeleted('i3')).toBe(true)
+
+    // A removeChecked hides an item only while it is checked.
+    outbox.fromOtherTab({ kind: 'update', itemId: 'i4', change: { checked: false } })
+    await flushPromises()
+    expect(store.isDeleted('i4')).toBe(false)
+  })
 })

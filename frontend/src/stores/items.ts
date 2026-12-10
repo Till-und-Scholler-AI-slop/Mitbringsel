@@ -478,9 +478,21 @@ export function defineItemsStore(
       return shown.value.perId.get(itemId)
     }
 
-    /** Whether the server deleted the item, as far as the store knows. */
+    /**
+     * Whether the item is deleted or on its way to be: the server deleted
+     * it (tombstone), or a removal of this or another tab hides it (an undo
+     * toast, a pending remove, or a pending removeChecked while it is
+     * checked). False for an item that only left the loaded lists, e.g. moved
+     * to a list that is not loaded.
+     */
     function isDeleted(itemId: string): boolean {
-      return tombstones.has(itemId)
+      if (tombstones.has(itemId) || hidden.value.has(itemId)) return true
+      const change = pending.value.get(itemId)
+      if (!change) return false
+      if (change.removed) return true
+      if (!change.removedIfChecked) return false
+      const base = locate(itemId)?.item ?? change.created
+      return (change.fields.checked ?? base?.checked) === true
     }
 
     // Where the store holds the item as the server has it: an ID is in at

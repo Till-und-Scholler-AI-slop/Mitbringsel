@@ -219,6 +219,15 @@ describe('useItemForm', () => {
     expect(itemsService.update).not.toHaveBeenCalled()
   })
 
+  it('gives no changes while a save is running', async () => {
+    const { form } = setupForm({ item: makeItem() })
+    form.name.value = 'Cherrytomaten'
+
+    const saving = form.submit()
+    expect(form.editChanges()).toBeNull()
+    await saving
+  })
+
   it('gives no changes and shows the errors when the edit is invalid', () => {
     const { form } = setupForm({ item: makeItem() })
 

@@ -170,9 +170,11 @@ export function useItemForm(options: UseItemFormOptions) {
   /**
    * Validates an edit and returns what changed since the opening (possibly
    * nothing), without saving: for a caller that sends the change itself,
-   * e.g. together with a move. Null if the form is invalid; the errors show.
+   * e.g. together with a move. Null if the form is invalid (the errors show)
+   * or a save is still running, so the change does not go out twice.
    */
   function editChanges(): ItemChange | null {
+    if (submitting.value) return null
     const valid = validate()
     return valid && changes(valid.quantity)
   }

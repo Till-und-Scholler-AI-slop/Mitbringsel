@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 
@@ -67,6 +67,10 @@ function mountCard(props: Record<string, unknown>, locale: 'de' | 'en' = 'de') {
 const created = { who: { kind: 'member', name: 'Sophie' }, at: '2026-12-09T09:12:00Z' } as const
 
 describe('ItemFormCard', () => {
+  beforeEach(() => {
+    formChanges = {}
+  })
+
   it('shows the bar of a new item collapsed', async () => {
     const wrapper = mountCard({ collapsed: true })
 

@@ -1003,6 +1003,16 @@ describe('ListView: editing items', () => {
     expect(wrapper.get('.toast .text').text()).toBe('“Milch” was deleted')
     wrapper.unmount()
   })
+
+  it('offers no move in the dialog', async () => {
+    itemsService.list.mockResolvedValue(makeItems())
+    const { wrapper } = await mountView()
+
+    await wrapper.findAll('.open .edit')[0]!.trigger('click')
+
+    expect(wrapper.get('dialog[open] form').text()).not.toContain('Move to another list')
+    wrapper.unmount()
+  })
 })
 
 describe('ListView: context column on a wide screen', () => {
@@ -1366,6 +1376,41 @@ describe('ListView: second list in the context column', () => {
 
     expect(overviewOf(wrapper).find('.bar').exists()).toBe(false)
     expect(formOf(wrapper).find('.bar').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('moves an edited item to another active list from the card', async () => {
+    listsService.list.mockResolvedValue([
+      list('l1', 'Supermarkt'),
+      list('l2', 'Baumarkt'),
+      list('l3', 'Gartenmarkt', '2026-01-02T10:00:00Z'),
+      list('l4', 'Apotheke'),
+    ])
+    itemsService.update.mockImplementation(async (id, change) =>
+      item(id, 'Milch', { ...change, listId: 'l2', serverSeq: 3 }),
+    )
+    const { wrapper } = await mountView()
+
+    await wrapper.findAll('.open li')[0]!.get('.open').trigger('click')
+    await flushPromises()
+    const chips = formOf(wrapper).findAll('[role="group"] button')
+    expect(chips.map((chip) => chip.text())).toEqual(['Baumarkt', 'Apotheke'])
+
+    await chips[0]!.trigger('click')
+    await flushPromises()
+
+    expect(itemsService.update).toHaveBeenCalledWith('i1', {
+      listId: 'l2',
+      clock: expect.any(String),
+    })
+    expect(openNames(wrapper)).toEqual(['Brot'])
+    expect(overviewOf(wrapper).find('.bar').exists()).toBe(false)
+    expect(
+      overviewOf(wrapper)
+        .findAll('.items .name')
+        .map((e) => e.text()),
+    ).toEqual(['Milch', 'Brötchen', 'Kuchen'])
+    expect(wrapper.get('.toast .text').text()).toBe('“Milch” is now in Baumarkt.')
     wrapper.unmount()
   })
 
