@@ -1035,13 +1035,96 @@ describe('ListView: editing items', () => {
     wrapper.unmount()
   })
 
-  it('offers no move in the dialog', async () => {
+  it('shows only other active lists as move targets in the dialog', async () => {
+    listsService.list.mockResolvedValue([
+      list('l1', 'Supermarkt'),
+      list('l2', 'Baumarkt'),
+      list('l3', 'Gartenmarkt', '2026-01-02T10:00:00Z'),
+      list('l4', 'Apotheke'),
+    ])
     itemsService.list.mockResolvedValue(makeItems())
     const { wrapper } = await mountView()
 
     await wrapper.findAll('.open .edit')[0]!.trigger('click')
 
-    expect(wrapper.get('dialog[open] form').text()).not.toContain('Move to another list')
+    expect(
+      wrapper.findAll('dialog[open] [role="group"] button').map((chip) => chip.text()),
+    ).toEqual(['Baumarkt', 'Apotheke'])
+    wrapper.unmount()
+  })
+
+  it('hides move targets in the dialog when there is only one active list', async () => {
+    listsService.list.mockResolvedValue([
+      list('l1', 'Supermarkt'),
+      list('l3', 'Gartenmarkt', '2026-01-02T10:00:00Z'),
+    ])
+    itemsService.list.mockResolvedValue(makeItems())
+    const { wrapper } = await mountView()
+
+    await wrapper.findAll('.open .edit')[0]!.trigger('click')
+
+    expect(wrapper.find('dialog[open] [role="group"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('moves an edited item with changed fields from the dialog, closes and shows a toast without undo', async () => {
+    itemsService.list.mockResolvedValue(makeItems())
+    itemsService.update.mockImplementation(async (id, change) =>
+      item(id, 'Hafermilch', { ...change, listId: 'l2', serverSeq: 2 }),
+    )
+    const { wrapper } = await mountView()
+
+    await wrapper.findAll('.open .edit')[0]!.trigger('click')
+    const dialog = wrapper.get('dialog[open]')
+    await dialog.get('input').setValue('Hafermilch')
+    await dialog.get('[role="group"] button').trigger('click')
+    await flushPromises()
+
+    expect(itemsService.update).toHaveBeenCalledWith('i1', {
+      name: 'Hafermilch',
+      listId: 'l2',
+      clock: expect.any(String),
+    })
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(openNames(wrapper)).toEqual(['Brot'])
+    expect(wrapper.get('.toast .text').text()).toBe('“Hafermilch” is now in Baumarkt.')
+    expect(wrapper.find('.toast .action').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('moves optimistically from the dialog while the update is still pending', async () => {
+    itemsService.list.mockResolvedValue(makeItems())
+    itemsService.update.mockReturnValue(new Promise(() => undefined))
+    const { wrapper } = await mountView()
+
+    await wrapper.findAll('.open .edit')[0]!.trigger('click')
+    await wrapper.get('dialog[open] [role="group"] button').trigger('click')
+    await flushPromises()
+
+    expect(itemsService.update).toHaveBeenCalledWith(
+      'i1',
+      expect.objectContaining({ listId: 'l2' }),
+    )
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(openNames(wrapper)).toEqual(['Brot'])
+    expect(wrapper.get('.toast .text').text()).toBe('“Milch” is now in Baumarkt.')
+    wrapper.unmount()
+  })
+
+  it('shows all active lists as move targets in the dialog when the current list is archived', async () => {
+    listsService.list.mockResolvedValue([
+      list('l1', 'Supermarkt', '2026-01-02T10:00:00Z'),
+      list('l2', 'Baumarkt'),
+      list('l4', 'Apotheke'),
+    ])
+    itemsService.list.mockResolvedValue(makeItems())
+    const { wrapper } = await mountView()
+
+    await wrapper.findAll('.open .edit')[0]!.trigger('click')
+
+    expect(
+      wrapper.findAll('dialog[open] [role="group"] button').map((chip) => chip.text()),
+    ).toEqual(['Baumarkt', 'Apotheke'])
     wrapper.unmount()
   })
 })

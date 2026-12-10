@@ -5,10 +5,11 @@ import { useI18n } from 'vue-i18n'
 import BaseSticker from '@/components/base/BaseSticker.vue'
 import type { List } from '@/types/api'
 
-// The lists an item can move to, in the edit card (design "KontextDesktop",
-// state isDetails): a heading and one chip per list. A chip is an action,
-// not a toggle, so it has no pressed state. The chips look like those of
-// SecondListChips (not pressed); the styles are kept the same on purpose.
+// The lists an item can move to, shared by the edit card (design
+// "KontextDesktop", state isDetails), the edit dialog and the bottom sheet:
+// a heading and one chip per list. A chip is an action, not a toggle, so it
+// has no pressed state. The chips look like those of SecondListChips (not
+// pressed); the styles are kept the same on purpose.
 defineProps<{ lists: List[] }>()
 const emit = defineEmits<{ move: [listId: string] }>()
 
@@ -18,14 +19,14 @@ const headingId = useId()
 
 <template>
   <div class="move">
-    <h3 :id="headingId" class="heading">{{ t('list.context.form.moveTitle') }}</h3>
+    <h3 :id="headingId" class="heading">{{ t('list.itemForm.moveTitle') }}</h3>
     <div class="chips" role="group" :aria-labelledby="headingId">
       <button
         v-for="list in lists"
         :key="list.id"
         type="button"
         class="chip press-sticker"
-        :aria-label="t('list.context.form.moveTo', { list: list.name })"
+        :aria-label="t('list.itemForm.moveTo', { list: list.name })"
         @click="emit('move', list.id)"
       >
         <BaseSticker :icon="list.icon" :size="32" />

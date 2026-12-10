@@ -15,7 +15,7 @@ Das visuelle Design entsteht in Claude Design. Gewählt ist die Richtung „Mark
 - Login
 - Startseite mit den Haushalten
 - Listenansicht mit Artikeln (Hauptscreen, Smartphone und Desktop)
-- Artikel hinzufügen und bearbeiten (Bottom Sheet auf dem Smartphone, Dialog auf dem Desktop, Karte in der Kontextspalte auf großen Bildschirmen)
+- Artikel hinzufügen und bearbeiten (Bottom Sheet auf dem Smartphone, Dialog auf dem Desktop, Karte in der Kontextspalte auf großen Bildschirmen; beim Bearbeiten stehen in allen drei Oberflächen zwischen „Notiz“ und „Löschen“/„Speichern“ die Chips „In andere Liste verschieben“, ausgeblendet bei nur einer aktiven Liste)
 - Haushalt verwalten und Einladungslink teilen
 - Einstellungen (Sprache, Theme, Account)
 - Zustände: leere Liste, offline, Synchronisation läuft, Fehler
@@ -36,7 +36,7 @@ Ab `48rem` Breite gilt ein eigenes Layout, nicht das gestreckte Smartphone-Layou
 
 - **Start und Listenansicht** teilen einen Rahmen mit grüner Seitenleiste links (`start-desktop-*`, `StartApp` mit `layout="desktop"`). Rechts der Inhalt: auf der Startseite die Haushalt-Karten, in der Liste der Haushaltsname groß mit Wechsler und die Chips umbrechend statt scrollend.
 - **Seitenleiste** nach dem Entwurf der Kontextspalte (`KontextDesktop`), für alle Desktop-Breiten ab `48rem`: eine schwebende Karte (16 px Abstand, Radius 28 px, 260 bis 300 px breit) mit Logo; der aktuelle Haushalt mit seinen offenen Artikeln und darunter seine Listen mit Icon, Name und offenen Artikeln, die aktuelle hervorgehoben, die angepinnte (siehe unten) mit Pin; die anderen Haushalte mit ihren offenen Artikeln; „Haushalt gründen“; Sync-Chip mit einer Zeile Text („Alles synchron“, „Alle sehen denselben Stand.“); Profil unten („Das bist du“). Die Zahlen kommen aus den lokalen Stores, die alle Haushalte vorladen.
-- **Artikel anlegen und bearbeiten** zwischen `48rem` und `80rem` als Dialog, ab `80rem` in der Kontextspalte (siehe [Große Bildschirme](#große-bildschirme)).
+- **Artikel anlegen und bearbeiten** zwischen `48rem` und `80rem` als Dialog (beim Bearbeiten mit denselben Verschiebe-Chips wie in der Kontextspalte), ab `80rem` in der Kontextspalte (siehe [Große Bildschirme](#große-bildschirme)).
 - **Verwalten** zweispaltig: links Name und Mitglieder, rechts Einladung und Austreten/Löschen (`verwalten-desktop-*`).
 - **Einladung** mit Kopf und Karte nebeneinander (`markt2-einladung-desktop-*`).
 - **Login** nach `login-desktop-*`.

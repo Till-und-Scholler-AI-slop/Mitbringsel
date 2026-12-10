@@ -167,8 +167,10 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
 
   // Moving closes the form first, so the item leaving the list (at once,
   // with the pending change) is not taken for a deletion by someone else.
-  // One update carries the move and the edited fields (ADR 0008). The focus
-  // goes to the overview, as the row is gone.
+  // One update carries the move and the edited fields (ADR 0008). In card
+  // mode the focus goes to the overview, as the row is gone. A dialog is
+  // unmounted and leaves the focus to the document on purpose: focusing the
+  // quick-add bar would open the phone keyboard; the toast is announced.
   function moveEditing(target: List, change: ItemChange) {
     const id = editingId.value
     if (!id) return
@@ -177,7 +179,7 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     void items.update(id, { ...change, listId: target.id })
     toasts.show({
       kind: 'success',
-      text: t('list.context.form.moved', { name, list: target.name }),
+      text: t('list.itemForm.moved', { name, list: target.name }),
     })
   }
 

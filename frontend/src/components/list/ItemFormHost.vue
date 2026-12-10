@@ -80,8 +80,10 @@ function setOverviewCard(instance: unknown) {
       :list-name="list.name"
       :item="editing"
       :creator-name="creatorOf(editing)"
+      :move-targets="moveTargets"
       @update:open="close()"
       @remove="removeEditing"
+      @move="moveEditing"
     />
   </template>
   <ContextColumn v-else>
