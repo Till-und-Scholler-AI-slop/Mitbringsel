@@ -1,6 +1,6 @@
 # Live-Sync, Offline und Konfliktauflösung
 
-Der Sync entsteht in zwei Phasen: Phase 5 verteilt Änderungen live per WebSocket, Phase 6 macht Artikel offline-fähig. Der Abschnitt [Stand Phase 5](#stand-phase-5) beschreibt, was zuerst gebaut wird. Was erst mit Phase 6 kommt, ist unten ausdrücklich so markiert.
+Artikel werden lokal sofort geändert, in der Outbox gespeichert und per REST synchronisiert; der WebSocket verteilt Änderungen aller Gruppenmitglieder live.
 
 ## Wo steht was
 
@@ -16,21 +16,9 @@ Diese Datei beschreibt die Grundlagen: Prinzipien, Konfliktauflösung und die Ab
 | [Offline](sync/offline.md) | Speicher auf dem Gerät (IndexedDB), Outbox, PWA und Service Worker |
 | [Oberfläche](sync/ui.md) | Sync-Chip, Offline-Hinweise, „Gerade geändert“ |
 
-## Stand Phase 5
+## Überblick
 
-Entscheidung und Alternativen: [ADR 0005](adr/0005-live-sync-phase-5.md).
-
-- **REST schreibt, der WebSocket verteilt.** Alle Änderungen laufen wie bisher über REST. Der Server vergibt die HLC (`item.Clock`) und `serverSeq` und sendet das Ergebnis nach dem Commit als Ereignis an die Mitglieder der Gruppe. Outbox und HLC vom Client kommen mit Phase 6.
-- **Kein `subscribe`:** Beim Verbinden trägt der Server die Verbindung in alle Gruppen des Nutzers ein und sendet `ready`. Nach jedem `ready` lädt der Client per REST neu: Gruppen, Listen und Artikel aller Haushalte (siehe Vorladen unten). So gleicht sich eine Verbindung nach einer Unterbrechung ohne `sync` wieder an.
-- **Best Effort:** Ein langsamer oder getrennter Client verpasst Ereignisse. Die Datenbank ist die Wahrheit, REST holt alles nach.
-- **Reihenfolge über `serverSeq`:** Ereignisse können vertauscht ankommen. Der Client wendet Artikel- und Listen-Ereignisse nur an, wenn die `serverSeq` größer ist als die gespeicherte.
-- **Ereignisse tragen den Stand:** `itemChanged` und `listChanged` enthalten das ganze Objekt. `groupChanged` ist nur ein Hinweis, `GET /groups` neu zu laden, weil `Group` die Rolle des jeweiligen Nutzers enthält. Jedes Ereignis nennt die `actorId`, damit die UI „gerade geändert“ von anderen erkennt.
-- **Löschen:** Listen werden hart gelöscht (`listDeleted`), Artikel als Tombstone (`itemDeleted`, bei „Abgehakte entfernen“ gesammelt als `itemsDeleted`).
-- **Typen:** Alle Nachrichten stehen als Schemas in `api/openapi.yaml` (`ClientMessage`, `ServerMessage`); Go- und TypeScript-Typen werden daraus erzeugt.
-
-## Zielbild ab Phase 6
-
-Entscheidung und Alternativen: [ADR 0006](adr/0006-offline-phase-6.md).
+Entscheidungen und Alternativen: [ADR 0005](adr/0005-live-sync-phase-5.md) und [ADR 0006](adr/0006-offline-phase-6.md).
 
 Jede Änderung an einem Artikel wird zuerst lokal angewendet, in einer Warteschlange (Outbox) in IndexedDB gespeichert und dann als REST-Aufruf an den Server geschickt. Der Server entscheidet per Last Write Wins und verteilt das Ergebnis per WebSocket an alle verbundenen Gruppenmitglieder. Der WebSocket bleibt eine Einbahnstraße vom Server zu den Clients.
 
@@ -48,6 +36,14 @@ Client A (Vue)                 Go-Server                         Client B (Vue)
 
 Die Antwort auf den REST-Aufruf trägt den gespeicherten Artikel; die Änderung verlässt die Outbox. Alle Verbindungen der Gruppe erhalten das Ereignis (`itemChanged`). Offline bleiben Änderungen in der Outbox, bis die Verbindung zurück ist.
 
+- **REST schreibt, der WebSocket verteilt.** Alle Änderungen laufen über REST. Bei Artikeln wendet der Server LWW gegen die mitgeschickte HLC an (oder stempelt sie selbst, falls sie fehlt), vergibt `serverSeq` und sendet das Ergebnis nach dem Commit als Ereignis an die Mitglieder der Gruppe.
+- **Kein `subscribe`:** Beim Verbinden trägt der Server die Verbindung in alle Gruppen des Nutzers ein und sendet `ready`. Nach jedem `ready` lädt der Client per REST neu: Gruppen, Listen und Artikel aller Haushalte (siehe [Vorladen](sync/client-lists-groups.md)). So gleicht sich eine Verbindung nach einer Unterbrechung ohne `sync` wieder an.
+- **Best Effort:** Ein langsamer oder getrennter Client verpasst Ereignisse. Die Datenbank ist die Wahrheit, REST holt alles nach.
+- **Reihenfolge über `serverSeq`:** Ereignisse können vertauscht ankommen. Der Client wendet Artikel- und Listen-Ereignisse nur an, wenn die `serverSeq` größer ist als die gespeicherte.
+- **Ereignisse tragen den Stand:** `itemChanged` und `listChanged` enthalten das ganze Objekt. `groupChanged` ist nur ein Hinweis, `GET /groups` neu zu laden, weil `Group` die Rolle des jeweiligen Nutzers enthält. Jedes Ereignis nennt die `actorId`, damit die UI „gerade geändert“ von anderen erkennt.
+- **Löschen:** Listen werden hart gelöscht (`listDeleted`), Artikel als Tombstone (`itemDeleted`, bei „Abgehakte entfernen“ gesammelt als `itemsDeleted`).
+- **Typen:** Alle Nachrichten stehen als Schemas in `api/openapi.yaml` (`ClientMessage`, `ServerMessage`); Go- und TypeScript-Typen werden daraus erzeugt.
+
 ## Grundprinzipien
 
 - **Offline-first für Artikel:** Die UI liest immer aus dem lokalen Zustand (Pinia, gespiegelt in IndexedDB). Das Netzwerk ist nur der Transport.
@@ -60,7 +56,7 @@ Die Antwort auf den REST-Aufruf trägt den gespeicherten Artikel; die Änderung 
 Status: entschieden (siehe [ADR 0004](adr/0004-lww-pro-feld.md)).
 
 - **Regel:** LWW pro Feld statt pro Artikel. Hakt Person A einen Artikel ab, während Person B die Menge ändert, bleiben beide Änderungen erhalten. Nur wenn beide dasselbe Feld ändern, gewinnt die spätere Änderung.
-- **Zeitstempel:** Jede Änderung trägt einen Zeitstempel einer Hybrid Logical Clock (HLC). Ab Phase 6 kommt er vom Client (Feld `clock` bei `createItem` und `updateItem`); fehlt er, stempelt der Server selbst. Der Client übernimmt die Uhren jedes Artikels, den er empfängt, damit seine nächste Änderung neuer ist als alles, was er gesehen hat. Die HLC kombiniert Uhrzeit und Zähler und bleibt auch bei leicht abweichenden Geräteuhren konsistent. Zeitstempel, die mehr als 5 Minuten in der Zukunft liegen, setzt der Server auf seine eigene Zeit.
+- **Zeitstempel:** Jede Änderung trägt einen Zeitstempel einer Hybrid Logical Clock (HLC). Er kommt vom Client (Feld `clock` bei `createItem` und `updateItem`); fehlt er, stempelt der Server selbst. Der Client übernimmt die Uhren jedes Artikels, den er empfängt, damit seine nächste Änderung neuer ist als alles, was er gesehen hat. Die HLC kombiniert Uhrzeit und Zähler und bleibt auch bei leicht abweichenden Geräteuhren konsistent. Zeitstempel, die mehr als 5 Minuten in der Zukunft liegen, setzt der Server auf seine eigene Zeit.
 - **HLC-Format:** Eine HLC stempelt die Änderung eines einzelnen Feldes, sie identifiziert nicht den Artikel. Sie ist ein Text fester Breite, `<Zeit>-<Zähler>-<Knoten>`, z.B. `0000019a2b3c4d5e-0001-3f2a9c`: Millisekunden seit 1970 (16 Hex-Ziffern, klein), Zähler (4 Hex-Ziffern, klein) und Knoten-ID (1 bis 64 Zeichen aus `A-Z a-z 0-9 _ -`). Im Frontend würfelt jeder Tab beim Laden eine eigene, zufällige Knoten-ID; der Server nutzt `srv-…` für Änderungen ohne Uhr. Wegen der festen Breite ist der Textvergleich (`<`, `>`) schon der HLC-Vergleich, in Go wie in TypeScript. Umsetzung: `backend/internal/item/hlc.go` und `frontend/src/services/sync/hlc.ts`, mit gemeinsamen Testfällen in `api/testdata/hlc.json`.
 - **Felder mit Uhr:** `name`, `quantity`, `unit`, `note`, `checked` und `listId`. Verschieben ist eine Änderung von `listId` und nur innerhalb des Haushalts möglich; Artikel von vor dem Verschieben haben noch keine Uhr dafür, ihr erstes Verschieben gewinnt. `checked_by` und `checked_at` gehören zur Uhr von `checked`. `updated_by` und `updated_at` haben keine eigene Uhr; der Server setzt sie auf Akteur und Serverzeit, sobald mindestens ein Feld einer Änderung gewinnt (auch `checked`), und beim Anlegen auf `created_by` und `created_at`. Die Uhren stehen in `items.field_clocks`, `Merge` (`backend/internal/item/merge.go`) entscheidet, welche Felder einer Änderung gewinnen.
 - **Gleiche Änderung zweimal:** Eine gleiche HLC gewinnt nicht gegen die gespeicherte; eine erneut gesendete Änderung ändert also nichts.
@@ -68,7 +64,7 @@ Status: entschieden (siehe [ADR 0004](adr/0004-lww-pro-feld.md)).
 - **Löschen gewinnt:** Gelöschte Artikel werden als Tombstone (`deleted_at`) markiert und nicht wiederbelebt, auch wenn später eine Offline-Bearbeitung eintrifft. Tombstones werden nach 30 Tagen endgültig entfernt.
 - **Gleichstand:** Bei identischem Zeitstempel entscheidet der lexikografische Vergleich der Client-IDs, damit alle Geräte zum selben Ergebnis kommen.
 
-## Synchronisationsablauf (ab Phase 6)
+## Synchronisationsablauf
 
 1. Nutzer ändert einen Artikel. Der Client stempelt die Änderung mit seiner HLC, zeigt sie sofort an, speichert sie in IndexedDB und legt sie in die Outbox.
 2. Die Outbox sendet ihre Änderungen der Reihe nach als REST-Aufrufe, immer eine zur Zeit. Nur ein Tab sendet (`navigator.locks`).
@@ -76,7 +72,7 @@ Status: entschieden (siehe [ADR 0004](adr/0004-lww-pro-feld.md)).
 4. Die Antwort trägt den gespeicherten Artikel. Der Client übernimmt ihn, die Änderung verlässt die Outbox. Alle Verbindungen der Gruppe bekommen das Ereignis (`itemChanged`); die anderen Clients übernehmen es, wenn dessen `serverSeq` größer ist als die gespeicherte.
 5. Netzfehler, 5xx, 408 und 429 wiederholt die Outbox mit Backoff. Bei 401 hält sie an und behält alles. Jedes andere 4xx (etwa 400, 403, 404, 409) verwirft die Änderung, der Artikel zeigt wieder den Stand des Servers, und ein Toast nennt den Grund.
 
-## Wiederverbinden nach Offline-Phase (ab Phase 6)
+## Wiederverbinden nach Offline-Phase
 
 1. Der Client baut den WebSocket neu auf (exponentielles Backoff, maximal 30 Sekunden).
 2. Nach `ready` stößt der Client die Outbox an (sie sendet auch ohne Socket per Retry-Backoff) und lädt Gruppen, Listen und Artikel vollständig neu, die Artikel mit einer Anfrage pro Haushalt (`GET /groups/{groupId}/items`). Die Antwort nennt außerdem in `listIds` die aktiven Listen, die sie vollständig abdeckt, auch leere; so unterscheidet der Client „leer“ von „nicht abgedeckt“. Ein verschobener Artikel steht nur unter seiner neuen Liste. Senden und Laden dürfen gleichzeitig laufen: Felder mit ausstehenden Änderungen liegen über dem geladenen Stand, bis die Antwort des Servers kommt. Ein offener Aktivitäts-Feed (#185) lädt nach `ready` ebenfalls die neueste Seite per `GET /groups/{groupId}/activity` neu, statt verpasste `activityCreated`-Ereignisse nachzuspielen.
