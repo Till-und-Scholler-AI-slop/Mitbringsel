@@ -39,12 +39,12 @@ export type NewItem = Omit<CreateItemRequest, 'id' | 'clock'>
 export type ItemChange = Omit<UpdateItemRequest, 'clock'>
 
 /** Which kind of own change the server refused. */
-export type ItemRejectionKind = 'create' | 'update' | 'check' | 'remove' | 'removeChecked'
+export type ItemRejectionKind = 'create' | 'update' | 'check' | 'move' | 'remove' | 'removeChecked'
 
 /** An own change the server refused: the items show their state again. */
 export type ItemRejection =
   | {
-      kind: 'create' | 'update' | 'check' | 'remove'
+      kind: 'create' | 'update' | 'check' | 'move' | 'remove'
       /** The name of the item, as the user knows it. */
       name: string
       /** The error code of the API, or OUTBOX_EXPIRED. */
@@ -138,6 +138,12 @@ interface ListItems {
  *   releases the hold, undo() takes them out unsent.
  * - Removing one item hides it locally and puts it into the outbox only on
  *   commit().
+ *
+ * An item ID is in at most one list of the store: the state with the
+ * greatest serverSeq, in the list of its own listId. Moving an item (an
+ * update with listId) shows it at once in the target list; the answer or an
+ * event takes it out of the list it was in. Loading the old list does not
+ * count a moved item as deleted (docs/sync/client-items.md).
  *
  * Changes of other members arrive as events and go the same way as answers.
  * Events are best effort, so after every (re)connect of the socket the
@@ -317,13 +323,13 @@ export function defineItemsStore(
       }
     }
 
-    // Adds the stored items the list does not hold. What it holds came from
-    // the server since the start and is newer; a deleted item stays deleted.
-    // They are not touched(): the answer of the server may still drop them.
+    // Adds the stored items that no list holds. What a list holds came from
+    // the server since the start and is newer, also in another list (the item
+    // was moved); a deleted item stays deleted. They are not touched(): the
+    // answer of the server may still drop them.
     function mergeStored(entry: ListItems, saved: Item[]) {
       saved.forEach(observeItem)
-      const held = new Set(entry.items.map((item) => item.id))
-      const missing = saved.filter((item) => !held.has(item.id) && !tombstones.has(item.id))
+      const missing = saved.filter((item) => !locate(item.id) && !tombstones.has(item.id))
       if (missing.length > 0) {
         entry.items = [...toRaw(entry.items), ...missing].sort(compareItems)
       }
@@ -400,41 +406,42 @@ export function defineItemsStore(
     // pending changes, plus the items that only a pending create knows. An
     // item without pending changes is the server's own object, so a change
     // to one item does not hand new objects for all the others to the view.
-    // A created item shows only in a list the store holds: a list that is
-    // not loaded would show it alone, as if it had no other items.
+    // An item shows in the list of its listId with the pending changes on
+    // top, so a pending move shows it in the target list at once. It shows
+    // only in a list the store holds: a list that is not loaded would show
+    // it alone, as if it had no other items.
     const shown = computed(() => {
       const changes = pending.value
-      const createdIn = new Map<string, string[]>()
-      for (const [itemId, change] of changes) {
-        if (!change.created) continue
-        const ids = createdIn.get(change.created.listId) ?? []
-        ids.push(itemId)
-        createdIn.set(change.created.listId, ids)
+      const perList: Record<string, Item[]> = {}
+      for (const listId of Object.keys(byList.value)) perList[listId] = []
+      // Lists that got an item from elsewhere (a move or a create) and need
+      // sorting; the others keep the order of the server.
+      const unsorted = new Set<string>()
+      function place(item: Item, from: string | null) {
+        const items = perList[item.listId]
+        if (!items) return
+        items.push(item)
+        if (item.listId !== from) unsorted.add(item.listId)
       }
 
-      const perList: Record<string, Item[]> = {}
-      const perId = new Map<string, Item>()
+      const onServer = new Set<string>()
       for (const [listId, entry] of Object.entries(byList.value)) {
-        const items: Item[] = []
-        const onServer = new Set<string>()
         for (const server of entry.items) {
           onServer.add(server.id)
           const change = changes.get(server.id)
           const item = change ? applyPending(server, change) : server
-          if (item) items.push(item)
+          if (item) place(item, listId)
         }
-        let added = false
-        for (const itemId of createdIn.get(listId) ?? []) {
-          const change = changes.get(itemId)
-          if (onServer.has(itemId) || !change) continue
-          const item = applyPending(undefined, change, { tombstoned: tombstones.has(itemId) })
-          if (item) {
-            items.push(item)
-            added = true
-          }
-        }
-        if (added) items.sort(compareItems)
-        perList[listId] = items
+      }
+      for (const [itemId, change] of changes) {
+        if (!change.created || onServer.has(itemId)) continue
+        const item = applyPending(undefined, change, { tombstoned: tombstones.has(itemId) })
+        if (item) place(item, null)
+      }
+
+      const perId = new Map<string, Item>()
+      for (const [listId, items] of Object.entries(perList)) {
+        if (unsorted.has(listId)) items.sort(compareItems)
         for (const item of items) perId.set(item.id, item)
       }
       return { perList, perId }
@@ -471,15 +478,33 @@ export function defineItemsStore(
       return shown.value.perId.get(itemId)
     }
 
-    // The item as the server has it, in any list that was loaded.
-    function serverItem(itemId: string): Item | undefined {
-      for (const entry of Object.values(byList.value)) {
-        const found = entry.items.find((item) => item.id === itemId)
-        if (found) {
-          return found
+    /** Whether the server deleted the item, as far as the store knows. */
+    function isDeleted(itemId: string): boolean {
+      return tombstones.has(itemId)
+    }
+
+    // Where the store holds the item as the server has it: an ID is in at
+    // most one list. `except` leaves out one list. The lists are small, an
+    // index would not pay off.
+    function locate(
+      itemId: string,
+      except?: string,
+    ): { listId: string; index: number; item: Item } | undefined {
+      for (const [listId, entry] of Object.entries(byList.value)) {
+        if (listId === except) continue
+        const index = entry.items.findIndex((item) => item.id === itemId)
+        const item = entry.items[index]
+        if (item) {
+          return { listId, index, item }
         }
       }
       return undefined
+    }
+
+    // Takes the item out of the list that holds it and writes that list back.
+    function takeOut(found: { listId: string; index: number }) {
+      byList.value[found.listId]?.items.splice(found.index, 1)
+      persist(found.listId)
     }
 
     // The order of the server: oldest first, ties by ID. Dates are compared
@@ -513,12 +538,28 @@ export function defineItemsStore(
      * The one place where a state from the server (event or answer) enters
      * the store. An event must have a greater serverSeq than the item we
      * hold; an answer may be equal, because it can be the very state we hold
-     * (e.g. the answer to create after the event of the same create).
+     * (e.g. the answer to create after the event of the same create). The
+     * item we hold may be in another list: then the new state moved it, and
+     * it leaves that list.
      */
     function takeServerItem(item: Item, mode: 'event' | 'answer') {
       observeItem(item)
       if (tombstones.has(item.id)) {
         return
+      }
+      const found = locate(item.id)
+      if (found) {
+        const outdated =
+          mode === 'event'
+            ? item.serverSeq <= found.item.serverSeq
+            : item.serverSeq < found.item.serverSeq
+        if (outdated) {
+          return
+        }
+      }
+      const moved = found !== undefined && found.listId !== item.listId
+      if (moved) {
+        takeOut(found)
       }
       const entry = byList.value[item.listId]
       // A list we do not show: nothing to update, and loading it later gets
@@ -528,60 +569,44 @@ export function defineItemsStore(
         missedAt.set(item.listId, ++clock)
         return
       }
-      const index = entry.items.findIndex((i) => i.id === item.id)
-      const held = entry.items[index]
-      if (held) {
-        const outdated =
-          mode === 'event' ? item.serverSeq <= held.serverSeq : item.serverSeq < held.serverSeq
-        if (outdated) {
-          return
-        }
-      }
       touch(item.id)
-      if (held) {
-        entry.items[index] = item
+      if (found && !moved) {
+        entry.items[found.index] = item
       } else {
         insertSorted(entry, item)
       }
       persist(item.listId)
     }
 
-    // Forgets an item for good, until reset(). `listId` is the list it was
-    // in, if we know one.
-    function forget(itemId: string, listId: string | undefined) {
+    // Forgets an item for good, until reset(), and takes it out of the list
+    // that holds it.
+    function forget(itemId: string) {
       tombstones.add(itemId)
-      const entry = listId === undefined ? undefined : byList.value[listId]
-      if (entry) {
-        entry.items = entry.items.filter((item) => item.id !== itemId)
-      }
-      if (listId !== undefined) {
-        persist(listId)
+      const found = locate(itemId)
+      if (found) {
+        takeOut(found)
       }
     }
 
     /**
      * A deletion announced by the server. `serverSeq` is null when we only
-     * know that the item is gone, not when.
+     * know that the item is gone, not when. The item goes from the list that
+     * holds it, which may not be the list of the event: a move to it may
+     * have been missed.
      */
-    function takeDeletion(listId: string, itemId: string, serverSeq: number | null) {
+    function takeDeletion(itemId: string, serverSeq: number | null) {
       if (tombstones.has(itemId)) {
         return
       }
-      const entry = byList.value[listId]
-      if (!entry) {
-        // Deleting wins forever, so remembering the tombstone keeps an
-        // in-flight loadGroup() from putting the item back without needing a
-        // follow-up load or creating an entry for an idle list.
-        tombstones.add(itemId)
-        return
-      }
-      const held = entry.items.find((item) => item.id === itemId)
+      const held = locate(itemId)?.item
       // Cannot happen with the server's numbering (a deletion has a greater
       // serverSeq than any change before it), but costs one line to be sure.
       if (held && serverSeq !== null && held.serverSeq >= serverSeq) {
         return
       }
-      forget(itemId, listId)
+      // Deleting wins forever, so the tombstone also keeps an in-flight
+      // loadGroup() from putting an item back that no list holds.
+      forget(itemId)
     }
 
     // False if the user changed since `started`, or if the answer of a load
@@ -595,10 +620,17 @@ export function defineItemsStore(
       return true
     }
 
-    // Puts the answer of a load into the list; see load(). An item that
-    // only a pending create shows is not in byList, so the answer cannot
-    // count it as deleted.
-    function mergeLoaded(entry: ListItems, loaded: Item[], startedAt: number) {
+    // Puts the answer of a load into the list `listId`; see load(). An item
+    // that only a pending create shows is not in byList, so the answer cannot
+    // count it as deleted. `answered`: the IDs of the whole answer of a
+    // household, whose other lists may hold an item moved away from this one.
+    function mergeLoaded(
+      listId: string,
+      entry: ListItems,
+      loaded: Item[],
+      startedAt: number,
+      answered: ReadonlySet<string> = new Set(),
+    ) {
       loaded.forEach(observeItem)
       // The raw array: its items are the plain objects, not the reactive
       // proxies around them, which must not end up inside the new array.
@@ -609,6 +641,15 @@ export function defineItemsStore(
         if (tombstones.has(server.id)) {
           continue
         }
+        // Another list holds the item: a newer state there means this answer
+        // is older than the move; an older one means we missed the move here.
+        const elsewhere = locate(server.id, listId)
+        if (elsewhere) {
+          if (elsewhere.item.serverSeq > server.serverSeq) {
+            continue
+          }
+          takeOut(elsewhere)
+        }
         const mine = held.get(server.id)
         held.delete(server.id)
         // The answer is older than what we have.
@@ -616,11 +657,13 @@ export function defineItemsStore(
       }
 
       // What the answer does not list is gone on the server, unless it came
-      // to us after this load started: then the answer may predate it.
+      // to us after this load started: then the answer may predate it. An
+      // item that another list holds, or that the answer of the household
+      // lists elsewhere, was moved: it leaves without a tombstone.
       for (const [id, mine] of held) {
         if ((touchedAt.get(id) ?? 0) > startedAt) {
           merged.push(mine)
-        } else {
+        } else if (!answered.has(id) && !locate(id, listId)) {
           tombstones.add(id)
         }
       }
@@ -653,7 +696,7 @@ export function defineItemsStore(
         if (!isCurrentLoad(started, listId, startedAt)) {
           return
         }
-        mergeLoaded(entry, loaded, startedAt)
+        mergeLoaded(listId, entry, loaded, startedAt)
         // Not for a list forgotten meanwhile: forgetList removed its stored
         // items, and this late answer must not bring them back.
         const current = byList.value[listId] === entry
@@ -705,6 +748,7 @@ export function defineItemsStore(
       }
 
       const loaded = new Map<string, Item[]>(answer.listIds.map((listId) => [listId, []]))
+      const answered = new Set(answer.items.map((item) => item.id))
       for (const item of answer.items) {
         loaded.get(item.listId)?.push(item)
       }
@@ -716,7 +760,7 @@ export function defineItemsStore(
           continue
         }
         const entry = ensure(listId)
-        mergeLoaded(entry, items, startedAt)
+        mergeLoaded(listId, entry, items, startedAt, answered)
         holdsState.add(listId)
         persist(listId)
         entry.status = 'ready'
@@ -801,21 +845,23 @@ export function defineItemsStore(
       if (answer.kind === 'create' || answer.kind === 'update') {
         takeServerItem(answer.item, 'answer')
       } else if (answer.kind === 'remove' && change.kind === 'remove') {
-        forget(change.itemId, serverItem(change.itemId)?.listId)
+        forget(change.itemId)
       } else if (answer.kind === 'removeChecked' && change.kind === 'removeChecked') {
         for (const gone of answer.deleted) {
-          takeDeletion(change.listId, gone.itemId, gone.serverSeq)
+          takeDeletion(gone.itemId, gone.serverSeq)
         }
       }
     }
 
-    // What a refused change was, for the message. Only checked set:
-    // the checkbox; any other field: an edit.
+    // What a refused change was, for the message. A listId: a move (with
+    // whatever else it changed, as the server refuses the whole request).
+    // Only checked set: the checkbox; any other field: an edit.
     function rejectionKindOf(change: OutboxChange): ItemRejectionKind {
       switch (change.kind) {
         case 'create':
           return 'create'
         case 'update': {
+          if (change.change.listId !== undefined) return 'move'
           const fields = Object.keys(change.change).filter((key) => key !== 'clock')
           return fields.length === 1 && fields[0] === 'checked' ? 'check' : 'update'
         }
@@ -845,8 +891,9 @@ export function defineItemsStore(
       }
 
       const itemId = change.kind === 'create' ? change.item.id : change.itemId
-      // Looked up before settling: the server state is what shows again.
-      const server = serverItem(itemId)
+      // Looked up before settling: the server state is what shows again. A
+      // refused move shows the item in its old list again, with all fields.
+      const server = locate(itemId)?.item
       settle(entry.seq)
 
       // Someone else deleted the item (or its list) meanwhile: it goes
@@ -855,7 +902,7 @@ export function defineItemsStore(
         error.code === ITEM_NOT_FOUND ||
         (change.kind === 'create' && error.code === ITEM_ID_TAKEN)
       ) {
-        forget(itemId, server?.listId ?? (change.kind === 'create' ? change.listId : undefined))
+        forget(itemId)
         return
       }
       // The server never stored the item: a create of the same ID that
@@ -1086,12 +1133,10 @@ export function defineItemsStore(
     const unsubscribes = [
       events.on('ready', () => outbox?.trigger()),
       events.on('itemChanged', ({ payload }) => takeServerItem(payload.item, 'event')),
-      events.on('itemDeleted', ({ payload }) =>
-        takeDeletion(payload.listId, payload.itemId, payload.serverSeq),
-      ),
+      events.on('itemDeleted', ({ payload }) => takeDeletion(payload.itemId, payload.serverSeq)),
       events.on('itemsDeleted', ({ payload }) => {
         for (const deleted of payload.items) {
-          takeDeletion(payload.listId, deleted.itemId, deleted.serverSeq)
+          takeDeletion(deleted.itemId, deleted.serverSeq)
         }
       }),
     ]
@@ -1109,6 +1154,7 @@ export function defineItemsStore(
       statusOf,
       errorCodeOf,
       byId,
+      isDeleted,
       pendingCount,
       isPending,
       load,

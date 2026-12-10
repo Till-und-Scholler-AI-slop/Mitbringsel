@@ -60,7 +60,7 @@ Jede Phase endet mit einem lauffähigen, getesteten Stand. Offene Schritte haben
     7. Bearbeiten-Karte mit Details, Löschen und Wechsel zu „Neu“ ([#178](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/178))
     8. Artikel in eine andere Liste verschieben ([#179](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/179)), in zwei PRs:
         1. API und Backend: `listId` in `updateItem` ([#180](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/180))
-        2. Frontend: Verschieben in der Bearbeiten-Karte ([#181](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/181))
+        2. Frontend: Verschieben in der Bearbeiten-Karte ([#181](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/181)), erledigt
     9. Aktivität im Haushalt ([#182](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/182)), in drei PRs:
         1. Protokoll und Endpunkt ([#183](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/183))
         2. Live-Ereignis ([#184](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/184))

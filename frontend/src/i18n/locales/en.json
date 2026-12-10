@@ -245,6 +245,7 @@
       "create": "“{name}” could not be added.",
       "update": "The change to “{name}” was not saved.",
       "check": "The check mark on “{name}” was not saved.",
+      "move": "“{name}” could not be moved.",
       "remove": "“{name}” could not be deleted.",
       "removeChecked": "The checked items could not be removed."
     },
@@ -307,7 +308,10 @@
         "formerMember": "a former member",
         "deletedAccount": "a deleted account",
         "switchToNew": "Create a new item instead",
-        "barSummaryEditDirty": "Not saved yet · in {list}"
+        "barSummaryEditDirty": "Not saved yet · in {list}",
+        "moveTitle": "Move to another list",
+        "moveTo": "Move to {list}",
+        "moved": "“{name}” is now in {list}."
       }
     },
     "itemForm": {
@@ -331,7 +335,8 @@
       "by": "By {name} · {list}",
       "save": "Save",
       "remove": "Delete",
-      "deletedMeanwhile": "“{name}” was deleted"
+      "deletedMeanwhile": "“{name}” was deleted",
+      "movedMeanwhile": "“{name}” was moved to another list."
     },
     "noLists": {
       "title": "No list yet",

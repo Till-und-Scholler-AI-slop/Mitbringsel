@@ -205,6 +205,33 @@ describe('useItemForm', () => {
     )
   })
 
+  it('gives the changed fields of an edit without saving them', async () => {
+    const { form } = setupForm({ item: makeItem() })
+
+    expect(form.editChanges()).toEqual({})
+
+    form.name.value = ' Cherrytomaten '
+    form.quantity.value = ''
+    expect(form.editChanges()).toEqual({ name: 'Cherrytomaten', quantity: null, unit: null })
+
+    await flushPromises()
+    expect(outbox.changes()).toEqual([])
+    expect(itemsService.update).not.toHaveBeenCalled()
+  })
+
+  it('gives no changes and shows the errors when the edit is invalid', () => {
+    const { form } = setupForm({ item: makeItem() })
+
+    form.name.value = ''
+    expect(form.nameError.value).toBeNull()
+    expect(form.editChanges()).toBeNull()
+    expect(form.nameError.value).toBe('Bitte gib einen Namen ein.')
+
+    form.name.value = 'Tomaten'
+    form.quantity.value = 'abc'
+    expect(form.editChanges()).toBeNull()
+  })
+
   it('is dirty only while the fields differ from the opening', () => {
     const { form } = setupForm({ item: makeItem() })
     expect(form.dirty.value).toBe(false)

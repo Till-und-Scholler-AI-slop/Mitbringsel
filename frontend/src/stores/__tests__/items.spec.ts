@@ -3318,3 +3318,206 @@ describe('items store: pendingCount and isPending', () => {
     expect(store.isPending('i1')).toBe(false)
   })
 })
+
+describe('items store: moving an item', () => {
+  // i1 in l1 and i2 in l2, both lists loaded. i2 is created later, so a
+  // moved i1 sorts before it.
+  async function twoLists(storage = fakeStorage()) {
+    const service = fakeService([
+      item('i1', 'Milch'),
+      { ...item('i2', 'Nägel', 'l2'), createdAt: CREATED_LATER },
+    ])
+    const ctx = setup(service, ANNA, storage)
+    await ctx.store.load('l1')
+    await ctx.store.load('l2')
+    return { ...ctx, service }
+  }
+  const moved = (serverSeq: number, change: Partial<Item> = {}) =>
+    later(item('i1', 'Milch'), serverSeq, { listId: 'l2', ...change })
+
+  it('shows the item in the target list at once, as pending', async () => {
+    const { store, outbox } = await twoLists()
+
+    await store.update('i1', { listId: 'l2', note: 'fettarm' })
+
+    expect(outbox.changes()).toEqual([
+      {
+        kind: 'update',
+        itemId: 'i1',
+        change: { listId: 'l2', note: 'fettarm', clock: formatHLC(NOW, 0, 'tab') },
+      },
+    ])
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(names(store.itemsOf('l2'))).toEqual(['Milch', 'Nägel'])
+    expect(store.byId('i1')).toMatchObject({ listId: 'l2', note: 'fettarm' })
+    expect(store.isPending('i1')).toBe(true)
+  })
+
+  it('takes the answer into the target list and writes both lists to the device', async () => {
+    const storage = fakeStorage()
+    const { store, outbox } = await twoLists(storage)
+
+    await store.update('i1', { listId: 'l2' })
+    outbox.answer({ kind: 'update', item: moved(2) })
+    await flushPromises()
+
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(names(store.itemsOf('l2'))).toEqual(['Milch', 'Nägel'])
+    expect(store.isPending('i1')).toBe(false)
+    expect(storage.items.l1).toEqual([])
+    expect(storage.items.l2?.map((i) => i.id)).toEqual(['i1', 'i2'])
+  })
+
+  it.each(['LIST_ARCHIVED', 'LIST_NOT_FOUND'])(
+    'puts the item back with all fields and reports a move on %s',
+    async (code) => {
+      const { store, outbox } = await twoLists()
+      const rejections: ItemRejection[] = []
+      store.onRejected((r) => rejections.push(r))
+
+      await store.update('i1', { listId: 'l2', name: 'Hafermilch' })
+      outbox.reject(new ApiError(code, code === 'LIST_ARCHIVED' ? 409 : 404))
+      await flushPromises()
+
+      expect(store.byId('i1')).toMatchObject({ listId: 'l1', name: 'Milch' })
+      expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
+      expect(names(store.itemsOf('l2'))).toEqual(['Nägel'])
+      expect(rejections).toEqual([{ kind: 'move', name: 'Milch', code }])
+    },
+  )
+
+  it('moves the item on an event of another member', async () => {
+    const { store, events } = await twoLists()
+
+    events.emit(changed(moved(2)))
+
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(names(store.itemsOf('l2'))).toEqual(['Milch', 'Nägel'])
+  })
+
+  it('takes the item out when it moves to a list that is not loaded', async () => {
+    const { store, events } = setup(fakeService([item('i1', 'Milch')]))
+    await store.load('l1')
+
+    events.emit(changed(later(item('i1', 'Milch'), 2, { listId: 'l9' })))
+
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(store.byId('i1')).toBeUndefined()
+    expect(store.isDeleted('i1')).toBe(false)
+  })
+
+  it('drops an outdated move event', async () => {
+    const { store, events } = await twoLists()
+    events.emit(changed(later(item('i1', 'Milch'), 3, { name: 'Hafermilch' })))
+
+    events.emit(changed(moved(2)))
+
+    expect(names(store.itemsOf('l1'))).toEqual(['Hafermilch'])
+    expect(names(store.itemsOf('l2'))).toEqual(['Nägel'])
+  })
+
+  it('does not count a moved item as deleted when the old list loads again', async () => {
+    const { store, events, service } = await twoLists()
+    events.emit(changed(moved(2)))
+    service.list.mockResolvedValueOnce([])
+
+    await store.load('l1')
+    events.emit(changed(moved(3, { name: 'Hafermilch' })))
+
+    expect(store.isDeleted('i1')).toBe(false)
+    expect(names(store.itemsOf('l2'))).toEqual(['Hafermilch', 'Nägel'])
+  })
+
+  it('does not bring a moved item back with an outdated answer of the old list', async () => {
+    const { store, outbox, service } = await twoLists()
+    const request = deferred<Item[]>()
+    service.list.mockReturnValueOnce(request.promise)
+    const loading = store.load('l1')
+
+    await store.update('i1', { listId: 'l2' })
+    outbox.answer({ kind: 'update', item: moved(2) })
+    await flushPromises()
+    request.resolve([item('i1', 'Milch')])
+    await loading
+
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(names(store.itemsOf('l2'))).toEqual(['Milch', 'Nägel'])
+  })
+
+  it('takes the old copy out when the target list loads a newer state', async () => {
+    const storage = fakeStorage()
+    const { store, service } = await twoLists(storage)
+    service.list.mockResolvedValueOnce([
+      moved(2),
+      { ...item('i2', 'Nägel', 'l2'), createdAt: CREATED_LATER },
+    ])
+
+    await store.load('l2')
+    await flushPromises()
+
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(names(store.itemsOf('l2'))).toEqual(['Milch', 'Nägel'])
+    expect(storage.items.l1).toEqual([])
+  })
+
+  it('does not count a moved item as deleted when loadGroup lists the old list first', async () => {
+    const { store, service } = await twoLists()
+    service.listGroup.mockResolvedValueOnce({
+      listIds: ['l1', 'l2'],
+      items: [moved(2), { ...item('i2', 'Nägel', 'l2'), createdAt: CREATED_LATER }],
+    })
+
+    await store.loadGroup('g1')
+
+    expect(store.isDeleted('i1')).toBe(false)
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(names(store.itemsOf('l2'))).toEqual(['Milch', 'Nägel'])
+  })
+
+  it('does not show a moved item twice from the stored items of the old list', async () => {
+    const service = fakeService([moved(2)])
+    const request = deferred<Item[]>()
+    const storage = fakeStorage({ l1: [item('i1', 'Milch')] })
+    const { store } = setup(service, ANNA, storage)
+    await store.load('l2')
+    service.list.mockReturnValueOnce(request.promise)
+
+    void store.load('l1')
+    await flushPromises()
+
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(names(store.itemsOf('l2'))).toEqual(['Milch'])
+    request.resolve([])
+  })
+
+  it('deletes a moved item on a deletion with its old list', async () => {
+    const { store, events } = await twoLists()
+    events.emit(changed(moved(2)))
+
+    events.emit(deleted('l1', 'i1', 3))
+
+    expect(store.byId('i1')).toBeUndefined()
+    expect(names(store.itemsOf('l2'))).toEqual(['Nägel'])
+    expect(store.isDeleted('i1')).toBe(true)
+  })
+
+  it('shows a created item that is moved before the answer in the target list', async () => {
+    const { store } = await twoLists()
+
+    await store.create('l1', { name: 'Käse' })
+    await store.update('new-1', { listId: 'l2' })
+
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
+    expect(names(store.itemsOf('l2'))).toContain('Käse')
+  })
+
+  it('tells a deleted item from a moved one', async () => {
+    const { store, events } = await twoLists()
+
+    events.emit(changed(moved(2)))
+    expect(store.isDeleted('i1')).toBe(false)
+
+    events.emit(deleted('l2', 'i2', 2))
+    expect(store.isDeleted('i2')).toBe(true)
+  })
+})

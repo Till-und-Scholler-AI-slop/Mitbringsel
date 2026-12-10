@@ -3,8 +3,8 @@ import { useI18n } from 'vue-i18n'
 
 import { useErrorText } from '@/composables/useErrorMessage'
 import { isItemNoteTooLong, parseQuantity, validateItemName } from '@/services/itemForm'
-import { useItemsStore } from '@/stores/items'
-import type { Item, Unit, UpdateItemRequest } from '@/types/api'
+import { useItemsStore, type ItemChange } from '@/stores/items'
+import type { Item, Unit } from '@/types/api'
 
 // A new item starts with this unit picked, as in the design; so does an
 // item without a unit, in case the user adds a quantity.
@@ -130,8 +130,8 @@ export function useItemForm(options: UseItemFormOptions) {
   // What changed since the opening. The unit goes with a changed quantity
   // too: a unit without a quantity says nothing (useQuantityText shows none),
   // so clearing the quantity clears the unit as well.
-  function changes(quantityValue: number | null): UpdateItemRequest {
-    const change: UpdateItemRequest = {}
+  function changes(quantityValue: number | null): ItemChange {
+    const change: ItemChange = {}
     const quantityChanged = quantity.value.trim() !== opened.quantity
     if (name.value.trim() !== opened.name) change.name = name.value.trim()
     if (quantityChanged) change.quantity = quantityValue
@@ -158,17 +158,35 @@ export function useItemForm(options: UseItemFormOptions) {
     })
   }
 
+  // Shows the errors of the form, as saving does. Returns the parsed
+  // quantity, or null if the form is invalid.
+  function validate(): { quantity: number | null } | null {
+    tried.value = true
+    const parsed = parsedQuantity.value
+    if (invalid.value || !parsed.ok) return null
+    return { quantity: parsed.value }
+  }
+
+  /**
+   * Validates an edit and returns what changed since the opening (possibly
+   * nothing), without saving: for a caller that sends the change itself,
+   * e.g. together with a move. Null if the form is invalid; the errors show.
+   */
+  function editChanges(): ItemChange | null {
+    const valid = validate()
+    return valid && changes(valid.quantity)
+  }
+
   /**
    * Validates and submits the form. Returns true when saving succeeded (or an
    * edit had no changes) so the caller can close the form.
    */
   async function submit(): Promise<boolean> {
-    tried.value = true
-    const parsed = parsedQuantity.value
-    if (invalid.value || !parsed.ok || submitting.value) return false
+    const valid = validate()
+    if (!valid || submitting.value) return false
     submitting.value = true
     try {
-      await save(parsed.value)
+      await save(valid.quantity)
       return true
     } finally {
       submitting.value = false
@@ -186,6 +204,7 @@ export function useItemForm(options: UseItemFormOptions) {
     submitting,
     dirty,
     submit,
+    editChanges,
     clear,
   }
 }

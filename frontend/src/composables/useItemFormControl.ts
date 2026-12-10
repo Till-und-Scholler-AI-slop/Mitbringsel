@@ -5,7 +5,7 @@ import { CONTEXT_COLUMN_QUERY } from '@/components/list/contextColumn'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useRemoveItems } from '@/composables/useRemoveItems'
 import { useGroupsStore } from '@/stores/groups'
-import { useItemsStore } from '@/stores/items'
+import { useItemsStore, type ItemChange } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { useToastsStore } from '@/stores/toasts'
 import type { Item, List } from '@/types/api'
@@ -165,6 +165,22 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     if (id) removeItem(id, fromKeyboard)
   }
 
+  // Moving closes the form first, so the item leaving the list (at once,
+  // with the pending change) is not taken for a deletion by someone else.
+  // One update carries the move and the edited fields (ADR 0008). The focus
+  // goes to the overview, as the row is gone.
+  function moveEditing(target: List, change: ItemChange) {
+    const id = editingId.value
+    if (!id) return
+    const name = change.name ?? editing.value?.name ?? editingName
+    void close()
+    void items.update(id, { ...change, listId: target.id })
+    toasts.show({
+      kind: 'success',
+      text: t('list.context.form.moved', { name, list: target.name }),
+    })
+  }
+
   // Registered before watch(editing) so switching lists clears editingId
   // before editing becomes undefined and would show the deleted toast.
   watch(
@@ -176,25 +192,32 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     },
   )
 
-  // Someone else deleted the item while its form was open: the form has
-  // nothing left to save, so it closes and says why. If the list or household
-  // itself went away, their own toast explains it instead.
+  // Someone else deleted the item while its form was open, or moved it to
+  // another list: the form has nothing left to save here, so it closes and
+  // says why. An item that is gone but not deleted was moved to a list that
+  // is not loaded. If the list or household itself went away, their own
+  // toast explains it instead.
   watch(editing, (now, before) => {
     const current = list()
+    const id = editingId.value
     if (
-      before &&
-      !now &&
-      editingId.value &&
-      current &&
-      !lists.deletionOf(current.id) &&
-      !groups.departureOf(current.groupId)
+      !before ||
+      !id ||
+      !current ||
+      lists.deletionOf(current.id) ||
+      groups.departureOf(current.groupId)
     ) {
-      editingId.value = null
-      toasts.show({
-        kind: 'info',
-        text: t('list.itemForm.deletedMeanwhile', { name: editingName }),
-      })
+      return
     }
+    if (now && now.listId === current.id) return
+    editingId.value = null
+    const moved = now !== undefined || !items.isDeleted(id)
+    toasts.show({
+      kind: 'info',
+      text: t(moved ? 'list.itemForm.movedMeanwhile' : 'list.itemForm.deletedMeanwhile', {
+        name: editingName,
+      }),
+    })
   })
 
   return {
@@ -212,6 +235,7 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     openNew,
     close,
     removeEditing,
+    moveEditing,
     switchToNew,
     expandForm,
     expandOverview,

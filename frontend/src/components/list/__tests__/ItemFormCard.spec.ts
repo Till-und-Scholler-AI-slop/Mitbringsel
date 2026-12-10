@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 
 import { createAppI18n } from '@/i18n'
+import type { ItemChange } from '@/stores/items'
 import type { Item, List } from '@/types/api'
 
 import ItemFormCard from '../ItemFormCard.vue'
@@ -36,11 +37,18 @@ const tomatoes: Item = {
   clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
 }
 
+const garden: List = { ...list, id: 'l2', name: 'Gartenmarkt', icon: 'garden' }
+const pharmacy: List = { ...list, id: 'l3', name: 'Apotheke', icon: 'pharmacy' }
+
+// What the stub's editChanges() returns: null for an invalid form.
+let formChanges: ItemChange | null = {}
+
 // The form inside is not under test here; the stub renders the slot and lets
 // a test report a change like the real form does.
 const ItemFormStub = defineComponent({
   emits: ['dirty'],
-  setup(_, { slots, emit }) {
+  setup(_, { slots, emit, expose }) {
+    expose({ editChanges: () => formChanges })
     return () =>
       h('div', { class: 'form-stub' }, [
         h('button', { class: 'make-dirty', onClick: () => emit('dirty', true) }),
@@ -122,5 +130,39 @@ describe('ItemFormCard', () => {
     const fresh = mountCard({})
     expect(fresh.find('.to-new').exists()).toBe(false)
     expect(fresh.text()).not.toContain('Eingetragen von')
+  })
+
+  it('offers the move only when editing with lists to move to', () => {
+    expect(mountCard({ item: tomatoes, created }).find('[role="group"]').exists()).toBe(false)
+    expect(
+      mountCard({ moveTargets: [garden] })
+        .find('[role="group"]')
+        .exists(),
+    ).toBe(false)
+
+    const wrapper = mountCard({ item: tomatoes, moveTargets: [garden, pharmacy] })
+    expect(wrapper.text()).toContain('In andere Liste verschieben')
+    expect(wrapper.findAll('[role="group"] button').map((b) => b.text())).toEqual([
+      'Gartenmarkt',
+      'Apotheke',
+    ])
+  })
+
+  it('emits a move with the list and the changed fields of the form', async () => {
+    formChanges = { name: 'Cherrytomaten' }
+    const wrapper = mountCard({ item: tomatoes, created, moveTargets: [garden, pharmacy] })
+
+    await wrapper.findAll('[role="group"] button')[1]!.trigger('click')
+
+    expect(wrapper.emitted('move')).toEqual([[pharmacy, { name: 'Cherrytomaten' }]])
+  })
+
+  it('does not move while the form is invalid', async () => {
+    formChanges = null
+    const wrapper = mountCard({ item: tomatoes, moveTargets: [garden] })
+
+    await wrapper.get('[role="group"] button').trigger('click')
+
+    expect(wrapper.emitted('move')).toBeUndefined()
   })
 })

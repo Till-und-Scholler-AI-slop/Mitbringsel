@@ -116,6 +116,17 @@ describe('update', () => {
     expect(item).toMatchObject({ name: 'Rolls', quantity: 3 })
   })
 
+  it('moves the item to the list of a listId, and a later move wins', () => {
+    const other = '55555555-5555-7555-8555-555555555555'
+    const third = '66666666-6666-7666-8666-666666666666'
+    const pending = pendingOf(
+      queued(update({ listId: other, note: null }), t0),
+      queued(update({ listId: third }), t1),
+    )
+    expect(pending.fields).toEqual({ listId: third, note: null })
+    expect(applyPending(serverItem(), pending)).toMatchObject({ listId: third, note: null })
+  })
+
   it('does not show the clock of the change', () => {
     const server = serverItem()
     const item = applyPending(server, pendingOf(queued(update({ name: 'Bread', clock: CLOCK }))))

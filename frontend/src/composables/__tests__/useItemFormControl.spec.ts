@@ -315,6 +315,64 @@ describe('useItemFormControl', () => {
     expect(useToastsStore().toasts).toMatchObject([{ kind: 'info', text: '“Milch” was deleted' }])
   })
 
+  it('moves the edited item with its changes in one update and closes', async () => {
+    const { form } = setup()
+    await loadItems(item('i1', 'Milch'), item('i2', 'Brot'))
+    itemsService.update.mockImplementation((id, change) =>
+      Promise.resolve({ ...item(id, 'Hafermilch'), ...change, listId: 'l2', serverSeq: 2 }),
+    )
+
+    form.startEdit(item('i1', 'Milch'))
+    await flushPromises()
+    form.moveEditing(list('l2'), { name: 'Hafermilch' })
+    await flushPromises()
+
+    expect(form.editingId.value).toBeNull()
+    expect(itemsService.update).toHaveBeenCalledTimes(1)
+    expect(itemsService.update).toHaveBeenCalledWith('i1', {
+      name: 'Hafermilch',
+      listId: 'l2',
+      clock: expect.any(String),
+    })
+    expect(
+      useItemsStore()
+        .itemsOf('l1')
+        .map((i) => i.name),
+    ).toEqual(['Brot'])
+    expect(useToastsStore().toasts).toMatchObject([
+      { kind: 'success', text: '“Hafermilch” is now in Baumarkt.' },
+    ])
+  })
+
+  it.each([
+    ['a list that is not loaded', false],
+    ['a loaded list', true],
+  ])('closes and says why when someone else moves the edited item to %s', async (_, loaded) => {
+    const { form } = setup()
+    await loadItems(item('i1', 'Milch'))
+    if (loaded) {
+      itemsService.list.mockResolvedValueOnce([])
+      await useItemsStore().load('l2')
+    }
+
+    form.startEdit(item('i1', 'Milch'))
+    await flushPromises()
+    serverEvents.emit({
+      type: 'itemChanged',
+      payload: {
+        groupId: 'g1',
+        actorId: 'user-2',
+        item: { ...item('i1', 'Milch'), listId: 'l2', serverSeq: 2 },
+      },
+    })
+    await flushPromises()
+
+    expect(form.editingId.value).toBeNull()
+    expect(useToastsStore().toasts).toMatchObject([
+      { kind: 'info', text: '“Milch” was moved to another list.' },
+    ])
+  })
+
   it('closes when the edited item is removed from the form, with undo', async () => {
     const { form } = setup()
     await loadItems(item('i1', 'Milch'), item('i2', 'Brot'))

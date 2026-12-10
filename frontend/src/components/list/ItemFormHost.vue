@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import ContextColumn from '@/components/list/ContextColumn.vue'
 import ItemFormCard from '@/components/list/ItemFormCard.vue'
 import ItemFormDialog from '@/components/list/ItemFormDialog.vue'
@@ -10,6 +12,7 @@ import {
   type ItemFormCardHandle,
   type OverviewCardHandle,
 } from '@/composables/useItemFormControl'
+import { useListsStore } from '@/stores/lists'
 import type { GroupMember, Item, List } from '@/types/api'
 
 // Shows the item form of the control (useItemFormControl): as a dialog, or on
@@ -33,11 +36,18 @@ const {
   formExpanded,
   close,
   removeEditing,
+  moveEditing,
   switchToNew,
   expandForm,
   expandOverview,
 } = useItemFormControl()
 const { available: overviewAvailable } = useContextOverview()
+const lists = useListsStore()
+
+// Where an edited item can move to: the other active lists of the household.
+const moveTargets = computed(() =>
+  lists.activeLists(props.list.groupId).filter((other) => other.id !== props.list.id),
+)
 
 // Who added the item; null if unknown (left the household).
 function creatorOf(item: Item) {
@@ -95,8 +105,10 @@ function setOverviewCard(instance: unknown) {
       :focus-on-mount="newItemOpen || editing !== undefined"
       :collapsed="!formExpanded"
       :collapsible="overviewAvailable"
+      :move-targets="moveTargets"
       @close="close"
       @remove="removeEditing"
+      @move="moveEditing"
       @new="switchToNew"
       @expand="expandForm"
       @collapse="expandOverview"
