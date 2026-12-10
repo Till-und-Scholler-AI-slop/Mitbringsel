@@ -366,6 +366,26 @@
           "checkedRemoved": {
             "other": "{name} removed {item} from Done",
             "self": "{name} removed {item} from Done"
+          },
+          "listCreated": {
+            "other": "{name} created the list {item}",
+            "self": "{name} created the list {item}"
+          },
+          "listRenamed": {
+            "other": "{name} renamed the list {from} to {item}",
+            "self": "{name} renamed the list {from} to {item}"
+          },
+          "listArchived": {
+            "other": "{name} archived the list {item}",
+            "self": "{name} archived the list {item}"
+          },
+          "listUnarchived": {
+            "other": "{name} restored the list {item}",
+            "self": "{name} restored the list {item}"
+          },
+          "listDeleted": {
+            "other": "{name} deleted the list {item}",
+            "self": "{name} deleted the list {item}"
           }
         }
       },

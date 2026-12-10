@@ -137,6 +137,7 @@ function activityEntry(groupId: string): ActivityEntry {
     actorAvatarUrl: null,
     kind: 'added',
     itemName: 'Hafermilch',
+    listName: null,
     detail: null,
     createdAt: new Date().toISOString(),
   }

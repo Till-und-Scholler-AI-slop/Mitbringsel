@@ -26,6 +26,7 @@ const ACTIVITY_CREATED: ServerMessage = {
       actorAvatarUrl: null,
       kind: 'added',
       itemName: 'Milch',
+      listName: null,
       detail: null,
       createdAt: '2026-06-15T12:00:00Z',
     },

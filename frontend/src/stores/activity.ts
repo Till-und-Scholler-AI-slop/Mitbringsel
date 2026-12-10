@@ -233,9 +233,13 @@ export function defineActivityStore(
     }
 
     function dropList(listId: string) {
+      // Keep any listDeleted entry for the deleted list so it stays visible in
+      // the feed; earlier item and list entries of the list are removed.
       for (const feed of Object.values(byGroup.value)) {
-        if (feed.entries.some((e) => e.listId === listId)) {
-          feed.entries = toRaw(feed.entries).filter((e) => e.listId !== listId)
+        if (feed.entries.some((e) => e.listId === listId && e.kind !== 'listDeleted')) {
+          feed.entries = toRaw(feed.entries).filter(
+            (e) => e.listId !== listId || e.kind === 'listDeleted',
+          )
         }
       }
     }

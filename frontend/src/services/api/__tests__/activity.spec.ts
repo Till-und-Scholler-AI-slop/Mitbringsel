@@ -14,6 +14,7 @@ function entry(id: string): ActivityEntry {
     actorAvatarUrl: null,
     kind: 'added',
     itemName: 'Milch',
+    listName: null,
     detail: null,
     createdAt: '2026-04-10T10:00:00Z',
   }

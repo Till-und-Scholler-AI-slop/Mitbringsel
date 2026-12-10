@@ -20,6 +20,7 @@ function entry(overrides: Partial<ActivityEntry> = {}): ActivityEntry {
     actorAvatarUrl: null,
     kind: 'added',
     itemName: 'Milch',
+    listName: null,
     detail: null,
     createdAt: '2026-04-10T10:00:00Z',
     ...overrides,
@@ -199,6 +200,90 @@ describe('useActivityText', () => {
     )
     expect(en.plain(entry({ kind: 'unchecked', actorId: 'u1', actorName: 'Anna' }))).toBe(
       'You put Milch back on the list',
+    )
+  })
+
+  it('formats all list actions for self and other in de and en', () => {
+    const de = setupText('de', 'u1')
+    expect(de.plain(entry({ kind: 'listCreated', itemName: null, listName: 'Getränke' }))).toBe(
+      'Ben hat die Liste Getränke angelegt',
+    )
+    expect(
+      de.plain(
+        entry({
+          kind: 'listCreated',
+          actorId: 'u1',
+          actorName: 'Anna',
+          itemName: null,
+          listName: 'Getränke',
+        }),
+      ),
+    ).toBe('Du hast die Liste Getränke angelegt')
+    expect(
+      de.plain(
+        entry({
+          kind: 'listRenamed',
+          itemName: null,
+          listName: 'Getränke',
+          detail: { fromName: 'Supermarkt' },
+        }),
+      ),
+    ).toBe('Ben hat die Liste Supermarkt in Getränke umbenannt')
+    expect(
+      de.format(
+        entry({
+          kind: 'listRenamed',
+          itemName: null,
+          listName: 'Getränke',
+          detail: { fromName: 'Supermarkt' },
+        }),
+      ),
+    ).toEqual({
+      keypath: 'list.context.activity.kinds.listRenamed.other',
+      params: { name: 'Ben', item: 'Getränke', from: 'Supermarkt' },
+    })
+    expect(de.plain(entry({ kind: 'listArchived', itemName: null, listName: 'Grillparty' }))).toBe(
+      'Ben hat die Liste Grillparty archiviert',
+    )
+    expect(
+      de.plain(entry({ kind: 'listUnarchived', itemName: null, listName: 'Grillparty' })),
+    ).toBe('Ben hat die Liste Grillparty wiederhergestellt')
+    expect(
+      de.plain(
+        entry({
+          kind: 'listDeleted',
+          actorId: 'u1',
+          actorName: 'Anna',
+          itemName: null,
+          listName: 'Alte Liste',
+        }),
+      ),
+    ).toBe('Du hast die Liste Alte Liste gelöscht')
+
+    const en = setupText('en', 'u1')
+    expect(en.plain(entry({ kind: 'listCreated', itemName: null, listName: 'Drinks' }))).toBe(
+      'Ben created the list Drinks',
+    )
+    expect(
+      en.plain(
+        entry({
+          kind: 'listRenamed',
+          actorId: 'u1',
+          actorName: 'Anna',
+          itemName: null,
+          listName: 'Drinks',
+          detail: { fromName: 'Groceries' },
+        }),
+      ),
+    ).toBe('You renamed the list Groceries to Drinks')
+    expect(en.plain(entry({ kind: 'listArchived', itemName: null, listName: 'Party' }))).toBe(
+      'Ben archived the list Party',
+    )
+    expect(en.plain(entry({ kind: 'listUnarchived', itemName: null, listName: 'Party' }))).toBe(
+      'Ben restored the list Party',
+    )
+    expect(en.plain(entry({ kind: 'listDeleted', itemName: null, listName: 'Old List' }))).toBe(
+      'Ben deleted the list Old List',
     )
   })
 })
