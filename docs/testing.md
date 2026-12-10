@@ -13,6 +13,7 @@ Getestet wird, was kaputtgehen darf, ohne dass man es sofort merkt: Sync- und Ko
 | HTTP-Handler | `httptest` | Statuscodes, Fehlerformat, Validierung |
 | Outbox und Sync-Service (Frontend) | Unit mit Vitest, IndexedDB-Fake | Reihenfolge, erneutes Senden, Rollback bei Ablehnung, nur ein sendender Tab |
 | Artikel-Store mit Outbox | Vitest mit `fakeOutbox.ts`, 9 Integrationstests mit echter Outbox | sofort sichtbar, Antwort ersetzt, Ablehnung rollt zurück und meldet, Tabs, Neuladen, HLC, Abgehakte entfernen mit Hold/Tab-zu/Rückgängig, Wiederverbinden (`ready`, Retry-Delay, 401-Pause, paralleles Vorladen), `pendingCount` und `isPending` |
+| Aktivitäts-Store | Vitest mit Fake-Service und Fake-Ereignissen | Duplikate, Sortierung (auch bei gleichem Zeitstempel), Neuladen nach `ready` (Überschneidung und Lücke), Nachladen, Aufräumen |
 | Lokale Daten (Frontend) | Unit mit Vitest, `fake-indexeddb` | Lesen und Schreiben, Daten eines anderen Nutzers werden gelöscht und nie gelesen, ohne IndexedDB läuft die App weiter |
 | Stores und Basis-Komponenten | Vitest + Vue Test Utils | Props, Events, Zustände von `BaseButton`, `BaseInput`, `BaseSyncIndicator` (alle 4 Sync-Zustände und aria-Labels), `ItemRow` (Uhr-Symbol bei ausstehenden Artikeln) |
 | Kern-Szenarien | E2E mit Playwright | Zwei Browser-Kontexte bearbeiten dieselbe Liste; ein Kontext geht offline, ändert und kommt zurück |
