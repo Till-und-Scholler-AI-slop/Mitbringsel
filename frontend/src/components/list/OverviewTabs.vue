@@ -56,41 +56,43 @@ function onKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div role="tablist" class="tabs" :aria-label="t('list.context.tabs.label')">
-    <button
-      :id="tabIds.activity"
-      ref="activityBtn"
-      type="button"
-      role="tab"
-      class="tab press-inset"
-      :aria-selected="tab === 'activity'"
-      :aria-controls="panelId"
-      :tabindex="tab === 'activity' ? 0 : -1"
-      @click="selectTab('activity')"
-      @keydown="onKeydown"
-    >
-      <BaseIcon name="history" :size="16" />
-      <span>{{ t('list.context.tabs.activity') }}</span>
-    </button>
+  <div class="tabs-wrap">
+    <div role="tablist" class="tabs" :aria-label="t('list.context.tabs.label')">
+      <button
+        :id="tabIds.activity"
+        ref="activityBtn"
+        type="button"
+        role="tab"
+        class="tab press-inset"
+        :aria-selected="tab === 'activity'"
+        :aria-controls="panelId"
+        :tabindex="tab === 'activity' ? 0 : -1"
+        @click="selectTab('activity')"
+        @keydown="onKeydown"
+      >
+        <BaseIcon name="history" :size="16" />
+        <span>{{ t('list.context.tabs.activity') }}</span>
+      </button>
 
-    <button
-      :id="tabIds.second"
-      ref="secondBtn"
-      type="button"
-      role="tab"
-      class="tab press-inset"
-      :aria-selected="tab === 'second'"
-      :aria-controls="panelId"
-      :tabindex="tab === 'second' ? 0 : -1"
-      :aria-disabled="!secondAvailable || undefined"
-      :aria-describedby="!secondAvailable ? disabledReasonId : undefined"
-      :title="!secondAvailable ? t('list.context.tabs.secondDisabled') : undefined"
-      @click="onSecondClick"
-      @keydown="onKeydown"
-    >
-      <BaseIcon name="pin" :size="16" />
-      <span>{{ t('list.context.tabs.second') }}</span>
-    </button>
+      <button
+        :id="tabIds.second"
+        ref="secondBtn"
+        type="button"
+        role="tab"
+        class="tab press-inset"
+        :aria-selected="tab === 'second'"
+        :aria-controls="panelId"
+        :tabindex="tab === 'second' ? 0 : -1"
+        :aria-disabled="!secondAvailable || undefined"
+        :aria-describedby="!secondAvailable ? disabledReasonId : undefined"
+        :title="!secondAvailable ? t('list.context.tabs.secondDisabled') : undefined"
+        @click="onSecondClick"
+        @keydown="onKeydown"
+      >
+        <BaseIcon name="pin" :size="16" />
+        <span>{{ t('list.context.tabs.second') }}</span>
+      </button>
+    </div>
 
     <span v-if="!secondAvailable" :id="disabledReasonId" class="sr-only">
       {{ t('list.context.tabs.secondDisabled') }}
@@ -99,9 +101,12 @@ function onKeydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.tabs {
+.tabs-wrap {
   width: 100%;
   align-self: stretch;
+}
+
+.tabs {
   display: flex;
   gap: var(--space-1);
   padding: var(--space-1);

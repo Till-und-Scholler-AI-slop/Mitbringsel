@@ -164,9 +164,10 @@ describe('OverviewTabs', () => {
     expect(secTab!.attributes('disabled')).toBeUndefined()
     const describedBy = secTab!.attributes('aria-describedby')
     expect(describedBy).toBeTruthy()
-    expect(wrapper.get(`#${describedBy}`).text()).toBe(
-      'Dafür braucht der Haushalt eine zweite Liste.',
-    )
+    const reason = wrapper.get(`#${describedBy}`)
+    expect(reason.text()).toBe('Dafür braucht der Haushalt eine zweite Liste.')
+    // Reason sits outside role="tablist" so tablist only owns tabs
+    expect(wrapper.get('[role="tablist"]').element.contains(reason.element)).toBe(false)
 
     // Clicking does not activate
     await secTab!.trigger('click')

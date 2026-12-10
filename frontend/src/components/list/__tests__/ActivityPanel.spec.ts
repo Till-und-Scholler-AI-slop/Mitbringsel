@@ -26,11 +26,15 @@ const { activityService, listsService } = vi.hoisted(() => ({
   },
 }))
 
+const serverEvents = await vi.hoisted(async () =>
+  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
+)
+
 vi.mock('@/stores/activity', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/stores/activity')>()
   return {
     ...original,
-    useActivityStore: original.defineActivityStore(activityService, () => 'u1'),
+    useActivityStore: original.defineActivityStore(activityService, () => 'u1', serverEvents),
   }
 })
 vi.mock('@/stores/lists', async (importOriginal) => {
@@ -91,6 +95,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date(2026, 11, 9, 14, 30))
   vi.clearAllMocks()
+  serverEvents.clear()
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
 })
 
@@ -172,8 +177,9 @@ describe('ActivityPanel', () => {
     const rows = wrapper.findAll('li')
     expect(rows).toHaveLength(2)
 
-    // First row: self, known list chip, relative time
+    // First row: self ("Du" bold), known list chip, relative time
     expect(rows[0]!.text()).toContain('Du hast Hafermilch eingetragen')
+    expect(rows[0]!.findAll('strong').map((s) => s.text())).toEqual(['Du', 'Hafermilch'])
     expect(rows[0]!.find('.list-chip').text()).toBe('Supermarkt')
     expect(rows[0]!.get('time').text()).toBe('vor 4 Min.')
 
@@ -234,6 +240,81 @@ describe('ActivityPanel', () => {
 
     expect(wrapper.findAll('li')).toHaveLength(2)
     expect(wrapper.text()).toContain('Butter')
+    expect(wrapper.text()).toContain('Das war alles aus den letzten 30 Tagen.')
+    wrapper.unmount()
+  })
+
+  it('keeps loading more when the sentinel stays intersecting after a page resolves', async () => {
+    let triggerIntersect!: (isIntersecting: boolean) => void
+    class FakeIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        triggerIntersect = (isIntersecting) =>
+          cb(
+            [{ isIntersecting } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          )
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+
+    const { wrapper, activity } = mountPanel()
+    activityService.list
+      .mockResolvedValueOnce({
+        entries: [entry('a3', { createdAt: new Date(2026, 11, 9, 14, 0).toISOString() })],
+        nextCursor: 'cur-1',
+      })
+      .mockResolvedValueOnce({
+        entries: [entry('a2', { createdAt: new Date(2026, 11, 9, 13, 0).toISOString() })],
+        nextCursor: 'cur-2',
+      })
+      .mockResolvedValueOnce({
+        entries: [entry('a1', { createdAt: new Date(2026, 11, 9, 12, 0).toISOString() })],
+        nextCursor: null,
+      })
+
+    await activity.ensureLoaded('g1')
+    await flushPromises()
+
+    // Sentinel becomes visible once and stays intersecting: both older pages load
+    triggerIntersect(true)
+    await flushPromises()
+    await flushPromises()
+
+    expect(activityService.list).toHaveBeenCalledTimes(3)
+    expect(wrapper.findAll('li')).toHaveLength(3)
+    expect(wrapper.text()).toContain('Das war alles aus den letzten 30 Tagen.')
+    wrapper.unmount()
+  })
+
+  it('shows a retry row instead of end-of-feed when first load failed and a live event arrived', async () => {
+    const { wrapper, activity } = mountPanel()
+    activityService.list.mockRejectedValueOnce(new ApiError('INTERNAL_ERROR', 500))
+    await activity.ensureLoaded('g1')
+    await flushPromises()
+
+    serverEvents.emit({
+      type: 'activityCreated',
+      payload: { entry: entry('a1', { createdAt: new Date(2026, 11, 9, 14, 26).toISOString() }) },
+    })
+    await flushPromises()
+
+    expect(wrapper.findAll('li')).toHaveLength(1)
+    expect(wrapper.text()).not.toContain('Das war alles aus den letzten 30 Tagen.')
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'Die Aktivität konnte nicht geladen werden.',
+    )
+
+    activityService.list.mockResolvedValueOnce({
+      entries: [entry('a1', { createdAt: new Date(2026, 11, 9, 14, 26).toISOString() })],
+      nextCursor: null,
+    })
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Das war alles aus den letzten 30 Tagen.')
     wrapper.unmount()
   })

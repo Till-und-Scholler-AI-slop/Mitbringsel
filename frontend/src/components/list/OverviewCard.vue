@@ -116,7 +116,13 @@ defineExpose({
     <template #head>
       <OverviewTabs ref="tabs" :tab-ids="tabIds" :panel-id="panelId" />
     </template>
-    <div :id="panelId" role="tabpanel" :aria-labelledby="selectedTabId">
+    <div
+      :id="panelId"
+      role="tabpanel"
+      class="tabpanel"
+      :aria-labelledby="selectedTabId"
+      :tabindex="tab === 'activity' ? 0 : undefined"
+    >
       <ActivityPanel v-if="tab === 'activity'" :group-id="groupId" />
       <SecondListPanel v-else-if="pinnedList" ref="secondPanel" />
     </div>
@@ -124,6 +130,15 @@ defineExpose({
 </template>
 
 <style scoped>
+.tabpanel {
+  border-radius: var(--radius-md);
+}
+
+.tabpanel:focus-visible {
+  outline: var(--border-width-lg) solid var(--color-focus);
+  outline-offset: var(--border-width-sm);
+}
+
 .activity-bar-icon {
   flex: none;
   display: grid;

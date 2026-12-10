@@ -79,8 +79,9 @@ export function defineActivityStore(
 
     // Bumped on reset (user switch / logout). Outdated answers are ignored.
     let generation = 0
-    // Per-group counter bumped on every newest-page load, so an older page
-    // or a loadMore that started before a reload cannot overwrite newer state.
+    // Monotonic store-wide counter so a stale request from before a reload or
+    // before groupRemoved + re-join can never match a newer epoch.
+    let nextEpoch = 0
     const epochByGroup = new Map<string, number>()
     // Groups that have successfully applied at least one newest-page load.
     const loadedGroups = new Set<string>()
@@ -122,8 +123,15 @@ export function defineActivityStore(
     async function loadNewest(groupId: string) {
       const started = generation
       const feed = ensure(groupId)
-      const epoch = (epochByGroup.get(groupId) ?? 0) + 1
+      const epoch = ++nextEpoch
       epochByGroup.set(groupId, epoch)
+      // Any earlier loadMore was bound to the previous epoch and will be ignored.
+      feed.loadingMore = false
+
+      const hadLoaded = loadedGroups.has(groupId)
+      // Snapshot known IDs before the request so live events arriving while
+      // the reload is in flight cannot fake an overlap and hide a gap.
+      const knownIds = new Set(toRaw(feed.entries).map((e) => e.id))
 
       if (feed.status !== 'ready') {
         feed.status = 'loading'
@@ -136,30 +144,37 @@ export function defineActivityStore(
           return
         }
         const current = toRaw(feed.entries)
-        if (!loadedGroups.has(groupId) || current.length === 0) {
+        if (!hadLoaded || knownIds.size === 0) {
           feed.entries = mergeEntries(current, page.entries)
           feed.nextCursor = page.nextCursor
+          feed.loadMoreFailed = false
         } else {
-          const existingIds = new Set(current.map((e) => e.id))
-          const overlaps =
-            page.nextCursor === null || page.entries.some((e) => existingIds.has(e.id))
+          const overlaps = page.nextCursor === null || page.entries.some((e) => knownIds.has(e.id))
           if (overlaps) {
             feed.entries = mergeEntries(current, page.entries)
           } else {
-            feed.entries = mergeEntries([], page.entries)
+            // Gap: discard pre-gap entries, keep any live events that arrived
+            // after the snapshot, and invalidate any loadMore started during reload.
+            epochByGroup.set(groupId, ++nextEpoch)
+            const liveDuringReload = current.filter((e) => !knownIds.has(e.id))
+            feed.entries = mergeEntries(liveDuringReload, page.entries)
             feed.nextCursor = page.nextCursor
+            feed.loadingMore = false
+            feed.loadMoreFailed = false
           }
         }
         loadedGroups.add(groupId)
         feed.status = 'ready'
         feed.errorCode = null
-        feed.loadingMore = false
-        feed.loadMoreFailed = false
       } catch (err) {
         if (!isCurrent(started, groupId, epoch)) {
           return
         }
-        feed.status = 'error'
+        // Keep status 'ready' when reloading a group that already loaded so
+        // paging stays usable; a failed reload with data stays silent.
+        if (!loadedGroups.has(groupId)) {
+          feed.status = 'error'
+        }
         feed.errorCode = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
       }
     }

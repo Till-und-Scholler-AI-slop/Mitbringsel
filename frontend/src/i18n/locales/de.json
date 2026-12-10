@@ -310,59 +310,60 @@
         "loadMoreFailed": "Ältere Einträge konnten nicht geladen werden.",
         "end": "Das war alles aus den letzten 30 Tagen.",
         "deletedAccount": "Gelöschtes Konto",
+        "you": "Du",
         "items": "{count} Artikel",
         "kinds": {
           "added": {
             "other": "{name} hat {item} eingetragen",
-            "self": "Du hast {item} eingetragen"
+            "self": "{name} hast {item} eingetragen"
           },
           "checked": {
             "other": "{name} hat {item} abgehakt",
-            "self": "Du hast {item} abgehakt"
+            "self": "{name} hast {item} abgehakt"
           },
           "unchecked": {
             "other": "{name} hat {item} wieder auf die Liste gesetzt",
-            "self": "Du hast {item} wieder auf die Liste gesetzt"
+            "self": "{name} hast {item} wieder auf die Liste gesetzt"
           },
           "changedQuantity": {
             "other": "{name} hat {item} auf {quantity} geändert",
-            "self": "Du hast {item} auf {quantity} geändert"
+            "self": "{name} hast {item} auf {quantity} geändert"
           },
           "changedQuantityCleared": {
             "other": "{name} hat bei {item} die Menge entfernt",
-            "self": "Du hast bei {item} die Menge entfernt"
+            "self": "{name} hast bei {item} die Menge entfernt"
           },
           "changedName": {
             "other": "{name} hat einen Artikel in {item} umbenannt",
-            "self": "Du hast einen Artikel in {item} umbenannt"
+            "self": "{name} hast einen Artikel in {item} umbenannt"
           },
           "changedNote": {
             "other": "{name} hat die Notiz zu {item} geändert",
-            "self": "Du hast die Notiz zu {item} geändert"
+            "self": "{name} hast die Notiz zu {item} geändert"
           },
           "changedNoteCleared": {
             "other": "{name} hat die Notiz zu {item} entfernt",
-            "self": "Du hast die Notiz zu {item} entfernt"
+            "self": "{name} hast die Notiz zu {item} entfernt"
           },
           "changed": {
             "other": "{name} hat {item} geändert",
-            "self": "Du hast {item} geändert"
+            "self": "{name} hast {item} geändert"
           },
           "moved": {
             "other": "{name} hat {item} nach {list} verschoben",
-            "self": "Du hast {item} nach {list} verschoben"
+            "self": "{name} hast {item} nach {list} verschoben"
           },
           "movedUnknown": {
             "other": "{name} hat {item} verschoben",
-            "self": "Du hast {item} verschoben"
+            "self": "{name} hast {item} verschoben"
           },
           "deleted": {
             "other": "{name} hat {item} gelöscht",
-            "self": "Du hast {item} gelöscht"
+            "self": "{name} hast {item} gelöscht"
           },
           "checkedRemoved": {
             "other": "{name} hat {item} aus Erledigt entfernt",
-            "self": "Du hast {item} aus Erledigt entfernt"
+            "self": "{name} hast {item} aus Erledigt entfernt"
           }
         }
       },

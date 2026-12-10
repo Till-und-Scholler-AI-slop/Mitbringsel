@@ -72,8 +72,11 @@ export function useActivityText() {
   function format(entry: ActivityEntry): ActivityText {
     const isSelf = entry.actorId !== null && entry.actorId === (auth.user?.id ?? null)
     const actor = isSelf ? 'self' : 'other'
-    const name =
-      entry.actorId === null ? t('list.context.activity.deletedAccount') : (entry.actorName ?? '')
+    const name = isSelf
+      ? t('list.context.activity.you')
+      : entry.actorId === null
+        ? t('list.context.activity.deletedAccount')
+        : (entry.actorName ?? '')
 
     let variant: KindVariant
     let item = entry.itemName ?? ''

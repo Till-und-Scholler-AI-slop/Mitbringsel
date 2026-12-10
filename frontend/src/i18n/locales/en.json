@@ -310,59 +310,60 @@
         "loadMoreFailed": "Older entries could not be loaded.",
         "end": "That's everything from the last 30 days.",
         "deletedAccount": "Deleted account",
+        "you": "You",
         "items": "1 item | {count} items",
         "kinds": {
           "added": {
             "other": "{name} added {item}",
-            "self": "You added {item}"
+            "self": "{name} added {item}"
           },
           "checked": {
             "other": "{name} checked off {item}",
-            "self": "You checked off {item}"
+            "self": "{name} checked off {item}"
           },
           "unchecked": {
             "other": "{name} put {item} back on the list",
-            "self": "You put {item} back on the list"
+            "self": "{name} put {item} back on the list"
           },
           "changedQuantity": {
             "other": "{name} changed {item} to {quantity}",
-            "self": "You changed {item} to {quantity}"
+            "self": "{name} changed {item} to {quantity}"
           },
           "changedQuantityCleared": {
             "other": "{name} removed the quantity of {item}",
-            "self": "You removed the quantity of {item}"
+            "self": "{name} removed the quantity of {item}"
           },
           "changedName": {
             "other": "{name} renamed an item to {item}",
-            "self": "You renamed an item to {item}"
+            "self": "{name} renamed an item to {item}"
           },
           "changedNote": {
             "other": "{name} changed the note on {item}",
-            "self": "You changed the note on {item}"
+            "self": "{name} changed the note on {item}"
           },
           "changedNoteCleared": {
             "other": "{name} removed the note on {item}",
-            "self": "You removed the note on {item}"
+            "self": "{name} removed the note on {item}"
           },
           "changed": {
             "other": "{name} changed {item}",
-            "self": "You changed {item}"
+            "self": "{name} changed {item}"
           },
           "moved": {
             "other": "{name} moved {item} to {list}",
-            "self": "You moved {item} to {list}"
+            "self": "{name} moved {item} to {list}"
           },
           "movedUnknown": {
             "other": "{name} moved {item}",
-            "self": "You moved {item}"
+            "self": "{name} moved {item}"
           },
           "deleted": {
             "other": "{name} deleted {item}",
-            "self": "You deleted {item}"
+            "self": "{name} deleted {item}"
           },
           "checkedRemoved": {
             "other": "{name} removed {item} from Done",
-            "self": "You removed {item} from Done"
+            "self": "{name} removed {item} from Done"
           }
         }
       },

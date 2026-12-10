@@ -310,9 +310,116 @@ describe('activity store', () => {
       expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a9'])
       expect(store.feedOf('g1').nextCursor).toBe('cur-fresh')
     })
+
+    it('replaces on a gap even when a live event arrived after ready and is on the new page', async () => {
+      listMock.mockResolvedValueOnce({
+        entries: [entry('a1', { createdAt: '2026-04-10T08:00:00Z' })],
+        nextCursor: 'cur-old',
+      })
+      const store = createStore()
+      await store.ensureLoaded('g1')
+
+      const reloadPending = deferred<ActivityList>()
+      listMock.mockReturnValueOnce(reloadPending.promise)
+
+      events.emit({ type: 'ready' })
+
+      // Live event arrives after ready, before the reload responds
+      const liveAfterReady = entry('a9', { createdAt: '2026-04-10T12:00:00Z' })
+      events.emit({ type: 'activityCreated', payload: { entry: liveAfterReady } })
+
+      // Reload returns a new page containing liveAfterReady, a cursor, and no pre-ready ID
+      reloadPending.resolve({
+        entries: [liveAfterReady, entry('a8', { createdAt: '2026-04-10T11:30:00Z' })],
+        nextCursor: 'cur-fresh',
+      })
+      await vi.waitFor(() =>
+        expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a9', 'a8']),
+      )
+      expect(store.feedOf('g1').nextCursor).toBe('cur-fresh')
+    })
+
+    it('discards a loadMore started during a reload that resolves with a gap', async () => {
+      listMock.mockResolvedValueOnce({
+        entries: [entry('a2', { createdAt: '2026-04-10T10:00:00Z' })],
+        nextCursor: 'cur-old',
+      })
+      const store = createStore()
+      await store.ensureLoaded('g1')
+
+      const reloadPending = deferred<ActivityList>()
+      const loadMorePending = deferred<ActivityList>()
+      listMock.mockReturnValueOnce(reloadPending.promise)
+      listMock.mockReturnValueOnce(loadMorePending.promise)
+
+      events.emit({ type: 'ready' })
+      const more = store.loadMore('g1')
+
+      reloadPending.resolve({
+        entries: [entry('a9', { createdAt: '2026-04-10T12:00:00Z' })],
+        nextCursor: 'cur-fresh',
+      })
+      await vi.waitFor(() => expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a9']))
+
+      loadMorePending.resolve({
+        entries: [entry('a1', { createdAt: '2026-04-10T08:00:00Z' })],
+        nextCursor: 'cur-stale',
+      })
+      await more
+
+      expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a9'])
+      expect(store.feedOf('g1').nextCursor).toBe('cur-fresh')
+    })
+
+    it('keeps status ready and paging working when a reload fails for an already-loaded group', async () => {
+      listMock.mockResolvedValueOnce({
+        entries: [entry('a2', { createdAt: '2026-04-10T10:00:00Z' })],
+        nextCursor: 'cur-1',
+      })
+      const store = createStore()
+      await store.ensureLoaded('g1')
+
+      listMock.mockRejectedValueOnce(new Error('offline'))
+      events.emit({ type: 'ready' })
+      await vi.waitFor(() => expect(store.feedOf('g1').errorCode).toBe(ERROR_CODE_UNKNOWN))
+
+      expect(store.feedOf('g1').status).toBe('ready')
+      expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a2'])
+
+      // Paging still works
+      listMock.mockResolvedValueOnce({
+        entries: [entry('a1', { createdAt: '2026-04-10T09:00:00Z' })],
+        nextCursor: null,
+      })
+      await store.loadMore('g1')
+      expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a2', 'a1'])
+    })
   })
 
   describe('cleanup and stale answers', () => {
+    it('discards a stale load from before groupRemoved even after re-joining the same group', async () => {
+      const stalePending = deferred<ActivityList>()
+      const freshPending = deferred<ActivityList>()
+      listMock.mockReturnValueOnce(stalePending.promise)
+      listMock.mockReturnValueOnce(freshPending.promise)
+
+      const store = createStore()
+      const first = store.ensureLoaded('g1')
+
+      events.emit({
+        type: 'groupRemoved',
+        payload: { groupId: 'g1', reason: 'removed', actorId: 'u2' },
+      })
+      const second = store.ensureLoaded('g1')
+
+      stalePending.resolve({ entries: [entry('stale')], nextCursor: null })
+      await first
+      expect(store.feedOf('g1').entries).toEqual([])
+
+      freshPending.resolve({ entries: [entry('fresh')], nextCursor: null })
+      await second
+      expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['fresh'])
+    })
     it('removes entries on listDeleted and forgets group on groupRemoved', async () => {
       listMock.mockResolvedValueOnce({
         entries: [entry('a1', { listId: 'l1' }), entry('a2', { listId: 'l2' })],

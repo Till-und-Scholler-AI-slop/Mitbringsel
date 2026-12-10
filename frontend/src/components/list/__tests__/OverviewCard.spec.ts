@@ -180,8 +180,9 @@ describe('OverviewCard', () => {
     activityService.list.mockResolvedValue({ entries: [entry('a1')], nextCursor: null })
     const { wrapper, cardRef } = await mountCard(false)
 
-    // Default tab is Activity
+    // Default tab is Activity; tabpanel is focusable for keyboard scrolling
     expect(wrapper.get('section').attributes('aria-label')).toBe('Überblick: Aktivität')
+    expect(wrapper.get('[role="tabpanel"]').attributes('tabindex')).toBe('0')
     expect(wrapper.get('[role="tabpanel"]').text()).toContain('Zuletzt im Haushalt')
 
     cardRef.value?.focusStart()

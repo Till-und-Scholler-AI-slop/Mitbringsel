@@ -52,16 +52,37 @@ const groups = computed<DayGroup[]>(() => {
 })
 
 const sentinel = ref<HTMLElement | null>(null)
+const sentinelVisible = ref(false)
+
 watch(sentinel, (el, _prev, onCleanup) => {
-  if (!el || typeof IntersectionObserver === 'undefined') return
+  if (!el || typeof IntersectionObserver === 'undefined') {
+    sentinelVisible.value = false
+    return
+  }
   const observer = new IntersectionObserver((entries) => {
-    if (entries.some((e) => e.isIntersecting)) {
-      void activity.loadMore(props.groupId)
-    }
+    sentinelVisible.value = entries.some((e) => e.isIntersecting)
   })
   observer.observe(el)
-  onCleanup(() => observer.disconnect())
+  onCleanup(() => {
+    sentinelVisible.value = false
+    observer.disconnect()
+  })
 })
+
+watch(
+  [
+    sentinelVisible,
+    () => feed.value.loadingMore,
+    () => feed.value.loadMoreFailed,
+    () => feed.value.status,
+    () => feed.value.nextCursor,
+  ],
+  ([visible, loadingMore, loadMoreFailed, status, nextCursor]) => {
+    if (visible && !loadingMore && !loadMoreFailed && status === 'ready' && nextCursor !== null) {
+      void activity.loadMore(props.groupId)
+    }
+  },
+)
 </script>
 
 <template>
@@ -94,7 +115,13 @@ watch(sentinel, (el, _prev, onCleanup) => {
         </ol>
       </section>
 
-      <template v-if="feed.nextCursor !== null">
+      <div v-if="feed.status === 'error'" class="notice notice--failed" role="alert">
+        <p>{{ t('list.context.activity.loadFailed') }}</p>
+        <BaseButton variant="secondary" @click="activity.retry(groupId)">
+          <BaseIcon name="retry" /> {{ t('common.retry') }}
+        </BaseButton>
+      </div>
+      <template v-else-if="feed.nextCursor !== null">
         <div ref="sentinel" class="sentinel" aria-hidden="true" />
         <p v-if="feed.loadingMore" class="notice" role="status">
           <BaseSpinner /> {{ t('list.context.activity.loadingMore') }}
@@ -106,7 +133,7 @@ watch(sentinel, (el, _prev, onCleanup) => {
           </BaseButton>
         </div>
       </template>
-      <p v-else class="end">{{ t('list.context.activity.end') }}</p>
+      <p v-else-if="feed.status === 'ready'" class="end">{{ t('list.context.activity.end') }}</p>
     </template>
   </div>
 </template>
