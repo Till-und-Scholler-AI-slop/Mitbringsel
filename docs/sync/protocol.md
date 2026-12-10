@@ -4,22 +4,22 @@ Teil der Sync-Dokumentation. Grundprinzipien, Konfliktauflösung (LWW pro Feld) 
 
 Alle Nachrichten sind JSON mit einheitlichem Umschlag: `{ "type": "...", "payload": { ... } }`. Es gibt kein `id`-Feld; `ping`, `pong` und `ready` haben keine `payload`. Die Formen stehen in `api/openapi.yaml` (`ClientMessage` und `ServerMessage`, jeweils mit `type` als Unterscheidungsmerkmal).
 
-| Richtung | Typ | Inhalt | Ab |
-| --- | --- | --- | --- |
-| Client → Server | `ping` | Verbindung am Leben halten (alle 25 Sekunden) | Phase 5 |
-| Server → Client | `ready` | Verbindung steht, alle Gruppen des Nutzers sind eingetragen; der Client lädt per REST neu | Phase 5 |
-| Server → Client | `pong` | Antwort auf `ping` | Phase 5 |
-| Server → Client | `itemChanged` | Artikel angelegt oder geändert: `groupId`, `actorId`, ganzer Artikel mit `serverSeq` | Phase 5 |
-| Server → Client | `itemDeleted` | Artikel gelöscht: `groupId`, `listId`, `itemId`, `serverSeq`, `actorId` | Phase 5 |
-| Server → Client | `itemsDeleted` | Mehrere Artikel gelöscht („Abgehakte entfernen“): `groupId`, `listId`, `actorId`, je Artikel `itemId` und `serverSeq` | Phase 5 |
-| Server → Client | `listChanged` | Liste angelegt, umbenannt, archiviert oder wieder aktiviert: `actorId`, ganze Liste mit `serverSeq` | Phase 5 |
-| Server → Client | `listDeleted` | Liste gelöscht: `groupId`, `listId`, `actorId` | Phase 5 |
-| Server → Client | `groupChanged` | Name, Mitglieder oder Rollen geändert; Hinweis, `GET /groups` neu zu laden | Phase 5 |
-| Server → Client | `groupRemoved` | Gruppe gelöscht oder Nutzer entfernt (`reason`: `deleted`, `removed`) | Phase 5 |
-| Server → Client | `activityCreated` | Neuer Aktivitätseintrag im Haushalt: `entry` (`ActivityEntry` wie `GET /groups/{groupId}/activity`), ohne `serverSeq` | Phase 7 |
-| Server → Client | `error` | Fehlercode (`ErrorCode`) | Phase 5 |
+| Richtung | Typ | Inhalt |
+| --- | --- | --- |
+| Client → Server | `ping` | Verbindung am Leben halten (alle 25 Sekunden) |
+| Server → Client | `ready` | Verbindung steht, alle Gruppen des Nutzers sind eingetragen; der Client lädt per REST neu |
+| Server → Client | `pong` | Antwort auf `ping` |
+| Server → Client | `itemChanged` | Artikel angelegt oder geändert: `groupId`, `actorId`, ganzer Artikel mit `serverSeq` |
+| Server → Client | `itemDeleted` | Artikel gelöscht: `groupId`, `listId`, `itemId`, `serverSeq`, `actorId` |
+| Server → Client | `itemsDeleted` | Mehrere Artikel gelöscht („Abgehakte entfernen“): `groupId`, `listId`, `actorId`, je Artikel `itemId` und `serverSeq` |
+| Server → Client | `listChanged` | Liste angelegt, umbenannt, archiviert oder wieder aktiviert: `actorId`, ganze Liste mit `serverSeq` |
+| Server → Client | `listDeleted` | Liste gelöscht: `groupId`, `listId`, `actorId` |
+| Server → Client | `groupChanged` | Name, Mitglieder oder Rollen geändert; Hinweis, `GET /groups` neu zu laden |
+| Server → Client | `groupRemoved` | Gruppe gelöscht oder Nutzer entfernt (`reason`: `deleted`, `removed`) |
+| Server → Client | `activityCreated` | Neuer Aktivitätseintrag im Haushalt: `entry` (`ActivityEntry` wie `GET /groups/{groupId}/activity`), ohne `serverSeq` |
+| Server → Client | `error` | Fehlercode (`ErrorCode`) |
 
-Auch mit Phase 6 kommen keine neuen Nachrichten dazu: Der Client schreibt per REST (siehe [ADR 0006](../adr/0006-offline-phase-6.md)).
+Der Client schreibt ausschließlich per REST, nicht über den WebSocket (siehe [ADR 0006](../adr/0006-offline-phase-6.md)).
 
 ## Ping und Pong
 
