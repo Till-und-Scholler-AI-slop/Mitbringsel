@@ -140,6 +140,7 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   async function close() {
     newItemOpen.value = false
     editingId.value = null
+    newItemName.value = ''
     newItemQuantity.value = undefined
     newItemUnit.value = undefined
     newItemKey.value++
@@ -198,6 +199,9 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     () => {
       newItemOpen.value = false
       editingId.value = null
+      newItemName.value = ''
+      newItemQuantity.value = undefined
+      newItemUnit.value = undefined
       newItemKey.value++
     },
   )

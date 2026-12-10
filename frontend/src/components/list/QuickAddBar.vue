@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -9,9 +9,12 @@ import { decimalSeparatorFor, parseQuickAdd } from '@/services/quickAdd'
 import { useItemsStore } from '@/stores/items'
 import type { Unit } from '@/types/api'
 
+const DETECTED_ANNOUNCE_DELAY_MS = 500
+
 // Adds an item with just its name, or extracts a leading quantity and unit
-// (e.g. "7 Äpfel", "500 g Mehl") with a live preview below the field.
-// On the phone the bar sits at the bottom, near the thumb; the page places it.
+// (e.g. "7 Äpfel", "500 g Mehl") with a live preview.
+// On the phone the bar sits at the bottom and the preview floats above it so
+// the input field does not jump; from 48rem up the preview sits below the bar.
 // "With details" hands what was typed (plus recognized quantity/unit unless
 // kept as a plain name) to the item form; opensDialog is false when that form
 // is a card next to the list; there the button shows with `pressed` whether
@@ -37,15 +40,29 @@ const items = useItemsStore()
 const formatQuantity = useQuantityText()
 const name = ref('')
 const input = ref<HTMLInputElement | null>(null)
-// When the user chooses "Keep as name", store the raw input string so parsing
-// stays suppressed until the text changes.
-const keptRaw = ref<string | null>(null)
+const keptAsName = ref(false)
+const liveMessage = ref('')
+let announceTimer: ReturnType<typeof setTimeout> | undefined
 
-const isKeptAsName = computed(() => keptRaw.value !== null && keptRaw.value === name.value)
-const parsed = computed(() => parseQuickAdd(name.value, decimalSeparatorFor(locale.value)))
+function clearAnnounceTimer() {
+  if (announceTimer !== undefined) {
+    clearTimeout(announceTimer)
+    announceTimer = undefined
+  }
+}
+
+onScopeDispose(clearAnnounceTimer)
+
+// Reset the "keep as name" override whenever the user edits the text or switches lists.
+watch([name, () => props.listId], () => {
+  keptAsName.value = false
+})
+
+const decimalSeparator = computed(() => decimalSeparatorFor(locale.value))
+const parsed = computed(() => parseQuickAdd(name.value, decimalSeparator.value))
 
 const preview = computed(() => {
-  if (isKeptAsName.value) return null
+  if (keptAsName.value) return null
   const result = parsed.value
   if (result.quantity === undefined) return null
   const quantityText = formatQuantity({
@@ -61,26 +78,36 @@ const preview = computed(() => {
   }
 })
 
-const liveMessage = computed(() => {
-  if (isKeptAsName.value && keptRaw.value) {
-    return t('list.quickAdd.keptAsNameStatus', { raw: keptRaw.value.trim() })
-  }
-  if (preview.value) {
-    return t('list.quickAdd.detectedStatus', {
-      quantity: preview.value.quantityText,
-      name: preview.value.name,
-    })
-  }
-  return ''
-})
+// Debounce recognition announcements so typing the item name does not queue an
+// announcement on every keystroke; "Keep as name" announces immediately.
+watch(
+  preview,
+  (now) => {
+    clearAnnounceTimer()
+    if (!now) {
+      if (!keptAsName.value) liveMessage.value = ''
+      return
+    }
+    announceTimer = setTimeout(() => {
+      announceTimer = undefined
+      if (!preview.value) return
+      liveMessage.value = t('list.quickAdd.detectedStatus', {
+        quantity: preview.value.quantityText,
+        name: preview.value.name,
+      })
+    }, DETECTED_ANNOUNCE_DELAY_MS)
+  },
+  { immediate: true },
+)
 
 // The field empties at once, so the next item can be typed while this one
 // is on its way; the item shows at once.
 function openDetails() {
+  clearAnnounceTimer()
   const recognized = preview.value
   const raw = name.value.trim()
   name.value = ''
-  keptRaw.value = null
+  keptAsName.value = false
   if (recognized) {
     emit('details', recognized.name, recognized.quantity, recognized.unit)
   } else {
@@ -98,16 +125,19 @@ function focus() {
 defineExpose({ focus })
 
 function keepAsName() {
-  keptRaw.value = name.value
+  clearAnnounceTimer()
+  keptAsName.value = true
+  liveMessage.value = t('list.quickAdd.keptAsNameStatus', { raw: name.value.trim() })
   focus()
 }
 
 function add() {
   const trimmed = name.value.trim()
   if (!trimmed) return
+  clearAnnounceTimer()
   const recognized = preview.value
   name.value = ''
-  keptRaw.value = null
+  keptAsName.value = false
   if (recognized) {
     void items.create(props.listId, {
       name: recognized.name,
@@ -124,61 +154,69 @@ function add() {
   <!-- A form, so Enter (and the Enter key of a phone keyboard) adds, and
        the browser leaves Enter alone while an input method composes text. -->
   <form :class="['quick-add-wrap', { 'quick-add-wrap--compact': compact }]" @submit.prevent="add">
-    <div class="quick-add">
-      <!-- The whole pill focuses the field. -->
-      <label class="field">
-        <BaseIcon name="plus" :size="compact ? 18 : 22" />
-        <input
-          ref="input"
-          v-model="name"
-          type="text"
-          :aria-label="label ?? t('list.quickAdd.label')"
-          :placeholder="t('list.quickAdd.placeholder')"
-          :maxlength="ITEM_NAME_MAX_LENGTH"
-          enterkeyhint="done"
-          autocomplete="off"
-        />
-        <span v-if="!compact" class="hint" aria-hidden="true">{{
-          t('list.quickAdd.enterHint')
-        }}</span>
-      </label>
-      <button
-        v-if="!compact"
-        type="button"
-        class="details press-sticker"
-        :aria-label="detailsLabel"
-        :title="detailsLabel"
-        :aria-haspopup="opensDialog ? 'dialog' : undefined"
-        :aria-pressed="pressed"
-        @click="openDetails"
-      >
-        <BaseIcon name="sliders" :size="22" />
-      </button>
+    <div class="quick-add-body">
+      <div class="quick-add">
+        <!-- The whole pill focuses the field. -->
+        <label class="field">
+          <BaseIcon name="plus" :size="compact ? 18 : 22" />
+          <input
+            ref="input"
+            v-model="name"
+            type="text"
+            :aria-label="label ?? t('list.quickAdd.label')"
+            :placeholder="t('list.quickAdd.placeholder')"
+            :maxlength="ITEM_NAME_MAX_LENGTH"
+            enterkeyhint="done"
+            autocomplete="off"
+          />
+          <span v-if="!compact" class="hint" aria-hidden="true">{{
+            t('list.quickAdd.enterHint')
+          }}</span>
+        </label>
+        <button
+          v-if="!compact"
+          type="button"
+          class="details press-sticker"
+          :aria-label="detailsLabel"
+          :title="detailsLabel"
+          :aria-haspopup="opensDialog ? 'dialog' : undefined"
+          :aria-pressed="pressed"
+          @click="openDetails"
+        >
+          <BaseIcon name="sliders" :size="22" />
+        </button>
+      </div>
+
+      <div v-if="preview" class="preview-row">
+        <button
+          type="button"
+          class="preview press-inset"
+          :aria-label="t('list.quickAdd.keepAsNameLabel', { raw: name.trim() })"
+          @click="keepAsName"
+        >
+          <span class="preview-qty">{{ preview.quantityText }}</span>
+          <span class="preview-name">{{ preview.name }}</span>
+          <span class="preview-sep" aria-hidden="true">·</span>
+          <span class="preview-action">
+            {{ t('list.quickAdd.keepAsName') }}
+            <BaseIcon name="close" :size="14" :stroke-width="2.75" />
+          </span>
+        </button>
+      </div>
     </div>
 
-    <div v-if="preview" class="preview-row">
-      <button
-        type="button"
-        class="preview press-inset"
-        :aria-label="t('list.quickAdd.keepAsNameLabel', { raw: name.trim() })"
-        @click="keepAsName"
-      >
-        <span class="preview-qty">{{ preview.quantityText }}</span>
-        <span class="preview-name">{{ preview.name }}</span>
-        <span class="preview-sep" aria-hidden="true">·</span>
-        <span class="preview-action">
-          {{ t('list.quickAdd.keepAsName') }}
-          <BaseIcon name="close" :size="14" :stroke-width="2.75" />
-        </span>
-      </button>
-    </div>
-
-    <span class="sr-only" aria-live="polite">{{ liveMessage }}</span>
+    <span class="sr-only" aria-live="polite" aria-atomic="true">{{ liveMessage }}</span>
   </form>
 </template>
 
 <style scoped>
 .quick-add-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.quick-add-body {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -255,12 +293,21 @@ input::placeholder {
   display: none;
 }
 
+/* Phone: float the preview above the sticky bottom bar so the input field does
+   not jump and the bottom bar keeps its fixed height for toasts. */
 .preview-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 2;
   display: flex;
   align-items: flex-start;
+  pointer-events: none;
 }
 
 .preview {
+  pointer-events: auto;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -270,8 +317,9 @@ input::placeholder {
   padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1-5);
   box-sizing: border-box;
   border: var(--border-width-sm) solid var(--color-border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
+  box-shadow: var(--shadow-sticker-sm);
   color: var(--color-text);
   font-size: var(--font-size-xs);
   line-height: 1.25;
@@ -348,8 +396,14 @@ input::placeholder {
     font-weight: var(--font-weight-heavy);
   }
 
+  .preview-row {
+    position: static;
+    pointer-events: auto;
+  }
+
   .preview {
     min-height: 2.375rem;
+    box-shadow: none;
   }
 }
 

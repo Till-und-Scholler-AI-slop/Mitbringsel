@@ -67,7 +67,7 @@ export function useItemForm(options: UseItemFormOptions) {
                 maximumFractionDigits: MAX_FRACTION_DIGITS,
                 useGrouping: false,
               }),
-        unit: options.initialUnit?.() ?? DEFAULT_UNIT,
+        unit: options.initialUnit?.() ?? (initialQuantity === undefined ? DEFAULT_UNIT : null),
         note: '',
       }
     }

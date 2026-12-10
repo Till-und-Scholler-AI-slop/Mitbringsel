@@ -9,55 +9,56 @@ export interface ParsedQuickAdd {
   unit?: Unit
 }
 
-// Lookup table for recognized unit tokens (lowercased).
-const UNIT_ALIASES: Record<string, Unit> = {
+// Lookup map for recognized unit tokens (NFC-normalized, lowercased).
+// A Map avoids matching Object.prototype keys like "constructor".
+const UNIT_ALIASES = new Map<string, Unit>([
   // piece
-  stück: 'piece',
-  stueck: 'piece',
-  stk: 'piece',
-  'stk.': 'piece',
-  st: 'piece',
-  'st.': 'piece',
-  piece: 'piece',
-  pieces: 'piece',
-  pc: 'piece',
-  pcs: 'piece',
-  'pcs.': 'piece',
+  ['stück', 'piece'],
+  ['stueck', 'piece'],
+  ['stk', 'piece'],
+  ['stk.', 'piece'],
+  ['st', 'piece'],
+  ['st.', 'piece'],
+  ['piece', 'piece'],
+  ['pieces', 'piece'],
+  ['pc', 'piece'],
+  ['pcs', 'piece'],
+  ['pcs.', 'piece'],
   // g
-  g: 'g',
-  gramm: 'g',
-  gram: 'g',
-  grams: 'g',
+  ['g', 'g'],
+  ['gramm', 'g'],
+  ['gram', 'g'],
+  ['grams', 'g'],
   // kg
-  kg: 'kg',
-  kilo: 'kg',
-  kilogramm: 'kg',
-  kilogram: 'kg',
-  kilograms: 'kg',
+  ['kg', 'kg'],
+  ['kilo', 'kg'],
+  ['kilogramm', 'kg'],
+  ['kilogram', 'kg'],
+  ['kilograms', 'kg'],
   // ml
-  ml: 'ml',
-  milliliter: 'ml',
-  milliliters: 'ml',
-  millilitre: 'ml',
-  millilitres: 'ml',
+  ['ml', 'ml'],
+  ['milliliter', 'ml'],
+  ['milliliters', 'ml'],
+  ['millilitre', 'ml'],
+  ['millilitres', 'ml'],
   // l
-  l: 'l',
-  liter: 'l',
-  liters: 'l',
-  litre: 'l',
-  litres: 'l',
+  ['l', 'l'],
+  ['liter', 'l'],
+  ['liters', 'l'],
+  ['litre', 'l'],
+  ['litres', 'l'],
   // pack
-  packung: 'pack',
-  packungen: 'pack',
-  pck: 'pack',
-  'pck.': 'pack',
-  pckg: 'pack',
-  'pckg.': 'pack',
-  pack: 'pack',
-  packs: 'pack',
-  pkg: 'pack',
-  'pkg.': 'pack',
-}
+  ['packung', 'pack'],
+  ['packungen', 'pack'],
+  ['pck', 'pack'],
+  ['pck.', 'pack'],
+  ['pckg', 'pack'],
+  ['pckg.', 'pack'],
+  ['pack', 'pack'],
+  ['packs', 'pack'],
+  ['pkg', 'pack'],
+  ['pkg.', 'pack'],
+])
 
 const MULTIPLIER_TOKENS = new Set(['x', '×'])
 
@@ -66,6 +67,10 @@ const MULTIPLIER_TOKENS = new Set(['x', '×'])
 const NUMBER_PATTERN: Record<DecimalSeparator, RegExp> = {
   ',': /^(\d+(?:,\d+)?|,\d+)\s+(.+)$/,
   '.': /^(\d+(?:\.\d+)?|\.\d+)\s+(.+)$/,
+}
+
+function normalizeToken(token: string): string {
+  return token.normalize('NFC').toLowerCase()
 }
 
 /** Returns the decimal separator of a BCP 47 / vue-i18n locale (',' or '.'). */
@@ -112,17 +117,17 @@ export function parseQuickAdd(
   if (!tokenMatch) {
     // While typing "500 g" or "2 x" before the item name, keep as plain text
     // so we never split off a unit with an empty name.
-    const lowerRest = rest.toLowerCase()
-    if (lowerRest in UNIT_ALIASES || MULTIPLIER_TOKENS.has(lowerRest)) {
+    const normalizedRest = normalizeToken(rest)
+    if (UNIT_ALIASES.has(normalizedRest) || MULTIPLIER_TOKENS.has(normalizedRest)) {
       return { name: trimmed }
     }
     return { name: rest, quantity }
   }
 
-  const firstToken = tokenMatch[1]!.toLowerCase()
+  const firstToken = normalizeToken(tokenMatch[1]!)
   const afterToken = tokenMatch[2]!.trim()
 
-  const unit = UNIT_ALIASES[firstToken]
+  const unit = UNIT_ALIASES.get(firstToken)
   if (unit) {
     return { name: afterToken, quantity, unit }
   }

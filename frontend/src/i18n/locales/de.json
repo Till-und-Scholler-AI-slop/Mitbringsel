@@ -285,7 +285,7 @@
       "details": "Mit Details hinzufügen",
       "detailsCard": "Artikel mit Menge und Notiz hinzufügen",
       "keepAsName": "Als Namen behalten",
-      "keepAsNameLabel": "„{raw}“ als Namen behalten",
+      "keepAsNameLabel": "Als Namen behalten: „{raw}“",
       "detectedStatus": "Erkannt: {quantity} {name}",
       "keptAsNameStatus": "Wird als Name „{raw}“ übernommen"
     },

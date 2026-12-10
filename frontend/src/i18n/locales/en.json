@@ -285,7 +285,7 @@
       "details": "Add with details",
       "detailsCard": "Add item with quantity and note",
       "keepAsName": "Keep as name",
-      "keepAsNameLabel": "Keep “{raw}” as name",
+      "keepAsNameLabel": "Keep as name: “{raw}”",
       "detectedStatus": "Recognized: {quantity} {name}",
       "keptAsNameStatus": "Kept as name “{raw}”"
     },
