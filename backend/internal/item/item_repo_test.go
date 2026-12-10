@@ -46,13 +46,16 @@ func newItemID(t *testing.T) uuid.UUID {
 // its own, at the moment the service publishes. A publish before the commit
 // would see the old row there.
 type storedSeqPublisher struct {
-	repo *PostgresRepository
+	repo       *PostgresRepository
+	activities *activity.PostgresRepository
 
 	mu sync.Mutex
 	// published and stored are the serverSeq of each event and the one the
 	// database had at that moment; storeErrs are failed reads.
-	published, stored []int64
-	storeErrs         []error
+	published, stored   []int64
+	publishedActivities []activity.Entry
+	storedActivityFound []bool
+	storeErrs           []error
 }
 
 func (p *storedSeqPublisher) ItemChanged(ctx context.Context, _, _ uuid.UUID, it Item) {
@@ -66,6 +69,27 @@ func (p *storedSeqPublisher) ItemDeleted(ctx context.Context, _, _ uuid.UUID, it
 func (p *storedSeqPublisher) ItemsDeleted(ctx context.Context, _, _, _ uuid.UUID, tombstones []Item) {
 	for _, it := range tombstones {
 		p.record(ctx, it)
+	}
+}
+
+func (p *storedSeqPublisher) ActivityCreated(ctx context.Context, entry activity.Entry) {
+	entries, err := p.activities.ListForGroup(ctx, entry.GroupID, nil, 20)
+	found := false
+	if entry.ID != uuid.Nil {
+		for _, e := range entries {
+			if e.ID == entry.ID {
+				found = true
+				break
+			}
+		}
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.publishedActivities = append(p.publishedActivities, entry)
+	p.storedActivityFound = append(p.storedActivityFound, found)
+	if err != nil {
+		p.storeErrs = append(p.storeErrs, err)
 	}
 }
 
@@ -787,7 +811,10 @@ func TestPostgresRepository(t *testing.T) {
 	// its clock is older. Repeated to give a missing lock a chance to show.
 	t.Run("publishes only after the commit", func(t *testing.T) {
 		anna, listID := newList(t, "publish-anna")
-		pub := &storedSeqPublisher{repo: NewPostgresRepository(pool)}
+		pub := &storedSeqPublisher{
+			repo:       NewPostgresRepository(pool),
+			activities: activity.NewPostgresRepository(sqlcgen.New(pool)),
+		}
 		pubSvc := NewService(repo, lists, pub)
 		it, err := pubSvc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: "Milch"}, clock(t, 0, "anna"))
 		if err != nil {
@@ -826,6 +853,108 @@ func TestPostgresRepository(t *testing.T) {
 		}
 		if !slices.Equal(pub.stored, want) {
 			t.Errorf("serverSeqs in the database at publishing = %v, want %v", pub.stored, want)
+		}
+
+		wantKinds := []activity.Kind{
+			activity.KindAdded,
+			activity.KindChanged,
+			activity.KindDeleted,
+			activity.KindAdded,
+			activity.KindChecked,
+			activity.KindCheckedRemoved,
+		}
+		if len(pub.publishedActivities) != len(wantKinds) {
+			t.Fatalf("published %d activities, want %d", len(pub.publishedActivities), len(wantKinds))
+		}
+		for i, got := range pub.publishedActivities {
+			if got.ID == uuid.Nil {
+				t.Errorf("activity[%d].ID is nil", i)
+			}
+			if got.Kind != wantKinds[i] {
+				t.Errorf("activity[%d].Kind = %q, want %q", i, got.Kind, wantKinds[i])
+			}
+			if !pub.storedActivityFound[i] {
+				t.Errorf("activity[%d] ID %v was not visible in DB at publish time", i, got.ID)
+			}
+			if got.ActorName != "publish-anna" {
+				t.Errorf("activity[%d].ActorName = %q, want %q", i, got.ActorName, "publish-anna")
+			}
+		}
+	})
+
+	t.Run("combined update publishes changed, checked, moved in reverse of REST order", func(t *testing.T) {
+		anna, list1 := newList(t, "combined-order-anna")
+		l1, err := lists.Get(ctx, anna, list1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l2, err := lists.Create(ctx, anna, l1.GroupID, "Baumarkt", list.IconHardware)
+		if err != nil {
+			t.Fatal(err)
+		}
+		actRepo := activity.NewPostgresRepository(sqlcgen.New(pool))
+		pub := &storedSeqPublisher{
+			repo:       NewPostgresRepository(pool),
+			activities: actRepo,
+		}
+		pubSvc := NewService(repo, lists, pub)
+
+		it, err := pubSvc.Create(ctx, anna, list1, NewItem{ID: newItemID(t), Name: "Milch"}, clock(t, 0, "anna"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Reset collected activities so we only inspect the combined Update.
+		pub.mu.Lock()
+		pub.publishedActivities = nil
+		pub.storedActivityFound = nil
+		pub.mu.Unlock()
+
+		if _, err := pubSvc.Update(ctx, anna, it.ID, Change{
+			Name:    Some("Hafermilch"),
+			Checked: Some(true),
+			ListID:  Some(l2.ID),
+		}, clock(t, time.Minute, "anna")); err != nil {
+			t.Fatalf("combined Update: %v", err)
+		}
+
+		pub.mu.Lock()
+		published := slices.Clone(pub.publishedActivities)
+		found := slices.Clone(pub.storedActivityFound)
+		storeErrs := slices.Clone(pub.storeErrs)
+		pub.mu.Unlock()
+
+		if len(storeErrs) != 0 {
+			t.Fatalf("reading in the publisher failed: %v", storeErrs)
+		}
+		wantPubKinds := []activity.Kind{activity.KindChanged, activity.KindChecked, activity.KindMoved}
+		if len(published) != len(wantPubKinds) {
+			t.Fatalf("published %d activities, want %d", len(published), len(wantPubKinds))
+		}
+		for i, got := range published {
+			if got.ID == uuid.Nil || !found[i] {
+				t.Errorf("published[%d] ID %v not visible in DB at publish time", i, got.ID)
+			}
+			if got.Kind != wantPubKinds[i] {
+				t.Errorf("published[%d].Kind = %q, want %q", i, got.Kind, wantPubKinds[i])
+			}
+		}
+
+		// REST returns newest first (ORDER BY created_at DESC, id DESC):
+		// the three combined-update entries must appear in exact reverse order
+		// (moved, checked, changed) with identical IDs so prepending live events
+		// matches a REST reload.
+		entries, err := actRepo.ListForGroup(ctx, l1.GroupID, nil, 10)
+		if err != nil {
+			t.Fatalf("ListForGroup: %v", err)
+		}
+		if len(entries) < 3 {
+			t.Fatalf("ListForGroup returned %d entries, want at least 3", len(entries))
+		}
+		wantREST := []activity.Entry{published[2], published[1], published[0]}
+		for i, want := range wantREST {
+			if entries[i].ID != want.ID || entries[i].Kind != want.Kind {
+				t.Errorf("REST entry[%d] = (%v, %q), want (%v, %q)", i, entries[i].ID, entries[i].Kind, want.ID, want.Kind)
+			}
 		}
 	})
 

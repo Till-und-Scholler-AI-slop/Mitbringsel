@@ -203,14 +203,16 @@ func (r *fakeRepo) RecordActivity(_ context.Context, entry activity.NewEntry) (a
 	}
 	r.activities = append(r.activities, entry)
 	return activity.Entry{
-		ID:        uuid.New(),
-		GroupID:   entry.GroupID,
-		ListID:    entry.ListID,
-		ActorID:   entry.ActorID,
-		Kind:      entry.Kind,
-		ItemName:  entry.ItemName,
-		Detail:    entry.Detail,
-		CreatedAt: entry.CreatedAt,
+		ID:             uuid.New(),
+		GroupID:        entry.GroupID,
+		ListID:         entry.ListID,
+		ActorID:        entry.ActorID,
+		ActorName:      "Anna",
+		ActorAvatarURL: "https://example.com/anna.png",
+		Kind:           entry.Kind,
+		ItemName:       entry.ItemName,
+		Detail:         entry.Detail,
+		CreatedAt:      entry.CreatedAt,
 	}, nil
 }
 
@@ -235,20 +237,39 @@ type publishedBatch struct {
 
 // fakePublisher records what the service publishes.
 type fakePublisher struct {
-	events  []publishedEvent
-	batches []publishedBatch
+	events     []publishedEvent
+	batches    []publishedBatch
+	activities []activity.Entry
+	// calls records every publisher method call in order so tests can verify
+	// that item events are published before activityCreated events.
+	calls []string
+}
+
+func (p *fakePublisher) reset() {
+	p.events = nil
+	p.batches = nil
+	p.activities = nil
+	p.calls = nil
 }
 
 func (p *fakePublisher) ItemChanged(_ context.Context, groupID, actor uuid.UUID, it Item) {
 	p.events = append(p.events, publishedEvent{"changed", groupID, actor, it})
+	p.calls = append(p.calls, "ItemChanged")
 }
 
 func (p *fakePublisher) ItemDeleted(_ context.Context, groupID, actor uuid.UUID, it Item) {
 	p.events = append(p.events, publishedEvent{"deleted", groupID, actor, it})
+	p.calls = append(p.calls, "ItemDeleted")
 }
 
 func (p *fakePublisher) ItemsDeleted(_ context.Context, groupID, listID, actor uuid.UUID, tombstones []Item) {
 	p.batches = append(p.batches, publishedBatch{groupID, listID, actor, tombstones})
+	p.calls = append(p.calls, "ItemsDeleted")
+}
+
+func (p *fakePublisher) ActivityCreated(_ context.Context, entry activity.Entry) {
+	p.activities = append(p.activities, entry)
+	p.calls = append(p.calls, "ActivityCreated:"+string(entry.Kind))
 }
 
 // fakeLists says which users may see which lists. A list belongs to

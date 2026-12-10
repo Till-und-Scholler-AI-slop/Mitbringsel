@@ -2249,6 +2249,25 @@ components:
       # Go constant names (GroupRemovedReasonDeleted, ...).
       x-enum-varnames: [Deleted, Removed]
 
+    ActivityCreatedMessage:
+      type: object
+      description: "Server to client: a new activity entry was recorded for a household."
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [activityCreated]
+        payload:
+          $ref: "#/components/schemas/ActivityCreatedPayload"
+
+    ActivityCreatedPayload:
+      type: object
+      description: The new activity entry, in the same shape as `GET /groups/{groupId}/activity`. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events.
+      required: [entry]
+      properties:
+        entry:
+          $ref: "#/components/schemas/ActivityEntry"
+
     SocketErrorMessage:
       type: object
       description: "Server to client: the server cannot continue, e.g. the message was invalid. The server usually closes the connection afterwards."
@@ -2280,6 +2299,7 @@ components:
         - $ref: "#/components/schemas/ListDeletedMessage"
         - $ref: "#/components/schemas/GroupChangedMessage"
         - $ref: "#/components/schemas/GroupRemovedMessage"
+        - $ref: "#/components/schemas/ActivityCreatedMessage"
         - $ref: "#/components/schemas/SocketErrorMessage"
       discriminator:
         propertyName: type
@@ -2293,4 +2313,5 @@ components:
           listDeleted: "#/components/schemas/ListDeletedMessage"
           groupChanged: "#/components/schemas/GroupChangedMessage"
           groupRemoved: "#/components/schemas/GroupRemovedMessage"
+          activityCreated: "#/components/schemas/ActivityCreatedMessage"
           error: "#/components/schemas/SocketErrorMessage"

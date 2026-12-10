@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/httpapi/apigen"
 	"tuolino/internal/item"
 	"tuolino/internal/realtime"
@@ -82,6 +83,18 @@ func (b *Broadcaster) ItemsDeleted(ctx context.Context, groupID, listID, actor u
 			GroupID: groupID,
 			ListID:  listID,
 			Items:   deleted,
+		},
+	})
+}
+
+// ActivityCreated tells the group that a new activity entry was recorded.
+// The actor receives it too because item write responses do not include the
+// activity entry.
+func (b *Broadcaster) ActivityCreated(ctx context.Context, entry activity.Entry) {
+	b.broadcast(ctx, entry.GroupID, apigen.ActivityCreatedMessage{
+		Type: apigen.ActivityCreatedMessageTypeActivityCreated,
+		Payload: apigen.ActivityCreatedPayload{
+			Entry: newActivityEntryResponse(entry),
 		},
 	})
 }

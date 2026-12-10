@@ -16,6 +16,7 @@ Alle Nachrichten sind JSON mit einheitlichem Umschlag: `{ "type": "...", "payloa
 | Server → Client | `listDeleted` | Liste gelöscht: `groupId`, `listId`, `actorId` | Phase 5 |
 | Server → Client | `groupChanged` | Name, Mitglieder oder Rollen geändert; Hinweis, `GET /groups` neu zu laden | Phase 5 |
 | Server → Client | `groupRemoved` | Gruppe gelöscht oder Nutzer entfernt (`reason`: `deleted`, `removed`) | Phase 5 |
+| Server → Client | `activityCreated` | Neuer Aktivitätseintrag im Haushalt: `entry` (`ActivityEntry` wie `GET /groups/{groupId}/activity`), ohne `serverSeq` | Phase 7 |
 | Server → Client | `error` | Fehlercode (`ErrorCode`) | Phase 5 |
 
 Auch mit Phase 6 kommen keine neuen Nachrichten dazu: Der Client schreibt per REST (siehe [ADR 0006](../adr/0006-offline-phase-6.md)).
@@ -30,6 +31,7 @@ Browser können keine WebSocket-Protokoll-Pings senden. Der Client schickt desha
 - Auch die Verbindungen des Absenders bekommen das Ereignis (Broadcast an den ganzen Raum). Die REST-Antwort trägt dieselbe `serverSeq`; der Tab, der die Änderung gemacht hat, verwirft das Ereignis, weil dessen `serverSeq` nicht größer ist als die gespeicherte.
 - Zwei gleichzeitige Löschvorgänge können beide einen lebenden Artikel sehen und `itemDeleted` zweimal mit derselben `serverSeq` senden. Der zweite wird aus demselben Grund verworfen.
 - Die Zustellung ist Best Effort. Wer ein Ereignis verpasst (Verbindung weg, zu langsam), holt es mit dem Neuladen nach dem nächsten `ready` nach.
+- **Aktivität (`activityCreated`):** Der Server sendet `activityCreated` nach dem Commit direkt hinter dem zugehörigen Artikel-Ereignis (`itemChanged`, `itemDeleted` oder `itemsDeleted`). Bei kombinierten Änderungen (`PATCH`) folgen die Einträge in fester Reihenfolge: `changed` → `checked`/`unchecked` → `moved`. Einträge tragen kein `serverSeq` (sie sind unveränderlich) und werden auch von den Verbindungen des Akteurs direkt übernommen, weil die REST-Antworten der Artikel-Endpunkte keinen `ActivityEntry` enthalten. Bei parallelen Transaktionen gibt es keine globale Sendereihenfolge; der Client dedupliziert anhand von `entry.id` und sortiert nach `(createdAt DESC, id DESC)`. Nach einem Wiederverbinden (`ready`) lädt der Client die neueste Seite per `GET /groups/{groupId}/activity` neu, statt verpasste Ereignisse nachzuspielen.
 - Mitgliedschaften bestimmen, wer Ereignisse bekommt: Wer in eine Gruppe aufgenommen wird, wechselt mit seinen Verbindungen in deren Raum; wer sie verlässt, bekommt `groupRemoved` und verlässt den Raum.
 - Die Reihenfolge beim Hub ist je Fall festgelegt, und die Raumwechsel laufen immer, auch wenn eine Nachricht nicht kodiert werden kann:
   - **Aufnehmen** (Gruppe anlegen, Einladung annehmen): erst `JoinGroup`, dann `groupChanged` an den Raum. Die neuen Verbindungen bekommen den Hinweis also selbst und laden die Gruppen neu.

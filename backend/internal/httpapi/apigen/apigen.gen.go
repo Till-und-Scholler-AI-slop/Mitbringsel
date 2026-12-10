@@ -33,6 +33,21 @@ func (e ActivityChangedField) Valid() bool {
 	}
 }
 
+// Defines values for ActivityCreatedMessageType.
+const (
+	ActivityCreatedMessageTypeActivityCreated ActivityCreatedMessageType = "activityCreated"
+)
+
+// Valid indicates whether the value is a known member of the ActivityCreatedMessageType enum.
+func (e ActivityCreatedMessageType) Valid() bool {
+	switch e {
+	case ActivityCreatedMessageTypeActivityCreated:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ActivityKind.
 const (
 	ActivityKindAdded          ActivityKind = "added"
@@ -521,6 +536,21 @@ func (e Unit) Valid() bool {
 
 // ActivityChangedField defines model for ActivityChangedField.
 type ActivityChangedField string
+
+// ActivityCreatedMessage Server to client: a new activity entry was recorded for a household.
+type ActivityCreatedMessage struct {
+	// Payload The new activity entry, in the same shape as `GET /groups/{groupId}/activity`. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events.
+	Payload ActivityCreatedPayload     `json:"payload"`
+	Type    ActivityCreatedMessageType `json:"type"`
+}
+
+// ActivityCreatedMessageType defines model for ActivityCreatedMessage.Type.
+type ActivityCreatedMessageType string
+
+// ActivityCreatedPayload The new activity entry, in the same shape as `GET /groups/{groupId}/activity`. Entries have no `serverSeq`; after reconnecting (`ready`) the client reloads the newest page instead of replaying events.
+type ActivityCreatedPayload struct {
+	Entry ActivityEntry `json:"entry"`
+}
 
 // ActivityDetail Kind-specific extra data:
 // - `changed`: `fields` lists which fields changed, accompanied by the new values (including both `quantity` and `unit` when either changed; a cleared field is listed in `fields` and omitted or null).

@@ -7,9 +7,11 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/item"
 )
 
@@ -182,6 +184,125 @@ func TestBroadcaster_ItemsDeleted(t *testing.T) {
 	if got := string(payload["items"]); got != want {
 		t.Errorf("items = %s, want %s", got, want)
 	}
+}
+
+func TestBroadcaster_ActivityCreated(t *testing.T) {
+	entryID := uuid.MustParse("0190a8c4-0000-7000-8000-0000000000e1")
+	ts := time.Date(2026, 6, 15, 14, 0, 0, 0, testZone)
+
+	t.Run("changed entry with detail and UTC timestamp", func(t *testing.T) {
+		hub := &fakeHub{}
+		b := &Broadcaster{hub: hub}
+		actorID := testMemberID
+		qty := 2.0
+		unit := "l"
+		itemName := "Hafermilch"
+
+		b.ActivityCreated(context.Background(), activity.Entry{
+			ID:        entryID,
+			GroupID:   testGroupID,
+			ListID:    testListID,
+			ActorID:   &actorID,
+			ActorName: "Anna Müller",
+			Kind:      activity.KindChanged,
+			ItemName:  &itemName,
+			Detail: &activity.Detail{
+				Fields:   []activity.ChangedField{activity.ChangedQuantity},
+				Quantity: &qty,
+				Unit:     &unit,
+			},
+			CreatedAt: ts,
+		})
+
+		raw, top, payload := requireOneBroadcast(t, hub)
+		requireKeys(t, "message", top, "type", "payload")
+		requireKeys(t, "payload", payload, "entry")
+		requireString(t, "type", top["type"], "activityCreated")
+
+		var entry map[string]json.RawMessage
+		if err := json.Unmarshal(payload["entry"], &entry); err != nil {
+			t.Fatalf("entry %s: %v", payload["entry"], err)
+		}
+		requireKeys(t, "entry", entry,
+			"id", "groupId", "listId", "actorId", "actorName", "actorAvatarUrl",
+			"kind", "itemName", "detail", "createdAt",
+		)
+		requireString(t, "entry.id", entry["id"], entryID.String())
+		requireString(t, "entry.groupId", entry["groupId"], testGroupID.String())
+		requireString(t, "entry.listId", entry["listId"], testListID.String())
+		requireString(t, "entry.actorId", entry["actorId"], testMemberID.String())
+		requireString(t, "entry.actorName", entry["actorName"], "Anna Müller")
+		if got := string(entry["actorAvatarUrl"]); got != "null" {
+			t.Errorf("entry.actorAvatarUrl = %s, want null", got)
+		}
+		requireString(t, "entry.kind", entry["kind"], "changed")
+		requireString(t, "entry.itemName", entry["itemName"], "Hafermilch")
+		requireString(t, "entry.createdAt", entry["createdAt"], "2026-06-15T13:00:00Z")
+
+		var detail struct {
+			Fields   []string `json:"fields"`
+			Quantity *float64 `json:"quantity"`
+			Unit     *string  `json:"unit"`
+		}
+		if err := json.Unmarshal(entry["detail"], &detail); err != nil {
+			t.Fatalf("detail %s: %v", entry["detail"], err)
+		}
+		if !slices.Equal(detail.Fields, []string{"quantity"}) || detail.Quantity == nil || *detail.Quantity != 2 || detail.Unit == nil || *detail.Unit != "l" {
+			t.Errorf("detail = %+v, want fields=[quantity] quantity=2 unit=l", detail)
+		}
+		requireUTCTimestamps(t, raw)
+	})
+
+	t.Run("null serialization for added and checkedRemoved", func(t *testing.T) {
+		actorID := testMemberID
+		itemName := "Milch"
+		count := 3
+
+		hub := &fakeHub{}
+		b := &Broadcaster{hub: hub}
+		b.ActivityCreated(context.Background(), activity.Entry{
+			ID:        entryID,
+			GroupID:   testGroupID,
+			ListID:    testListID,
+			ActorID:   &actorID,
+			ActorName: "Anna",
+			Kind:      activity.KindAdded,
+			ItemName:  &itemName,
+			CreatedAt: ts,
+		})
+		_, _, payload := requireOneBroadcast(t, hub)
+		var added map[string]json.RawMessage
+		if err := json.Unmarshal(payload["entry"], &added); err != nil {
+			t.Fatalf("added entry: %v", err)
+		}
+		if got := string(added["detail"]); got != "null" {
+			t.Errorf("added.detail = %s, want null", got)
+		}
+
+		hub2 := &fakeHub{}
+		b2 := &Broadcaster{hub: hub2}
+		b2.ActivityCreated(context.Background(), activity.Entry{
+			ID:        entryID,
+			GroupID:   testGroupID,
+			ListID:    testListID,
+			ActorID:   &actorID,
+			ActorName: "Anna",
+			Kind:      activity.KindCheckedRemoved,
+			Detail:    &activity.Detail{Count: &count},
+			CreatedAt: ts,
+		})
+		_, _, payload2 := requireOneBroadcast(t, hub2)
+		var removed map[string]json.RawMessage
+		if err := json.Unmarshal(payload2["entry"], &removed); err != nil {
+			t.Fatalf("checkedRemoved entry: %v", err)
+		}
+		if got := string(removed["itemName"]); got != "null" {
+			t.Errorf("checkedRemoved.itemName = %s, want null", got)
+		}
+		if got := string(removed["detail"]); got != `{"count":3}` {
+			t.Errorf("checkedRemoved.detail = %s, want {\"count\":3}", got)
+		}
+	})
 }
 
 func TestBroadcaster_dropsUnencodableMessage(t *testing.T) {

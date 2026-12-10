@@ -14,6 +14,23 @@ const LIST_DELETED: ServerMessage = {
   type: 'listDeleted',
   payload: { groupId: GROUP, listId: LIST, actorId: ANNA },
 }
+const ACTIVITY_CREATED: ServerMessage = {
+  type: 'activityCreated',
+  payload: {
+    entry: {
+      id: '0190a8c4-0000-7000-8000-0000000000e1',
+      groupId: GROUP,
+      listId: LIST,
+      actorId: ANNA,
+      actorName: 'Anna',
+      actorAvatarUrl: null,
+      kind: 'added',
+      itemName: 'Milch',
+      detail: null,
+      createdAt: '2026-06-15T12:00:00Z',
+    },
+  },
+}
 
 const READY_STATE_OPEN = 1
 const READY_STATE_CLOSED = 3
@@ -129,6 +146,7 @@ describe('socketUrl', () => {
 describe('parseServerMessage', () => {
   it('returns a known message', () => {
     expect(parseServerMessage(JSON.stringify(LIST_DELETED))).toEqual(LIST_DELETED)
+    expect(parseServerMessage(JSON.stringify(ACTIVITY_CREATED))).toEqual(ACTIVITY_CREATED)
   })
 
   it('ignores malformed JSON', () => {
@@ -191,15 +209,19 @@ describe('live socket: handlers', () => {
     const socket = newSocket()
     const onReady = vi.fn()
     const onListDeleted = vi.fn()
+    const onActivityCreated = vi.fn()
     socket.on('ready', onReady)
     socket.on('listDeleted', onListDeleted)
+    socket.on('activityCreated', onActivityCreated)
     socket.start()
 
     latest().ready()
     latest().serverSend(LIST_DELETED)
+    latest().serverSend(ACTIVITY_CREATED)
 
     expect(onReady).toHaveBeenCalledExactlyOnceWith(READY)
     expect(onListDeleted).toHaveBeenCalledExactlyOnceWith(LIST_DELETED)
+    expect(onActivityCreated).toHaveBeenCalledExactlyOnceWith(ACTIVITY_CREATED)
   })
 
   it('stops calling a handler after unsubscribe', () => {

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
+	"tuolino/internal/activity"
 	"tuolino/internal/auth"
 	"tuolino/internal/config"
 	"tuolino/internal/group"
@@ -548,6 +550,169 @@ func TestWS_itemEventsReachTheGroup(t *testing.T) {
 			t.Errorf("%s: payload = %s, want actor %s, item %s, list %s", name, msg.Payload, testUserID, testItemID, testListID)
 		}
 	}
+}
+
+// perUserGroups maps each user to their own set of group IDs for WebSocket tests.
+type perUserGroups struct {
+	*fakeGroups
+	byUser map[uuid.UUID][]uuid.UUID
+}
+
+func (g perUserGroups) GroupIDs(_ context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	return g.byUser[userID], nil
+}
+
+// publishingItemsWithActivity publishes both item and activityCreated events
+// in the same order as item.Service.
+type publishingItemsWithActivity struct {
+	*fakeItems
+	pub       item.Publisher
+	entryID   uuid.UUID
+	createdAt time.Time
+}
+
+func (p publishingItemsWithActivity) Update(ctx context.Context, actor, itemID uuid.UUID, c item.Change, clock item.HLC) (item.Item, error) {
+	it, err := p.fakeItems.Update(ctx, actor, itemID, c, clock)
+	if err == nil {
+		p.pub.ItemChanged(ctx, testGroupID, actor, it)
+		itemName := "Mehl"
+		p.pub.ActivityCreated(ctx, activity.Entry{
+			ID:        p.entryID,
+			GroupID:   testGroupID,
+			ListID:    it.ListID,
+			ActorID:   &actor,
+			ActorName: "Anna",
+			Kind:      activity.KindChanged,
+			ItemName:  &itemName,
+			Detail: &activity.Detail{
+				Fields: []activity.ChangedField{activity.ChangedName},
+				Name:   &itemName,
+			},
+			CreatedAt: p.createdAt,
+		})
+	}
+	return it, err
+}
+
+func (p publishingItemsWithActivity) Delete(ctx context.Context, actor, itemID uuid.UUID) (item.Item, error) {
+	it, err := p.fakeItems.Delete(ctx, actor, itemID)
+	if err == nil {
+		p.pub.ItemDeleted(ctx, testGroupID, actor, it)
+		itemName := it.Name
+		p.pub.ActivityCreated(ctx, activity.Entry{
+			ID:        p.entryID,
+			GroupID:   testGroupID,
+			ListID:    it.ListID,
+			ActorID:   &actor,
+			ActorName: "Anna",
+			Kind:      activity.KindDeleted,
+			ItemName:  &itemName,
+			CreatedAt: p.createdAt,
+		})
+	}
+	return it, err
+}
+
+func TestWS_activityCreatedReachesTheGroup(t *testing.T) {
+	outsiderID := uuid.MustParse("0190a8c4-0000-7000-8000-000000000004")
+	const outsiderToken = "WS-OUTSIDER-TOKEN"
+	entryID := uuid.MustParse("0190a8c4-0000-7000-8000-0000000000e2")
+	createdAt := time.Date(2026, 6, 15, 14, 0, 0, 0, testZone)
+
+	srv := newWSTestServer(t, wsTestOptions{
+		sessions: &fakeWSSessions{users: map[string]uuid.UUID{
+			wsTestToken:   testUserID,
+			wsOtherToken:  wsOtherUserID,
+			outsiderToken: outsiderID,
+		}},
+		groupService: func(_ group.Publisher) GroupService {
+			return perUserGroups{
+				fakeGroups: &fakeGroups{},
+				byUser: map[uuid.UUID][]uuid.UUID{
+					testUserID:    {testGroupID},
+					wsOtherUserID: {testGroupID},
+					outsiderID:    {wsOtherGroup},
+				},
+			}
+		},
+		items: func(pub item.Publisher) ItemService {
+			return publishingItemsWithActivity{
+				fakeItems: &fakeItems{items: []item.Item{testItem()}},
+				pub:       pub,
+				entryID:   entryID,
+				createdAt: createdAt,
+			}
+		},
+	})
+
+	anna := connectWS(t, srv, wsTestToken)
+	ben := connectWS(t, srv, wsOtherToken)
+	outsider := connectWS(t, srv, outsiderToken)
+	requireMessage(t, anna, "ready")
+	requireMessage(t, ben, "ready")
+	requireMessage(t, outsider, "ready")
+
+	resp := sendREST(t, srv, wsTestToken, http.MethodPatch, itemPathFor(), `{"name":"Mehl"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH status = %d, want 200", resp.StatusCode)
+	}
+
+	for name, conn := range map[string]*websocket.Conn{"anna": anna, "ben": ben} {
+		requireMessage(t, conn, "itemChanged")
+		msg := requireMessage(t, conn, "activityCreated")
+		var payload struct {
+			Entry struct {
+				ID        uuid.UUID `json:"id"`
+				GroupID   uuid.UUID `json:"groupId"`
+				ListID    uuid.UUID `json:"listId"`
+				ActorID   uuid.UUID `json:"actorId"`
+				ActorName string    `json:"actorName"`
+				Kind      string    `json:"kind"`
+				ItemName  *string   `json:"itemName"`
+				Detail    struct {
+					Fields []string `json:"fields"`
+					Name   *string  `json:"name"`
+				} `json:"detail"`
+				CreatedAt string `json:"createdAt"`
+			} `json:"entry"`
+		}
+		if err := json.Unmarshal(msg.Payload, &payload); err != nil {
+			t.Fatalf("%s: payload %s: %v", name, msg.Payload, err)
+		}
+		e := payload.Entry
+		if e.ID != entryID || e.GroupID != testGroupID || e.ListID != testListID ||
+			e.ActorID != testUserID || e.ActorName != "Anna" || e.Kind != "changed" ||
+			e.ItemName == nil || *e.ItemName != "Mehl" ||
+			!slices.Equal(e.Detail.Fields, []string{"name"}) ||
+			e.Detail.Name == nil || *e.Detail.Name != "Mehl" ||
+			e.CreatedAt != "2026-06-15T13:00:00Z" {
+			t.Errorf("%s: activityCreated payload = %s", name, msg.Payload)
+		}
+	}
+
+	resp = sendREST(t, srv, wsTestToken, http.MethodDelete, itemPathFor(), "")
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("DELETE status = %d, want 204", resp.StatusCode)
+	}
+
+	for name, conn := range map[string]*websocket.Conn{"anna": anna, "ben": ben} {
+		requireMessage(t, conn, "itemDeleted")
+		msg := requireMessage(t, conn, "activityCreated")
+		var payload struct {
+			Entry struct {
+				Kind string `json:"kind"`
+			} `json:"entry"`
+		}
+		if err := json.Unmarshal(msg.Payload, &payload); err != nil {
+			t.Fatalf("%s: delete payload %s: %v", name, msg.Payload, err)
+		}
+		if payload.Entry.Kind != "deleted" {
+			t.Errorf("%s: kind = %q, want deleted", name, payload.Entry.Kind)
+		}
+	}
+
+	// Outsider in another group must not receive any of these events.
+	requirePong(t, outsider)
 }
 
 // publishingLists is the list counterpart of publishingItems.
