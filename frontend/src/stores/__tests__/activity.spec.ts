@@ -1,4 +1,4 @@
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, type Ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,10 +12,7 @@ import type { ActivityEntry, ActivityList } from '@/types/api'
 
 import { defineActivityStore } from '../activity'
 
-function entry(
-  id: string,
-  overrides: Partial<ActivityEntry> = {},
-): ActivityEntry {
+function entry(id: string, overrides: Partial<ActivityEntry> = {}): ActivityEntry {
   return {
     id,
     groupId: 'g1',
@@ -44,7 +41,7 @@ function deferred<T>() {
 describe('activity store', () => {
   let events: FakeServerEvents
   let listMock: ReturnType<typeof vi.fn<ActivityService['list']>>
-  let userId: ReturnType<typeof ref<string | null>>
+  let userId: Ref<string | null>
 
   function createStore() {
     setActivePinia(createPinia())
@@ -106,7 +103,7 @@ describe('activity store', () => {
     })
 
     it('sets error and errorCode on first-load failure and recovers on retry', async () => {
-      listMock.mockRejectedValueOnce(new ApiError('INTERNAL_ERROR', 'boom', 500))
+      listMock.mockRejectedValueOnce(new ApiError('INTERNAL_ERROR', 500))
 
       const store = createStore()
       await store.ensureLoaded('g1')
@@ -191,7 +188,12 @@ describe('activity store', () => {
   describe('live events', () => {
     it('inserts activityCreated sorted, deduplicates by id, and orders same createdAt by id DESC', async () => {
       listMock.mockResolvedValueOnce({
-        entries: [entry('01950000-0000-7000-8000-000000000001', { createdAt: '2026-04-10T10:00:00Z', kind: 'changed' })],
+        entries: [
+          entry('01950000-0000-7000-8000-000000000001', {
+            createdAt: '2026-04-10T10:00:00Z',
+            kind: 'changed',
+          }),
+        ],
         nextCursor: null,
       })
       const store = createStore()
@@ -265,9 +267,11 @@ describe('activity store', () => {
       await store.ensureLoaded('g1')
       await store.loadMore('g1')
 
-      events.emit({ type: 'ready', payload: { serverTime: '2026-04-10T11:01:00Z', userId: 'u1' } })
+      events.emit({ type: 'ready' })
       await nextTick()
-      await vi.waitFor(() => expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a3', 'a2', 'a1']))
+      await vi.waitFor(() =>
+        expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a3', 'a2', 'a1']),
+      )
 
       expect(store.feedOf('g1').nextCursor).toBe('cur-2')
     })
@@ -286,7 +290,7 @@ describe('activity store', () => {
       listMock.mockReturnValueOnce(reloadPending.promise)
 
       const more = store.loadMore('g1')
-      events.emit({ type: 'ready', payload: { serverTime: '2026-04-10T12:00:00Z', userId: 'u1' } })
+      events.emit({ type: 'ready' })
 
       // Reload resolves with no overlap and a new cursor -> replaces feed
       reloadPending.resolve({
@@ -311,19 +315,19 @@ describe('activity store', () => {
   describe('cleanup and stale answers', () => {
     it('removes entries on listDeleted and forgets group on groupRemoved', async () => {
       listMock.mockResolvedValueOnce({
-        entries: [
-          entry('a1', { listId: 'l1' }),
-          entry('a2', { listId: 'l2' }),
-        ],
+        entries: [entry('a1', { listId: 'l1' }), entry('a2', { listId: 'l2' })],
         nextCursor: null,
       })
       const store = createStore()
       await store.ensureLoaded('g1')
 
-      events.emit({ type: 'listDeleted', payload: { groupId: 'g1', listId: 'l1', serverSeq: 2 } })
+      events.emit({ type: 'listDeleted', payload: { groupId: 'g1', listId: 'l1', actorId: 'u2' } })
       expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a2'])
 
-      events.emit({ type: 'groupRemoved', payload: { groupId: 'g1', reason: 'left' } })
+      events.emit({
+        type: 'groupRemoved',
+        payload: { groupId: 'g1', reason: 'removed', actorId: 'u2' },
+      })
       expect(store.feedOf('g1').status).toBe('idle')
       expect(store.feedOf('g1').entries).toEqual([])
     })

@@ -43,7 +43,16 @@ function setupText(locale: 'de' | 'en' = 'de', userId: string | null = 'u1') {
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
-  auth.user = userId ? { id: userId, name: 'Anna', email: 'anna@example.com', avatarUrl: null } : null
+  auth.user = userId
+    ? {
+        id: userId,
+        displayName: 'Anna',
+        email: 'anna@example.com',
+        avatarUrl: null,
+        locale: 'de',
+        theme: 'system',
+      }
+    : null
 
   const lists = useListsStore()
 
@@ -159,7 +168,8 @@ describe('useActivityText', () => {
 
     // Load a list into the store via stubbed fetch
     const originalFetch = globalThis.fetch
-    globalThis.fetch = (async () => Response.json({ lists: [list('l2', 'Drogerie')] })) as typeof fetch
+    globalThis.fetch = (async () =>
+      Response.json({ lists: [list('l2', 'Drogerie')] })) as typeof fetch
     try {
       await lists.load('g1')
     } finally {
@@ -173,22 +183,22 @@ describe('useActivityText', () => {
 
   it('formats checkedRemoved with pluralization in de and en', () => {
     const de = setupText('de', 'u1')
-    expect(
-      de.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 1 } })),
-    ).toBe('Ben hat 1 Artikel aus Erledigt entfernt')
-    expect(
-      de.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 5 } })),
-    ).toBe('Ben hat 5 Artikel aus Erledigt entfernt')
+    expect(de.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 1 } }))).toBe(
+      'Ben hat 1 Artikel aus Erledigt entfernt',
+    )
+    expect(de.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 5 } }))).toBe(
+      'Ben hat 5 Artikel aus Erledigt entfernt',
+    )
 
     const en = setupText('en', 'u1')
-    expect(
-      en.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 1 } })),
-    ).toBe('Ben removed 1 item from Done')
-    expect(
-      en.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 5 } })),
-    ).toBe('Ben removed 5 items from Done')
-    expect(
-      en.plain(entry({ kind: 'unchecked', actorId: 'u1', actorName: 'Anna' })),
-    ).toBe('You put Milch back on the list')
+    expect(en.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 1 } }))).toBe(
+      'Ben removed 1 item from Done',
+    )
+    expect(en.plain(entry({ kind: 'checkedRemoved', itemName: null, detail: { count: 5 } }))).toBe(
+      'Ben removed 5 items from Done',
+    )
+    expect(en.plain(entry({ kind: 'unchecked', actorId: 'u1', actorName: 'Anna' }))).toBe(
+      'You put Milch back on the list',
+    )
   })
 })

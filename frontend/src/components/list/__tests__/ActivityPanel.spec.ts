@@ -28,7 +28,10 @@ const { activityService, listsService } = vi.hoisted(() => ({
 
 vi.mock('@/stores/activity', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/stores/activity')>()
-  return { ...original, useActivityStore: original.defineActivityStore(activityService, () => 'u1') }
+  return {
+    ...original,
+    useActivityStore: original.defineActivityStore(activityService, () => 'u1'),
+  }
 })
 vi.mock('@/stores/lists', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/stores/lists')>()
@@ -68,7 +71,14 @@ function mountPanel() {
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
-  auth.user = { id: 'u1', name: 'Anna', email: 'anna@example.com', avatarUrl: null }
+  auth.user = {
+    id: 'u1',
+    displayName: 'Anna',
+    email: 'anna@example.com',
+    avatarUrl: null,
+    locale: 'de',
+    theme: 'system',
+  }
 
   const wrapper = mount(ActivityPanel, {
     props: { groupId: 'g1' },
@@ -99,10 +109,12 @@ describe('ActivityPanel', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('Aktivität wird geladen')
 
     // Online error -> alert with retry button
-    activityService.list.mockRejectedValueOnce(new ApiError('INTERNAL_ERROR', 'boom', 500))
+    activityService.list.mockRejectedValueOnce(new ApiError('INTERNAL_ERROR', 500))
     await activity.ensureLoaded('g1')
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain('Die Aktivität konnte nicht geladen werden.')
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'Die Aktivität konnte nicht geladen werden.',
+    )
 
     // Clicking retry recovers to empty state
     activityService.list.mockResolvedValueOnce({ entries: [], nextCursor: null })
@@ -182,7 +194,10 @@ describe('ActivityPanel', () => {
       constructor(cb: IntersectionObserverCallback) {
         this.callback = cb
         triggerIntersect = (isIntersecting) =>
-          cb([{ isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+          cb(
+            [{ isIntersecting } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          )
       }
       observe() {}
       disconnect() {}
@@ -208,7 +223,9 @@ describe('ActivityPanel', () => {
 
     // Clicking retry loads older page
     const page2: ActivityList = {
-      entries: [entry('a1', { itemName: 'Butter', createdAt: new Date(2026, 11, 9, 12, 0).toISOString() })],
+      entries: [
+        entry('a1', { itemName: 'Butter', createdAt: new Date(2026, 11, 9, 12, 0).toISOString() }),
+      ],
       nextCursor: null,
     }
     activityService.list.mockResolvedValueOnce(page2)

@@ -44,7 +44,10 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 vi.mock('@/stores/activity', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/stores/activity')>()
-  return { ...original, useActivityStore: original.defineActivityStore(activityService, () => 'u1') }
+  return {
+    ...original,
+    useActivityStore: original.defineActivityStore(activityService, () => 'u1'),
+  }
 })
 
 function list(id: string): List {

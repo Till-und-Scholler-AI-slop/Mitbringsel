@@ -56,7 +56,10 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 vi.mock('@/stores/activity', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/stores/activity')>()
-  return { ...original, useActivityStore: original.defineActivityStore(activityService, () => 'u1') }
+  return {
+    ...original,
+    useActivityStore: original.defineActivityStore(activityService, () => 'u1'),
+  }
 })
 
 function list(id: string, name: string): List {
@@ -108,11 +111,21 @@ function entry(id: string, overrides: Partial<ActivityEntry> = {}): ActivityEntr
   }
 }
 
-async function mountCard(collapsedInitial = false, allLists = [list('l1', 'Supermarkt'), list('l2', 'Drogerie')]) {
+async function mountCard(
+  collapsedInitial = false,
+  allLists = [list('l1', 'Supermarkt'), list('l2', 'Drogerie')],
+) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
-  auth.user = { id: 'u1', name: 'Anna', email: 'anna@example.com', avatarUrl: null }
+  auth.user = {
+    id: 'u1',
+    displayName: 'Anna',
+    email: 'anna@example.com',
+    avatarUrl: null,
+    locale: 'de',
+    theme: 'system',
+  }
 
   listsService.list.mockResolvedValue(allLists)
   await useListsStore().load('g1')
@@ -197,7 +210,9 @@ describe('OverviewCard', () => {
     // With newest entry
     activityService.list.mockResolvedValueOnce({ entries: [entry('a1')], nextCursor: null })
     const withEntry = await mountCard(true)
-    expect(withEntry.wrapper.get('.bar-summary').text()).toBe('Ben hat Milch eingetragen · vor 4 Min.')
+    expect(withEntry.wrapper.get('.bar-summary').text()).toBe(
+      'Ben hat Milch eingetragen · vor 4 Min.',
+    )
     withEntry.wrapper.unmount()
 
     // Empty state
