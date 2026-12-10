@@ -24,13 +24,15 @@ function list(id: string, name: string, icon: ListIcon = 'general'): List {
 }
 
 interface Options {
-  openCount?: number
+  openCounts?: Record<string, number | null>
+  allCounts?: boolean
   archivedCount?: number
   currentArchived?: boolean
 }
 
 async function mountChips({
-  openCount = 3,
+  openCounts = { l1: 3, l2: 2 },
+  allCounts = false,
   archivedCount = 0,
   currentArchived = false,
 }: Options = {}) {
@@ -44,7 +46,8 @@ async function mountChips({
       groupId: 'g1',
       lists: [list('l1', 'Supermarkt', 'supermarket'), list('l2', 'Baumarkt', 'hardware')],
       currentId: 'l1',
-      openCount,
+      openCounts,
+      allCounts,
       archivedCount,
       currentArchived,
     },
@@ -70,15 +73,20 @@ describe('ListChips', () => {
     ])
   })
 
-  it('marks the current list and shows how many items are open', async () => {
-    const { wrapper } = await mountChips({ openCount: 3 })
+  it('marks the current list and shows how many items are open on the current chip only', async () => {
+    const { wrapper } = await mountChips({ openCounts: { l1: 3, l2: 5 } })
 
     const [current, other] = wrapper.findAll('.chip--list')
     expect(current!.classes()).toContain('chip--current')
+    expect(current!.classes()).toContain('chip--counted')
     expect(current!.attributes('aria-current')).toBe('page')
+    expect(current!.find('.count').attributes('aria-hidden')).toBe('true')
     expect(current!.find('.count').text()).toBe('3')
+    expect(current!.find('.sr-only').text()).toBe(', 3 open items')
     expect(other!.classes()).not.toContain('chip--current')
+    expect(other!.classes()).not.toContain('chip--counted')
     expect(other!.find('.count').exists()).toBe(false)
+    expect(other!.find('.sr-only').exists()).toBe(false)
   })
 
   it('shows the sticker of each list in front of its name', async () => {
@@ -94,10 +102,41 @@ describe('ListChips', () => {
     expect(wrapper.find('.chip--archive .sticker').exists()).toBe(false)
   })
 
-  it('shows no count when nothing is open', async () => {
-    const { wrapper } = await mountChips({ openCount: 0 })
+  it('shows no count when nothing is open and allCounts is false', async () => {
+    const { wrapper } = await mountChips({ openCounts: { l1: 0, l2: 4 } })
 
     expect(wrapper.find('.count').exists()).toBe(false)
+    expect(wrapper.find('.chip--counted').exists()).toBe(false)
+  })
+
+  it('shows the open count on every loaded list chip when allCounts is true, including 0', async () => {
+    const { wrapper } = await mountChips({
+      openCounts: { l1: 1, l2: 0 },
+      allCounts: true,
+    })
+
+    const [current, other] = wrapper.findAll('.chip--list')
+    expect(current!.classes()).toContain('chip--counted')
+    expect(current!.get('.count').text()).toBe('1')
+    expect(current!.get('.sr-only').text()).toBe(', 1 open item')
+
+    expect(other!.classes()).toContain('chip--counted')
+    expect(other!.get('.count').attributes('aria-hidden')).toBe('true')
+    expect(other!.get('.count').text()).toBe('0')
+    expect(other!.get('.sr-only').text()).toBe(', 0 open items')
+  })
+
+  it('hides the count on chips whose count is unknown (null) even when allCounts is true', async () => {
+    const { wrapper } = await mountChips({
+      openCounts: { l1: 0, l2: null },
+      allCounts: true,
+    })
+
+    const [current, other] = wrapper.findAll('.chip--list')
+    expect(current!.get('.count').text()).toBe('0')
+    expect(other!.classes()).not.toContain('chip--counted')
+    expect(other!.find('.count').exists()).toBe(false)
+    expect(other!.find('.sr-only').exists()).toBe(false)
   })
 
   it('asks for a new list with the plus button', async () => {

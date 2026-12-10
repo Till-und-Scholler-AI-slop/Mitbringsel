@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -9,9 +9,10 @@ import { useLongPress } from '@/composables/useLongPress'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import type { List } from '@/types/api'
 
-// The lists of a household as chips in the green bar, each with the sticker
-// of its icon; the current one looks pressed in and shows how many items are
-// still open.
+// The lists of a household as chips in the header (or the list column from
+// 80rem on), each with the sticker of its icon; the current one looks
+// pressed in. Below 80rem only the current chip shows its open count when > 0;
+// from 80rem (`allCounts`) every chip with a loaded count shows it, including 0.
 //
 // The actions of a list (rename, archive, delete) open with a long press or
 // right click on its chip, or by choosing the current chip again; the last
@@ -26,7 +27,8 @@ const props = defineProps<{
   groupId: string
   lists: List[]
   currentId: string
-  openCount: number
+  openCounts: Record<string, number | null>
+  allCounts?: boolean
   archivedCount: number
   currentArchived: boolean
 }>()
@@ -37,6 +39,15 @@ const router = useRouter()
 const { online } = useOnlineStatus()
 const hintId = useId()
 const press = useLongPress<List>((list) => emit('actions', list))
+
+function countFor(listId: string): number | null {
+  const count = props.openCounts[listId] ?? null
+  if (count === null) return null
+  if (props.allCounts) return count
+  return listId === props.currentId && count > 0 ? count : null
+}
+
+const listEntries = computed(() => props.lists.map((list) => ({ list, count: countFor(list.id) })))
 
 function onClick(list: List) {
   if (list.id === props.currentId) {
@@ -50,10 +61,15 @@ function onClick(list: List) {
 <template>
   <nav class="chips" :aria-label="t('list.chips')">
     <button
-      v-for="list in lists"
+      v-for="{ list, count } in listEntries"
       :key="list.id"
       type="button"
-      :class="['chip', 'chip--list', 'press-sticker', { 'chip--current': list.id === currentId }]"
+      :class="[
+        'chip',
+        'chip--list',
+        'press-sticker',
+        { 'chip--current': list.id === currentId, 'chip--counted': count !== null },
+      ]"
       :aria-current="list.id === currentId ? 'page' : undefined"
       :aria-describedby="list.id === currentId ? hintId : undefined"
       v-on="press.handlers(list)"
@@ -61,7 +77,10 @@ function onClick(list: List) {
     >
       <BaseSticker :icon="list.icon" />
       <span class="chip-name">{{ list.name }}</span>
-      <span v-if="list.id === currentId && openCount > 0" class="count">{{ openCount }}</span>
+      <template v-if="count !== null">
+        <span class="count" aria-hidden="true">{{ count }}</span>
+        <span class="sr-only">, {{ t('nav.openItems', { count }) }}</span>
+      </template>
     </button>
     <button
       v-if="archivedCount > 0"
@@ -136,7 +155,7 @@ function onClick(list: List) {
   transform: translateY(3px);
 }
 
-.chip--list.chip--current {
+.chip--list.chip--counted {
   padding-right: var(--space-3);
 }
 
@@ -147,7 +166,8 @@ function onClick(list: List) {
   white-space: nowrap;
 }
 
-/* Ink with white in both themes, like the border of the current chip. */
+/* Ink with page background in both themes; the current chip sits on tomato,
+   so it stays ink with white for clear contrast. */
 .count {
   display: grid;
   place-items: center;
@@ -155,10 +175,15 @@ function onClick(list: List) {
   height: 1.5rem;
   padding: 0 0.4375rem;
   border-radius: var(--radius-full);
-  background: var(--color-on-accent);
-  color: var(--color-accent-white);
+  background: var(--color-text);
+  color: var(--color-bg);
   font-size: 0.8125rem;
   font-weight: var(--font-weight-heavy);
+}
+
+.chip--current .count {
+  background: var(--color-on-accent);
+  color: var(--color-accent-white);
 }
 
 .add {
@@ -195,6 +220,10 @@ function onClick(list: List) {
 /* Large screens: the chips sit in the list column (80rem:
    CONTEXT_COLUMN_QUERY in contextColumn.ts). */
 @media (min-width: 80rem) {
+  .count {
+    min-width: 1.5rem;
+  }
+
   .add {
     width: 3.25rem;
     height: 3.25rem;
