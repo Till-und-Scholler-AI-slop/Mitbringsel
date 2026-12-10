@@ -1,0 +1,129 @@
+import { useI18n } from 'vue-i18n'
+
+import { useQuantityText } from '@/composables/useQuantityText'
+import { useAuthStore } from '@/stores/auth'
+import { useListsStore } from '@/stores/lists'
+import type { ActivityEntry } from '@/types/api'
+
+export interface ActivityTextParams {
+  name: string
+  item: string
+  quantity?: string
+  list?: string
+}
+
+export interface ActivityText {
+  keypath: string
+  params: ActivityTextParams
+}
+
+type KindVariant =
+  | 'added'
+  | 'checked'
+  | 'unchecked'
+  | 'changedQuantity'
+  | 'changedQuantityCleared'
+  | 'changedName'
+  | 'changedNote'
+  | 'changedNoteCleared'
+  | 'changed'
+  | 'moved'
+  | 'movedUnknown'
+  | 'deleted'
+  | 'checkedRemoved'
+
+/**
+ * Turns an activity entry into `{ keypath, params }` for `<i18n-t>` (so `name`
+ * and `item` can be bold slots while `quantity` and `list` stay plain text)
+ * and a `plain()` helper for the collapsed overview bar.
+ */
+export function useActivityText() {
+  const { t } = useI18n()
+  const formatQuantity = useQuantityText()
+  const auth = useAuthStore()
+  const lists = useListsStore()
+
+  function resolveChanged(entry: ActivityEntry): { variant: KindVariant; quantity?: string } {
+    const fields = entry.detail?.fields ?? []
+    if (fields.length === 0) {
+      return { variant: 'changed' }
+    }
+    const onlyQuantityOrUnit = fields.every((f) => f === 'quantity' || f === 'unit')
+    if (onlyQuantityOrUnit) {
+      const formatted = formatQuantity({
+        quantity: entry.detail?.quantity ?? null,
+        unit: entry.detail?.unit ?? null,
+      })
+      if (formatted !== null) {
+        return { variant: 'changedQuantity', quantity: formatted }
+      }
+      return { variant: 'changedQuantityCleared' }
+    }
+    if (fields.length === 1 && fields[0] === 'name') {
+      return { variant: 'changedName' }
+    }
+    if (fields.length === 1 && fields[0] === 'note') {
+      const note = entry.detail?.note
+      return { variant: note ? 'changedNote' : 'changedNoteCleared' }
+    }
+    return { variant: 'changed' }
+  }
+
+  function format(entry: ActivityEntry): ActivityText {
+    const isSelf = entry.actorId !== null && entry.actorId === (auth.user?.id ?? null)
+    const actor = isSelf ? 'self' : 'other'
+    const name =
+      entry.actorId === null ? t('list.context.activity.deletedAccount') : (entry.actorName ?? '')
+
+    let variant: KindVariant
+    let item = entry.itemName ?? ''
+    let quantity: string | undefined
+    let list: string | undefined
+
+    switch (entry.kind) {
+      case 'added':
+      case 'checked':
+      case 'unchecked':
+      case 'deleted':
+        variant = entry.kind
+        break
+      case 'changed': {
+        const resolved = resolveChanged(entry)
+        variant = resolved.variant
+        quantity = resolved.quantity
+        break
+      }
+      case 'moved': {
+        const targetList = lists.byId(entry.listId)
+        if (targetList) {
+          variant = 'moved'
+          list = targetList.name
+        } else {
+          variant = 'movedUnknown'
+        }
+        break
+      }
+      case 'checkedRemoved': {
+        variant = 'checkedRemoved'
+        item = t('list.context.activity.items', entry.detail?.count ?? 0)
+        break
+      }
+    }
+
+    const params: ActivityTextParams = { name, item }
+    if (quantity !== undefined) params.quantity = quantity
+    if (list !== undefined) params.list = list
+
+    return {
+      keypath: `list.context.activity.kinds.${variant}.${actor}`,
+      params,
+    }
+  }
+
+  function plain(entry: ActivityEntry): string {
+    const { keypath, params } = format(entry)
+    return t(keypath, { ...params })
+  }
+
+  return { format, plain }
+}
