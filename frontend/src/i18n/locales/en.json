@@ -386,10 +386,7 @@
         "formerMember": "a former member",
         "deletedAccount": "a deleted account",
         "switchToNew": "Create a new item instead",
-        "barSummaryEditDirty": "Not saved yet · in {list}",
-        "moveTitle": "Move to another list",
-        "moveTo": "Move to {list}",
-        "moved": "“{name}” is now in {list}."
+        "barSummaryEditDirty": "Not saved yet · in {list}"
       }
     },
     "itemForm": {
@@ -413,6 +410,9 @@
       "by": "By {name} · {list}",
       "save": "Save",
       "remove": "Delete",
+      "moveTitle": "Move to another list",
+      "moveTo": "Move to {list}",
+      "moved": "“{name}” is now in {list}.",
       "deletedMeanwhile": "“{name}” was deleted",
       "movedMeanwhile": "“{name}” was moved to another list."
     },

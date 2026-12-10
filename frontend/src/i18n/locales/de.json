@@ -386,10 +386,7 @@
         "formerMember": "einem ehemaligen Mitglied",
         "deletedAccount": "einem gelöschten Konto",
         "switchToNew": "Stattdessen neuen Artikel anlegen",
-        "barSummaryEditDirty": "Noch nicht gespeichert · in {list}",
-        "moveTitle": "In andere Liste verschieben",
-        "moveTo": "Nach {list} verschieben",
-        "moved": "„{name}“ ist jetzt in {list}."
+        "barSummaryEditDirty": "Noch nicht gespeichert · in {list}"
       }
     },
     "itemForm": {
@@ -413,6 +410,9 @@
       "by": "Von {name} · {list}",
       "save": "Speichern",
       "remove": "Löschen",
+      "moveTitle": "In andere Liste verschieben",
+      "moveTo": "Nach {list} verschieben",
+      "moved": "„{name}“ ist jetzt in {list}.",
       "deletedMeanwhile": "„{name}“ wurde gelöscht",
       "movedMeanwhile": "„{name}“ wurde in eine andere Liste verschoben."
     },

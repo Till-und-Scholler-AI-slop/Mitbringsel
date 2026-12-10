@@ -1,26 +1,46 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseDialog from '@/components/base/BaseDialog.vue'
 import ItemForm from '@/components/list/ItemForm.vue'
-import type { Item } from '@/types/api'
+import MoveTargetChips from '@/components/list/MoveTargetChips.vue'
+import type { ItemChange } from '@/stores/items'
+import type { Item, List } from '@/types/api'
 
 // An item with all its details (design "markt2-sheet", as a bottom sheet on
-// the phone). Without `item` it adds a new one; `initialName` fills the name
-// field, e.g. with what was typed into the quick-add bar. With `item` it
-// edits that item; `creatorName` says who added it (null if unknown).
-defineProps<{
-  listId: string
-  listName: string
-  initialName?: string
-  item?: Item
-  creatorName?: string | null
-}>()
+// the phone, centered dialog from 48rem). Without `item` it adds a new one;
+// `initialName` fills the name field, e.g. with what was typed into the
+// quick-add bar. With `item` it edits that item; `creatorName` says who added
+// it (null if unknown), and `moveTargets` lists the other active lists it can
+// move to together with any edited fields.
+const props = withDefaults(
+  defineProps<{
+    listId: string
+    listName: string
+    initialName?: string
+    item?: Item
+    creatorName?: string | null
+    moveTargets?: List[]
+  }>(),
+  { moveTargets: () => [] },
+)
 // fromKeyboard: Delete was pressed with Enter or Space (see DoneSection).
-const emit = defineEmits<{ remove: [fromKeyboard: boolean] }>()
+const emit = defineEmits<{
+  remove: [fromKeyboard: boolean]
+  move: [target: List, change: ItemChange]
+}>()
 const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
+const form = ref<InstanceType<typeof ItemForm> | null>(null)
+
+// An invalid form does not move: its errors show, as when saving.
+function onMove(listId: string) {
+  const target = props.moveTargets.find((candidate) => candidate.id === listId)
+  const change = form.value?.editChanges()
+  if (target && change) emit('move', target, change)
+}
 </script>
 
 <template>
@@ -29,6 +49,7 @@ const { t } = useI18n()
     :title="item ? t('list.itemForm.editTitle') : t('list.itemForm.newTitle')"
   >
     <ItemForm
+      ref="form"
       :open="open"
       :list-id="listId"
       :list-name="listName"
@@ -37,6 +58,10 @@ const { t } = useI18n()
       :creator-name="creatorName"
       @close="open = false"
       @remove="emit('remove', $event)"
-    />
+    >
+      <template v-if="item && moveTargets.length > 0" #details>
+        <MoveTargetChips :lists="moveTargets" @move="onMove" />
+      </template>
+    </ItemForm>
   </BaseDialog>
 </template>
