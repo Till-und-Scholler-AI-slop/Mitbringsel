@@ -245,6 +245,45 @@ describe('activity store', () => {
   })
 
   describe('reload on ready', () => {
+    it('does not start a second request for a first load that is still on its way', async () => {
+      const pending = deferred<ActivityList>()
+      listMock.mockReturnValueOnce(pending.promise)
+      const store = createStore()
+      const loading = store.ensureLoaded('g1')
+
+      events.emit({ type: 'ready' })
+      pending.resolve({ entries: [entry('a1')], nextCursor: null })
+      await loading
+
+      expect(listMock).toHaveBeenCalledTimes(1)
+      expect(store.feedOf('g1').entries.map((e) => e.id)).toEqual(['a1'])
+    })
+
+    it('loads a group again on ready after its first load failed', async () => {
+      listMock
+        .mockRejectedValueOnce(new ApiError('NETWORK'))
+        .mockResolvedValueOnce({ entries: [entry('a1')], nextCursor: null })
+      const store = createStore()
+      await store.ensureLoaded('g1')
+      expect(store.feedOf('g1').status).toBe('error')
+
+      events.emit({ type: 'ready' })
+      await vi.waitFor(() => expect(store.feedOf('g1').status).toBe('ready'))
+    })
+
+    it('stops reloading a group that was forgotten', async () => {
+      listMock.mockResolvedValueOnce({ entries: [entry('a1')], nextCursor: null })
+      const store = createStore()
+      await store.ensureLoaded('g1')
+
+      store.forgetGroup('g1')
+      events.emit({ type: 'ready' })
+      await nextTick()
+
+      expect(listMock).toHaveBeenCalledTimes(1)
+      expect(store.feedOf('g1').status).toBe('idle')
+    })
+
     it('merges and keeps older pages and nextCursor when the new page overlaps', async () => {
       listMock
         .mockResolvedValueOnce({

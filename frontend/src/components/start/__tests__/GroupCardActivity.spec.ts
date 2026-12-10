@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
+import { useListsStore } from '@/stores/lists'
 import type { ActivityEntry } from '@/types/api'
 
 import GroupCardActivity from '../GroupCardActivity.vue'
@@ -27,10 +28,10 @@ function entry(overrides: Partial<ActivityEntry> = {}): ActivityEntry {
   }
 }
 
-function mountRow(e: ActivityEntry, now: Date) {
+function mountRow(e: ActivityEntry, now: Date, locale: 'en' | 'de' = 'en') {
   return mount(GroupCardActivity, {
     props: { entry: e, now },
-    global: { plugins: [createAppI18n(['en'], 'en')] },
+    global: { plugins: [createAppI18n([locale], locale)] },
   })
 }
 
@@ -77,5 +78,50 @@ describe('GroupCardActivity', () => {
     await wrapper.setProps({ now: at(5) })
 
     expect(wrapper.classes()).not.toContain('activity--fresh')
+  })
+
+  it('says "You" for an own entry and names a deleted account', () => {
+    expect(
+      mountRow(entry({ actorId: 'u1', actorName: 'Lena' }), at(1))
+        .get('.sentence')
+        .text(),
+    ).toBe('You added Hafermilch')
+
+    const deleted = mountRow(entry({ actorId: null, actorName: null }), at(1))
+    expect(deleted.get('.sentence').text()).toBe('Deleted account added Hafermilch')
+  })
+
+  it('reads in German', () => {
+    const wrapper = mountRow(entry({ actorId: 'u1', actorName: 'Lena' }), at(4), 'de')
+
+    expect(wrapper.get('.sentence').text()).toContain('Hafermilch')
+    expect(wrapper.get('.sentence').text()).toMatch(/^Du /)
+    expect(wrapper.get('time').text()).toBe('vor 4 Min.')
+  })
+
+  it('fills the quantity slot of a changed quantity', () => {
+    const wrapper = mountRow(
+      entry({ kind: 'changed', detail: { fields: ['quantity'], quantity: 3, unit: null } }),
+      at(1),
+    )
+
+    expect(wrapper.get('.sentence').text()).toContain('3')
+  })
+
+  it('fills the list slot of a moved item', () => {
+    vi.spyOn(useListsStore(), 'byId').mockReturnValue({
+      id: 'l1',
+      groupId: 'g1',
+      name: 'Drogerie',
+      icon: 'drugstore',
+      archivedAt: null,
+      createdAt: CREATED,
+      updatedAt: CREATED,
+      serverSeq: 1,
+    })
+
+    const wrapper = mountRow(entry({ kind: 'moved' }), at(1))
+
+    expect(wrapper.get('.sentence').text()).toBe('Mehmet moved Hafermilch to Drogerie')
   })
 })

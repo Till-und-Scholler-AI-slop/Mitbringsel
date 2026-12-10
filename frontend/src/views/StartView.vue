@@ -64,11 +64,13 @@ onMounted(() => groups.load())
 // request per household and kind, once. Opening a household later finds
 // them already loaded.
 watch(
-  () => groups.groups,
-  (all) => {
-    for (const group of all) {
-      if (lists.statusOf(group.id) === 'idle') lists.load(group.id)
-      void activity.ensureLoaded(group.id)
+  // The IDs, not the array: a household added in place (create, restore from
+  // the device) does not replace the array.
+  () => groups.groups.map((group) => group.id),
+  (ids) => {
+    for (const id of ids) {
+      if (lists.statusOf(id) === 'idle') lists.load(id)
+      void activity.ensureLoaded(id)
     }
   },
   { immediate: true },

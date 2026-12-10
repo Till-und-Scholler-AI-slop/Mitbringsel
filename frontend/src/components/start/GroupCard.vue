@@ -208,7 +208,7 @@ const label = computed(() => {
   background: var(--color-selected-bg);
   color: var(--color-selected-text);
   font-size: 0.75rem;
-  font-weight: var(--font-weight-black);
+  font-weight: var(--font-weight-heavy);
 }
 
 .list:has(.count) {
@@ -247,6 +247,7 @@ const label = computed(() => {
   .count {
     min-width: 1.5rem;
     height: 1.5rem;
+    padding: 0 0.4375rem;
   }
 }
 </style>

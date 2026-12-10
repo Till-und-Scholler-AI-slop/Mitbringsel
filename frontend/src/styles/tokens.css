@@ -169,7 +169,7 @@
   --color-offline-border: #ffffff;
   /* Unsynced clock icon in the item row (needs contrast on the white card). */
   --color-pending-icon: #8a5a00;
-  /* An item another member just changed. */
+  /* An item another member just changed; also the last-activity row on the household cards. */
   --color-recent-bg: #ffede6;
   --shadow-recent: 0 0 0 3px #16181d, 0 0 0 7px #ff7a59;
   --color-row-selected-bg: #ffede6;
