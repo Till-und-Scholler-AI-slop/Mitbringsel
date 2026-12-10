@@ -40,7 +40,9 @@
       "loading": "Haushalte werden geladen …",
       "loadFailed": "Deine Haushalte konnten nicht geladen werden.",
       "members": "{count} Mitglied | {count} Mitglieder",
-      "cardLists": "Listen: {lists}"
+      "cardLists": "Listen: {lists}",
+      "cardListOpen": "{name} {count} offen",
+      "cardLast": "Zuletzt: {text}, {when}"
     },
     "empty": {
       "title": "Noch kein Haushalt",

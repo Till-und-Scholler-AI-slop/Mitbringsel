@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { STICKERS } from '@/components/base/stickers'
-import type { Group, GroupMember, List, ListIcon } from '@/types/api'
+import type { ActivityEntry, Group, GroupMember, List, ListIcon } from '@/types/api'
 
 import GroupCard from '../GroupCard.vue'
 
@@ -42,14 +43,35 @@ function list(id: string, name: string, icon: ListIcon = 'general'): List {
   }
 }
 
-function mountCard(g: Group, lists: List[] = []) {
+const NOW = new Date('2026-12-10T10:04:00Z')
+
+function activity(): ActivityEntry {
+  return {
+    id: 'e1',
+    groupId: 'g1',
+    listId: 'l1',
+    actorId: 'user-1',
+    actorName: 'Mehmet',
+    actorAvatarUrl: null,
+    kind: 'added',
+    itemName: 'Hafermilch',
+    detail: null,
+    createdAt: '2026-12-10T10:00:00Z',
+  }
+}
+
+function mountCard(
+  g: Group,
+  lists: List[] = [],
+  extra: { openCounts?: Record<string, number | null>; lastActivity?: ActivityEntry | null } = {},
+) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/groups/:groupId', name: 'group', component: {} }],
   })
   return mount(GroupCard, {
-    props: { group: g, lists },
-    global: { plugins: [createAppI18n(['en'], null), router] },
+    props: { group: g, lists, openCounts: {}, lastActivity: null, now: NOW, ...extra },
+    global: { plugins: [createPinia(), createAppI18n(['en'], null), router] },
   })
 }
 
@@ -119,5 +141,38 @@ describe('GroupCard', () => {
     const wrapper = mountCard(group('WG Kaiserstraße', 3))
 
     expect(wrapper.attributes('aria-label')).toBe('WG Kaiserstraße, 3 members')
+  })
+
+  it('shows the open count on each chip once it is known', () => {
+    const wrapper = mountCard(
+      group('WG', 2),
+      [list('l1', 'Supermarkt'), list('l2', 'Drogerie'), list('l3', 'Baumarkt')],
+      { openCounts: { l1: 8, l2: 0, l3: null } },
+    )
+
+    expect(wrapper.findAll('.list').map((c) => c.find('.count').exists())).toEqual([
+      true,
+      true,
+      false,
+    ])
+    expect(wrapper.findAll('.count').map((c) => c.text())).toEqual(['8', '0'])
+  })
+
+  it('names the counts and the last activity in the summary', () => {
+    const wrapper = mountCard(group('WG', 1), [list('l1', 'Supermarkt'), list('l2', 'Drogerie')], {
+      openCounts: { l1: 8, l2: null },
+      lastActivity: activity(),
+    })
+
+    expect(wrapper.attributes('aria-label')).toBe(
+      'WG, 1 member. Lists: Supermarkt 8 open, Drogerie. Latest: Mehmet added Hafermilch, 4 min. ago',
+    )
+  })
+
+  it('shows the last activity row only with an entry', () => {
+    expect(mountCard(group('WG', 2)).find('.activity').exists()).toBe(false)
+    expect(
+      mountCard(group('WG', 2), [], { lastActivity: activity() }).find('.activity').exists(),
+    ).toBe(true)
   })
 })

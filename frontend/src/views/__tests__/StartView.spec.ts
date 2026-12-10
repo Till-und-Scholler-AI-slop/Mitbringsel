@@ -5,13 +5,15 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
+import type { ActivityService } from '@/services/api/activity'
 import type { AuthService } from '@/services/api/auth'
 import type { GroupsService } from '@/services/api/groups'
 import type { ListsService } from '@/services/api/lists'
 import { localData } from '@/services/storage/localData'
 import { useAuthStore } from '@/stores/auth'
+import { useGroupsStore } from '@/stores/groups'
 import { useToastsStore } from '@/stores/toasts'
-import type { Group, List, MeResponse } from '@/types/api'
+import type { ActivityEntry, Group, List, MeResponse } from '@/types/api'
 
 import StartView from '../StartView.vue'
 
@@ -59,7 +61,12 @@ function list(id: string, groupId: string, name: string, archivedAt: string | nu
 // The view asks the real getters; replacing them hands it stores built
 // around fakes, so the whole view -> store chain runs. vi.hoisted makes the
 // fakes exist before the (hoisted) vi.mock factories run.
-const { groupsService, listsService, authService } = vi.hoisted(() => ({
+const serverEvents = await vi.hoisted(async () =>
+  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
+)
+
+const { groupsService, listsService, authService, activityService } = vi.hoisted(() => ({
+  activityService: { list: vi.fn<ActivityService['list']>() },
   groupsService: {
     list: vi.fn<GroupsService['list']>(),
     create: vi.fn<GroupsService['create']>(),
@@ -104,10 +111,33 @@ vi.mock('@/stores/groups', async (importOriginal) => {
   }
 })
 
+vi.mock('@/stores/activity', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/stores/activity')>()
+  return {
+    ...original,
+    useActivityStore: original.defineActivityStore(activityService, () => 'user-1', serverEvents),
+  }
+})
+
 vi.mock('@/stores/lists', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/stores/lists')>()
   return { ...original, useListsStore: original.defineListsStore(listsService, () => 'user-1') }
 })
+
+function activityEntry(groupId: string): ActivityEntry {
+  return {
+    id: `e-${groupId}`,
+    groupId,
+    listId: 'l1',
+    actorId: 'user-2',
+    actorName: 'Mehmet',
+    actorAvatarUrl: null,
+    kind: 'added',
+    itemName: 'Hafermilch',
+    detail: null,
+    createdAt: new Date().toISOString(),
+  }
+}
 
 async function mountView() {
   const router = createRouter({
@@ -148,6 +178,7 @@ beforeEach(() => {
   authService.logout.mockResolvedValue()
   groupsService.list.mockResolvedValue([])
   listsService.list.mockResolvedValue([])
+  activityService.list.mockResolvedValue({ entries: [], nextCursor: null })
   setOnline(true)
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
     this.setAttribute('open', '')
@@ -193,6 +224,48 @@ describe('StartView', () => {
       ['Supermarkt'],
       ['Drogerie'],
     ])
+    wrapper.unmount()
+  })
+
+  it('loads the newest activity of every household once and shows it on the card', async () => {
+    groupsService.list.mockResolvedValue([group('g1', 'WG'), group('g2', 'Home')])
+    activityService.list.mockImplementation(async (groupId) => ({
+      entries: groupId === 'g1' ? [activityEntry('g1')] : [],
+      nextCursor: null,
+    }))
+    const { wrapper } = await mountView()
+
+    expect(activityService.list).toHaveBeenCalledTimes(2)
+    const cards = wrapper.findAll('.card')
+    expect(cards[0]!.find('.activity .sentence').text()).toBe('Mehmet added Hafermilch')
+    expect(cards[1]!.find('.activity').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('loads the activity of a household that arrives later', async () => {
+    groupsService.list.mockResolvedValue([group('g1', 'WG')])
+    const { wrapper } = await mountView()
+    expect(activityService.list).toHaveBeenCalledTimes(1)
+
+    await useGroupsStore().load()
+    await flushPromises()
+    expect(activityService.list).toHaveBeenCalledTimes(1)
+
+    groupsService.list.mockResolvedValue([group('g1', 'WG'), group('g2', 'Home')])
+    await useGroupsStore().load()
+    await flushPromises()
+
+    expect(activityService.list.mock.calls.map((call) => call[0])).toEqual(['g1', 'g2'])
+    wrapper.unmount()
+  })
+
+  it('keeps the card without an activity row when the activity cannot be loaded', async () => {
+    groupsService.list.mockResolvedValue([group('g1', 'WG')])
+    activityService.list.mockRejectedValue(new ApiError('NETWORK'))
+    const { wrapper } = await mountView()
+
+    expect(cardNames(wrapper)).toEqual(['WG'])
+    expect(wrapper.find('.card .activity').exists()).toBe(false)
     wrapper.unmount()
   })
 

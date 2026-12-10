@@ -40,7 +40,9 @@
       "loading": "Loading households …",
       "loadFailed": "Your households could not be loaded.",
       "members": "{count} member | {count} members",
-      "cardLists": "Lists: {lists}"
+      "cardLists": "Lists: {lists}",
+      "cardListOpen": "{name} {count} open",
+      "cardLast": "Latest: {text}, {when}"
     },
     "empty": {
       "title": "No household yet",
