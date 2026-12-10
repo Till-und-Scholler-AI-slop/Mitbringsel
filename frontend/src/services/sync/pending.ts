@@ -16,9 +16,15 @@ export interface QueuedChange {
   queuedAt: number
 }
 
-/** The fields of an item that a change can set. */
+/**
+ * The fields of an item that a change can set. A listId moves the item: the
+ * store shows it in that list (stores/items.ts).
+ */
 export type PendingFields = Partial<
-  Pick<Item, 'name' | 'quantity' | 'unit' | 'note' | 'checked' | 'checkedBy' | 'checkedAt'>
+  Pick<
+    Item,
+    'name' | 'quantity' | 'unit' | 'note' | 'checked' | 'checkedBy' | 'checkedAt' | 'listId'
+  >
 >
 
 /** What the pending changes of one item amount to. */
@@ -90,6 +96,7 @@ function fieldsOf(
   if (change.quantity !== undefined) fields.quantity = change.quantity
   if (change.unit !== undefined) fields.unit = change.unit
   if (change.note !== undefined) fields.note = change.note
+  if (change.listId !== undefined) fields.listId = change.listId
   if (change.checked !== undefined) {
     fields.checked = change.checked
     fields.checkedBy = change.checked ? userId : null

@@ -8,7 +8,9 @@ import BaseSticker from '@/components/base/BaseSticker.vue'
 import ContextCard from '@/components/list/ContextCard.vue'
 import ItemForm from '@/components/list/ItemForm.vue'
 import ItemMetaBox from '@/components/list/ItemMetaBox.vue'
+import MoveTargetChips from '@/components/list/MoveTargetChips.vue'
 import type { Action } from '@/services/personName'
+import type { ItemChange } from '@/stores/items'
 import type { Item, List } from '@/types/api'
 
 // The item form as a card of the context column (design
@@ -20,20 +22,28 @@ import type { Item, List } from '@/types/api'
 // Escape itself. focusOnMount: the user just opened it (not on page load).
 // collapsed: the card is a bar while the overview card above it is open.
 // collapsible: it has a button that collapses it (there is an overview).
-const props = defineProps<{
-  list: List
-  item?: Item
-  initialName?: string
-  created?: Action
-  updated?: Action
-  focusOnMount?: boolean
-  collapsed?: boolean
-  collapsible?: boolean
-}>()
+// moveTargets: the lists an edited item can move to; a chip validates the
+// form and emits `move` with the list and the changed fields, which go to
+// the server in one update (ADR 0008).
+const props = withDefaults(
+  defineProps<{
+    list: List
+    item?: Item
+    initialName?: string
+    created?: Action
+    updated?: Action
+    focusOnMount?: boolean
+    collapsed?: boolean
+    collapsible?: boolean
+    moveTargets?: List[]
+  }>(),
+  { moveTargets: () => [] },
+)
 // fromKeyboard: Delete was pressed with Enter or Space (see DoneSection).
 const emit = defineEmits<{
   close: []
   remove: [fromKeyboard: boolean]
+  move: [target: List, change: ItemChange]
   new: []
   expand: []
   collapse: []
@@ -65,6 +75,13 @@ const barSummary = computed(() => {
 
 function focusName() {
   form.value?.focusName()
+}
+
+// An invalid form does not move: its errors show, as when saving.
+function onMove(listId: string) {
+  const target = props.moveTargets.find((candidate) => candidate.id === listId)
+  const change = form.value?.editChanges()
+  if (target && change) emit('move', target, change)
 }
 
 onMounted(() => {
@@ -113,8 +130,11 @@ defineExpose({ focusName })
       @remove="emit('remove', $event)"
       @dirty="dirty = $event"
     >
-      <template v-if="item && created" #details>
-        <ItemMetaBox :created="created" :updated="updated" />
+      <template v-if="item && (created || moveTargets.length > 0)" #details>
+        <div class="details">
+          <ItemMetaBox v-if="created" :created="created" :updated="updated" />
+          <MoveTargetChips v-if="moveTargets.length > 0" :lists="moveTargets" @move="onMove" />
+        </div>
       </template>
     </ItemForm>
     <!-- Below the buttons of the form, so it is a link and not a third one. -->
@@ -133,6 +153,12 @@ defineExpose({ focusName })
   font-weight: var(--font-weight-display);
   letter-spacing: -0.025em;
   overflow-wrap: break-word;
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
 }
 
 .to-new {

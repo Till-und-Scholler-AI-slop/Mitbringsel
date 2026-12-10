@@ -108,6 +108,13 @@ describe('useItemRejections', () => {
       'Dafür fehlt dir die Berechtigung.',
     ],
     [
+      'move',
+      async (items: ReturnType<typeof useItemsStore>) => items.update('i1', { listId: 'l2' }),
+      new ApiError('LIST_ARCHIVED', 409),
+      '„Milch“ konnte nicht verschoben werden.',
+      'Diese Liste ist archiviert. Stelle sie wieder her, um Artikel hineinzuverschieben.',
+    ],
+    [
       'remove',
       async (items: ReturnType<typeof useItemsStore>) => items.remove('i1'),
       new ApiError('FORBIDDEN', 403),

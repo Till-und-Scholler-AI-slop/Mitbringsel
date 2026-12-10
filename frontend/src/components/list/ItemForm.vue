@@ -56,6 +56,7 @@ const {
   submitting,
   dirty,
   submit,
+  editChanges,
   clear,
 } = useItemForm({
   open: () => props.open,
@@ -95,7 +96,8 @@ async function onSubmit() {
   emit('close')
 }
 
-defineExpose({ focusName })
+// editChanges: the card sends an edit together with a move (ItemFormCard).
+defineExpose({ focusName, editChanges })
 </script>
 
 <template>

@@ -245,6 +245,7 @@
       "create": "„{name}“ konnte nicht hinzugefügt werden.",
       "update": "Die Änderung an „{name}“ wurde nicht gespeichert.",
       "check": "Der Haken bei „{name}“ wurde nicht gespeichert.",
+      "move": "„{name}“ konnte nicht verschoben werden.",
       "remove": "„{name}“ konnte nicht gelöscht werden.",
       "removeChecked": "Die erledigten Artikel konnten nicht entfernt werden."
     },
@@ -307,7 +308,10 @@
         "formerMember": "einem ehemaligen Mitglied",
         "deletedAccount": "einem gelöschten Konto",
         "switchToNew": "Stattdessen neuen Artikel anlegen",
-        "barSummaryEditDirty": "Noch nicht gespeichert · in {list}"
+        "barSummaryEditDirty": "Noch nicht gespeichert · in {list}",
+        "moveTitle": "In andere Liste verschieben",
+        "moveTo": "Nach {list} verschieben",
+        "moved": "„{name}“ ist jetzt in {list}."
       }
     },
     "itemForm": {
@@ -331,7 +335,8 @@
       "by": "Von {name} · {list}",
       "save": "Speichern",
       "remove": "Löschen",
-      "deletedMeanwhile": "„{name}“ wurde gelöscht"
+      "deletedMeanwhile": "„{name}“ wurde gelöscht",
+      "movedMeanwhile": "„{name}“ wurde in eine andere Liste verschoben."
     },
     "noLists": {
       "title": "Noch keine Liste",
