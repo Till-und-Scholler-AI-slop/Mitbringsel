@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import type { ItemsService } from '@/services/api/items'
-import type { Item } from '@/types/api'
+import type { Item, List } from '@/types/api'
 
 import ItemFormDialog from '../ItemFormDialog.vue'
 
@@ -40,6 +40,22 @@ vi.mock('@/stores/items', async (importOriginal) => {
     ),
   }
 })
+
+function list(id: string, name: string, icon: List['icon']): List {
+  return {
+    id,
+    groupId: 'g1',
+    name,
+    icon,
+    archivedAt: null,
+    createdAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-01T10:00:00Z',
+    serverSeq: 1,
+  }
+}
+
+const garden = list('l2', 'Gartenmarkt', 'garden')
+const pharmacy = list('l3', 'Apotheke', 'pharmacy')
 
 function item(id: string, name: string): Item {
   return {
@@ -204,8 +220,11 @@ describe('ItemFormDialog: editing', () => {
     unit: 'kg',
     note: 'die kleinen',
   })
-  const mountEdit = (edited: Item = tomatoes(), creatorName: string | null = 'Lena') =>
-    mountDialog('', 'de', { item: edited, creatorName })
+  const mountEdit = (
+    edited: Item = tomatoes(),
+    creatorName: string | null = 'Lena',
+    extra: Record<string, unknown> = {},
+  ) => mountDialog('', 'de', { item: edited, creatorName, ...extra })
 
   beforeEach(() => {
     itemsService.update.mockImplementation((_id, change) =>
@@ -301,6 +320,51 @@ describe('ItemFormDialog: editing', () => {
 
     expect(wrapper.emitted('remove')).toEqual([[fromKeyboard]])
     expect(itemsService.remove).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('offers the move only when editing with lists to move to', () => {
+    const newWithTargets = mountDialog('Tomaten', 'de', { moveTargets: [garden] })
+    expect(newWithTargets.find('[role="group"]').exists()).toBe(false)
+    newWithTargets.unmount()
+
+    const editWithoutTargets = mountEdit()
+    expect(editWithoutTargets.find('[role="group"]').exists()).toBe(false)
+    editWithoutTargets.unmount()
+
+    wrapper = mountEdit(tomatoes(), 'Lena', { moveTargets: [garden, pharmacy] })
+    expect(wrapper.text()).toContain('In andere Liste verschieben')
+    expect(wrapper.findAll('[role="group"] button').map((b) => b.text())).toEqual([
+      'Gartenmarkt',
+      'Apotheke',
+    ])
+    wrapper.unmount()
+  })
+
+  it('emits a move with the target list and changed or empty fields', async () => {
+    wrapper = mountEdit(tomatoes(), 'Lena', { moveTargets: [garden, pharmacy] })
+
+    await wrapper.findAll('[role="group"] button')[0]!.trigger('click')
+    await field('Name').setValue('Cherrytomaten')
+    await wrapper.findAll('[role="group"] button')[1]!.trigger('click')
+
+    expect(wrapper.emitted('move')).toEqual([
+      [garden, {}],
+      [pharmacy, { name: 'Cherrytomaten' }],
+    ])
+    wrapper.unmount()
+  })
+
+  it('blocks moving while the form is invalid, shows errors and keeps the dialog open', async () => {
+    wrapper = mountEdit(tomatoes(), 'Lena', { moveTargets: [garden] })
+
+    await field('Name').setValue('   ')
+    await wrapper.get('[role="group"] button').trigger('click')
+
+    expect(wrapper.emitted('move')).toBeUndefined()
+    expect(wrapper.get('[role="alert"]').text()).toBe('Bitte gib einen Namen ein.')
+    expect(wrapper.props('open')).toBe(true)
+    expect(wrapper.find('dialog[open]').exists()).toBe(true)
     wrapper.unmount()
   })
 })
