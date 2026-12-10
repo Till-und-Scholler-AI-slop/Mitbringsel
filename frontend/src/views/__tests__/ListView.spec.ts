@@ -5,10 +5,12 @@ import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
+import type { ActivityService } from '@/services/api/activity'
 import { ApiError } from '@/services/api/client'
 import type { GroupsService } from '@/services/api/groups'
 import type { ItemsService } from '@/services/api/items'
 import type { ListsService } from '@/services/api/lists'
+import { rememberTab } from '@/services/contextOverview'
 import { rememberLastList } from '@/services/lastList'
 import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
@@ -42,6 +44,10 @@ const itemsService = vi.hoisted(() => ({
   removeChecked: vi.fn<ItemsService['removeChecked']>(),
 }))
 
+const activityService = vi.hoisted(() => ({
+  list: vi.fn<ActivityService['list']>(),
+}))
+
 // vi.hoisted runs before the imports, so the fakes have to be imported by hand.
 const serverEvents = await vi.hoisted(async () =>
   (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
@@ -62,6 +68,13 @@ vi.mock('@/stores/lists', async (importOriginal) => {
   return {
     ...original,
     useListsStore: original.defineListsStore(listsService, () => 'user-1', serverEvents),
+  }
+})
+vi.mock('@/stores/activity', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/stores/activity')>()
+  return {
+    ...original,
+    useActivityStore: original.defineActivityStore(activityService, () => 'user-1', serverEvents),
   }
 })
 vi.mock('@/stores/recentChanges', async (importOriginal) => {
@@ -1290,6 +1303,8 @@ describe('ListView: second list in the context column', () => {
   ]
 
   beforeEach(() => {
+    rememberTab('g1', 'second')
+    activityService.list.mockResolvedValue({ entries: [], nextCursor: null })
     itemsService.list.mockImplementation(async (listId) =>
       listId === 'l1' ? [item('i1', 'Milch'), item('i2', 'Brot')] : l2Items(),
     )
@@ -1496,7 +1511,7 @@ describe('ListView: second list in the context column', () => {
     expect(overviewOf(wrapper).get('h2').text()).toBe('Apotheke')
     expect(sidebarPin(wrapper)[0]).toContain('Apotheke')
     expect(JSON.parse(localStorage.getItem('mitbringsel.overview')!)).toEqual({
-      g1: { pinnedListId: 'l3' },
+      g1: { pinnedListId: 'l3', tab: 'second' },
     })
     wrapper.unmount()
   })
@@ -1513,21 +1528,29 @@ describe('ListView: second list in the context column', () => {
     wrapper.unmount()
   })
 
-  it('shows the form card alone, without collapse button or pin, with one active list', async () => {
+  it('shows the overview card in Activity with disabled Second list and no sidebar pin with one active list', async () => {
     listsService.list.mockResolvedValue([list('l1', 'Supermarkt')])
     const { wrapper } = await mountView()
 
-    expect(wrapper.findAll('.context-column > section')).toHaveLength(1)
-    const card = wrapper.get('.context-column > section')
-    expect(card.attributes('aria-label')).toBe('Create')
-    expect(card.find('.bar').exists()).toBe(false)
-    expect(card.find('.collapse').exists()).toBe(false)
-    expect(wrapper.get('.add-bar .details').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.findAll('.context-column > section')).toHaveLength(2)
+    expect(overviewOf(wrapper).attributes('aria-label')).toBe('Overview: Activity')
+    expect(overviewOf(wrapper).findAll('[role="tab"]')[1]!.attributes('aria-disabled')).toBe('true')
+    expect(formOf(wrapper).find('.bar').exists()).toBe(true)
+    expect(sidebarPin(wrapper)).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('defaults to the Activity tab without a sidebar pin when no tab is remembered', async () => {
+    localStorage.clear()
+    const { wrapper } = await mountView()
+
+    expect(overviewOf(wrapper).attributes('aria-label')).toBe('Overview: Activity')
     expect(sidebarPin(wrapper)).toEqual([])
     wrapper.unmount()
   })
 
   it('has no overview card, pin or stored setting below the context column width', async () => {
+    localStorage.clear()
     vi.unstubAllGlobals()
     const { wrapper } = await mountView()
 

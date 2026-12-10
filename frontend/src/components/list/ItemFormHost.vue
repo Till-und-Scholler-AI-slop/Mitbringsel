@@ -18,9 +18,9 @@ import type { GroupMember, Item, List } from '@/types/api'
 // Shows the item form of the control (useItemFormControl): as a dialog, or on
 // a wide screen as a card in the context column, which ListView places as the
 // second column of its grid. The card is always there; without a form opened
-// it offers an empty one for a new item. Above it sits the overview card with
-// the pinned list (if the household has a second list); one of the two cards
-// is collapsed to a bar.
+// it offers an empty one for a new item. Above it sits the overview card
+// (activity feed and, with a second active list, the pinned list); one of the
+// two cards is collapsed to a bar.
 const props = defineProps<{ list: List; members: GroupMember[] }>()
 
 // Destructured, so the template unwraps the refs: only refs at the top level

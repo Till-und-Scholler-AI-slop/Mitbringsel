@@ -100,6 +100,8 @@ function onKeydown(event: KeyboardEvent) {
 
 <style scoped>
 .tabs {
+  width: 100%;
+  align-self: stretch;
   display: flex;
   gap: var(--space-1);
   padding: var(--space-1);
