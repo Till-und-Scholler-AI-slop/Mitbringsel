@@ -158,12 +158,17 @@ describe('useItemFormControl', () => {
   it('opens a new item with the typed name, each time afresh', () => {
     const { form } = setup()
 
-    form.openNew('Tomaten')
+    form.openNew('Tomaten', 500, 'g')
     const firstKey = form.newItemKey.value
+    expect(form.newItemQuantity.value).toBe(500)
+    expect(form.newItemUnit.value).toBe('g')
+
     form.openNew('Gurken')
 
     expect(form.newItemOpen.value).toBe(true)
     expect(form.newItemName.value).toBe('Gurken')
+    expect(form.newItemQuantity.value).toBeUndefined()
+    expect(form.newItemUnit.value).toBeUndefined()
     expect(form.newItemKey.value).not.toBe(firstKey)
   })
 

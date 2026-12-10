@@ -973,6 +973,32 @@ describe('ListView: quick add', () => {
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('prefills recognized quantity and unit in the details form', async () => {
+    itemsService.create.mockImplementation((_l, r) =>
+      Promise.resolve(item(r.id!, r.name, { quantity: r.quantity ?? null, unit: r.unit ?? null })),
+    )
+    const { wrapper } = await mountView()
+
+    await wrapper.get('.add-bar input').setValue('500 g Mehl')
+    await wrapper.get('.add-bar .details').trigger('click')
+    const form = wrapper.get('dialog[open] form')
+    expect((form.get('input').element as HTMLInputElement).value).toBe('Mehl')
+    expect((form.get('input[inputmode="decimal"]').element as HTMLInputElement).value).toBe('500')
+    expect(form.get('.unit--on').text()).toBe('g')
+    await form.trigger('submit')
+    await flushPromises()
+
+    expect(itemsService.create).toHaveBeenCalledWith(
+      'l1',
+      expect.objectContaining({
+        name: 'Mehl',
+        quantity: 500,
+        unit: 'g',
+      }),
+    )
+    wrapper.unmount()
+  })
 })
 
 describe('ListView: editing items', () => {

@@ -11,7 +11,7 @@ export const UNITS: readonly Unit[] = ['piece', 'g', 'kg', 'ml', 'l', 'pack']
 /** What the minus and plus buttons next to the quantity add. */
 const QUANTITY_STEP = 1
 /** Steps of 1 on 0.1 give 1.1000000000000001; rounding keeps what was typed. */
-const QUANTITY_DECIMALS = 3
+export const QUANTITY_DECIMALS = 3
 
 export type ItemNameProblem = 'empty' | 'tooLong'
 

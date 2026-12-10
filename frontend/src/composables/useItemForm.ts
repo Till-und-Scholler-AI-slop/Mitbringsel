@@ -26,6 +26,8 @@ export interface UseItemFormOptions {
   open: () => boolean
   listId: () => string
   initialName?: () => string | undefined
+  initialQuantity?: () => number | undefined
+  initialUnit?: () => Unit | undefined
   item?: () => Item | undefined
 }
 
@@ -55,7 +57,19 @@ export function useItemForm(options: UseItemFormOptions) {
 
   function fieldsOf(item: Item | undefined): Fields {
     if (!item) {
-      return { name: options.initialName?.() ?? '', quantity: '', unit: DEFAULT_UNIT, note: '' }
+      const initialQuantity = options.initialQuantity?.()
+      return {
+        name: options.initialName?.() ?? '',
+        quantity:
+          initialQuantity === undefined
+            ? ''
+            : n(initialQuantity, {
+                maximumFractionDigits: MAX_FRACTION_DIGITS,
+                useGrouping: false,
+              }),
+        unit: options.initialUnit?.() ?? DEFAULT_UNIT,
+        note: '',
+      }
     }
     return {
       name: item.name,

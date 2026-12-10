@@ -3,18 +3,20 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import { useQuantityText } from '@/composables/useQuantityText'
+import { ITEM_NAME_MAX_LENGTH } from '@/services/itemForm'
+import { decimalSeparatorFor, parseQuickAdd } from '@/services/quickAdd'
 import { useItemsStore } from '@/stores/items'
+import type { Unit } from '@/types/api'
 
-// The longest item name the API takes (api/openapi.yaml, CreateItemRequest).
-const MAX_NAME_LENGTH = 100
-
-// Adds an item with just its name: type, Enter, type the next one (design
-// "markt2-liste", "markt2-desktop"). On the phone the bar sits at the bottom,
-// near the thumb; the page places it.
-// "With details" hands what was typed so far to the item form; opensDialog
-// is false when that form is a card next to the list; there the button shows
-// with `pressed` whether the card offers a new item. Without `pressed` it is
-// no toggle and gets no aria-pressed.
+// Adds an item with just its name, or extracts a leading quantity and unit
+// (e.g. "7 Äpfel", "500 g Mehl") with a live preview below the field.
+// On the phone the bar sits at the bottom, near the thumb; the page places it.
+// "With details" hands what was typed (plus recognized quantity/unit unless
+// kept as a plain name) to the item form; opensDialog is false when that form
+// is a card next to the list; there the button shows with `pressed` whether
+// the card offers a new item. Without `pressed` it is no toggle and gets no
+// aria-pressed.
 // compact: the bar of the pinned list in the context column: only the pill,
 // without the details button and the Enter hint. label: what the field is
 // called for screen readers, e.g. "Add item to Bakery" there.
@@ -28,18 +30,62 @@ const props = withDefaults(
   }>(),
   { opensDialog: true, pressed: undefined, compact: false, label: undefined },
 )
-const emit = defineEmits<{ details: [name: string] }>()
+const emit = defineEmits<{ details: [name: string, quantity?: number, unit?: Unit] }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const items = useItemsStore()
+const formatQuantity = useQuantityText()
 const name = ref('')
 const input = ref<HTMLInputElement | null>(null)
+// When the user chooses "Keep as name", store the raw input string so parsing
+// stays suppressed until the text changes.
+const keptRaw = ref<string | null>(null)
+
+const isKeptAsName = computed(() => keptRaw.value !== null && keptRaw.value === name.value)
+const parsed = computed(() => parseQuickAdd(name.value, decimalSeparatorFor(locale.value)))
+
+const preview = computed(() => {
+  if (isKeptAsName.value) return null
+  const result = parsed.value
+  if (result.quantity === undefined) return null
+  const quantityText = formatQuantity({
+    quantity: result.quantity,
+    unit: result.unit ?? null,
+  })
+  if (!quantityText) return null
+  return {
+    name: result.name,
+    quantity: result.quantity,
+    unit: result.unit,
+    quantityText,
+  }
+})
+
+const liveMessage = computed(() => {
+  if (isKeptAsName.value && keptRaw.value) {
+    return t('list.quickAdd.keptAsNameStatus', { raw: keptRaw.value.trim() })
+  }
+  if (preview.value) {
+    return t('list.quickAdd.detectedStatus', {
+      quantity: preview.value.quantityText,
+      name: preview.value.name,
+    })
+  }
+  return ''
+})
 
 // The field empties at once, so the next item can be typed while this one
 // is on its way; the item shows at once.
 function openDetails() {
-  emit('details', name.value.trim())
+  const recognized = preview.value
+  const raw = name.value.trim()
   name.value = ''
+  keptRaw.value = null
+  if (recognized) {
+    emit('details', recognized.name, recognized.quantity, recognized.unit)
+  } else {
+    emit('details', raw)
+  }
 }
 
 const detailsLabel = computed(() =>
@@ -51,51 +97,93 @@ function focus() {
 }
 defineExpose({ focus })
 
+function keepAsName() {
+  keptRaw.value = name.value
+  focus()
+}
+
 function add() {
   const trimmed = name.value.trim()
   if (!trimmed) return
+  const recognized = preview.value
   name.value = ''
-  void items.create(props.listId, { name: trimmed })
+  keptRaw.value = null
+  if (recognized) {
+    void items.create(props.listId, {
+      name: recognized.name,
+      quantity: recognized.quantity,
+      unit: recognized.unit ?? null,
+    })
+  } else {
+    void items.create(props.listId, { name: trimmed })
+  }
 }
 </script>
 
 <template>
   <!-- A form, so Enter (and the Enter key of a phone keyboard) adds, and
        the browser leaves Enter alone while an input method composes text. -->
-  <form :class="['quick-add', { 'quick-add--compact': compact }]" @submit.prevent="add">
-    <!-- The whole pill focuses the field. -->
-    <label class="field">
-      <BaseIcon name="plus" :size="compact ? 18 : 22" />
-      <input
-        ref="input"
-        v-model="name"
-        type="text"
-        :aria-label="label ?? t('list.quickAdd.label')"
-        :placeholder="t('list.quickAdd.placeholder')"
-        :maxlength="MAX_NAME_LENGTH"
-        enterkeyhint="done"
-        autocomplete="off"
-      />
-      <span v-if="!compact" class="hint" aria-hidden="true">{{
-        t('list.quickAdd.enterHint')
-      }}</span>
-    </label>
-    <button
-      v-if="!compact"
-      type="button"
-      class="details press-sticker"
-      :aria-label="detailsLabel"
-      :title="detailsLabel"
-      :aria-haspopup="opensDialog ? 'dialog' : undefined"
-      :aria-pressed="pressed"
-      @click="openDetails"
-    >
-      <BaseIcon name="sliders" :size="22" />
-    </button>
+  <form :class="['quick-add-wrap', { 'quick-add-wrap--compact': compact }]" @submit.prevent="add">
+    <div class="quick-add">
+      <!-- The whole pill focuses the field. -->
+      <label class="field">
+        <BaseIcon name="plus" :size="compact ? 18 : 22" />
+        <input
+          ref="input"
+          v-model="name"
+          type="text"
+          :aria-label="label ?? t('list.quickAdd.label')"
+          :placeholder="t('list.quickAdd.placeholder')"
+          :maxlength="ITEM_NAME_MAX_LENGTH"
+          enterkeyhint="done"
+          autocomplete="off"
+        />
+        <span v-if="!compact" class="hint" aria-hidden="true">{{
+          t('list.quickAdd.enterHint')
+        }}</span>
+      </label>
+      <button
+        v-if="!compact"
+        type="button"
+        class="details press-sticker"
+        :aria-label="detailsLabel"
+        :title="detailsLabel"
+        :aria-haspopup="opensDialog ? 'dialog' : undefined"
+        :aria-pressed="pressed"
+        @click="openDetails"
+      >
+        <BaseIcon name="sliders" :size="22" />
+      </button>
+    </div>
+
+    <div v-if="preview" class="preview-row">
+      <button
+        type="button"
+        class="preview press-inset"
+        :aria-label="t('list.quickAdd.keepAsNameLabel', { raw: name.trim() })"
+        @click="keepAsName"
+      >
+        <span class="preview-qty">{{ preview.quantityText }}</span>
+        <span class="preview-name">{{ preview.name }}</span>
+        <span class="preview-sep" aria-hidden="true">·</span>
+        <span class="preview-action">
+          {{ t('list.quickAdd.keepAsName') }}
+          <BaseIcon name="close" :size="14" :stroke-width="2.75" />
+        </span>
+      </button>
+    </div>
+
+    <span class="sr-only" aria-live="polite">{{ liveMessage }}</span>
   </form>
 </template>
 
 <style scoped>
+.quick-add-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .quick-add {
   display: flex;
   align-items: center;
@@ -167,6 +255,68 @@ input::placeholder {
   display: none;
 }
 
+.preview-row {
+  display: flex;
+  align-items: flex-start;
+}
+
+.preview {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5) var(--space-2);
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1-5);
+  box-sizing: border-box;
+  border: var(--border-width-sm) solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+
+.preview-qty {
+  flex: none;
+  padding: 2px 10px;
+  border: var(--border-width-sm) solid var(--color-qty-border);
+  border-radius: var(--radius-full);
+  background: var(--color-qty-bg);
+  color: var(--color-qty-text);
+  font-weight: var(--font-weight-heavy);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.preview-name {
+  min-width: 0;
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.preview-sep {
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-bold);
+}
+
+.preview-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .preview:hover {
+    background: var(--color-bg);
+  }
+}
+
 @media (min-width: 48rem) {
   .quick-add {
     gap: var(--space-3);
@@ -197,6 +347,10 @@ input::placeholder {
     font-size: 0.8125rem;
     font-weight: var(--font-weight-heavy);
   }
+
+  .preview {
+    min-height: 2.375rem;
+  }
 }
 
 /* Large screens: the icon as large as in the design (80rem:
@@ -210,19 +364,23 @@ input::placeholder {
 
 /* The pinned list: a smaller pill. After the media queries, so it wins at
    every width. */
-.quick-add--compact {
+.quick-add-wrap--compact .quick-add {
   gap: var(--space-2);
 }
 
-.quick-add--compact .field {
+.quick-add-wrap--compact .field {
   gap: var(--space-2);
   min-height: 3.25rem;
   padding: 0 var(--space-3) 0 var(--space-4);
   border-width: var(--border-width-sm);
 }
 
-.quick-add--compact input {
+.quick-add-wrap--compact input {
   height: 2.5rem;
   font-size: var(--font-size-md);
+}
+
+.quick-add-wrap--compact .preview {
+  min-height: 2.25rem;
 }
 </style>

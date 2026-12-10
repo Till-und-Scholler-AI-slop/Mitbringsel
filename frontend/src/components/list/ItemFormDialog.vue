@@ -6,19 +6,22 @@ import BaseDialog from '@/components/base/BaseDialog.vue'
 import ItemForm from '@/components/list/ItemForm.vue'
 import MoveTargetChips from '@/components/list/MoveTargetChips.vue'
 import type { ItemChange } from '@/stores/items'
-import type { Item, List } from '@/types/api'
+import type { Item, List, Unit } from '@/types/api'
 
 // An item with all its details (design "markt2-sheet", as a bottom sheet on
 // the phone, centered dialog from 48rem). Without `item` it adds a new one;
-// `initialName` fills the name field, e.g. with what was typed into the
-// quick-add bar. With `item` it edits that item; `creatorName` says who added
-// it (null if unknown), and `moveTargets` lists the other active lists it can
-// move to together with any edited fields.
+// `initialName` (and optional `initialQuantity`/`initialUnit`) fills the
+// fields, e.g. with what was typed into the quick-add bar. With `item` it
+// edits that item; `creatorName` says who added it (null if unknown), and
+// `moveTargets` lists the other active lists it can move to together with any
+// edited fields.
 const props = withDefaults(
   defineProps<{
     listId: string
     listName: string
     initialName?: string
+    initialQuantity?: number
+    initialUnit?: Unit
     item?: Item
     creatorName?: string | null
     moveTargets?: List[]
@@ -54,6 +57,8 @@ function onMove(listId: string) {
       :list-id="listId"
       :list-name="listName"
       :initial-name="initialName"
+      :initial-quantity="initialQuantity"
+      :initial-unit="initialUnit"
       :item="item"
       :creator-name="creatorName"
       @close="open = false"
