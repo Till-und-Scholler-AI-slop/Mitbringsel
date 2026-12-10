@@ -13,6 +13,7 @@ import type { ListsService } from '@/services/api/lists'
 import { rememberTab } from '@/services/contextOverview'
 import { rememberLastList } from '@/services/lastList'
 import { useGroupsStore } from '@/stores/groups'
+import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import type { Group, Item, List, ServerMessage } from '@/types/api'
 
@@ -429,21 +430,38 @@ describe('ListView: header', () => {
     wrapper.unmount()
   })
 
-  it('shows the active lists as chips and the open count on the current one', async () => {
+  it('shows the active lists as chips and the open count only on the current one below 80rem', async () => {
     listsService.list.mockResolvedValue([
       list('l1', 'Supermarkt'),
       list('l2', 'Baumarkt'),
       list('l3', 'Alt', '2026-02-01T10:00:00Z'),
     ])
-    itemsService.list.mockResolvedValue([
-      item('i1', 'Milch'),
-      item('i2', 'Brot'),
-      item('i3', 'Eier', { checked: true, checkedBy: 'user-1' }),
-    ])
+    itemsService.list.mockImplementation(async (listId) =>
+      listId === 'l1'
+        ? [
+            item('i1', 'Milch'),
+            item('i2', 'Brot'),
+            item('i3', 'Eier', { checked: true, checkedBy: 'user-1' }),
+          ]
+        : [item('i4', 'Dübel', { listId: 'l2' })],
+    )
+    itemsService.listGroup.mockResolvedValue({
+      listIds: ['l1', 'l2'],
+      items: [
+        item('i1', 'Milch'),
+        item('i2', 'Brot'),
+        item('i3', 'Eier', { checked: true, checkedBy: 'user-1' }),
+        item('i4', 'Dübel', { listId: 'l2' }),
+      ],
+    })
     const { wrapper } = await mountView()
+    await useItemsStore().loadGroup('g1')
+    await flushPromises()
 
-    expect(wrapper.findAll('.chip-name').map((e) => e.text())).toEqual(['Supermarkt', 'Baumarkt'])
-    expect(wrapper.get('.count').text()).toBe('2')
+    const chips = wrapper.findAll('.chip--list')
+    expect(chips.map((c) => c.get('.chip-name').text())).toEqual(['Supermarkt', 'Baumarkt'])
+    expect(chips[0]!.get('.count').text()).toBe('2')
+    expect(chips[1]!.find('.count').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1077,6 +1095,39 @@ describe('ListView: context column on a wide screen', () => {
     await flushPromises()
 
     expect(router.currentRoute.value.params).toMatchObject({ listId: 'l2' })
+    wrapper.unmount()
+  })
+
+  it('shows the open count on every loaded list chip from 80rem on, including 0', async () => {
+    listsService.list.mockResolvedValue([
+      list('l1', 'Supermarkt'),
+      list('l2', 'Baumarkt'),
+      list('l3', 'Drogerie'),
+    ])
+    itemsService.list.mockImplementation(async (listId) =>
+      listId === 'l1' ? [item('i1', 'Milch'), item('i2', 'Brot')] : [],
+    )
+    const { wrapper } = await mountView()
+
+    // Before l2/l3 are loaded, only the loaded current list shows its count.
+    const before = wrapper.findAll('main nav.chips .chip--list')
+    expect(before.map((c) => c.find('.count').exists())).toEqual([true, false, false])
+    expect(before[0]!.get('.count').text()).toBe('2')
+
+    itemsService.listGroup.mockResolvedValue({
+      listIds: ['l1', 'l2', 'l3'],
+      items: [item('i1', 'Milch'), item('i2', 'Brot'), item('i3', 'Shampoo', { listId: 'l3' })],
+    })
+    await useItemsStore().loadGroup('g1')
+    await flushPromises()
+
+    const loaded = wrapper.findAll('main nav.chips .chip--list')
+    expect(loaded.map((c) => c.get('.count').text())).toEqual(['2', '0', '1'])
+
+    // Live changes on another list update its chip count.
+    serverEvents.emit(changed(item('i4', 'Schrauben', { listId: 'l2', serverSeq: 2 })))
+    await flushPromises()
+    expect(loaded.map((c) => c.get('.count').text())).toEqual(['2', '1', '1'])
     wrapper.unmount()
   })
 

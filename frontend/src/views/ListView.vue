@@ -13,6 +13,7 @@ import { provideContextOverview } from '@/composables/useContextOverview'
 import { provideItemFormControl } from '@/composables/useItemFormControl'
 import { useLeaveDeletedList } from '@/composables/useLeaveDeletedList'
 import { useLeaveRemovedGroup } from '@/composables/useLeaveRemovedGroup'
+import { useOpenCounts } from '@/composables/useOpenCounts'
 import { listToOpen, rememberLastList } from '@/services/lastList'
 import { useGroupsStore } from '@/stores/groups'
 import { useItemsStore } from '@/stores/items'
@@ -72,7 +73,10 @@ const state = computed<ViewState>(() => {
   return props.listId ? 'missing' : 'noLists'
 })
 
-const openCount = computed(() => items.openItems(listKey.value).length)
+const { openInList } = useOpenCounts()
+const openCounts = computed(() =>
+  Object.fromEntries(active.value.map((entry) => [entry.id, openInList(entry.id)])),
+)
 
 // The chips render in the header or, in column mode, at the top of the list
 // column; one instance at a time, so both places share these bindings.
@@ -81,7 +85,8 @@ const chipProps = computed(() => ({
   groupId: props.groupId,
   lists: active.value,
   currentId: listKey.value,
-  openCount: openCount.value,
+  openCounts: openCounts.value,
+  allCounts: columnMode.value,
   archivedCount: archived.value.length,
   currentArchived: list.value?.archivedAt != null,
 }))
