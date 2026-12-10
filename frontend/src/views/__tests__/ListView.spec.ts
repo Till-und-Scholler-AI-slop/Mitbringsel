@@ -973,6 +973,58 @@ describe('ListView: quick add', () => {
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('prefills recognized quantity and unit in the details form', async () => {
+    itemsService.create.mockImplementation((_l, r) =>
+      Promise.resolve(item(r.id!, r.name, { quantity: r.quantity ?? null, unit: r.unit ?? null })),
+    )
+    const { wrapper } = await mountView()
+
+    await wrapper.get('.add-bar input').setValue('500 g Mehl')
+    await wrapper.get('.add-bar .details').trigger('click')
+    const form = wrapper.get('dialog[open] form')
+    expect((form.get('input').element as HTMLInputElement).value).toBe('Mehl')
+    expect((form.get('input[inputmode="decimal"]').element as HTMLInputElement).value).toBe('500')
+    expect(form.get('.unit--on').text()).toBe('g')
+    await form.trigger('submit')
+    await flushPromises()
+
+    expect(itemsService.create).toHaveBeenCalledWith(
+      'l1',
+      expect.objectContaining({
+        name: 'Mehl',
+        quantity: 500,
+        unit: 'g',
+      }),
+    )
+    wrapper.unmount()
+  })
+
+  it('passes only the raw text to the details form after keeping as name', async () => {
+    itemsService.create.mockImplementation((_l, r) =>
+      Promise.resolve(item(r.id!, r.name, { quantity: r.quantity ?? null, unit: r.unit ?? null })),
+    )
+    const { wrapper } = await mountView()
+
+    await wrapper.get('.add-bar input').setValue('7 Up')
+    await wrapper.get('.add-bar .preview').trigger('click')
+    await wrapper.get('.add-bar .details').trigger('click')
+    const form = wrapper.get('dialog[open] form')
+    expect((form.get('input').element as HTMLInputElement).value).toBe('7 Up')
+    expect((form.get('input[inputmode="decimal"]').element as HTMLInputElement).value).toBe('')
+    await form.trigger('submit')
+    await flushPromises()
+
+    expect(itemsService.create).toHaveBeenCalledWith(
+      'l1',
+      expect.objectContaining({
+        name: '7 Up',
+        quantity: null,
+        unit: null,
+      }),
+    )
+    wrapper.unmount()
+  })
 })
 
 describe('ListView: editing items', () => {
@@ -1365,6 +1417,23 @@ describe('ListView: context column on a wide screen', () => {
     expect(document.activeElement).toBe(nameField(wrapper))
     expect(wrapper.find('.row--editing').exists()).toBe(false)
     expect(wrapper.get('.add-bar .details').attributes('aria-haspopup')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('prefills recognized quantity and unit in the new item card on large screens', async () => {
+    itemsService.list.mockResolvedValue(makeItems())
+    const { wrapper } = await mountView()
+
+    await wrapper.get('.add-bar input').setValue('500 g Mehl')
+    await wrapper.get('.add-bar .details').trigger('click')
+    await flushPromises()
+
+    expect(titleOf(wrapper)).toBe('New item')
+    expect(nameField(wrapper).value).toBe('Mehl')
+    expect(
+      (cardOf(wrapper).get('input[inputmode="decimal"]').element as HTMLInputElement).value,
+    ).toBe('500')
+    expect(cardOf(wrapper).get('.unit--on').text()).toBe('g')
     wrapper.unmount()
   })
 

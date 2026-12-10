@@ -152,4 +152,30 @@ describe('ItemForm', () => {
     expect(wrapper.find('.meta').exists()).toBe(false)
     expect(wrapper.get('input').attributes('autofocus')).toBeUndefined()
   })
+
+  it('prefills initialQuantity and initialUnit when creating a new item', async () => {
+    const wrapper = mountForm({
+      initialName: 'Milch',
+      initialQuantity: 1.5,
+      initialUnit: 'l',
+    })
+
+    expect((wrapper.get('input').element as HTMLInputElement).value).toBe('Milch')
+    expect((wrapper.get('input[inputmode="decimal"]').element as HTMLInputElement).value).toBe(
+      '1,5',
+    )
+    expect(wrapper.get('.unit--on').text()).toBe('l')
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(itemsService.create).toHaveBeenCalledWith(
+      'l1',
+      expect.objectContaining({
+        name: 'Milch',
+        quantity: 1.5,
+        unit: 'l',
+      }),
+    )
+  })
 })

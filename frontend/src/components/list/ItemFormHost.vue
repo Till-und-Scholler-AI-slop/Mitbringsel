@@ -31,6 +31,8 @@ const {
   overviewCard,
   newItemOpen,
   newItemName,
+  newItemQuantity,
+  newItemUnit,
   newItemKey,
   editing,
   formExpanded,
@@ -71,6 +73,8 @@ function setOverviewCard(instance: unknown) {
       :list-id="list.id"
       :list-name="list.name"
       :initial-name="newItemName"
+      :initial-quantity="newItemQuantity"
+      :initial-unit="newItemUnit"
       @update:open="!$event && close()"
     />
     <ItemFormDialog
@@ -102,6 +106,8 @@ function setOverviewCard(instance: unknown) {
       :list="list"
       :item="editing"
       :initial-name="editing ? undefined : newItemName"
+      :initial-quantity="editing ? undefined : newItemQuantity"
+      :initial-unit="editing ? undefined : newItemUnit"
       :created="editing ? createdOf(editing, members) : undefined"
       :updated="editing ? updatedOf(editing, members) : undefined"
       :focus-on-mount="newItemOpen || editing !== undefined"

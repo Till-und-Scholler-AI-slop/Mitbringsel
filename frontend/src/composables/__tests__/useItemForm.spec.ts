@@ -6,7 +6,7 @@ import { defineComponent, ref } from 'vue'
 import { createAppI18n } from '@/i18n'
 import type { ItemsService } from '@/services/api/items'
 import { ITEM_NAME_MAX_LENGTH, ITEM_NOTE_MAX_LENGTH, ITEM_QUANTITY_MAX } from '@/services/itemForm'
-import type { Item } from '@/types/api'
+import type { Item, Unit } from '@/types/api'
 
 import { useItemForm } from '../useItemForm'
 
@@ -66,11 +66,15 @@ function makeItem(overrides: Partial<Item> = {}): Item {
 function setupForm(options?: {
   open?: boolean
   initialName?: string
+  initialQuantity?: number
+  initialUnit?: Unit
   item?: Item
   locale?: 'de' | 'en'
 }) {
   const open = ref(options?.open ?? true)
   const initialName = ref(options?.initialName)
+  const initialQuantity = ref(options?.initialQuantity)
+  const initialUnit = ref(options?.initialUnit)
   const item = ref(options?.item)
   let form!: ReturnType<typeof useItemForm>
 
@@ -80,6 +84,8 @@ function setupForm(options?: {
         open: () => open.value,
         listId: () => 'l1',
         initialName: () => initialName.value,
+        initialQuantity: () => initialQuantity.value,
+        initialUnit: () => initialUnit.value,
         item: () => item.value,
       })
       return () => null
@@ -90,7 +96,7 @@ function setupForm(options?: {
     global: { plugins: [createAppI18n([options?.locale ?? 'de'], null)] },
   })
 
-  return { form, open, initialName, item, wrapper }
+  return { form, open, initialName, initialQuantity, initialUnit, item, wrapper }
 }
 
 beforeEach(() => {
@@ -251,5 +257,36 @@ describe('useItemForm', () => {
     // Typing it back is no change, and spaces around do not count.
     form.name.value = ' Tomaten '
     expect(form.dirty.value).toBe(false)
+  })
+
+  it('prefills initialQuantity and initialUnit in the active locale', () => {
+    const { form } = setupForm({
+      initialName: 'Milk',
+      initialQuantity: 1.5,
+      initialUnit: 'l',
+      locale: 'en',
+    })
+
+    expect(form.name.value).toBe('Milk')
+    expect(form.quantity.value).toBe('1.5')
+    expect(form.unit.value).toBe('l')
+  })
+
+  it('keeps unit null when initialQuantity has no initialUnit', async () => {
+    const { form } = setupForm({
+      initialName: 'Äpfel',
+      initialQuantity: 7,
+    })
+
+    expect(form.quantity.value).toBe('7')
+    expect(form.unit.value).toBeNull()
+
+    await form.submit()
+    await flushPromises()
+
+    expect(itemsService.create).toHaveBeenCalledWith(
+      'l1',
+      expect.objectContaining({ name: 'Äpfel', quantity: 7, unit: null }),
+    )
   })
 })

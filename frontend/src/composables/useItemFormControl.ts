@@ -8,7 +8,7 @@ import { useGroupsStore } from '@/stores/groups'
 import { useItemsStore, type ItemChange } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { useToastsStore } from '@/stores/toasts'
-import type { Item, List } from '@/types/api'
+import type { Item, List, Unit } from '@/types/api'
 
 /** What the form card offers to the control: moving the focus into its form. */
 export interface ItemFormCardHandle {
@@ -64,6 +64,8 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   // so the card starts afresh even if it showed a new item already.
   const newItemOpen = ref(false)
   const newItemName = ref('')
+  const newItemQuantity = ref<number | undefined>(undefined)
+  const newItemUnit = ref<Unit | undefined>(undefined)
   const newItemKey = ref(0)
   // The item whose form is open, and its name for the case that someone else
   // deletes it meanwhile.
@@ -103,9 +105,9 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   // In the card, pressing "new item" while it already shows the form for a new
   // item and nothing was typed in the quick-add bar only moves the focus into
   // it: what was typed in the card stays. Otherwise the form starts afresh.
-  function openNew(name: string) {
+  function openNew(name: string, quantity?: number, unit?: Unit) {
     rememberOpener()
-    if (columnMode.value && editingId.value === null && name === '') {
+    if (columnMode.value && editingId.value === null && name === '' && quantity === undefined) {
       newItemOpen.value = true
       void showForm()
       return
@@ -113,6 +115,8 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     expanded.value = 'form'
     editingId.value = null
     newItemName.value = name
+    newItemQuantity.value = quantity
+    newItemUnit.value = unit
     newItemKey.value++
     newItemOpen.value = true
   }
@@ -124,6 +128,8 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     opener = null
     editingId.value = null
     newItemName.value = ''
+    newItemQuantity.value = undefined
+    newItemUnit.value = undefined
     newItemKey.value++
     newItemOpen.value = true
     void showForm()
@@ -134,6 +140,9 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   async function close() {
     newItemOpen.value = false
     editingId.value = null
+    newItemName.value = ''
+    newItemQuantity.value = undefined
+    newItemUnit.value = undefined
     newItemKey.value++
     expanded.value = 'overview'
     if (!columnMode.value) return
@@ -190,6 +199,9 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     () => {
       newItemOpen.value = false
       editingId.value = null
+      newItemName.value = ''
+      newItemQuantity.value = undefined
+      newItemUnit.value = undefined
       newItemKey.value++
     },
   )
@@ -230,6 +242,8 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     formExpanded,
     newItemOpen,
     newItemName,
+    newItemQuantity,
+    newItemUnit,
     newItemKey,
     editingId,
     editing,

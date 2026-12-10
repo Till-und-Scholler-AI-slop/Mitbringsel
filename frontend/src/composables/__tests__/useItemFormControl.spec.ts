@@ -158,12 +158,17 @@ describe('useItemFormControl', () => {
   it('opens a new item with the typed name, each time afresh', () => {
     const { form } = setup()
 
-    form.openNew('Tomaten')
+    form.openNew('Tomaten', 500, 'g')
     const firstKey = form.newItemKey.value
+    expect(form.newItemQuantity.value).toBe(500)
+    expect(form.newItemUnit.value).toBe('g')
+
     form.openNew('Gurken')
 
     expect(form.newItemOpen.value).toBe(true)
     expect(form.newItemName.value).toBe('Gurken')
+    expect(form.newItemQuantity.value).toBeUndefined()
+    expect(form.newItemUnit.value).toBeUndefined()
     expect(form.newItemKey.value).not.toBe(firstKey)
   })
 
@@ -263,6 +268,7 @@ describe('useItemFormControl', () => {
     const { form } = setup()
     await loadItems(item('i1', 'Milch'))
 
+    form.openNew('Mehl', 500, 'g')
     form.startEdit(item('i1', 'Milch'))
     const keyBefore = form.newItemKey.value
     form.switchToNew()
@@ -270,30 +276,39 @@ describe('useItemFormControl', () => {
     expect(form.editingId.value).toBeNull()
     expect(form.newItemOpen.value).toBe(true)
     expect(form.newItemName.value).toBe('')
+    expect(form.newItemQuantity.value).toBeUndefined()
+    expect(form.newItemUnit.value).toBeUndefined()
     expect(form.newItemKey.value).not.toBe(keyBefore)
   })
 
   it('starts a new empty form after closing, so the card does not keep the old input', async () => {
     const { form } = setup()
 
-    form.openNew('Tomaten')
+    form.openNew('Tomaten', 500, 'g')
     const openKey = form.newItemKey.value
     await form.close()
 
     expect(form.newItemOpen.value).toBe(false)
+    expect(form.newItemName.value).toBe('')
+    expect(form.newItemQuantity.value).toBeUndefined()
+    expect(form.newItemUnit.value).toBeUndefined()
     expect(form.newItemKey.value).not.toBe(openKey)
   })
 
-  it('closes on switching lists without a deleted-meanwhile toast', async () => {
+  it('closes on switching lists without a deleted-meanwhile toast and resets new item fields', async () => {
     const { form, current } = setup()
     await loadItems(item('i1', 'Milch'))
 
+    form.openNew('Mehl', 500, 'g')
     form.startEdit(item('i1', 'Milch'))
     const keyBefore = form.newItemKey.value
     current.value = list('l2')
     await flushPromises()
 
     expect(form.editingId.value).toBeNull()
+    expect(form.newItemName.value).toBe('')
+    expect(form.newItemQuantity.value).toBeUndefined()
+    expect(form.newItemUnit.value).toBeUndefined()
     expect(form.newItemKey.value).not.toBe(keyBefore)
     expect(useToastsStore().toasts).toEqual([])
   })

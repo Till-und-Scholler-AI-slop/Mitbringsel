@@ -9,7 +9,7 @@ import BaseTextarea from '@/components/base/BaseTextarea.vue'
 import QuantityStepper from '@/components/list/QuantityStepper.vue'
 import UnitPicker from '@/components/list/UnitPicker.vue'
 import { useItemForm } from '@/composables/useItemForm'
-import type { Item } from '@/types/api'
+import type { Item, Unit } from '@/types/api'
 
 // Form fields and actions for adding or editing an item (shared by the modal
 // dialog and the card in the context column). Without `item` it adds a new
@@ -26,6 +26,8 @@ const props = withDefaults(
     listId: string
     listName: string
     initialName?: string
+    initialQuantity?: number
+    initialUnit?: Unit
     item?: Item
     creatorName?: string | null
     open?: boolean
@@ -62,6 +64,8 @@ const {
   open: () => props.open,
   listId: () => props.listId,
   initialName: () => props.initialName,
+  initialQuantity: () => props.initialQuantity,
+  initialUnit: () => props.initialUnit,
   item: () => props.item,
 })
 

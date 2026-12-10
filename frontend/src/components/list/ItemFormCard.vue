@@ -11,7 +11,7 @@ import ItemMetaBox from '@/components/list/ItemMetaBox.vue'
 import MoveTargetChips from '@/components/list/MoveTargetChips.vue'
 import type { Action } from '@/services/personName'
 import type { ItemChange } from '@/stores/items'
-import type { Item, List } from '@/types/api'
+import type { Item, List, Unit } from '@/types/api'
 
 // The item form as a card of the context column (design
 // "markt2-kontext-fhd-neu-hell", "...-details-dunkel"). Without `item` it
@@ -30,6 +30,8 @@ const props = withDefaults(
     list: List
     item?: Item
     initialName?: string
+    initialQuantity?: number
+    initialUnit?: Unit
     created?: Action
     updated?: Action
     focusOnMount?: boolean
@@ -122,6 +124,8 @@ defineExpose({ focusName })
       :list-id="list.id"
       :list-name="list.name"
       :initial-name="initialName"
+      :initial-quantity="initialQuantity"
+      :initial-unit="initialUnit"
       :item="item"
       hide-meta
       stay-after-add

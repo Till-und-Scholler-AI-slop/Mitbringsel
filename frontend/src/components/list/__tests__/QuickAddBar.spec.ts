@@ -225,4 +225,166 @@ describe('QuickAddBar', () => {
       wrapper.unmount()
     })
   })
+
+  describe('quantity and unit parsing', () => {
+    it('adds a parsed quantity without unit and clears the preview', async () => {
+      vi.useFakeTimers()
+      const wrapper = mountBar('de')
+
+      await wrapper.get('input').setValue('7 Äpfel')
+
+      const preview = wrapper.get('.preview')
+      expect(preview.get('.preview-qty').text()).toBe('7')
+      expect(preview.get('.preview-name').text()).toBe('Äpfel')
+      expect(preview.attributes('aria-label')).toBe('Als Namen behalten: „7 Äpfel“')
+      // Debounced so typing does not announce on every keystroke.
+      expect(wrapper.get('[aria-live="polite"]').text()).toBe('')
+      vi.advanceTimersByTime(500)
+      await flushPromises()
+      expect(wrapper.get('[aria-live="polite"]').text()).toBe('Erkannt: 7 Äpfel')
+
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(itemsService.create).toHaveBeenCalledWith(
+        'l1',
+        expect.objectContaining({
+          name: 'Äpfel',
+          quantity: 7,
+          unit: null,
+        }),
+      )
+      expect(wrapper.find('.preview').exists()).toBe(false)
+      vi.useRealTimers()
+      wrapper.unmount()
+    })
+
+    it('debounces live announcements while typing and announces only after pausing', async () => {
+      vi.useFakeTimers()
+      const wrapper = mountBar('de')
+      const live = () => wrapper.get('[aria-live="polite"]')
+
+      expect(live().attributes('aria-atomic')).toBe('true')
+
+      await wrapper.get('input').setValue('500 g M')
+      vi.advanceTimersByTime(200)
+      expect(live().text()).toBe('')
+
+      await wrapper.get('input').setValue('500 g Mehl')
+      vi.advanceTimersByTime(200)
+      expect(live().text()).toBe('')
+
+      vi.advanceTimersByTime(300)
+      await flushPromises()
+      expect(live().text()).toBe('Erkannt: 500 g Mehl')
+
+      vi.useRealTimers()
+      wrapper.unmount()
+    })
+
+    it('follows the locale decimal separator when parsing and formatting', async () => {
+      const deWrapper = mountBar('de')
+      await deWrapper.get('input').setValue('1,5 l Milch')
+      expect(deWrapper.get('.preview-qty').text()).toBe('1,5 l')
+      expect(deWrapper.get('.preview-name').text()).toBe('Milch')
+
+      await deWrapper.get('input').setValue('1.5 l Milch')
+      expect(deWrapper.find('.preview').exists()).toBe(false)
+      deWrapper.unmount()
+
+      const enWrapper = mountBar('en')
+      await enWrapper.get('input').setValue('1.5 l Milk')
+      expect(enWrapper.get('.preview-qty').text()).toBe('1.5 l')
+      expect(enWrapper.get('.preview-name').text()).toBe('Milk')
+
+      await enWrapper.get('input').setValue('1,5 l Milk')
+      expect(enWrapper.find('.preview').exists()).toBe(false)
+      enWrapper.unmount()
+    })
+
+    it('keeps the input as a plain name when tapping the preview and refocuses the field', async () => {
+      const wrapper = mountBar('en')
+
+      await wrapper.get('input').setValue('7 Up')
+      const preview = wrapper.get('.preview')
+      expect(preview.attributes('aria-label')).toBe('Keep as name: “7 Up”')
+
+      await preview.trigger('click')
+
+      expect(wrapper.find('.preview').exists()).toBe(false)
+      expect(document.activeElement).toBe(wrapper.get('input').element)
+      expect(wrapper.get('[aria-live="polite"]').text()).toBe('Kept as name “7 Up”')
+
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(itemsService.create).toHaveBeenCalledWith(
+        'l1',
+        expect.objectContaining({ name: '7 Up' }),
+      )
+      expect(itemsService.create.mock.calls[0]![1]).not.toHaveProperty('quantity')
+      wrapper.unmount()
+    })
+
+    it('re-enables parsing when text changes or the list switches after keeping as name', async () => {
+      const wrapper = mountBar('de')
+
+      await wrapper.get('input').setValue('7 Up')
+      await wrapper.get('.preview').trigger('click')
+      expect(wrapper.find('.preview').exists()).toBe(false)
+
+      // Editing to something else and back to "7 Up" does not stay suppressed.
+      await wrapper.get('input').setValue('')
+      await wrapper.get('input').setValue('7 Up')
+      expect(wrapper.find('.preview').exists()).toBe(true)
+
+      await wrapper.get('.preview').trigger('click')
+      expect(wrapper.find('.preview').exists()).toBe(false)
+
+      // Switching to another list also resets the override.
+      await wrapper.setProps({ listId: 'l2' })
+      expect(wrapper.find('.preview').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('hands recognized quantity and unit to the details form, unless kept as name', async () => {
+      const wrapper = mountBar('de')
+
+      await wrapper.get('input').setValue('500 g Mehl')
+      await wrapper.get('.details').trigger('click')
+      expect(wrapper.emitted('details')).toEqual([['Mehl', 500, 'g']])
+      expect(wrapper.find('.preview').exists()).toBe(false)
+
+      await wrapper.get('input').setValue('7 Äpfel')
+      await wrapper.get('.details').trigger('click')
+      expect(wrapper.emitted('details')?.[1]).toEqual(['Äpfel', 7, undefined])
+
+      await wrapper.get('input').setValue('7 Up')
+      await wrapper.get('.preview').trigger('click')
+      await wrapper.get('.details').trigger('click')
+      expect(wrapper.emitted('details')?.[2]).toEqual(['7 Up'])
+      wrapper.unmount()
+    })
+
+    it('also shows the preview in compact mode', async () => {
+      const wrapper = mountBar('de', undefined, undefined, { compact: true, listId: 'l2' })
+
+      await wrapper.get('input').setValue('2 Packungen Hafermilch')
+      expect(wrapper.get('.preview-qty').text()).toBe('2 Packungen')
+      expect(wrapper.get('.preview-name').text()).toBe('Hafermilch')
+
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(itemsService.create).toHaveBeenCalledWith(
+        'l2',
+        expect.objectContaining({
+          name: 'Hafermilch',
+          quantity: 2,
+          unit: 'pack',
+        }),
+      )
+      wrapper.unmount()
+    })
+  })
 })
