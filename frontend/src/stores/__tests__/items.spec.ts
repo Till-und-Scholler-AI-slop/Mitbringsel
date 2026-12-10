@@ -17,6 +17,7 @@ import {
 import { installPreload } from '@/services/sync/preload'
 import { createFakeOutbox, type FakeOutbox } from '@/services/sync/__tests__/fakeOutbox'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
+import { makeItem } from '@/test/fixtures'
 import type { CreateItemRequest, GroupItemList, Item, ServerMessage } from '@/types/api'
 
 import { defineItemsStore, type ItemRejection, type ItemsLocal } from '../items'
@@ -28,23 +29,16 @@ const CHECKED_AT = '2026-02-01T10:00:00Z'
 const CREATED_LATER = '2026-01-02T10:00:00Z'
 
 function item(id: string, name: string, listId = 'l1', checked = false): Item {
-  return {
+  return makeItem({
     id,
     listId,
     name,
-    quantity: null,
-    unit: null,
-    note: null,
     checked,
     checkedBy: checked ? BEN : null,
     checkedAt: checked ? CHECKED_AT : null,
     createdBy: ANNA,
-    createdAt: '2026-01-01T10:00:00Z',
     updatedBy: ANNA,
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  })
 }
 
 /**

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { OutboxChange } from '../outbox'
 import { applyPending, foldPending, type PendingItem, type QueuedChange } from '../pending'
 
+import { makeItem } from '@/test/fixtures'
 import type { Item } from '@/types/api'
 
 const ME = '11111111-1111-7111-8111-111111111111'
@@ -32,16 +33,13 @@ function queued(change: OutboxChange, queuedAt = t0): QueuedChange {
 
 function serverItem(overrides: Partial<Item> = {}): Item {
   const clock = '0000019a00000000-0000-aaaaaa'
-  return {
+  return makeItem({
     id: ID,
     listId: LIST,
     name: 'Oat milk',
     quantity: 1,
     unit: 'piece',
     note: 'organic',
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
     createdBy: OTHER,
     createdAt: '2026-02-01T08:00:00Z',
     updatedBy: OTHER,
@@ -49,7 +47,7 @@ function serverItem(overrides: Partial<Item> = {}): Item {
     serverSeq: 7,
     clocks: { name: clock, quantity: clock, unit: clock, note: clock, checked: clock },
     ...overrides,
-  }
+  })
 }
 
 // The pending item of the changes, as a store would look it up.

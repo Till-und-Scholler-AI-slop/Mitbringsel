@@ -6,6 +6,7 @@ import { ref } from 'vue'
 import { ApiError } from '@/services/api/client'
 import type { ListsService } from '@/services/api/lists'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
+import { makeList } from '@/test/fixtures'
 import type { List, ListIcon, ServerMessage } from '@/types/api'
 
 import { defineListsStore, type ListsLocal } from '../lists'
@@ -16,16 +17,7 @@ const ARCHIVED_AT = '2026-02-01T10:00:00Z'
 const CREATED_LATER = '2026-01-02T10:00:00Z'
 
 function list(id: string, name: string, groupId = 'g1', archivedAt: string | null = null): List {
-  return {
-    id,
-    groupId,
-    name,
-    icon: 'general',
-    archivedAt,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, groupId, name, archivedAt })
 }
 
 /**

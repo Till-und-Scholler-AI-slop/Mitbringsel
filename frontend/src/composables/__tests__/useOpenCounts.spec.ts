@@ -8,6 +8,7 @@ import type { ListsService } from '@/services/api/lists'
 import type { ItemsLocal } from '@/stores/items'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
+import { makeItem, makeList } from '@/test/fixtures'
 import type { Item, List } from '@/types/api'
 
 import { useOpenCounts } from '../useOpenCounts'
@@ -61,36 +62,18 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 
 function list(id: string, groupId: string, archivedAt: string | null = null): List {
-  return {
-    id,
-    groupId,
-    name: id,
-    icon: 'general',
-    archivedAt,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, groupId, name: id, archivedAt })
 }
 
 function item(id: string, listId: string, checked = false): Item {
-  return {
+  return makeItem({
     id,
     listId,
     name: id,
-    quantity: null,
-    unit: null,
-    note: null,
     checked,
     checkedBy: checked ? 'u1' : null,
     checkedAt: checked ? '2026-01-02T10:00:00Z' : null,
-    createdBy: 'u1',
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: 'u1',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  })
 }
 
 beforeEach(() => {

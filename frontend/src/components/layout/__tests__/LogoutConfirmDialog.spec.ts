@@ -1,19 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
 
 import LogoutConfirmDialog from '../LogoutConfirmDialog.vue'
-
-beforeEach(() => {
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
-})
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -45,13 +35,11 @@ describe('LogoutConfirmDialog', () => {
     )
     expect(wrapper.get('.confirm').attributes('disabled')).toBeDefined()
     expect(wrapper.get('.cancel').attributes('disabled')).toBeUndefined()
-    wrapper.unmount()
   })
 
   it('shows an inline error alert when passed', () => {
     const wrapper = mountDialog({ error: 'The server cannot be reached.' })
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The server cannot be reached.')
-    wrapper.unmount()
   })
 })

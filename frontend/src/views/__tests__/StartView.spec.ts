@@ -13,49 +13,27 @@ import { localData } from '@/services/storage/localData'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupsStore } from '@/stores/groups'
 import { useToastsStore } from '@/stores/toasts'
-import type { ActivityEntry, Group, List, MeResponse } from '@/types/api'
+import { makeActivityEntry, makeGroup, makeList, makeMember, makeUser } from '@/test/fixtures'
+import type { ActivityEntry, Group, List } from '@/types/api'
 
 import StartView from '../StartView.vue'
 
-const ME: MeResponse = {
+const ME = makeUser({
   id: 'user-1',
-  email: 'lena@example.com',
   displayName: 'Lena Müller',
-  avatarUrl: null,
   locale: 'en',
-  theme: 'system',
-}
+})
 
 function group(id: string, name: string): Group {
-  return {
+  return makeGroup({
     id,
     name,
-    role: 'owner',
-    members: [
-      {
-        userId: 'user-1',
-        displayName: 'Lena Müller',
-        avatarUrl: null,
-        role: 'owner',
-        joinedAt: '2026-01-01T10:00:00Z',
-      },
-    ],
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-  }
+    members: [makeMember({ userId: 'user-1', displayName: 'Lena Müller', role: 'owner' })],
+  })
 }
 
 function list(id: string, groupId: string, name: string, archivedAt: string | null = null): List {
-  return {
-    id,
-    groupId,
-    name,
-    icon: 'general',
-    archivedAt,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, groupId, name, archivedAt })
 }
 
 // The view asks the real getters; replacing them hands it stores built
@@ -128,19 +106,12 @@ vi.mock('@/stores/lists', async (importOriginal) => {
 })
 
 function activityEntry(groupId: string): ActivityEntry {
-  return {
+  return makeActivityEntry({
     id: `e-${groupId}`,
     groupId,
-    listId: 'l1',
     actorId: 'user-2',
-    actorName: 'Mehmet',
-    actorAvatarUrl: null,
-    kind: 'added',
-    itemName: 'Hafermilch',
-    listName: null,
-    detail: null,
     createdAt: new Date().toISOString(),
-  }
+  })
 }
 
 async function mountView() {
@@ -186,13 +157,6 @@ beforeEach(() => {
   listsService.list.mockResolvedValue([])
   activityService.list.mockResolvedValue({ entries: [], nextCursor: null })
   setOnline(true)
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 afterEach(() => {
@@ -204,7 +168,6 @@ describe('StartView', () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.get('h1').text()).toBe('Hello Lena')
-    wrapper.unmount()
   })
 
   it('shows the groups of the user', async () => {
@@ -212,7 +175,6 @@ describe('StartView', () => {
     const { wrapper } = await mountView()
 
     expect(cardNames(wrapper)).toEqual(['WG Kaiserstraße', 'Home'])
-    wrapper.unmount()
   })
 
   it('shows the active lists of each household on its card', async () => {
@@ -230,7 +192,6 @@ describe('StartView', () => {
       ['Supermarkt'],
       ['Drogerie'],
     ])
-    wrapper.unmount()
   })
 
   it('loads the newest activity of every household once and shows it on the card', async () => {
@@ -245,12 +206,11 @@ describe('StartView', () => {
     const cards = wrapper.findAll('.card')
     expect(cards[0]!.find('.activity .sentence').text()).toBe('Mehmet added Hafermilch')
     expect(cards[1]!.find('.activity').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('loads the activity of a household that arrives later', async () => {
     groupsService.list.mockResolvedValue([group('g1', 'WG')])
-    const { wrapper } = await mountView()
+    await mountView()
     expect(activityService.list).toHaveBeenCalledTimes(1)
 
     await useGroupsStore().load()
@@ -262,12 +222,11 @@ describe('StartView', () => {
     await flushPromises()
 
     expect(activityService.list.mock.calls.map((call) => call[0])).toEqual(['g1', 'g2'])
-    wrapper.unmount()
   })
 
   it('loads the activity of a household created from the start page', async () => {
     groupsService.list.mockResolvedValue([group('g1', 'WG')])
-    const { wrapper } = await mountView()
+    await mountView()
     groupsService.create.mockResolvedValue(group('g2', 'Home'))
 
     await useGroupsStore().create('Home')
@@ -275,7 +234,6 @@ describe('StartView', () => {
 
     expect(activityService.list.mock.calls.map((call) => call[0])).toEqual(['g1', 'g2'])
     expect(listsService.list.mock.calls.map((call) => call[0])).toEqual(['g1', 'g2'])
-    wrapper.unmount()
   })
 
   it('shows the open items on the list chips and no count while unknown', async () => {
@@ -294,7 +252,6 @@ describe('StartView', () => {
       'Drogerie0',
       'Baumarkt',
     ])
-    wrapper.unmount()
   })
 
   it('shows an activity that arrives live on the card', async () => {
@@ -306,7 +263,6 @@ describe('StartView', () => {
     await flushPromises()
 
     expect(wrapper.get('.card .activity .sentence').text()).toBe('Mehmet added Hafermilch')
-    wrapper.unmount()
   })
 
   it('shows the activity once the connection is ready again after a failed load', async () => {
@@ -320,7 +276,6 @@ describe('StartView', () => {
     await flushPromises()
 
     expect(wrapper.find('.card .activity').exists()).toBe(true)
-    wrapper.unmount()
   })
 
   it('keeps the card without an activity row when the activity cannot be loaded', async () => {
@@ -330,7 +285,6 @@ describe('StartView', () => {
 
     expect(cardNames(wrapper)).toEqual(['WG'])
     expect(wrapper.find('.card .activity').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('shows the cards without lists when those cannot be loaded', async () => {
@@ -341,7 +295,6 @@ describe('StartView', () => {
     expect(cardNames(wrapper)).toEqual(['WG Kaiserstraße'])
     expect(wrapper.find('.card .lists').exists()).toBe(false)
     expect(wrapper.find('.failed').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('offers to found or join another household below the cards', async () => {
@@ -352,14 +305,12 @@ describe('StartView', () => {
     expect(buttons.map((b) => b.text())).toEqual(['Create household', 'Paste invite link'])
     await buttons[1]!.trigger('click')
     expect(wrapper.find('dialog[open]').exists()).toBe(true)
-    wrapper.unmount()
   })
 
   it('invites to create a household when there is none', async () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.text()).toContain('No household yet')
-    wrapper.unmount()
   })
 
   it('opens the create dialog from the button', async () => {
@@ -368,7 +319,6 @@ describe('StartView', () => {
     await wrapper.get('.start-empty .option--create').trigger('click')
 
     expect(wrapper.get('dialog').attributes('open')).toBeDefined()
-    wrapper.unmount()
   })
 
   it('shows the translated error with a retry button when loading fails', async () => {
@@ -384,7 +334,6 @@ describe('StartView', () => {
 
     expect(wrapper.find('.failed').exists()).toBe(false)
     expect(cardNames(wrapper)).toHaveLength(1)
-    wrapper.unmount()
   })
 
   it('explains what works offline and disables founding or joining with households', async () => {
@@ -413,7 +362,6 @@ describe('StartView', () => {
       undefined,
       undefined,
     ])
-    wrapper.unmount()
   })
 
   it('uses an empty-state offline text and disables start options when there is no household', async () => {
@@ -425,7 +373,6 @@ describe('StartView', () => {
     )
     expect(wrapper.get('.start-empty .option--create').attributes('disabled')).toBeDefined()
     expect(wrapper.get('.start-empty .option--join').attributes('disabled')).toBeDefined()
-    wrapper.unmount()
   })
 
   it('loads again when the connection comes back after a failed load', async () => {
@@ -439,7 +386,6 @@ describe('StartView', () => {
     await flushPromises()
 
     expect(cardNames(wrapper)).toHaveLength(1)
-    wrapper.unmount()
   })
 
   it('logs out and goes to the login page', async () => {
@@ -451,7 +397,6 @@ describe('StartView', () => {
 
     expect(authService.logout).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('login')
-    wrapper.unmount()
   })
 
   it('asks before logging out when the outbox has pending changes', async () => {
@@ -484,7 +429,6 @@ describe('StartView', () => {
 
     expect(authService.logout).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('login')
-    wrapper.unmount()
   })
 
   it('disables logging out with an offline hint in the header menu when offline', async () => {
@@ -496,7 +440,6 @@ describe('StartView', () => {
     expect(wrapper.get('.bar .panel [role="status"]').text()).toBe(
       'Signing out requires an internet connection so your session actually ends.',
     )
-    wrapper.unmount()
   })
 
   it('shows a persistent error toast when logging out fails without pending changes', async () => {
@@ -517,7 +460,6 @@ describe('StartView', () => {
         detail: 'The server cannot be reached.',
       }),
     ])
-    wrapper.unmount()
   })
 
   it('keeps the logout confirm dialog open with an error when confirming fails', async () => {
@@ -538,6 +480,5 @@ describe('StartView', () => {
     )
     expect(useAuthStore().user?.id).toBe('user-1')
     expect(router.currentRoute.value.name).toBe('home')
-    wrapper.unmount()
   })
 })

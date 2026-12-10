@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { makeMember } from '@/test/fixtures'
 import type { GroupMember, Role } from '@/types/api'
 
 import { canManage, memberActions, sortMembers } from '../groupRoles'
@@ -32,13 +33,7 @@ describe('memberActions', () => {
 
 describe('sortMembers', () => {
   function member(name: string, role: Role): GroupMember {
-    return {
-      userId: name,
-      displayName: name,
-      avatarUrl: null,
-      role,
-      joinedAt: '2026-01-01T10:00:00Z',
-    }
+    return makeMember({ userId: name, displayName: name, role })
   }
 
   it('puts the owner first, then admins, and keeps the order within a role', () => {

@@ -11,6 +11,7 @@ import { rememberTab } from '@/services/contextOverview'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { provideContextOverview } from '@/composables/useContextOverview'
+import { makeItem, makeList } from '@/test/fixtures'
 import type { Item, List } from '@/types/api'
 
 import SecondListPanel from '../SecondListPanel.vue'
@@ -55,37 +56,11 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 
 function list(id: string, name: string): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon: 'bakery',
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name, icon: 'bakery' })
 }
 
 function item(id: string, name: string, overrides: Partial<Item> = {}): Item {
-  return {
-    id,
-    listId: 'l2',
-    name,
-    quantity: null,
-    unit: null,
-    note: null,
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
-    createdBy: 'u1',
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: 'u1',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-    ...overrides,
-  }
+  return makeItem({ id, listId: 'l2', name, ...overrides })
 }
 
 // The panel needs the overview of a list view above it; l1 is the open list,
@@ -133,7 +108,6 @@ describe('SecondListPanel', () => {
 
     expect(wrapper.get('h2').text()).toBe('Bäcker')
     expect(wrapper.get('.count').text()).toBe('2 offen')
-    wrapper.unmount()
   })
 
   it('shows only open items, with note and quantity', async () => {
@@ -149,7 +123,6 @@ describe('SecondListPanel', () => {
     expect(rows.map((r) => r.get('.name').text())).toEqual(['Brötchen', 'Kuchen'])
     expect(rows[0]!.get('.note').text()).toBe('Vollkorn')
     expect(rows[1]!.get('.quantity').text()).toBe('2 Stück')
-    wrapper.unmount()
   })
 
   it('adds to the pinned list with a bar named after it', async () => {
@@ -168,7 +141,6 @@ describe('SecondListPanel', () => {
       expect.objectContaining({ name: 'Croissant' }),
     )
     expect(wrapper.find('.details').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('checks an item off with its check button', async () => {
@@ -187,7 +159,6 @@ describe('SecondListPanel', () => {
     )
     expect(wrapper.find('ul').exists()).toBe(false)
     expect(wrapper.get('.notice').text()).toBe('Hier ist nichts offen.')
-    wrapper.unmount()
   })
 
   it('says so when nothing is open', async () => {
@@ -195,7 +166,6 @@ describe('SecondListPanel', () => {
 
     expect(wrapper.get('.notice').text()).toBe('Hier ist nichts offen.')
     expect(wrapper.get('.count').text()).toBe('nichts offen')
-    wrapper.unmount()
   })
 
   it('shows the clock on an item that is not synced yet', async () => {
@@ -209,7 +179,6 @@ describe('SecondListPanel', () => {
     expect(wrapper.get('li [role="img"]').attributes('aria-label')).toBe(
       'Noch nicht synchronisiert',
     )
-    wrapper.unmount()
   })
 
   it('shows a spinner while the items load, without a count', async () => {
@@ -219,7 +188,6 @@ describe('SecondListPanel', () => {
 
     expect(wrapper.get('[role="status"]').text()).toBe('Artikel werden geladen …')
     expect(wrapper.find('.count').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('says so and offers a retry when the items cannot be loaded', async () => {
@@ -236,6 +204,5 @@ describe('SecondListPanel', () => {
 
     expect(wrapper.findAll('li')).toHaveLength(1)
     expect(useItemsStore().statusOf('l2')).toBe('ready')
-    wrapper.unmount()
   })
 })

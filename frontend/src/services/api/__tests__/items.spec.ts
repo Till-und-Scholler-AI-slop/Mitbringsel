@@ -1,27 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { makeItem } from '@/test/fixtures'
 import type { Item } from '@/types/api'
 
 import { itemsService } from '../items'
 
 function item(id: string, name: string): Item {
-  return {
-    id,
-    listId: 'l1',
-    name,
-    quantity: null,
-    unit: null,
-    note: null,
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
-    createdBy: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: null,
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  return makeItem({ id, name, createdBy: null, updatedBy: null })
 }
 
 // A new Response per call: the body of a Response can only be read once.

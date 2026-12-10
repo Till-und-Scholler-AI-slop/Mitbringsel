@@ -9,6 +9,7 @@ import type { ItemsService } from '@/services/api/items'
 import { ERROR_CODE_OUTBOX_EXPIRED } from '@/services/sync/outbox'
 import { useItemsStore } from '@/stores/items'
 import { useToastsStore } from '@/stores/toasts'
+import { makeItem } from '@/test/fixtures'
 import type { Item } from '@/types/api'
 
 import { useItemRejections } from '../useItemRejections'
@@ -46,23 +47,15 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 
 function item(id: string, name: string, checked = false): Item {
-  return {
+  return makeItem({
     id,
-    listId: 'l1',
     name,
-    quantity: null,
-    unit: null,
-    note: null,
     checked,
     checkedBy: checked ? 'user-1' : null,
     checkedAt: checked ? '2026-02-01T10:00:00Z' : null,
     createdBy: 'user-1',
-    createdAt: '2026-01-01T10:00:00Z',
     updatedBy: 'user-1',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  })
 }
 
 function setup(locale: 'de' | 'en' = 'de') {
@@ -131,7 +124,7 @@ describe('useItemRejections', () => {
   ] as const)(
     'shows a translated error toast for a refused %s',
     async (_kind, act, error, text, detail) => {
-      const { wrapper, items, toasts } = setup('de')
+      const { items, toasts } = setup('de')
       await items.load('l1')
 
       await act(items)
@@ -139,12 +132,11 @@ describe('useItemRejections', () => {
       await flushPromises()
 
       expect(toasts.toasts).toMatchObject([{ kind: 'error', text, detail }])
-      wrapper.unmount()
     },
   )
 
   it('shows English rejection messages when the locale is English', async () => {
-    const { wrapper, items, toasts } = setup('en')
+    const { items, toasts } = setup('en')
     await items.load('l1')
 
     await items.setChecked('i1', true)
@@ -165,7 +157,6 @@ describe('useItemRejections', () => {
         detail: 'This change waited more than 30 days unsent and was dropped.',
       },
     ])
-    wrapper.unmount()
   })
 
   it('stops showing toasts after unmount', async () => {

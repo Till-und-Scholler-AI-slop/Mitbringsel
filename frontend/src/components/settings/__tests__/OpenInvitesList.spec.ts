@@ -6,6 +6,7 @@ import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { GroupInvitesService } from '@/services/api/groupInvites'
 import { useAuthStore } from '@/stores/auth'
+import { makeInvite, makeUser } from '@/test/fixtures'
 import type { Invite } from '@/types/api'
 
 import OpenInvitesList from '../OpenInvitesList.vue'
@@ -28,25 +29,21 @@ import { useGroupInvitesStore } from '@/stores/groupInvites'
 
 // The creator's ID is made from the name; no name means a deleted account.
 function invite(id: string, name: string | null = 'Lena'): Invite {
-  return {
+  return makeInvite({
     id,
-    createdAt: '2026-11-04T10:00:00Z',
-    expiresAt: '2026-11-11T10:00:00Z',
     createdBy: name === null ? null : `u-${name.toLowerCase()}`,
     createdByName: name,
-  }
+  })
 }
 
 beforeEach(() => {
   setActivePinia(createPinia())
-  useAuthStore().user = {
+  useAuthStore().user = makeUser({
     id: 'u-jonas',
     email: 'jonas@example.com',
     displayName: 'Jonas',
-    avatarUrl: null,
     locale: 'en',
-    theme: 'system',
-  }
+  })
   vi.clearAllMocks()
   service.list.mockResolvedValue([])
   service.revoke.mockResolvedValue(undefined)

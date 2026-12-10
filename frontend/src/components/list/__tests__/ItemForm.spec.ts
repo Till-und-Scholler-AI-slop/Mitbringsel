@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import type { ItemsService } from '@/services/api/items'
+import { makeItem } from '@/test/fixtures'
 import type { Item } from '@/types/api'
 
 import ItemForm from '../ItemForm.vue'
@@ -41,23 +42,7 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 
 function item(id: string, name: string): Item {
-  return {
-    id,
-    listId: 'l1',
-    name,
-    quantity: null,
-    unit: null,
-    note: null,
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
-    createdBy: 'user-1',
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: 'user-1',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  return makeItem({ id, name, createdBy: 'user-1', updatedBy: 'user-1' })
 }
 
 function mountForm(extra: Record<string, unknown> = {}) {
@@ -132,7 +117,6 @@ describe('ItemForm', () => {
     expect(wrapper.emitted('close')).toBeUndefined()
     expect(name.value).toBe('')
     expect(document.activeElement).toBe(name)
-    wrapper.unmount()
   })
 
   it('still closes after saving an edit when asked to stay after adding', async () => {

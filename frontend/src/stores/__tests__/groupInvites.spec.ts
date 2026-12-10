@@ -4,26 +4,22 @@ import { ref } from 'vue'
 
 import { ApiError } from '@/services/api/client'
 import type { GroupInvitesService } from '@/services/api/groupInvites'
-import type { Invite, InviteCreated } from '@/types/api'
+import { makeInvite, makeInviteCreated } from '@/test/fixtures'
+import type { Invite } from '@/types/api'
 
 import { defineGroupInvitesStore } from '../groupInvites'
 
-const OLD: Invite = {
+const OLD = makeInvite({
   id: 'i-old',
   createdAt: '2026-11-01T10:00:00Z',
   expiresAt: '2026-11-08T10:00:00Z',
-  createdBy: 'u-lena',
-  createdByName: 'Lena',
-}
+})
 
-const NEW: InviteCreated = {
+const NEW = makeInviteCreated({
   id: 'i-new',
-  createdAt: '2026-11-04T10:00:00Z',
-  expiresAt: '2026-11-11T10:00:00Z',
   createdBy: 'u-jonas',
   createdByName: 'Jonas',
-  token: 'secret-token',
-}
+})
 
 function fakeService() {
   return {

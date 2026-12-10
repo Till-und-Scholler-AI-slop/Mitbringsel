@@ -6,6 +6,7 @@ import { ref } from 'vue'
 import { ApiError } from '@/services/api/client'
 import type { GroupsService } from '@/services/api/groups'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
+import { makeGroup, makeMember } from '@/test/fixtures'
 import type { Group, GroupMember, Role, ServerMessage } from '@/types/api'
 
 import { useActivityStore } from '../activity'
@@ -15,24 +16,16 @@ const ANNA = '0190a8c4-0000-7000-8000-00000000000a'
 const BEN = '0190a8c4-0000-7000-8000-00000000000b'
 
 function member(userId: string, role: Role): GroupMember {
-  return {
-    userId,
-    displayName: userId === ANNA ? 'Anna' : 'Ben',
-    avatarUrl: null,
-    role,
-    joinedAt: '2026-01-01T10:00:00Z',
-  }
+  return makeMember({ userId, displayName: userId === ANNA ? 'Anna' : 'Ben', role })
 }
 
 function group(id: string, name: string, role: Role = 'owner'): Group {
-  return {
+  return makeGroup({
     id,
     name,
     role,
     members: [member(ANNA, 'owner'), member(BEN, 'member')],
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-  }
+  })
 }
 
 /** A fake backend that answers every call; tests override single functions. */

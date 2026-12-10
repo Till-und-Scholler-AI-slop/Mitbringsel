@@ -1,35 +1,16 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
+import { makeList } from '@/test/fixtures'
 import type { List } from '@/types/api'
 
 import ArchivedListsDialog from '../ArchivedListsDialog.vue'
 
 function list(id: string, name: string): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon: 'general',
-    archivedAt: '2026-02-01T10:00:00Z',
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name, archivedAt: '2026-02-01T10:00:00Z' })
 }
-
-beforeEach(() => {
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
-})
 
 async function mountDialog(currentId = 'l1') {
   const router = createRouter({
@@ -61,7 +42,6 @@ describe('ArchivedListsDialog', () => {
       '/groups/g1/lists/l2',
       '/groups/g1/lists/l3',
     ])
-    wrapper.unmount()
   })
 
   it('marks the archived list that is open', async () => {
@@ -70,7 +50,6 @@ describe('ArchivedListsDialog', () => {
     const [first, second] = wrapper.findAll('a')
     expect(first!.attributes('aria-current')).toBeUndefined()
     expect(second!.attributes('aria-current')).toBe('page')
-    wrapper.unmount()
   })
 
   it('opens a list and closes', async () => {
@@ -81,6 +60,5 @@ describe('ArchivedListsDialog', () => {
 
     expect(router.currentRoute.value.params.listId).toBe('l2')
     expect(wrapper.emitted('update:open')).toEqual([[false]])
-    wrapper.unmount()
   })
 })

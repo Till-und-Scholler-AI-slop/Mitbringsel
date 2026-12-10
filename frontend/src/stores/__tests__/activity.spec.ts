@@ -8,25 +8,20 @@ import {
   createFakeServerEvents,
   type FakeServerEvents,
 } from '@/services/sync/__tests__/fakeServerEvents'
+import { makeActivityEntry } from '@/test/fixtures'
 import type { ActivityEntry, ActivityList } from '@/types/api'
 
 import { defineActivityStore } from '../activity'
 
 function entry(id: string, overrides: Partial<ActivityEntry> = {}): ActivityEntry {
-  return {
+  return makeActivityEntry({
     id,
-    groupId: 'g1',
-    listId: 'l1',
     actorId: 'u1',
     actorName: 'Anna',
-    actorAvatarUrl: null,
-    kind: 'added',
     itemName: 'Milch',
-    listName: null,
-    detail: null,
     createdAt: '2026-04-10T10:00:00Z',
     ...overrides,
-  }
+  })
 }
 
 function deferred<T>() {

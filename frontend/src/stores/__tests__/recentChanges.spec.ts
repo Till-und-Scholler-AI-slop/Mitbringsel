@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick, ref } from 'vue'
 
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
+import { makeItem } from '@/test/fixtures'
 import type { Item, ServerMessage } from '@/types/api'
 
 import { defineRecentChangesStore, RECENT_CHANGE_MS } from '../recentChanges'
@@ -12,23 +13,7 @@ const BEN = '0190a8c4-0000-7000-8000-00000000000b'
 const CHLOE = '0190a8c4-0000-7000-8000-00000000000c'
 
 function item(id: string): Item {
-  return {
-    id,
-    listId: 'l1',
-    name: 'Milch',
-    quantity: null,
-    unit: null,
-    note: null,
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
-    createdBy: ANNA,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: ANNA,
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  return makeItem({ id, name: 'Milch', createdBy: ANNA, updatedBy: ANNA })
 }
 
 const changedBy = (actorId: string, itemId = 'i1'): ServerMessage => ({

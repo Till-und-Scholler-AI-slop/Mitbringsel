@@ -9,6 +9,7 @@ import type { ListsService } from '@/services/api/lists'
 import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
+import { makeActivityEntry, makeList, makeUser } from '@/test/fixtures'
 import type { ActivityEntry, ActivityList, List } from '@/types/api'
 
 import ActivityPanel from '../ActivityPanel.vue'
@@ -43,47 +44,24 @@ vi.mock('@/stores/lists', async (importOriginal) => {
 })
 
 function entry(id: string, overrides: Partial<ActivityEntry> = {}): ActivityEntry {
-  return {
+  return makeActivityEntry({
     id,
-    groupId: 'g1',
-    listId: 'l1',
-    actorId: 'u2',
     actorName: 'Ben',
-    actorAvatarUrl: null,
-    kind: 'added',
     itemName: 'Milch',
-    listName: null,
-    detail: null,
     createdAt: '2026-12-09T14:26:00',
     ...overrides,
-  }
+  })
 }
 
 function list(id: string, name: string): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon: 'supermarket',
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name, icon: 'supermarket' })
 }
 
 function mountPanel() {
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
-  auth.user = {
-    id: 'u1',
-    displayName: 'Anna',
-    email: 'anna@example.com',
-    avatarUrl: null,
-    locale: 'de',
-    theme: 'system',
-  }
+  auth.user = makeUser({ displayName: 'Anna', email: 'anna@example.com' })
 
   const wrapper = mount(ActivityPanel, {
     props: { groupId: 'g1' },
@@ -127,8 +105,6 @@ describe('ActivityPanel', () => {
     await wrapper.get('[role="alert"] button').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Noch nichts passiert.')
-
-    wrapper.unmount()
   })
 
   it('shows inline offline notice when offline and error without entries', async () => {
@@ -141,7 +117,6 @@ describe('ActivityPanel', () => {
 
     expect(wrapper.text()).toContain('Die Aktivität gibt es nur mit Verbindung.')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('renders day groups, self/deleted actor, list chips and end-of-feed message', async () => {
@@ -191,7 +166,6 @@ describe('ActivityPanel', () => {
     expect(rows[1]!.get('time').text()).toBe('09:05')
 
     expect(wrapper.text()).toContain('Das war alles aus den letzten 30 Tagen.')
-    wrapper.unmount()
   })
 
   it('loads more when sentinel intersects and allows retrying a failed loadMore', async () => {
@@ -242,7 +216,6 @@ describe('ActivityPanel', () => {
     expect(wrapper.findAll('li')).toHaveLength(2)
     expect(wrapper.text()).toContain('Butter')
     expect(wrapper.text()).toContain('Das war alles aus den letzten 30 Tagen.')
-    wrapper.unmount()
   })
 
   it('keeps loading more when the sentinel stays intersecting after a page resolves', async () => {
@@ -287,7 +260,6 @@ describe('ActivityPanel', () => {
     expect(activityService.list).toHaveBeenCalledTimes(3)
     expect(wrapper.findAll('li')).toHaveLength(3)
     expect(wrapper.text()).toContain('Das war alles aus den letzten 30 Tagen.')
-    wrapper.unmount()
   })
 
   it('shows a retry row instead of end-of-feed when first load failed and a live event arrived', async () => {
@@ -317,7 +289,6 @@ describe('ActivityPanel', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Das war alles aus den letzten 30 Tagen.')
-    wrapper.unmount()
   })
 
   it('renders listRenamed with plain from slot and listDeleted without list chip', async () => {
@@ -358,7 +329,5 @@ describe('ActivityPanel', () => {
     expect(rows[1]!.text()).toContain('Ben hat die Liste Supermarkt in Getränke umbenannt')
     expect(rows[1]!.findAll('strong').map((s) => s.text())).toEqual(['Ben', 'Getränke'])
     expect(rows[1]!.find('.list-chip').text()).toBe('Getränke')
-
-    wrapper.unmount()
   })
 })

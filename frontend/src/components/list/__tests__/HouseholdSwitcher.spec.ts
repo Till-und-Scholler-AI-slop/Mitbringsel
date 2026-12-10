@@ -3,29 +3,20 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
-import type { Group, GroupMember } from '@/types/api'
+import { makeGroup, makeMember } from '@/test/fixtures'
+import type { Group } from '@/types/api'
 
 import HouseholdSwitcher from '../HouseholdSwitcher.vue'
 
-function member(userId: string): GroupMember {
-  return {
-    userId,
-    displayName: userId,
-    avatarUrl: null,
-    role: 'member',
-    joinedAt: '2026-01-01T10:00:00Z',
-  }
-}
-
 function group(id: string, name: string, memberCount: number): Group {
-  return {
+  return makeGroup({
     id,
     name,
     role: 'member',
-    members: Array.from({ length: memberCount }, (_, i) => member(`u${i}`)),
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-  }
+    members: Array.from({ length: memberCount }, (_, i) =>
+      makeMember({ userId: `u${i}`, displayName: `u${i}` }),
+    ),
+  })
 }
 
 const KAISER = group('g1', 'WG Kaiserstraße', 4)
@@ -72,7 +63,6 @@ describe('HouseholdSwitcher', () => {
 
     await toggle(wrapper).trigger('click')
     expect(panel(wrapper).exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('lists the households with their members and marks the current one', async () => {
@@ -84,7 +74,6 @@ describe('HouseholdSwitcher', () => {
     expect(entries.map((e) => e.find('.group-members').text())).toEqual(['4 members', '1 member'])
     expect(entries.map((e) => e.attributes('aria-current'))).toEqual(['page', undefined])
     expect(entries.map((e) => e.attributes('href'))).toEqual(['/groups/g1', '/groups/g2'])
-    wrapper.unmount()
   })
 
   it('switches to another household and closes', async () => {
@@ -96,7 +85,6 @@ describe('HouseholdSwitcher', () => {
 
     expect(router.currentRoute.value.fullPath).toBe('/groups/g2')
     expect(panel(wrapper).exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('links to managing the household and to the start page', async () => {
@@ -108,7 +96,6 @@ describe('HouseholdSwitcher', () => {
       ['Manage household', '/groups/g1/settings'],
       ['All households (start)', '/'],
     ])
-    wrapper.unmount()
   })
 
   it('asks the parent to found or join a household and closes', async () => {
@@ -123,7 +110,6 @@ describe('HouseholdSwitcher', () => {
     await wrapper.findAll('button.action')[1]!.trigger('click')
     expect(wrapper.emitted('join')).toHaveLength(1)
     expect(panel(wrapper).exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('closes on Escape and gives the focus back to the name', async () => {
@@ -134,7 +120,6 @@ describe('HouseholdSwitcher', () => {
 
     expect(panel(wrapper).exists()).toBe(false)
     expect(document.activeElement).toBe(toggle(wrapper).element)
-    wrapper.unmount()
   })
 
   it('closes on a tap next to the panel', async () => {
@@ -144,7 +129,6 @@ describe('HouseholdSwitcher', () => {
     await wrapper.get('.scrim').trigger('click')
 
     expect(panel(wrapper).exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('disables founding and joining with a hint while offline, keeping navigation active', async () => {
@@ -161,7 +145,6 @@ describe('HouseholdSwitcher', () => {
       '/groups/g1/settings',
       '/',
     ])
-    wrapper.unmount()
   })
 })
 

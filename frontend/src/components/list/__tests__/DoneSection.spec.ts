@@ -2,28 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
+import { makeItem } from '@/test/fixtures'
 import type { Item } from '@/types/api'
 
 import DoneSection from '../DoneSection.vue'
 
 function item(id: string, name: string): Item {
-  return {
+  return makeItem({
     id,
-    listId: 'l1',
     name,
-    quantity: null,
-    unit: null,
-    note: null,
     checked: true,
     checkedBy: 'u1',
     checkedAt: '2026-02-01T10:00:00Z',
-    createdBy: 'u1',
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: 'u1',
     updatedAt: '2026-02-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  })
 }
 
 function mountSection(items: Item[], locale: 'de' | 'en' = 'en') {

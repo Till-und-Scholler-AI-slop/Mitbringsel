@@ -7,6 +7,7 @@ import { createAppI18n } from '@/i18n'
 import type { ItemsService } from '@/services/api/items'
 import { useItemsStore } from '@/stores/items'
 import { useToastsStore } from '@/stores/toasts'
+import { makeItem, makeList } from '@/test/fixtures'
 import type { Item, List } from '@/types/api'
 
 import {
@@ -47,36 +48,11 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 
 function list(id: string): List {
-  return {
-    id,
-    groupId: 'g1',
-    name: id === 'l1' ? 'Supermarkt' : 'Baumarkt',
-    icon: 'general',
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name: id === 'l1' ? 'Supermarkt' : 'Baumarkt' })
 }
 
 function item(id: string, name: string): Item {
-  return {
-    id,
-    listId: 'l1',
-    name,
-    quantity: null,
-    unit: null,
-    note: null,
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
-    createdBy: 'user-1',
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: 'user-1',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  return makeItem({ id, name, createdBy: 'user-1', updatedBy: 'user-1' })
 }
 
 // matchMedia decides between dialog (false) and card (true); jsdom has none.

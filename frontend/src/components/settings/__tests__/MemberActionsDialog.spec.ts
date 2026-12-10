@@ -5,7 +5,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { GroupsService } from '@/services/api/groups'
-import type { Group, GroupMember, Role } from '@/types/api'
+import { makeGroup, makeMember } from '@/test/fixtures'
+import type { GroupMember, Role } from '@/types/api'
 
 import MemberActionsDialog from '../MemberActionsDialog.vue'
 
@@ -25,13 +26,7 @@ vi.mock('@/stores/groups', async (importOriginal) => {
 })
 
 function member(role: Role): GroupMember {
-  return {
-    userId: 'u2',
-    displayName: 'Mehmet',
-    avatarUrl: null,
-    role,
-    joinedAt: '2026-01-01T10:00:00Z',
-  }
+  return makeMember({ userId: 'u2', displayName: 'Mehmet', role })
 }
 
 beforeEach(() => {
@@ -39,25 +34,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   service.removeMember.mockResolvedValue(undefined)
   service.setMemberRole.mockResolvedValue(undefined)
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 function mountDialog(viewer: Role, target: Role) {
-  const group: Group = {
-    id: 'g1',
-    name: 'WG Kaiserstraße',
-    role: viewer,
-    members: [member(target)],
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-  }
+  const group = makeGroup({ role: viewer, members: [member(target)] })
   const wrapper = mount(MemberActionsDialog, {
     props: {
       group,
@@ -81,7 +61,6 @@ describe('MemberActionsDialog', () => {
 
     expect(wrapper.get('h2').text()).toBe('Mehmet')
     expect(wrapper.get('.heading .role').text()).toBe('Admin')
-    wrapper.unmount()
   })
 
   it.each([
@@ -93,7 +72,6 @@ describe('MemberActionsDialog', () => {
 
     expect(wrapper.get('.question').text()).toBe('What should happen to Mehmet?')
     expect(actionTitles(wrapper)).toEqual(titles)
-    wrapper.unmount()
   })
 
   it('makes a member admin and closes', async () => {
@@ -104,7 +82,6 @@ describe('MemberActionsDialog', () => {
 
     expect(service.setMemberRole).toHaveBeenCalledWith('g1', 'u2', 'admin')
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('takes the admin rights away', async () => {
@@ -114,7 +91,6 @@ describe('MemberActionsDialog', () => {
     await flushPromises()
 
     expect(service.setMemberRole).toHaveBeenCalledWith('g1', 'u2', 'member')
-    wrapper.unmount()
   })
 
   it('asks again before removing, and goes back without removing', async () => {
@@ -133,7 +109,6 @@ describe('MemberActionsDialog', () => {
 
     expect(wrapper.find('.confirm').exists()).toBe(false)
     expect(wrapper.find('.action').exists()).toBe(true)
-    wrapper.unmount()
   })
 
   it('removes the member after the confirmation and closes', async () => {
@@ -145,7 +120,6 @@ describe('MemberActionsDialog', () => {
 
     expect(service.removeMember).toHaveBeenCalledWith('g1', 'u2')
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('disables back while removing is in flight and re-enables it afterwards', async () => {
@@ -170,7 +144,6 @@ describe('MemberActionsDialog', () => {
     expect(wrapper.get('.back').attributes('disabled')).toBeUndefined()
     expect(wrapper.find('.confirm').exists()).toBe(true)
     expect(wrapper.props('open')).toBe(true)
-    wrapper.unmount()
   })
 
   it('shows the message of a server error and stays open', async () => {
@@ -182,7 +155,6 @@ describe('MemberActionsDialog', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain('You are not allowed to do this.')
     expect(wrapper.props('open')).toBe(true)
-    wrapper.unmount()
   })
 
   it('disables all actions with a hint while offline', async () => {
@@ -195,7 +167,6 @@ describe('MemberActionsDialog', () => {
 
     await buttons[0]!.trigger('click')
     expect(service.setMemberRole).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('disables confirming removal if the connection drops, keeping back active', async () => {
@@ -209,7 +180,6 @@ describe('MemberActionsDialog', () => {
     expect(wrapper.get('[role="status"]').text()).toBe('Requires an internet connection.')
     expect(wrapper.get('.remove').attributes('disabled')).toBeDefined()
     expect(wrapper.get('.back').attributes('disabled')).toBeUndefined()
-    wrapper.unmount()
   })
 })
 

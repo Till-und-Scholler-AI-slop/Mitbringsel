@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
+import { makeItem } from '@/test/fixtures'
 import type { CreateItemRequest, Item } from '@/types/api'
 
 import {
@@ -21,23 +22,15 @@ const LIST = 'list-1'
 const START = Date.parse('2026-11-21T10:00:00Z')
 
 function serverItem(id: string, name = id): Item {
-  return {
+  return makeItem({
     id,
     listId: LIST,
     name,
-    quantity: null,
-    unit: null,
-    note: null,
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
     createdBy: ANNA,
     createdAt: '2026-11-21T10:00:00Z',
     updatedBy: ANNA,
     updatedAt: '2026-11-21T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  })
 }
 
 function creation(id: string): OutboxChange {

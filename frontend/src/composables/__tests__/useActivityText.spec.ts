@@ -6,38 +6,23 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createAppI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
+import { makeActivityEntry, makeList, makeUser } from '@/test/fixtures'
 import type { ActivityEntry, List } from '@/types/api'
 
 import { useActivityText } from '../useActivityText'
 
 function entry(overrides: Partial<ActivityEntry> = {}): ActivityEntry {
-  return {
+  return makeActivityEntry({
     id: 'a1',
-    groupId: 'g1',
-    listId: 'l1',
-    actorId: 'u2',
     actorName: 'Ben',
-    actorAvatarUrl: null,
-    kind: 'added',
     itemName: 'Milch',
-    listName: null,
-    detail: null,
     createdAt: '2026-04-10T10:00:00Z',
     ...overrides,
-  }
+  })
 }
 
 function list(id: string, name: string): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon: 'general',
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name })
 }
 
 function setupText(locale: 'de' | 'en' = 'de', userId: string | null = 'u1') {
@@ -45,14 +30,7 @@ function setupText(locale: 'de' | 'en' = 'de', userId: string | null = 'u1') {
   setActivePinia(pinia)
   const auth = useAuthStore()
   auth.user = userId
-    ? {
-        id: userId,
-        displayName: 'Anna',
-        email: 'anna@example.com',
-        avatarUrl: null,
-        locale: 'de',
-        theme: 'system',
-      }
+    ? makeUser({ id: userId, displayName: 'Anna', email: 'anna@example.com' })
     : null
 
   const lists = useListsStore()

@@ -6,6 +6,7 @@ import { ApiError } from '@/services/api/client'
 import type { AuthService } from '@/services/api/auth'
 import type { SignedInMarker } from '@/services/signedInMarker'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
+import { makeUser } from '@/test/fixtures'
 import type { DevLoginRequest, MeResponse } from '@/types/api'
 
 import { defineAuthStore, type LocalProfile } from '../auth'
@@ -14,14 +15,7 @@ const ANNA_ID = '0190a8c4-0000-7000-8000-000000000001'
 const BEN_ID = '0190a8c4-0000-7000-8000-000000000002'
 
 function me(email: string, id = ANNA_ID): MeResponse {
-  return {
-    id,
-    email,
-    displayName: email.split('@')[0] ?? email,
-    avatarUrl: null,
-    locale: 'de',
-    theme: 'system',
-  }
+  return makeUser({ id, email, displayName: email.split('@')[0] ?? email })
 }
 
 /**

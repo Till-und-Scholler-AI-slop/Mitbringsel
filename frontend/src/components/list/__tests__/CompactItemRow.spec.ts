@@ -2,29 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
+import { makeItem } from '@/test/fixtures'
 import type { Item } from '@/types/api'
 
 import CompactItemRow from '../CompactItemRow.vue'
 
 function item(overrides: Partial<Item> = {}): Item {
-  return {
-    id: 'i1',
-    listId: 'l2',
-    name: 'Brötchen',
-    quantity: null,
-    unit: null,
-    note: null,
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
-    createdBy: 'u1',
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: 'u1',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-    ...overrides,
-  }
+  return makeItem({ listId: 'l2', name: 'Brötchen', ...overrides })
 }
 
 function mountRow(props: { item: Item; pending?: boolean }, locale: 'de' | 'en' = 'de') {

@@ -9,18 +9,14 @@ import type { GroupsService } from '@/services/api/groups'
 import type { InvitesService } from '@/services/api/invites'
 import { redirectTo } from '@/services/navigation'
 import { useAuthStore, type AuthStatus } from '@/stores/auth'
-import type { InvitePreview } from '@/types/api'
+import { makeInvitePreview } from '@/test/fixtures'
 
 import InviteView from '../InviteView.vue'
 
-const PREVIEW: InvitePreview = {
-  groupName: 'WG Kaiserstraße',
-  invitedByName: 'Lena',
-  invitedByAvatarUrl: null,
-  expiresAt: '2026-12-01T10:00:00Z',
+const PREVIEW = makeInvitePreview({
   memberCount: 1,
   members: [{ firstName: 'Lena', avatarUrl: null }],
-}
+})
 
 // The view asks the real getters; replacing them hands it stores built
 // around fakes. vi.hoisted makes the fakes exist before vi.mock runs.
@@ -90,7 +86,6 @@ describe('InviteView', () => {
     expect(wrapper.get('h1').text()).toBe('You are invited!')
     expect(wrapper.get('h2').text()).toBe('WG Kaiserstraße')
     expect(wrapper.get('.action').text()).toBe('Join')
-    wrapper.unmount()
   })
 
   it('has the slogan and the shop stickers for the desktop header, hidden from screen readers', async () => {
@@ -104,7 +99,6 @@ describe('InviteView', () => {
       'Drugstore',
       'Hardware',
     ])
-    wrapper.unmount()
   })
 
   it('asks someone who is not signed in to join with Google and come back here', async () => {
@@ -120,14 +114,12 @@ describe('InviteView', () => {
     expect(redirectTo).toHaveBeenCalledWith('/api/v1/auth/google/login?next=%2Finvite%2Ft1')
     expect(button.attributes('aria-busy')).toBe('true')
     expect(invitesService.accept).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('offers no Google button to someone who is signed in', async () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.find('button.google-sign-in').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('joins, reloads the households and goes to the start page', async () => {
@@ -139,7 +131,6 @@ describe('InviteView', () => {
     expect(invitesService.accept).toHaveBeenCalledWith('t1')
     expect(groupsService.list).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('home')
-    wrapper.unmount()
   })
 
   it('stays on the invite and shows the message when joining fails for another reason', async () => {
@@ -152,7 +143,6 @@ describe('InviteView', () => {
     expect(wrapper.get('.problem').text()).toContain('The server cannot be reached.')
     expect(wrapper.get('h2').text()).toBe('WG Kaiserstraße')
     expect(router.currentRoute.value.name).toBe('invite')
-    wrapper.unmount()
   })
 
   it.each(['INVITE_NOT_FOUND', 'INVITE_EXPIRED'])(
@@ -163,7 +153,6 @@ describe('InviteView', () => {
 
       expect(wrapper.get('h1').text()).toBe('Oops, no match')
       expect(wrapper.get('h2').text()).toBe('This link is no longer valid')
-      wrapper.unmount()
     },
   )
 
@@ -175,7 +164,6 @@ describe('InviteView', () => {
     await flushPromises()
 
     expect(wrapper.get('h2').text()).toBe('This link is no longer valid')
-    wrapper.unmount()
   })
 
   it('shows the translated error with a retry for other load errors', async () => {
@@ -189,7 +177,6 @@ describe('InviteView', () => {
     await flushPromises()
 
     expect(wrapper.get('h2').text()).toBe('WG Kaiserstraße')
-    wrapper.unmount()
   })
 
   it('counts down after a rate limit and allows a retry afterwards', async () => {
@@ -209,7 +196,6 @@ describe('InviteView', () => {
     await flushPromises()
 
     expect(wrapper.get('h2').text()).toBe('WG Kaiserstraße')
-    wrapper.unmount()
   })
 
   it('uses the invite the join dialog loaded and does not ask again', async () => {
@@ -221,7 +207,6 @@ describe('InviteView', () => {
 
     expect(invitesService.preview).not.toHaveBeenCalled()
     expect(wrapper.get('h2').text()).toBe('WG Kaiserstraße')
-    wrapper.unmount()
   })
 
   it('shows an offline card instead of a load error when opened offline, and loads once online', async () => {
@@ -240,7 +225,6 @@ describe('InviteView', () => {
 
     expect(invitesService.preview).toHaveBeenCalledWith('t1')
     expect(wrapper.get('h2').text()).toBe('WG Kaiserstraße')
-    wrapper.unmount()
   })
 
   it('disables joining and shows the offline card if the connection drops while ready', async () => {
@@ -262,6 +246,5 @@ describe('InviteView', () => {
     await flushPromises()
 
     expect(anonymous.wrapper.get('button.google-sign-in').attributes('disabled')).toBeDefined()
-    anonymous.wrapper.unmount()
   })
 })

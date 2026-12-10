@@ -8,6 +8,7 @@ import { ApiError } from '@/services/api/client'
 import type { ItemsService } from '@/services/api/items'
 import { useItemsStore } from '@/stores/items'
 import { MAX_TOASTS, TOAST_DURATION_MS, useToastsStore } from '@/stores/toasts'
+import { makeItem } from '@/test/fixtures'
 import type { Item } from '@/types/api'
 
 import { useRemoveItems } from '../useRemoveItems'
@@ -46,23 +47,15 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 
 function item(id: string, name: string, checked: boolean): Item {
-  return {
+  return makeItem({
     id,
-    listId: 'l1',
     name,
-    quantity: null,
-    unit: null,
-    note: null,
     checked,
     checkedBy: checked ? 'user-1' : null,
     checkedAt: checked ? '2026-02-01T10:00:00Z' : null,
     createdBy: 'user-1',
-    createdAt: '2026-01-01T10:00:00Z',
     updatedBy: 'user-1',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  })
 }
 
 // The composable needs a component to find the i18n instance.

@@ -9,6 +9,7 @@ import type { ListsService } from '@/services/api/lists'
 import { readOverview } from '@/services/contextOverview'
 import { useListsStore } from '@/stores/lists'
 import { provideContextOverview } from '@/composables/useContextOverview'
+import { makeList } from '@/test/fixtures'
 import type { List } from '@/types/api'
 
 import SecondListChips from '../SecondListChips.vue'
@@ -53,16 +54,7 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 
 function list(id: string, name: string): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon: 'general',
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name })
 }
 
 async function mountChips() {
@@ -110,7 +102,6 @@ describe('SecondListChips', () => {
       ['Bäcker', 'true'],
       ['Apotheke', 'false'],
     ])
-    wrapper.unmount()
   })
 
   it('pins the list of the chip that is pressed', async () => {
@@ -123,6 +114,5 @@ describe('SecondListChips', () => {
       'true',
     ])
     expect(readOverview('g1')).toEqual({ pinnedListId: 'l3' })
-    wrapper.unmount()
   })
 })

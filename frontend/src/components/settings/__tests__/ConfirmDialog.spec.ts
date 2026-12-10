@@ -1,20 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
 
 import ConfirmDialog from '../ConfirmDialog.vue'
-
-beforeEach(() => {
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
-})
 
 function mountDialog(
   props: {
@@ -52,7 +41,6 @@ describe('ConfirmDialog', () => {
     await wrapper.get('.confirm').trigger('click')
 
     expect(wrapper.emitted('confirm')).toHaveLength(1)
-    wrapper.unmount()
   })
 
   it('closes on cancel without confirming', async () => {
@@ -62,7 +50,6 @@ describe('ConfirmDialog', () => {
 
     expect(wrapper.props('open')).toBe(false)
     expect(wrapper.emitted('confirm')).toBeUndefined()
-    wrapper.unmount()
   })
 
   it('shows an error and blocks the buttons while it is working', () => {
@@ -71,7 +58,6 @@ describe('ConfirmDialog', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('Something went wrong.')
     expect(wrapper.get('.confirm').attributes('aria-busy')).toBe('true')
     expect(wrapper.get('.cancel').attributes('disabled')).toBeDefined()
-    wrapper.unmount()
   })
 
   it('disables confirm with an offline hint only when requireOnline is enabled', async () => {
@@ -93,7 +79,6 @@ describe('ConfirmDialog', () => {
       offlineHint: 'Custom offline explanation.',
     })
     expect(customHint.get('[role="status"]').text()).toBe('Custom offline explanation.')
-    customHint.unmount()
   })
 })
 

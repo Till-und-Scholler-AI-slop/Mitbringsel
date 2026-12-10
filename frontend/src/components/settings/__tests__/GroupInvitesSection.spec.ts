@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { GroupInvitesService } from '@/services/api/groupInvites'
-import type { Group } from '@/types/api'
+import { makeGroup, makeInvite, makeInviteCreated } from '@/test/fixtures'
 
 import GroupInvitesSection from '../GroupInvitesSection.vue'
 
@@ -23,27 +23,13 @@ vi.mock('@/stores/groupInvites', async (importOriginal) => {
   }
 })
 
-const GROUP: Group = {
-  id: 'g1',
-  name: 'WG Kaiserstraße',
-  role: 'owner',
-  members: [],
-  createdAt: '2026-01-01T10:00:00Z',
-  updatedAt: '2026-01-01T10:00:00Z',
-}
+const GROUP = makeGroup({ members: [] })
 
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
   service.list.mockResolvedValue([])
-  service.create.mockResolvedValue({
-    id: 'i1',
-    createdAt: '2026-11-04T10:00:00Z',
-    expiresAt: '2026-11-11T10:00:00Z',
-    createdBy: 'u-lena',
-    createdByName: 'Lena',
-    token: 'secret-token',
-  })
+  service.create.mockResolvedValue(makeInviteCreated({ id: 'i1' }))
 })
 
 async function mountSection() {
@@ -77,13 +63,13 @@ describe('GroupInvitesSection', () => {
 
   it('shows the open links and the new link in the list', async () => {
     service.list.mockResolvedValue([
-      {
+      makeInvite({
         id: 'i0',
         createdAt: '2026-11-03T10:00:00Z',
         expiresAt: '2026-11-10T10:00:00Z',
         createdBy: 'u-jonas',
         createdByName: 'Jonas',
-      },
+      }),
     ])
     const wrapper = await mountSection()
 
@@ -101,13 +87,13 @@ describe('GroupInvitesSection', () => {
 
   it('forgets the "10 links" message once a link is revoked', async () => {
     service.list.mockResolvedValue([
-      {
+      makeInvite({
         id: 'i0',
         createdAt: '2026-11-03T10:00:00Z',
         expiresAt: '2026-11-10T10:00:00Z',
         createdBy: 'u-jonas',
         createdByName: 'Jonas',
-      },
+      }),
     ])
     service.create.mockRejectedValueOnce(new ApiError('TOO_MANY_INVITES', 409))
     service.revoke.mockResolvedValue(undefined)
