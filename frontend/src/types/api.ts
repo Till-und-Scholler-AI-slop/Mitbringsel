@@ -92,6 +92,21 @@ export type DeletedItem = Schemas['DeletedItem']
 /** How a quantity is measured (piece, g, kg, ml, l, pack). */
 export type Unit = Schemas['Unit']
 
+/** One change in a group's activity feed (GET /api/v1/groups/{groupId}/activity). */
+export type ActivityEntry = Schemas['ActivityEntry']
+
+/** One page of a group's activity feed, newest first, with a cursor for older pages. */
+export type ActivityList = Schemas['ActivityList']
+
+/** What happened to an item (or checked items) in an activity entry. */
+export type ActivityKind = Schemas['ActivityKind']
+
+/** Extra kind-specific fields on an activity entry (e.g. changed fields, count, fromListId). */
+export type ActivityDetail = Schemas['ActivityDetail']
+
+/** Which item fields changed in a `changed` activity entry. */
+export type ActivityChangedField = Schemas['ActivityChangedField']
+
 /** Error body of every failed API call: the backend sends codes, not texts. */
 export type ApiErrorBody = Schemas['Error']
 
