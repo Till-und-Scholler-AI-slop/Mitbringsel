@@ -249,7 +249,11 @@ export function defineActivityStore(
     const unsubscribes = [
       events.on('activityCreated', ({ payload }) => takeEvent(payload.entry)),
       events.on('ready', () => {
-        for (const groupId of Object.keys(byGroup.value)) {
+        for (const [groupId, feed] of Object.entries(byGroup.value)) {
+          // The first load of this group is still on its way (the start page
+          // asks for it as soon as the households are known): a second request
+          // would only discard it.
+          if (feed.status === 'loading' && !loadedGroups.has(groupId)) continue
           void loadNewest(groupId)
         }
       }),
@@ -265,6 +269,7 @@ export function defineActivityStore(
     return {
       feedOf,
       ensureLoaded,
+      forgetGroup,
       retry,
       loadMore,
     }

@@ -17,7 +17,10 @@ import ProfileMenu from '@/components/start/ProfileMenu.vue'
 import StartEmpty from '@/components/start/StartEmpty.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useLogout } from '@/composables/useLogout'
+import { useNow } from '@/composables/useNow'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { useOpenCounts } from '@/composables/useOpenCounts'
+import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
@@ -26,6 +29,10 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const groups = useGroupsStore()
 const lists = useListsStore()
+const activity = useActivityStore()
+const { openInList } = useOpenCounts()
+// One clock for all cards: relative times and the "just now" highlight.
+const now = useNow()
 const { online } = useOnlineStatus()
 const loadError = useErrorMessage(() => groups.errorCode)
 
@@ -53,17 +60,28 @@ const {
 
 onMounted(() => groups.load())
 
-// The cards show the lists of each household: one request per household,
-// once. Opening a household later finds its lists already loaded.
+// The cards show the lists and the last activity of each household: one
+// request per household and kind, once. Opening a household later finds
+// them already loaded.
 watch(
-  () => groups.groups,
-  (all) => {
-    for (const group of all) {
-      if (lists.statusOf(group.id) === 'idle') lists.load(group.id)
+  // The IDs, not the array: a household added in place (create, restore from
+  // the device) does not replace the array.
+  () => groups.groups.map((group) => group.id),
+  (ids) => {
+    for (const id of ids) {
+      if (lists.statusOf(id) === 'idle') lists.load(id)
+      void activity.ensureLoaded(id)
     }
   },
   { immediate: true },
 )
+
+/** Open items per list of a household; null while a count is unknown. */
+function openCountsOf(groupId: string): Record<string, number | null> {
+  const counts: Record<string, number | null> = {}
+  for (const list of lists.activeLists(groupId)) counts[list.id] = openInList(list.id)
+  return counts
+}
 
 // The load that failed offline is repeated once the connection is back.
 watch(online, (isOnline) => {
@@ -123,7 +141,13 @@ watch(online, (isOnline) => {
             <div class="grid">
               <ul class="cards">
                 <li v-for="group in groups.groups" :key="group.id">
-                  <GroupCard :group="group" :lists="lists.activeLists(group.id)" />
+                  <GroupCard
+                    :group="group"
+                    :lists="lists.activeLists(group.id)"
+                    :open-counts="openCountsOf(group.id)"
+                    :last-activity="activity.feedOf(group.id).entries[0] ?? null"
+                    :now="now"
+                  />
                 </li>
               </ul>
               <div class="create-box">

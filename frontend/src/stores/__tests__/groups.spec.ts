@@ -8,6 +8,7 @@ import type { GroupsService } from '@/services/api/groups'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import type { Group, GroupMember, Role, ServerMessage } from '@/types/api'
 
+import { useActivityStore } from '../activity'
 import { defineGroupsStore, type GroupsLocal } from '../groups'
 
 const ANNA = '0190a8c4-0000-7000-8000-00000000000a'
@@ -310,6 +311,24 @@ describe('groups store: own writes and lists', () => {
     await store.remove('g2')
 
     expect(forgetLists.mock.calls).toEqual([['g1'], ['g2']])
+  })
+
+  it('forgets the activity feed too when it is not given another way to forget a group', async () => {
+    const service = fakeService([group('g1', 'WG', 'member'), group('g2', 'Büro')])
+    const forgetActivity = vi.spyOn(useActivityStore(), 'forgetGroup')
+    const store = defineGroupsStore(
+      service,
+      () => ANNA,
+      createFakeServerEvents(),
+      undefined,
+      fakeStorage(),
+    )()
+    await store.load()
+
+    await store.leave('g1')
+    await store.remove('g2')
+
+    expect(forgetActivity.mock.calls).toEqual([['g1'], ['g2']])
   })
 
   it('adds a created group only once when the reload after its groupChanged was faster', async () => {

@@ -6,6 +6,7 @@ import { groupsService, type GroupsService } from '@/services/api/groups'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
+import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
 import type { Group, Role } from '@/types/api'
@@ -62,7 +63,12 @@ export function defineGroupsStore(
   service: GroupsService,
   currentUserId: () => string | null,
   events: ServerEvents = liveSocket,
-  forgetLists: (groupId: string) => void = (groupId) => useListsStore().forgetGroup(groupId),
+  // What goes with a group that is gone: its lists (and through them the
+  // items) and its activity feed.
+  forgetLists: (groupId: string) => void = (groupId) => {
+    useListsStore().forgetGroup(groupId)
+    useActivityStore().forgetGroup(groupId)
+  },
   storage: GroupsLocal = localData,
 ) {
   return defineStore('groups', () => {
