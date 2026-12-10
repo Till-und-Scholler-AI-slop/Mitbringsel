@@ -2,17 +2,26 @@ import { computed, inject, provide, ref, watch, type InjectionKey } from 'vue'
 
 import { CONTEXT_COLUMN_QUERY } from '@/components/list/contextColumn'
 import { useMediaQuery } from '@/composables/useMediaQuery'
-import { pinnedListFor, readOverview, rememberPinnedList } from '@/services/contextOverview'
+import {
+  pinnedListFor,
+  readOverview,
+  rememberPinnedList,
+  rememberTab,
+  type OverviewTab,
+} from '@/services/contextOverview'
+import { useActivityStore } from '@/stores/activity'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import type { List } from '@/types/api'
 
 /**
- * The overview card of the context column: the second list pinned beside the
- * open one. Which list is pinned is remembered per household on this device
- * (services/contextOverview); the card is only there from CONTEXT_COLUMN_QUERY
- * on and while the household has a second active list. Below that width
- * nothing here reads items or writes the stored pin.
+ * The overview card of the context column: either the household activity feed
+ * or a second list pinned beside the open one. Both the active tab and the
+ * pinned list are remembered per household on this device
+ * (services/contextOverview); the card is always available from
+ * CONTEXT_COLUMN_QUERY on (with only one active list, "Second list" is
+ * disabled). Below that width nothing here loads activity or items or writes
+ * the stored pin.
  *
  * ListView creates it with provideContextOverview; the sidebar pin (through
  * ListView) and the overview card take it with useContextOverview.
@@ -22,6 +31,7 @@ import type { List } from '@/types/api'
 function createContextOverview(groupId: () => string, list: () => List | undefined) {
   const lists = useListsStore()
   const items = useItemsStore()
+  const activity = useActivityStore()
 
   const columnMode = useMediaQuery(CONTEXT_COLUMN_QUERY)
   const prefs = ref(readOverview(groupId()))
@@ -31,10 +41,16 @@ function createContextOverview(groupId: () => string, list: () => List | undefin
   const pinnedList = computed(() =>
     pinnedListFor(prefs.value.pinnedListId, others.value, list()?.id),
   )
-  // With one active list there is nothing to show beside it.
-  const available = computed(() => columnMode.value && others.value.length > 0)
-  // The pin in the sidebar shows what the card shows.
-  const sidebarPinId = computed(() => (available.value ? pinnedList.value?.id : undefined))
+  const secondAvailable = computed(() => others.value.length > 0)
+  // From 80rem on the overview card is always shown (at least Activity).
+  const available = columnMode
+  const tab = computed<OverviewTab>(() =>
+    prefs.value.tab === 'second' && secondAvailable.value ? 'second' : 'activity',
+  )
+  // The pin in the sidebar shows what the card shows (only in the second-list tab).
+  const sidebarPinId = computed(() =>
+    available.value && tab.value === 'second' ? pinnedList.value?.id : undefined,
+  )
 
   function setPinned(listId: string | null) {
     rememberPinnedList(groupId(), listId)
@@ -45,7 +61,13 @@ function createContextOverview(groupId: () => string, list: () => List | undefin
     if (others.value.some((l) => l.id === listId)) setPinned(listId)
   }
 
-  // Another household has its own pin.
+  function selectTab(next: OverviewTab) {
+    if (next === 'second' && !secondAvailable.value) return
+    rememberTab(groupId(), next)
+    prefs.value = readOverview(groupId())
+  }
+
+  // Another household has its own pin and tab.
   watch(groupId, (id) => {
     prefs.value = readOverview(id)
   })
@@ -77,14 +99,39 @@ function createContextOverview(groupId: () => string, list: () => List | undefin
   // Preloading normally has the items already; without it (offline start,
   // list added meanwhile) the pinned list loads like the open one does.
   watch(
-    [columnMode, () => pinnedList.value?.id],
-    ([wide, id]) => {
-      if (wide && id && items.statusOf(id) === 'idle') void items.load(id)
+    [columnMode, tab, () => pinnedList.value?.id],
+    ([wide, currentTab, id]) => {
+      if (wide && currentTab === 'second' && id && items.statusOf(id) === 'idle') {
+        void items.load(id)
+      }
     },
     { immediate: true },
   )
 
-  return { columnMode, others, pinnedList, available, sidebarPinId, pin }
+  // Load the activity feed from 80rem on while the Activity tab is selected,
+  // even when collapsed so the overview bar shows the newest entry.
+  watch(
+    [columnMode, tab, groupId],
+    ([wide, currentTab, gid]) => {
+      if (wide && currentTab === 'activity' && gid) {
+        void activity.ensureLoaded(gid)
+      }
+    },
+    { immediate: true },
+  )
+
+  return {
+    columnMode,
+    groupId: computed(groupId),
+    others,
+    pinnedList,
+    secondAvailable,
+    available,
+    tab,
+    selectTab,
+    sidebarPinId,
+    pin,
+  }
 }
 
 export type ContextOverview = ReturnType<typeof createContextOverview>
