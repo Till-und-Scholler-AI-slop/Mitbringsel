@@ -86,35 +86,26 @@ func (s *Service) Create(ctx context.Context, actor, groupID uuid.UUID, name str
 	if count >= MaxListsPerGroup {
 		return List{}, ErrTooManyLists
 	}
-	var (
-		l     List
-		entry activity.Entry
-	)
-	if err := s.repo.InTx(ctx, func(tx Repository) error {
+	l, entry, err := s.writeWithActivity(ctx, actor, func(tx Repository) (List, *activity.NewEntry, error) {
 		created, err := tx.Create(ctx, groupID, name, icon)
 		if err != nil {
-			return fmt.Errorf("create list: %w", err)
+			return List{}, nil, fmt.Errorf("create list: %w", err)
 		}
 		listName := created.Name
-		recorded, err := tx.RecordActivity(ctx, activity.NewEntry{
-			GroupID:   created.GroupID,
-			ListID:    created.ID,
-			ActorID:   &actor,
-			Kind:      activity.KindListCreated,
-			ListName:  &listName,
-			CreatedAt: s.now().UTC(),
-		})
-		if err != nil {
-			return fmt.Errorf("record list created activity: %w", err)
-		}
-		l = created
-		entry = recorded
-		return nil
-	}); err != nil {
+		return created, &activity.NewEntry{
+			GroupID:  created.GroupID,
+			ListID:   created.ID,
+			Kind:     activity.KindListCreated,
+			ListName: &listName,
+		}, nil
+	})
+	if err != nil {
 		return List{}, err
 	}
 	s.pub.ListChanged(ctx, actor, l)
-	s.pub.ActivityCreated(ctx, entry)
+	if entry != nil {
+		s.pub.ActivityCreated(ctx, *entry)
+	}
 	return l, nil
 }
 
@@ -168,37 +159,28 @@ func (s *Service) Update(ctx context.Context, actor, listID uuid.UUID, name stri
 		s.pub.ListChanged(ctx, actor, l)
 		return l, nil
 	}
-	var (
-		l     List
-		entry activity.Entry
-	)
-	if err := s.repo.InTx(ctx, func(tx Repository) error {
+	l, entry, err := s.writeWithActivity(ctx, actor, func(tx Repository) (List, *activity.NewEntry, error) {
 		updated, err := tx.Update(ctx, listID, name, icon)
 		if err != nil {
-			return fmt.Errorf("update list: %w", err)
+			return List{}, nil, fmt.Errorf("update list: %w", err)
 		}
 		oldName := current.Name
 		newName := updated.Name
-		recorded, err := tx.RecordActivity(ctx, activity.NewEntry{
-			GroupID:   updated.GroupID,
-			ListID:    updated.ID,
-			ActorID:   &actor,
-			Kind:      activity.KindListRenamed,
-			ListName:  &newName,
-			Detail:    &activity.Detail{FromName: &oldName},
-			CreatedAt: s.now().UTC(),
-		})
-		if err != nil {
-			return fmt.Errorf("record list renamed activity: %w", err)
-		}
-		l = updated
-		entry = recorded
-		return nil
-	}); err != nil {
+		return updated, &activity.NewEntry{
+			GroupID:  updated.GroupID,
+			ListID:   updated.ID,
+			Kind:     activity.KindListRenamed,
+			ListName: &newName,
+			Detail:   &activity.Detail{FromName: &oldName},
+		}, nil
+	})
+	if err != nil {
 		return List{}, err
 	}
 	s.pub.ListChanged(ctx, actor, l)
-	s.pub.ActivityCreated(ctx, entry)
+	if entry != nil {
+		s.pub.ActivityCreated(ctx, *entry)
+	}
 	return l, nil
 }
 
@@ -226,43 +208,30 @@ func (s *Service) setArchived(ctx context.Context, actor, listID uuid.UUID, arch
 	if archived {
 		kind = activity.KindListArchived
 	}
-	var (
-		l       List
-		changed bool
-		entry   activity.Entry
-	)
-	if err := s.repo.InTx(ctx, func(tx Repository) error {
+	l, entry, err := s.writeWithActivity(ctx, actor, func(tx Repository) (List, *activity.NewEntry, error) {
 		updated, didChange, err := tx.SetArchived(ctx, listID, archived)
 		if err != nil {
-			return fmt.Errorf("set list archived: %w", err)
+			return List{}, nil, fmt.Errorf("set list archived: %w", err)
 		}
-		l = updated
 		if !didChange {
-			return nil
+			return updated, nil, nil
 		}
 		listName := updated.Name
-		recorded, err := tx.RecordActivity(ctx, activity.NewEntry{
-			GroupID:   updated.GroupID,
-			ListID:    updated.ID,
-			ActorID:   &actor,
-			Kind:      kind,
-			ListName:  &listName,
-			CreatedAt: s.now().UTC(),
-		})
-		if err != nil {
-			return fmt.Errorf("record list archive activity: %w", err)
-		}
-		changed = true
-		entry = recorded
-		return nil
-	}); err != nil {
+		return updated, &activity.NewEntry{
+			GroupID:  updated.GroupID,
+			ListID:   updated.ID,
+			Kind:     kind,
+			ListName: &listName,
+		}, nil
+	})
+	if err != nil {
 		return List{}, err
 	}
-	if !changed {
+	if entry == nil {
 		return l, nil
 	}
 	s.pub.ListChanged(ctx, actor, l)
-	s.pub.ActivityCreated(ctx, entry)
+	s.pub.ActivityCreated(ctx, *entry)
 	return l, nil
 }
 
@@ -276,37 +245,68 @@ func (s *Service) Delete(ctx context.Context, actor, listID uuid.UUID) error {
 	if role != group.RoleOwner && role != group.RoleAdmin {
 		return ErrForbidden
 	}
-	var entry activity.Entry
-	if err := s.repo.InTx(ctx, func(tx Repository) error {
+	deleted, entry, err := s.writeWithActivity(ctx, actor, func(tx Repository) (List, *activity.NewEntry, error) {
 		// Two deletes at once: the second finds no row and returns ErrNotFound
 		// from the repository, so only the first one records and publishes.
 		// Using the name returned by DELETE reflects any concurrent rename.
 		deletedName, err := tx.Delete(ctx, listID)
 		if err != nil {
-			return fmt.Errorf("delete list: %w", err)
+			return List{}, nil, fmt.Errorf("delete list: %w", err)
 		}
 		l.Name = deletedName
-		recorded, err := tx.RecordActivity(ctx, activity.NewEntry{
-			GroupID:   l.GroupID,
-			ListID:    l.ID,
-			ActorID:   &actor,
-			Kind:      activity.KindListDeleted,
-			ListName:  &deletedName,
-			CreatedAt: s.now().UTC(),
-		})
-		if err != nil {
-			return fmt.Errorf("record list deleted activity: %w", err)
-		}
-		entry = recorded
-		return nil
-	}); err != nil {
+		return l, &activity.NewEntry{
+			GroupID:  l.GroupID,
+			ListID:   l.ID,
+			Kind:     activity.KindListDeleted,
+			ListName: &deletedName,
+		}, nil
+	})
+	if err != nil {
 		return err
 	}
 	// The items go with the list without an event of their own: clients
 	// drop them together with the list.
-	s.pub.ListDeleted(ctx, actor, l)
-	s.pub.ActivityCreated(ctx, entry)
+	s.pub.ListDeleted(ctx, actor, deleted)
+	if entry != nil {
+		s.pub.ActivityCreated(ctx, *entry)
+	}
 	return nil
+}
+
+// writeWithActivity runs the write closure inside a transaction and records the
+// activity entry it returns in the same transaction, filling in ActorID and
+// CreatedAt. A nil NewEntry means nothing changed and skips recording; the
+// returned Entry is then nil as well so the caller knows not to publish events.
+func (s *Service) writeWithActivity(
+	ctx context.Context,
+	actor uuid.UUID,
+	write func(tx Repository) (List, *activity.NewEntry, error),
+) (List, *activity.Entry, error) {
+	var (
+		l     List
+		entry *activity.Entry
+	)
+	if err := s.repo.InTx(ctx, func(tx Repository) error {
+		written, newEntry, err := write(tx)
+		if err != nil {
+			return err
+		}
+		l = written
+		if newEntry == nil {
+			return nil
+		}
+		newEntry.ActorID = &actor
+		newEntry.CreatedAt = s.now().UTC()
+		recorded, err := tx.RecordActivity(ctx, *newEntry)
+		if err != nil {
+			return fmt.Errorf("record activity: %w", err)
+		}
+		entry = &recorded
+		return nil
+	}); err != nil {
+		return List{}, nil, err
+	}
+	return l, entry, nil
 }
 
 // find loads a list and the actor's role in its group. It returns
