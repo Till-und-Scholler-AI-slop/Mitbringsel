@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
+import { apiErrorCode } from '@/services/api/client'
 import { groupInvitesService, type GroupInvitesService } from '@/services/api/groupInvites'
 import { useAuthStore } from '@/stores/auth'
 import type { LoadStatus } from '@/stores/storeHelpers'
@@ -72,7 +72,7 @@ export function defineGroupInvitesStore(
       } catch (err) {
         if (started !== generation) return
         status.value = 'error'
-        errorCode.value = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
+        errorCode.value = apiErrorCode(err)
       }
     }
 

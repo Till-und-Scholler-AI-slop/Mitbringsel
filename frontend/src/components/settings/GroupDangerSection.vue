@@ -8,9 +8,8 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import ConfirmDialog from '@/components/settings/ConfirmDialog.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
-import { useErrorMessage } from '@/composables/useErrorMessage'
+import { useAsyncAction } from '@/composables/useAsyncAction'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
 import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
 import type { Group } from '@/types/api'
@@ -60,9 +59,7 @@ const message = computed(() => {
 })
 
 const confirmOpen = ref(false)
-const busy = ref(false)
-const errorCode = ref<string | null>(null)
-const errorMessage = useErrorMessage(errorCode)
+const { busy, errorCode, errorMessage, run } = useAsyncAction()
 
 function ask() {
   errorCode.value = null
@@ -71,9 +68,7 @@ function ask() {
 
 async function confirm() {
   if (!online.value) return
-  busy.value = true
-  errorCode.value = null
-  try {
+  await run(async () => {
     if (kind.value === 'delete') {
       await groups.remove(props.group.id)
     } else {
@@ -81,11 +76,7 @@ async function confirm() {
     }
     confirmOpen.value = false
     await router.push({ name: 'home' })
-  } catch (err) {
-    errorCode.value = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
-  } finally {
-    busy.value = false
-  }
+  })
 }
 </script>
 

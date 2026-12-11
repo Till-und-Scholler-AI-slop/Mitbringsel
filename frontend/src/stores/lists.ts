@@ -1,7 +1,7 @@
 import { ref, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
+import { apiErrorCode } from '@/services/api/client'
 import { listsService, type ListsService } from '@/services/api/lists'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
@@ -364,7 +364,7 @@ export function defineListsStore(
           return
         }
         entry.status = 'error'
-        entry.errorCode = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
+        entry.errorCode = apiErrorCode(err)
       }
     }
 

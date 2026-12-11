@@ -39,6 +39,11 @@ export class ApiError extends Error {
   }
 }
 
+/** The error code of a failed call: the code of an ApiError, otherwise UNKNOWN. */
+export function apiErrorCode(err: unknown): string {
+  return err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
+}
+
 // Retry-After can also be a date; the backend only sends whole seconds, so
 // anything else counts as "not given".
 function readRetryAfter(response: Response): number | undefined {

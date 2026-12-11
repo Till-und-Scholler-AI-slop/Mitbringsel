@@ -5,12 +5,14 @@ import { stubFetch } from '@/test/helpers'
 import {
   ApiError,
   apiDelete,
+  apiErrorCode,
   apiGet,
   apiPatchJson,
   apiPost,
   apiPostJson,
   apiPut,
   apiPutJson,
+  ERROR_CODE_UNKNOWN,
   setUnauthenticatedHandler,
 } from '../client'
 
@@ -221,5 +223,19 @@ describe('unauthenticated handler', () => {
     await apiGet('/me').catch(() => undefined)
 
     expect(handler).not.toHaveBeenCalled()
+  })
+})
+
+describe('apiErrorCode', () => {
+  it('returns the code of an ApiError', () => {
+    expect(apiErrorCode(new ApiError('FORBIDDEN', 403))).toBe('FORBIDDEN')
+  })
+
+  it('returns UNKNOWN for a plain Error', () => {
+    expect(apiErrorCode(new Error('boom'))).toBe(ERROR_CODE_UNKNOWN)
+  })
+
+  it.each(['oops', undefined])('returns UNKNOWN for %j', (value) => {
+    expect(apiErrorCode(value)).toBe(ERROR_CODE_UNKNOWN)
   })
 })
