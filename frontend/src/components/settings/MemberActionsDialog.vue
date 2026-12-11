@@ -9,9 +9,8 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import type { IconName } from '@/components/base/icons'
 import MemberRoleChip from '@/components/settings/MemberRoleChip.vue'
-import { useErrorMessage } from '@/composables/useErrorMessage'
+import { useAsyncAction } from '@/composables/useAsyncAction'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
 import { memberActions, type MemberAction } from '@/services/groupRoles'
 import { useGroupsStore } from '@/stores/groups'
 import type { Group, GroupMember } from '@/types/api'
@@ -35,9 +34,7 @@ const { online } = useOnlineStatus()
 
 // Removing a person needs a second look; the other actions run right away.
 const confirmingRemove = ref(false)
-const busy = ref(false)
-const errorCode = ref<string | null>(null)
-const errorMessage = useErrorMessage(errorCode)
+const { busy, errorCode, errorMessage, run: runAction } = useAsyncAction()
 
 const actions = computed(() => memberActions(props.group.role, props.member.role))
 
@@ -47,9 +44,7 @@ async function run(action: MemberAction) {
     confirmingRemove.value = true
     return
   }
-  busy.value = true
-  errorCode.value = null
-  try {
+  await runAction(async () => {
     if (action === 'remove') {
       await groups.removeMember(props.group.id, props.member.userId)
     } else {
@@ -60,11 +55,7 @@ async function run(action: MemberAction) {
       )
     }
     open.value = false
-  } catch (err) {
-    errorCode.value = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
-  } finally {
-    busy.value = false
-  }
+  })
 }
 </script>
 

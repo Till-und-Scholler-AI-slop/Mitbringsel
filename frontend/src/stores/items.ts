@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, reactive, ref, shallowRef, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
+import { apiErrorCode, type ApiError } from '@/services/api/client'
 import { itemsService, MAX_REMOVE_CHECKED, type ItemsService } from '@/services/api/items'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
@@ -705,7 +705,7 @@ export function defineItemsStore(
           return
         }
         entry.status = 'error'
-        entry.errorCode = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
+        entry.errorCode = apiErrorCode(err)
       }
     }
 

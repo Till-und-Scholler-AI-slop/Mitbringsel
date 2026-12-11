@@ -2,7 +2,7 @@ import { ref, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 
 import { activityService, type ActivityService } from '@/services/api/activity'
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
+import { apiErrorCode } from '@/services/api/client'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { useAuthStore } from '@/stores/auth'
 import { compareCreatedAt, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
@@ -11,6 +11,7 @@ import type { ActivityEntry } from '@/types/api'
 /** The activity feed of one group and how loading it went. */
 export interface GroupFeed {
   entries: ActivityEntry[]
+  /** error = last newest-page load failed; load-more failures set loadMoreFailed. */
   status: LoadStatus
   errorCode: string | null
   nextCursor: string | null
@@ -164,7 +165,7 @@ export function defineActivityStore(
         if (!loadedGroups.has(groupId)) {
           feed.status = 'error'
         }
-        feed.errorCode = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
+        feed.errorCode = apiErrorCode(err)
       }
     }
 

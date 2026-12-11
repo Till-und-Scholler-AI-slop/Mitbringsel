@@ -1,7 +1,7 @@
 import { ref, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 
-import { ApiError, ERROR_CODE_UNKNOWN, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
+import { ApiError, apiErrorCode, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
 import { groupsService, type GroupsService } from '@/services/api/groups'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
@@ -12,6 +12,7 @@ import { useListsStore } from '@/stores/lists'
 import { claimNewestLoad, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
 import type { Group, Role } from '@/types/api'
 
+// Groups load all at once, so appliedLoadStart holds one key; the shared helper expects a Map.
 const LOAD_KEY = 'groups'
 
 /**
@@ -244,7 +245,7 @@ export function defineGroupsStore(
           return
         }
         status.value = 'error'
-        errorCode.value = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
+        errorCode.value = apiErrorCode(err)
       }
     }
 

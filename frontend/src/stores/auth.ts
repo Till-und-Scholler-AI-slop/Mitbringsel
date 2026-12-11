@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 
-import { ApiError, ERROR_CODE_UNKNOWN, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
+import { ApiError, apiErrorCode, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
 import { authService, type AuthService } from '@/services/api/auth'
 import { resolveDevUser } from '@/services/devUser'
 import { localSignedInMarker, type SignedInMarker } from '@/services/signedInMarker'
@@ -141,7 +141,7 @@ export function defineAuthStore(
           marker.clear()
         }
       } catch (err) {
-        errorCode.value = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
+        errorCode.value = apiErrorCode(err)
         // Offline with a stored profile: the user stays signed in.
         if (!fromCache.value) {
           status.value = 'error'

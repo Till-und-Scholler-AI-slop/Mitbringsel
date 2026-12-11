@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseButton from '@/components/base/BaseButton.vue'
@@ -8,9 +8,8 @@ import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import OpenInvitesList from '@/components/settings/OpenInvitesList.vue'
 import InviteLinkBox from '@/components/settings/InviteLinkBox.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
-import { useErrorMessage } from '@/composables/useErrorMessage'
+import { useAsyncAction } from '@/composables/useAsyncAction'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
 import { buildInviteLink } from '@/services/inviteLink'
 import { useGroupInvitesStore } from '@/stores/groupInvites'
 import type { Group } from '@/types/api'
@@ -23,9 +22,7 @@ const { t } = useI18n()
 const invites = useGroupInvitesStore()
 const { online } = useOnlineStatus()
 
-const creating = ref(false)
-const errorCode = ref<string | null>(null)
-const errorMessage = useErrorMessage(errorCode)
+const { busy, errorCode, errorMessage, run } = useAsyncAction()
 
 // The link of this visit, if there is one for this group.
 const link = computed(() =>
@@ -50,15 +47,9 @@ watch(online, (isOnline) => {
 
 async function create() {
   if (!online.value) return
-  creating.value = true
-  errorCode.value = null
-  try {
+  await run(async () => {
     await invites.create(props.group.id)
-  } catch (err) {
-    errorCode.value = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
-  } finally {
-    creating.value = false
-  }
+  })
 }
 </script>
 
@@ -68,7 +59,7 @@ async function create() {
 
     <InviteLinkBox v-if="link" :link="link" :group-name="group.name" />
     <template v-else>
-      <BaseButton class="create" :loading="creating" :disabled="!online" @click="create">
+      <BaseButton class="create" :loading="busy" :disabled="!online" @click="create">
         <BaseIcon name="plus" /> {{ t('settings.invites.create') }}
       </BaseButton>
       <BaseOfflineNotice v-if="!online" variant="inline" :text="t('offline.actionHint')" />

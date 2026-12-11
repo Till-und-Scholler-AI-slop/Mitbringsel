@@ -9,7 +9,7 @@ import BaseSpinner from '@/components/base/BaseSpinner.vue'
 import OpenInviteRow from '@/components/settings/OpenInviteRow.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
+import { apiErrorCode } from '@/services/api/client'
 import { MAX_OPEN_INVITES } from '@/services/inviteLink'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupInvitesStore } from '@/stores/groupInvites'
@@ -43,7 +43,7 @@ async function revoke(inviteId: string) {
   } catch (err) {
     revokeFailed.value = {
       id: inviteId,
-      code: err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN,
+      code: apiErrorCode(err),
     }
   } finally {
     revoking.value = null

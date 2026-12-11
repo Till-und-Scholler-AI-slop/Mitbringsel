@@ -7,9 +7,8 @@ import BaseDialog from '@/components/base/BaseDialog.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import type { IconName } from '@/components/base/icons'
-import { useErrorMessage } from '@/composables/useErrorMessage'
+import { useAsyncAction } from '@/composables/useAsyncAction'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
 import { useListsStore } from '@/stores/lists'
 import type { List } from '@/types/api'
 
@@ -36,9 +35,7 @@ const { online } = useOnlineStatus()
 
 // Deleting needs a second look; the other actions run right away.
 const confirmingDelete = ref(false)
-const busy = ref(false)
-const errorCode = ref<string | null>(null)
-const errorMessage = useErrorMessage(errorCode)
+const { busy, errorCode, errorMessage, run: runAction } = useAsyncAction()
 
 const actions = computed<ListAction[]>(() => {
   const result: ListAction[] = ['rename', props.list.archivedAt === null ? 'archive' : 'unarchive']
@@ -57,9 +54,7 @@ async function run(action: ListAction) {
     confirmingDelete.value = true
     return
   }
-  busy.value = true
-  errorCode.value = null
-  try {
+  await runAction(async () => {
     if (action === 'delete') {
       await lists.remove(props.list.id)
     } else if (action === 'archive') {
@@ -68,11 +63,7 @@ async function run(action: ListAction) {
       await lists.unarchive(props.list.id)
     }
     open.value = false
-  } catch (err) {
-    errorCode.value = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
-  } finally {
-    busy.value = false
-  }
+  })
 }
 </script>
 

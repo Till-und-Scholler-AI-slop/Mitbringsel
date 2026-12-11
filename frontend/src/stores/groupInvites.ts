@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
+import { apiErrorCode } from '@/services/api/client'
 import { groupInvitesService, type GroupInvitesService } from '@/services/api/groupInvites'
 import { useAuthStore } from '@/stores/auth'
 import type { LoadStatus } from '@/stores/storeHelpers'
@@ -33,6 +33,7 @@ export function defineGroupInvitesStore(
   return defineStore('groupInvites', () => {
     const groupId = ref<string | null>(null)
     const invites = ref<Invite[]>([])
+    /** error: errorCode says why (e.g. FORBIDDEN). */
     const status = ref<LoadStatus>('idle')
     const errorCode = ref<string | null>(null)
     const fresh = ref<FreshInvite | null>(null)
@@ -71,7 +72,7 @@ export function defineGroupInvitesStore(
       } catch (err) {
         if (started !== generation) return
         status.value = 'error'
-        errorCode.value = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
+        errorCode.value = apiErrorCode(err)
       }
     }
 

@@ -6,9 +6,8 @@ import BaseButton from '@/components/base/BaseButton.vue'
 import BaseDialog from '@/components/base/BaseDialog.vue'
 import BaseInput from '@/components/base/BaseInput.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
-import { useErrorMessage } from '@/composables/useErrorMessage'
+import { useAsyncAction } from '@/composables/useAsyncAction'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
 
 export type NameProblem = 'empty' | 'tooLong'
 
@@ -41,10 +40,7 @@ const { t } = useI18n()
 const { online } = useOnlineStatus()
 
 const name = ref('')
-const submitting = ref(false)
-// The error code of the last failed request; null while there is none.
-const errorCode = ref<string | null>(null)
-const serverError = useErrorMessage(errorCode)
+const { busy, errorCode, errorMessage, run } = useAsyncAction()
 
 const problem = computed(() => props.validate(name.value))
 
@@ -68,7 +64,7 @@ const error = computed(() => {
     return props.tooLongError(Array.from(name.value.trim()).length - props.maxLength)
   }
   if (problem.value === 'empty' && touched.value) return props.emptyError
-  return errorCode.value ? serverError.value : null
+  return errorCode.value ? errorMessage.value : null
 })
 
 // Every opening starts with `initialName` (or empty when creating).
@@ -92,22 +88,17 @@ watch(name, (value) => {
 })
 
 async function submit() {
-  if (problem.value || submitting.value || !online.value) return
+  if (problem.value || busy.value || !online.value) return
   const trimmed = name.value.trim()
   // Nothing to save; no request for the same name.
   if (props.initialName !== undefined && trimmed === props.initialName && !props.changed) {
     open.value = false
     return
   }
-  submitting.value = true
-  try {
+  await run(async () => {
     await props.save(trimmed)
     open.value = false
-  } catch (err) {
-    errorCode.value = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
-  } finally {
-    submitting.value = false
-  }
+  })
 }
 </script>
 
@@ -139,7 +130,7 @@ async function submit() {
         <BaseButton
           type="submit"
           class="submit"
-          :loading="submitting"
+          :loading="busy"
           :disabled="problem !== null || !online"
         >
           {{ submitLabel }}

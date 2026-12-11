@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 
 import { useErrorMessage, useErrorText } from '@/composables/useErrorMessage'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
-import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
+import { apiErrorCode } from '@/services/api/client'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { useAuthStore } from '@/stores/auth'
 import { useToastsStore } from '@/stores/toasts'
@@ -54,7 +54,7 @@ export function useLogout(storage: OutboxReader = localData) {
       confirmOpen.value = false
       await router.push({ name: 'login' })
     } catch (err) {
-      const code = err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
+      const code = apiErrorCode(err)
       if (confirmOpen.value) {
         errorCode.value = code
       } else {
