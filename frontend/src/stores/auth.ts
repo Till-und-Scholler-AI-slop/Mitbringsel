@@ -6,6 +6,7 @@ import { authService, type AuthService } from '@/services/api/auth'
 import { resolveDevUser } from '@/services/devUser'
 import { localSignedInMarker, type SignedInMarker } from '@/services/signedInMarker'
 import { localData, type LocalData } from '@/services/storage/localData'
+import { clearUserLocalKeys } from '@/services/storage/localKeys'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import type { DevLoginRequest, MeResponse } from '@/types/api'
 
@@ -120,7 +121,12 @@ export function defineAuthStore(
         }
         if (me) {
           // Before the user changes, so the stores of a new user never find
-          // the data of the previous one.
+          // the data of the previous one. claim wipes the device data of
+          // another user; the per-user localStorage keys go with it.
+          const previous = await local.readMe()
+          if (previous && previous.id !== me.id) {
+            clearUserLocalKeys()
+          }
           await local.claim(me)
           if (startedAt !== signOuts) {
             return
@@ -205,6 +211,9 @@ export function defineAuthStore(
       // Logged out on purpose: no "your session ran out" next time.
       sessionExpired.value = false
       marker.clear()
+      // Before local.clear: household and list IDs must go even if
+      // IndexedDB fails.
+      clearUserLocalKeys()
       await local.clear()
     }
 

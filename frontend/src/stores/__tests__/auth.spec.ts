@@ -6,6 +6,9 @@ import { ApiError } from '@/services/api/client'
 import type { AuthService } from '@/services/api/auth'
 import type { SignedInMarker } from '@/services/signedInMarker'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
+import { LAST_LIST_STORAGE_KEY } from '@/services/lastList'
+import { OVERVIEW_STORAGE_KEY } from '@/services/contextOverview'
+import { LOCALE_STORAGE_KEY } from '@/i18n'
 import { makeUser } from '@/test/fixtures'
 import { deferred } from '@/test/helpers'
 import type { DevLoginRequest, MeResponse } from '@/types/api'
@@ -75,8 +78,16 @@ function fakeLocal(initial: MeResponse | null = null) {
   } satisfies LocalProfile & { readonly stored: MeResponse | null }
 }
 
+/** Per-user keys plus the device preference, as a signed-in browser has them. */
+function seedStorage() {
+  localStorage.setItem(LAST_LIST_STORAGE_KEY, '{"g":"l"}')
+  localStorage.setItem(OVERVIEW_STORAGE_KEY, '{"g":{"tab":"second"}}')
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'de')
+}
+
 beforeEach(() => {
   setActivePinia(createPinia())
+  localStorage.clear()
 })
 
 describe('auth store', () => {
@@ -333,6 +344,36 @@ describe('local profile', () => {
     expect(store.user?.id).toBe(BEN_ID)
   })
 
+  it('removes the per-user keys when the server reports another user', async () => {
+    seedStorage()
+    const { store } = setup(
+      { ...fakeService(), getMe: vi.fn(() => Promise.resolve(me('ben@example.com', BEN_ID))) },
+      me('anna@example.com'),
+    )
+
+    await store.load()
+    await flushPromises()
+
+    expect(localStorage.getItem(LAST_LIST_STORAGE_KEY)).toBeNull()
+    expect(localStorage.getItem(OVERVIEW_STORAGE_KEY)).toBeNull()
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('de')
+  })
+
+  it('keeps the per-user keys for the same user and for an expired session', async () => {
+    seedStorage()
+    const same = setup(fakeService('anna@example.com'), me('anna@example.com'))
+    await same.store.load()
+    await flushPromises()
+
+    const expired = setup(fakeService(), me('anna@example.com'))
+    setActivePinia(createPinia())
+    await expired.store.load()
+    await flushPromises()
+
+    expect(localStorage.getItem(LAST_LIST_STORAGE_KEY)).not.toBeNull()
+    expect(localStorage.getItem(OVERVIEW_STORAGE_KEY)).not.toBeNull()
+  })
+
   it('reports an expired session when the server does not know the stored user', async () => {
     const { store, local, marker } = setup(fakeService(), me('anna@example.com'))
 
@@ -417,6 +458,32 @@ describe('local profile', () => {
 
     expect(store.status).toBe('error')
     expect(store.user).toBeNull()
+  })
+
+  it('removes the per-user keys on logout but keeps the locale', async () => {
+    seedStorage()
+    const { store } = setup(fakeService('anna@example.com'), null)
+    await store.load()
+
+    await store.logout()
+
+    expect(localStorage.getItem(LAST_LIST_STORAGE_KEY)).toBeNull()
+    expect(localStorage.getItem(OVERVIEW_STORAGE_KEY)).toBeNull()
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('de')
+  })
+
+  it('keeps the per-user keys when logout fails', async () => {
+    seedStorage()
+    const service = {
+      ...fakeService('anna@example.com'),
+      logout: vi.fn(() => Promise.reject(new ApiError('NETWORK'))),
+    }
+    const { store } = setup(service, null)
+    await store.load()
+
+    await expect(store.logout()).rejects.toThrow()
+
+    expect(localStorage.getItem(LAST_LIST_STORAGE_KEY)).not.toBeNull()
   })
 
   it('clears the device on logout', async () => {
