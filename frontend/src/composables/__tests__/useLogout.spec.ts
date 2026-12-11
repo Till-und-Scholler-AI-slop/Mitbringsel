@@ -1,29 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent } from 'vue'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import type { AuthService } from '@/services/api/auth'
 import type { OutboxEntry } from '@/services/sync/outbox'
 import { useAuthStore } from '@/stores/auth'
 import { useToastsStore } from '@/stores/toasts'
 import { makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 
 import { useLogout, type OutboxReader } from '../useLogout'
 
-const authService = vi.hoisted(() => ({
-  getMe: vi.fn<AuthService['getMe']>(),
-  devLogin: vi.fn<AuthService['devLogin']>(),
-  logout: vi.fn<AuthService['logout']>(),
-}))
-
-vi.mock('@/stores/auth', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/auth')>()
-  return { ...original, useAuthStore: original.defineAuthStore(authService, null) }
-})
+let authService: FakeServices['auth']
 
 function entry(seq: number): OutboxEntry {
   return {
@@ -62,8 +52,8 @@ function setOnline(value: boolean) {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
+  authService = createFakeStores().services.auth
   setOnline(true)
   authService.getMe.mockResolvedValue(makeUser({ locale: 'en' }))
   authService.logout.mockResolvedValue()

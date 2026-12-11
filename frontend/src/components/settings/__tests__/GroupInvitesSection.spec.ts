@@ -1,33 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import type { GroupInvitesService } from '@/services/api/groupInvites'
 import { makeGroup, makeInvite, makeInviteCreated } from '@/test/fixtures'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 
 import GroupInvitesSection from '../GroupInvitesSection.vue'
 
-const service = vi.hoisted(() => ({
-  list: vi.fn<GroupInvitesService['list']>(),
-  create: vi.fn<GroupInvitesService['create']>(),
-  revoke: vi.fn<GroupInvitesService['revoke']>(),
-}))
-
-vi.mock('@/stores/groupInvites', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groupInvites')>()
-  return {
-    ...original,
-    useGroupInvitesStore: original.defineGroupInvitesStore(service, () => 'user-1'),
-  }
-})
+let service: FakeServices['groupInvites']
 
 const GROUP = makeGroup({ members: [] })
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
+  service = createFakeStores({ userId: 'user-1' }).services.groupInvites
   service.list.mockResolvedValue([])
   service.create.mockResolvedValue(makeInviteCreated({ id: 'i1' }))
 })

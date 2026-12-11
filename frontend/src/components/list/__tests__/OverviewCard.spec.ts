@@ -1,67 +1,23 @@
 import { defineComponent, h, ref } from 'vue'
-import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideContextOverview } from '@/composables/useContextOverview'
 import { createAppI18n } from '@/i18n'
-import type { ActivityService } from '@/services/api/activity'
-import type { ItemsService } from '@/services/api/items'
-import type { ListsService } from '@/services/api/lists'
 import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { makeActivityEntry, makeItem, makeList, makeUser } from '@/test/fixtures'
+import { createFakeStores, type FakeServices, type FakeStoresContext } from '@/test/stores'
 import type { ActivityEntry, Item, List } from '@/types/api'
 
 import OverviewCard from '../OverviewCard.vue'
 
-const { listsService, itemsService, activityService } = vi.hoisted(() => ({
-  listsService: {
-    list: vi.fn<ListsService['list']>(),
-    create: vi.fn<ListsService['create']>(),
-    update: vi.fn<ListsService['update']>(),
-    setArchived: vi.fn<ListsService['setArchived']>(),
-    remove: vi.fn<ListsService['remove']>(),
-  },
-  itemsService: {
-    list: vi.fn<ItemsService['list']>(),
-    listGroup: vi.fn<ItemsService['listGroup']>(),
-    create: vi.fn<ItemsService['create']>(),
-    update: vi.fn<ItemsService['update']>(),
-    remove: vi.fn<ItemsService['remove']>(),
-    removeChecked: vi.fn<ItemsService['removeChecked']>(),
-  },
-  activityService: {
-    list: vi.fn<ActivityService['list']>(),
-  },
-}))
-
-const outbox = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeOutbox')).createFakeOutbox(),
-)
-
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return { ...original, useListsStore: original.defineListsStore(listsService, () => 'u1') }
-})
-vi.mock('@/stores/items', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/items')>()
-  return {
-    ...original,
-    useItemsStore: original.defineItemsStore(itemsService, () => 'u1', undefined, undefined, {
-      openOutbox: outbox.open,
-    }),
-  }
-})
-vi.mock('@/stores/activity', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/activity')>()
-  return {
-    ...original,
-    useActivityStore: original.defineActivityStore(activityService, () => 'u1'),
-  }
-})
+let fakeStores: FakeStoresContext
+let listsService: FakeServices['lists']
+let itemsService: FakeServices['items']
+let activityService: FakeServices['activity']
 
 function list(id: string, name: string): List {
   return makeList({ id, name, icon: 'supermarket' })
@@ -91,8 +47,7 @@ async function mountCard(
   collapsedInitial = false,
   allLists = [list('l1', 'Supermarkt'), list('l2', 'Drogerie')],
 ) {
-  const pinia = createPinia()
-  setActivePinia(pinia)
+  fakeStores.reset()
   const auth = useAuthStore()
   auth.user = makeUser({ displayName: 'Anna', email: 'anna@example.com' })
 
@@ -115,7 +70,7 @@ async function mountCard(
 
   const wrapper = mount(Host, {
     attachTo: document.body,
-    global: { plugins: [pinia, createAppI18n(['de'], 'de')] },
+    global: { plugins: [fakeStores.pinia, createAppI18n(['de'], 'de')] },
   })
   await flushPromises()
   return { wrapper, collapsed, cardRef, activity: useActivityStore(), items: useItemsStore() }
@@ -125,8 +80,10 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date(2026, 11, 9, 14, 30))
   vi.clearAllMocks()
-  outbox.clear()
-  outbox.auto(itemsService)
+  fakeStores = createFakeStores({ autoOutbox: true })
+  listsService = fakeStores.services.lists
+  itemsService = fakeStores.services.items
+  activityService = fakeStores.services.activity
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
   vi.stubGlobal(
     'matchMedia',

@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 import { RouterView } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
-import type { GroupsService } from '@/services/api/groups'
+import type { FakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { useGroupsStore } from '@/stores/groups'
 import { useToastsStore } from '@/stores/toasts'
 import { makeGroup } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { Group, ServerMessage } from '@/types/api'
 
 import { useLeaveRemovedGroup } from '../useLeaveRemovedGroup'
@@ -17,33 +17,8 @@ import { useLeaveRemovedGroup } from '../useLeaveRemovedGroup'
 const ME = 'user-1'
 const OTHER = 'user-2'
 
-const groupsService = vi.hoisted(() => ({
-  list: vi.fn<GroupsService['list']>(),
-  create: vi.fn<GroupsService['create']>(),
-  rename: vi.fn<GroupsService['rename']>(),
-  remove: vi.fn<GroupsService['remove']>(),
-  removeMember: vi.fn<GroupsService['removeMember']>(),
-  setMemberRole: vi.fn<GroupsService['setMemberRole']>(),
-}))
-
-// vi.hoisted runs before the imports, so the fake has to be imported by hand.
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-
-// The lists store is not needed: the group's lists are dropped by a no-op.
-vi.mock('@/stores/groups', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groups')>()
-  return {
-    ...original,
-    useGroupsStore: original.defineGroupsStore(
-      groupsService,
-      () => 'user-1',
-      serverEvents,
-      () => {},
-    ),
-  }
-})
+let groupsService: FakeServices['groups']
+let serverEvents: FakeServerEvents
 
 function group(id: string, name: string): Group {
   return makeGroup({ id, name, role: 'member', members: [] })
@@ -77,9 +52,10 @@ async function openHousehold(locale: 'de' | 'en' = 'de') {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
-  serverEvents.clear()
+  const fake = createFakeStores({ userId: ME })
+  groupsService = fake.services.groups
+  serverEvents = fake.events
   groupsService.list.mockResolvedValue([group('g1', 'WG Kaiserstraße 12')])
   groupsService.remove.mockResolvedValue()
 })

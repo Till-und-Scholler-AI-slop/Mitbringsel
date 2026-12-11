@@ -1,47 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, ref } from 'vue'
 
 import { createAppI18n } from '@/i18n'
-import type { ItemsService } from '@/services/api/items'
 import { ITEM_NAME_MAX_LENGTH, ITEM_NOTE_MAX_LENGTH, ITEM_QUANTITY_MAX } from '@/services/itemForm'
+import type { FakeOutbox } from '@/services/sync/__tests__/fakeOutbox'
 import { makeItem as makeBaseItem } from '@/test/fixtures'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { Item, Unit } from '@/types/api'
 
 import { useItemForm } from '../useItemForm'
 
-const itemsService = vi.hoisted(() => ({
-  list: vi.fn<ItemsService['list']>(),
-  listGroup: vi.fn<ItemsService['listGroup']>(),
-  create: vi.fn<ItemsService['create']>(),
-  update: vi.fn<ItemsService['update']>(),
-  remove: vi.fn<ItemsService['remove']>(),
-  removeChecked: vi.fn<ItemsService['removeChecked']>(),
-}))
-
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-const outbox = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeOutbox')).createFakeOutbox(),
-)
-
-vi.mock('@/stores/items', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/items')>()
-  return {
-    ...original,
-    useItemsStore: original.defineItemsStore(
-      itemsService,
-      () => 'user-1',
-      serverEvents,
-      undefined,
-      {
-        openOutbox: outbox.open,
-      },
-    ),
-  }
-})
+let itemsService: FakeServices['items']
+let outbox: FakeOutbox
 
 function makeItem(overrides: Partial<Item> = {}): Item {
   return makeBaseItem({
@@ -92,11 +63,10 @@ function setupForm(options?: {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
-  serverEvents.clear()
-  outbox.clear()
-  outbox.auto(itemsService)
+  const fake = createFakeStores({ userId: 'user-1', autoOutbox: true })
+  itemsService = fake.services.items
+  outbox = fake.outbox
   itemsService.create.mockImplementation((_listId, req) =>
     Promise.resolve(
       makeItem({

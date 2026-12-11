@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { ApiError } from '@/services/api/client'
-import type { InvitesService } from '@/services/api/invites'
 import { makeInvitePreview } from '@/test/fixtures'
 import { createTestRouter, openDialog } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 
 import JoinGroupDialog from '../JoinGroupDialog.vue'
 
@@ -17,15 +16,7 @@ const PREVIEW = makeInvitePreview({
   members: [{ firstName: 'Lena', avatarUrl: null }],
 })
 
-const service = vi.hoisted(() => ({
-  preview: vi.fn<InvitesService['preview']>(),
-  accept: vi.fn<InvitesService['accept']>(),
-}))
-
-vi.mock('@/stores/invites', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/invites')>()
-  return { ...original, useInvitesStore: original.defineInvitesStore(service) }
-})
+let service: FakeServices['invites']
 
 async function mountDialog() {
   const router = createTestRouter()
@@ -40,8 +31,8 @@ async function submit(wrapper: Awaited<ReturnType<typeof mountDialog>>['wrapper'
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
+  service = createFakeStores().services.invites
   service.preview.mockResolvedValue(PREVIEW)
 })
 

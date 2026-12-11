@@ -1,40 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import type { ListsService } from '@/services/api/lists'
 import { useListsStore } from '@/stores/lists'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 
 import ListStateNotice, { type ListNoticeState } from '../ListStateNotice.vue'
 
-const listsService = vi.hoisted(() => ({
-  list: vi.fn<ListsService['list']>(),
-  create: vi.fn<ListsService['create']>(),
-  update: vi.fn<ListsService['update']>(),
-  setArchived: vi.fn<ListsService['setArchived']>(),
-  remove: vi.fn<ListsService['remove']>(),
-}))
-
-// vi.hoisted runs before the imports, so the fake has to be imported by hand.
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return {
-    ...original,
-    useListsStore: original.defineListsStore(listsService, () => 'user-1', serverEvents),
-  }
-})
+let listsService: FakeServices['lists']
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
-  serverEvents.clear()
+  listsService = createFakeStores({ userId: 'user-1' }).services.lists
 })
 
 async function mountNotice(state: ListNoticeState) {

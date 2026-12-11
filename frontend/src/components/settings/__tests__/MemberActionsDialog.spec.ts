@@ -1,37 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { ApiError } from '@/services/api/client'
-import type { GroupsService } from '@/services/api/groups'
 import { makeGroup, makeMember } from '@/test/fixtures'
 import { mountDialog as mountWithDialog } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { GroupMember, Role } from '@/types/api'
 
 import MemberActionsDialog from '../MemberActionsDialog.vue'
 
-// See CreateGroupDialog.spec.ts: the store is built around a fake service.
-const service = vi.hoisted(() => ({
-  list: vi.fn<GroupsService['list']>(),
-  create: vi.fn<GroupsService['create']>(),
-  rename: vi.fn<GroupsService['rename']>(),
-  remove: vi.fn<GroupsService['remove']>(),
-  removeMember: vi.fn<GroupsService['removeMember']>(),
-  setMemberRole: vi.fn<GroupsService['setMemberRole']>(),
-}))
-
-vi.mock('@/stores/groups', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groups')>()
-  return { ...original, useGroupsStore: original.defineGroupsStore(service, () => 'user-1') }
-})
+let service: FakeServices['groups']
 
 function member(role: Role): GroupMember {
   return makeMember({ userId: 'u2', displayName: 'Mehmet', role })
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
+  service = createFakeStores({ userId: 'user-1' }).services.groups
   service.removeMember.mockResolvedValue(undefined)
   service.setMemberRole.mockResolvedValue(undefined)
 })

@@ -1,109 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 import { h } from 'vue'
 import { RouterView } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import AppToasts from '@/components/layout/AppToasts.vue'
 import { provideAppFrameLayout } from '@/composables/useAppFrameLayout'
-import type { ActivityService } from '@/services/api/activity'
 import { ApiError } from '@/services/api/client'
-import type { GroupsService } from '@/services/api/groups'
-import type { ItemsService } from '@/services/api/items'
-import type { ListsService } from '@/services/api/lists'
 import { rememberTab } from '@/services/contextOverview'
 import { rememberLastList } from '@/services/lastList'
+import type { FakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { useGroupsStore } from '@/stores/groups'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { makeGroup, makeItem, makeList, makeMember } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeServices, type FakeStoresContext } from '@/test/stores'
 import type { Item, List, ServerMessage } from '@/types/api'
 
 import ListView from '../ListView.vue'
 
-const groupsService = vi.hoisted(() => ({
-  list: vi.fn<GroupsService['list']>(),
-  create: vi.fn<GroupsService['create']>(),
-  rename: vi.fn<GroupsService['rename']>(),
-  remove: vi.fn<GroupsService['remove']>(),
-  removeMember: vi.fn<GroupsService['removeMember']>(),
-  setMemberRole: vi.fn<GroupsService['setMemberRole']>(),
-}))
-
-const listsService = vi.hoisted(() => ({
-  list: vi.fn<ListsService['list']>(),
-  create: vi.fn<ListsService['create']>(),
-  update: vi.fn<ListsService['update']>(),
-  setArchived: vi.fn<ListsService['setArchived']>(),
-  remove: vi.fn<ListsService['remove']>(),
-}))
-
-const itemsService = vi.hoisted(() => ({
-  list: vi.fn<ItemsService['list']>(),
-  listGroup: vi.fn<ItemsService['listGroup']>(),
-  create: vi.fn<ItemsService['create']>(),
-  update: vi.fn<ItemsService['update']>(),
-  remove: vi.fn<ItemsService['remove']>(),
-  removeChecked: vi.fn<ItemsService['removeChecked']>(),
-}))
-
-const activityService = vi.hoisted(() => ({
-  list: vi.fn<ActivityService['list']>(),
-}))
-
-// vi.hoisted runs before the imports, so the fakes have to be imported by hand.
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-const outbox = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeOutbox')).createFakeOutbox(),
-)
-
-vi.mock('@/stores/groups', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groups')>()
-  return {
-    ...original,
-    useGroupsStore: original.defineGroupsStore(groupsService, () => 'user-1', serverEvents),
-  }
-})
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return {
-    ...original,
-    useListsStore: original.defineListsStore(listsService, () => 'user-1', serverEvents),
-  }
-})
-vi.mock('@/stores/activity', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/activity')>()
-  return {
-    ...original,
-    useActivityStore: original.defineActivityStore(activityService, () => 'user-1', serverEvents),
-  }
-})
-vi.mock('@/stores/recentChanges', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/recentChanges')>()
-  return {
-    ...original,
-    useRecentChangesStore: original.defineRecentChangesStore(() => 'user-1', serverEvents),
-  }
-})
-vi.mock('@/stores/items', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/items')>()
-  return {
-    ...original,
-    useItemsStore: original.defineItemsStore(
-      itemsService,
-      () => 'user-1',
-      serverEvents,
-      undefined,
-      {
-        openOutbox: outbox.open,
-      },
-    ),
-  }
-})
+let fakeStores: FakeStoresContext
+let groupsService: FakeServices['groups']
+let listsService: FakeServices['lists']
+let itemsService: FakeServices['items']
+let activityService: FakeServices['activity']
+let serverEvents: FakeServerEvents
 
 const GROUP = makeGroup({
   role: 'member',
@@ -122,12 +44,13 @@ function item(id: string, name: string, overrides: Partial<Item> = {}): Item {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
-  // The stores of the test before are gone with their Pinia; their handlers are not.
-  serverEvents.clear()
-  outbox.clear()
-  outbox.auto(itemsService)
+  fakeStores = createFakeStores({ userId: 'user-1', autoOutbox: true })
+  groupsService = fakeStores.services.groups
+  listsService = fakeStores.services.lists
+  itemsService = fakeStores.services.items
+  activityService = fakeStores.services.activity
+  serverEvents = fakeStores.events
   localStorage.clear()
   groupsService.list.mockResolvedValue([GROUP])
   listsService.list.mockResolvedValue([list('l1', 'Supermarkt'), list('l2', 'Baumarkt')])
@@ -235,7 +158,7 @@ describe('ListView: loading', () => {
     expect(loading.wrapper.get('[role="status"]').text()).toBe('Loading items …')
     loading.wrapper.unmount()
 
-    setActivePinia(createPinia())
+    fakeStores.reset()
     itemsService.list.mockRejectedValueOnce(new ApiError('NETWORK'))
     const { wrapper } = await mountView()
     expect(wrapper.get('[role="alert"]').text()).toContain('The items could not be loaded.')

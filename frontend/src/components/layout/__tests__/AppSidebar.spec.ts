@@ -1,14 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import type { AuthService } from '@/services/api/auth'
-import type { GroupsService } from '@/services/api/groups'
-import type { ItemsService } from '@/services/api/items'
-import type { ListsService } from '@/services/api/lists'
 import { localData } from '@/services/storage/localData'
+import type { FakeOutbox } from '@/services/sync/__tests__/fakeOutbox'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupsStore } from '@/stores/groups'
 import { useItemsStore } from '@/stores/items'
@@ -17,71 +13,23 @@ import { useToastsStore } from '@/stores/toasts'
 import { STICKERS } from '@/components/base/stickers'
 import { makeGroup, makeItem, makeList, makeMember, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import {
+  createFakeStores,
+  type FakeServices,
+  type FakeStoresContext,
+  type FakeSyncStore,
+} from '@/test/stores'
 import type { Group, Item, List } from '@/types/api'
 
 import AppSidebar from '../AppSidebar.vue'
 
-const { authService, groupsService, listsService, itemsService } = vi.hoisted(() => ({
-  authService: {
-    getMe: vi.fn<AuthService['getMe']>(),
-    devLogin: vi.fn<AuthService['devLogin']>(),
-    logout: vi.fn<AuthService['logout']>(),
-  },
-  groupsService: {
-    list: vi.fn<GroupsService['list']>(),
-    create: vi.fn<GroupsService['create']>(),
-    rename: vi.fn<GroupsService['rename']>(),
-    remove: vi.fn<GroupsService['remove']>(),
-    removeMember: vi.fn<GroupsService['removeMember']>(),
-    setMemberRole: vi.fn<GroupsService['setMemberRole']>(),
-  },
-  listsService: {
-    list: vi.fn<ListsService['list']>(),
-    create: vi.fn<ListsService['create']>(),
-    update: vi.fn<ListsService['update']>(),
-    setArchived: vi.fn<ListsService['setArchived']>(),
-    remove: vi.fn<ListsService['remove']>(),
-  },
-  itemsService: {
-    list: vi.fn<ItemsService['list']>(),
-    listGroup: vi.fn<ItemsService['listGroup']>(),
-    create: vi.fn<ItemsService['create']>(),
-    update: vi.fn<ItemsService['update']>(),
-    remove: vi.fn<ItemsService['remove']>(),
-    removeChecked: vi.fn<ItemsService['removeChecked']>(),
-  },
-}))
-
-// A signed-in user would start the real live socket and outbox; the chip stays hidden by default.
-const syncState = vi.hoisted(() => ({ indicator: 'hidden' as 'hidden' | 'synced' | 'offline' }))
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-const outbox = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeOutbox')).createFakeOutbox(),
-)
-vi.mock('@/stores/sync', () => ({ useSyncStore: () => syncState }))
-vi.mock('@/stores/auth', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/auth')>()
-  return { ...original, useAuthStore: original.defineAuthStore(authService, null) }
-})
-vi.mock('@/stores/groups', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groups')>()
-  return { ...original, useGroupsStore: original.defineGroupsStore(groupsService, () => 'u1') }
-})
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return { ...original, useListsStore: original.defineListsStore(listsService, () => 'u1') }
-})
-vi.mock('@/stores/items', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/items')>()
-  return {
-    ...original,
-    useItemsStore: original.defineItemsStore(itemsService, () => 'u1', serverEvents, undefined, {
-      openOutbox: outbox.open,
-    }),
-  }
-})
+let fakeStores: FakeStoresContext
+let authService: FakeServices['auth']
+let groupsService: FakeServices['groups']
+let listsService: FakeServices['lists']
+let itemsService: FakeServices['items']
+let syncState: FakeSyncStore
+let outbox: FakeOutbox
 
 function group(id: string, name: string, memberCount: number): Group {
   return makeGroup({
@@ -110,11 +58,14 @@ function item(id: string, listId: string, checked = false): Item {
 }
 
 beforeEach(async () => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
-  syncState.indicator = 'hidden'
-  serverEvents.clear()
-  outbox.clear()
+  fakeStores = createFakeStores()
+  authService = fakeStores.services.auth
+  groupsService = fakeStores.services.groups
+  listsService = fakeStores.services.lists
+  itemsService = fakeStores.services.items
+  syncState = fakeStores.stores.sync
+  outbox = fakeStores.outbox
   authService.getMe.mockResolvedValue(makeUser({ locale: 'en' }))
   authService.logout.mockResolvedValue()
   groupsService.list.mockResolvedValue([group('g1', 'WG Kaiserstraße', 4), group('g2', 'Home', 2)])
@@ -271,7 +222,7 @@ describe('AppSidebar', () => {
   })
 
   it('shows no counts while lists or items are not loaded yet', async () => {
-    setActivePinia(createPinia())
+    fakeStores.reset()
     await useAuthStore().load()
     await useGroupsStore().load()
     await useListsStore().load('g1')

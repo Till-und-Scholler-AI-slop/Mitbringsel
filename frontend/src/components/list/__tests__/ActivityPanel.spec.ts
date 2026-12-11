@@ -1,47 +1,21 @@
-import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createAppI18n } from '@/i18n'
-import type { ActivityService } from '@/services/api/activity'
 import { ApiError } from '@/services/api/client'
-import type { ListsService } from '@/services/api/lists'
+import type { FakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
 import { makeActivityEntry, makeList, makeUser } from '@/test/fixtures'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { ActivityEntry, ActivityList, List } from '@/types/api'
 
 import ActivityPanel from '../ActivityPanel.vue'
 
-const { activityService, listsService } = vi.hoisted(() => ({
-  activityService: {
-    list: vi.fn<ActivityService['list']>(),
-  },
-  listsService: {
-    list: vi.fn<ListsService['list']>(),
-    create: vi.fn<ListsService['create']>(),
-    update: vi.fn<ListsService['update']>(),
-    setArchived: vi.fn<ListsService['setArchived']>(),
-    remove: vi.fn<ListsService['remove']>(),
-  },
-}))
-
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-
-vi.mock('@/stores/activity', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/activity')>()
-  return {
-    ...original,
-    useActivityStore: original.defineActivityStore(activityService, () => 'u1', serverEvents),
-  }
-})
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return { ...original, useListsStore: original.defineListsStore(listsService, () => 'u1') }
-})
+let activityService: FakeServices['activity']
+let listsService: FakeServices['lists']
+let serverEvents: FakeServerEvents
 
 function entry(id: string, overrides: Partial<ActivityEntry> = {}): ActivityEntry {
   return makeActivityEntry({
@@ -58,14 +32,12 @@ function list(id: string, name: string): List {
 }
 
 function mountPanel() {
-  const pinia = createPinia()
-  setActivePinia(pinia)
   const auth = useAuthStore()
   auth.user = makeUser({ displayName: 'Anna', email: 'anna@example.com' })
 
   const wrapper = mount(ActivityPanel, {
     props: { groupId: 'g1' },
-    global: { plugins: [pinia, createAppI18n(['de'], 'de')] },
+    global: { plugins: [createAppI18n(['de'], 'de')] },
   })
   return { wrapper, activity: useActivityStore(), lists: useListsStore() }
 }
@@ -74,7 +46,10 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date(2026, 11, 9, 14, 30))
   vi.clearAllMocks()
-  serverEvents.clear()
+  const fake = createFakeStores()
+  activityService = fake.services.activity
+  listsService = fake.services.lists
+  serverEvents = fake.events
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
 })
 

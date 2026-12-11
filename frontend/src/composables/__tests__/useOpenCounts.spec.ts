@@ -1,65 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
 import { computed } from 'vue'
 
 import { ApiError } from '@/services/api/client'
-import type { ItemsService } from '@/services/api/items'
-import type { ListsService } from '@/services/api/lists'
-import type { ItemsLocal } from '@/stores/items'
+import type { LocalData } from '@/services/storage/localData'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { makeItem, makeList } from '@/test/fixtures'
+import { createFakeStores, type FakeServices, type MockedService } from '@/test/stores'
 import type { Item, List } from '@/types/api'
 
 import { useOpenCounts } from '../useOpenCounts'
 
-const { listsService, itemsService, itemsStorage } = vi.hoisted(() => ({
-  listsService: {
-    list: vi.fn<ListsService['list']>(),
-    create: vi.fn<ListsService['create']>(),
-    update: vi.fn<ListsService['update']>(),
-    setArchived: vi.fn<ListsService['setArchived']>(),
-    remove: vi.fn<ListsService['remove']>(),
-  },
-  itemsService: {
-    list: vi.fn<ItemsService['list']>(),
-    listGroup: vi.fn<ItemsService['listGroup']>(),
-    create: vi.fn<ItemsService['create']>(),
-    update: vi.fn<ItemsService['update']>(),
-    remove: vi.fn<ItemsService['remove']>(),
-    removeChecked: vi.fn<ItemsService['removeChecked']>(),
-  },
-  itemsStorage: {
-    readItems: vi.fn<ItemsLocal['readItems']>(),
-    writeItems: vi.fn<ItemsLocal['writeItems']>(),
-    removeItems: vi.fn<ItemsLocal['removeItems']>(),
-  },
-}))
-
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-const outbox = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeOutbox')).createFakeOutbox(),
-)
-
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return {
-    ...original,
-    useListsStore: original.defineListsStore(listsService, () => 'u1', serverEvents),
-  }
-})
-
-vi.mock('@/stores/items', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/items')>()
-  return {
-    ...original,
-    useItemsStore: original.defineItemsStore(itemsService, () => 'u1', serverEvents, itemsStorage, {
-      openOutbox: outbox.open,
-    }),
-  }
-})
+let listsService: FakeServices['lists']
+let itemsService: FakeServices['items']
+let itemsStorage: MockedService<LocalData>
 
 function list(id: string, groupId: string, archivedAt: string | null = null): List {
   return makeList({ id, groupId, name: id, archivedAt })
@@ -77,13 +31,11 @@ function item(id: string, listId: string, checked = false): Item {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
-  serverEvents.clear()
-  outbox.clear()
-  itemsStorage.readItems.mockResolvedValue(null)
-  itemsStorage.writeItems.mockResolvedValue()
-  itemsStorage.removeItems.mockResolvedValue()
+  const fake = createFakeStores()
+  listsService = fake.services.lists
+  itemsService = fake.services.items
+  itemsStorage = fake.storage
 })
 
 afterEach(() => {

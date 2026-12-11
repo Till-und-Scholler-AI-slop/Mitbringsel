@@ -1,47 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
-import type { GroupsService } from '@/services/api/groups'
-import type { ListsService } from '@/services/api/lists'
 import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
 import { makeGroup, makeList } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 
 import AppFrame from '../AppFrame.vue'
 
-const { groupsService, listsService } = vi.hoisted(() => ({
-  groupsService: {
-    list: vi.fn<GroupsService['list']>(),
-    create: vi.fn<GroupsService['create']>(),
-    rename: vi.fn<GroupsService['rename']>(),
-    remove: vi.fn<GroupsService['remove']>(),
-    removeMember: vi.fn<GroupsService['removeMember']>(),
-    setMemberRole: vi.fn<GroupsService['setMemberRole']>(),
-  },
-  listsService: {
-    list: vi.fn<ListsService['list']>(),
-    create: vi.fn<ListsService['create']>(),
-    update: vi.fn<ListsService['update']>(),
-    setArchived: vi.fn<ListsService['setArchived']>(),
-    remove: vi.fn<ListsService['remove']>(),
-  },
-}))
-
-vi.mock('@/stores/groups', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groups')>()
-  return { ...original, useGroupsStore: original.defineGroupsStore(groupsService, () => 'u1') }
-})
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return { ...original, useListsStore: original.defineListsStore(listsService, () => 'u1') }
-})
+let groupsService: FakeServices['groups']
+let listsService: FakeServices['lists']
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
+  const { services } = createFakeStores()
+  groupsService = services.groups
+  listsService = services.lists
 })
 
 async function mountFrame(
