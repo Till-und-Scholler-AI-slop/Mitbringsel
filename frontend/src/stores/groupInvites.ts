@@ -4,10 +4,8 @@ import { defineStore } from 'pinia'
 import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
 import { groupInvitesService, type GroupInvitesService } from '@/services/api/groupInvites'
 import { useAuthStore } from '@/stores/auth'
+import type { LoadStatus } from '@/stores/storeHelpers'
 import type { Invite, InviteCreated } from '@/types/api'
-
-/** idle: nothing loaded. error: `errorCode` says why (e.g. FORBIDDEN). */
-export type GroupInvitesStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 /** The link just created: the only time the server tells its token. */
 export interface FreshInvite {
@@ -35,7 +33,7 @@ export function defineGroupInvitesStore(
   return defineStore('groupInvites', () => {
     const groupId = ref<string | null>(null)
     const invites = ref<Invite[]>([])
-    const status = ref<GroupInvitesStatus>('idle')
+    const status = ref<LoadStatus>('idle')
     const errorCode = ref<string | null>(null)
     const fresh = ref<FreshInvite | null>(null)
 

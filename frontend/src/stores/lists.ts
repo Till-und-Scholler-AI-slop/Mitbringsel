@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, toRaw, watch } from 'vue'
+import { ref, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 
 import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
@@ -8,10 +8,16 @@ import { createPersistQueue } from '@/services/storage/persistQueue'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { useAuthStore } from '@/stores/auth'
 import { useItemsStore } from '@/stores/items'
+import {
+  claimNewestLoad,
+  compareCreatedAt,
+  insertSorted,
+  isOutdated,
+  newerByServerSeq,
+  unsubscribeOnDispose,
+  type LoadStatus,
+} from '@/stores/storeHelpers'
 import type { List, ListIcon } from '@/types/api'
-
-/** idle: not loaded yet. error: the last load failed (lists may still be shown). */
-export type ListsStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 /** Why a list disappeared from the store; self means the user deleted it. */
 export type ListDeletionCause = 'self' | 'deleted' | 'unknown'
@@ -24,7 +30,7 @@ export interface ListDeletion {
 /** The lists of one group and how loading them went. */
 interface GroupLists {
   lists: List[]
-  status: ListsStatus
+  status: LoadStatus
   errorCode: string | null
 }
 
@@ -161,7 +167,7 @@ export function defineListsStore(
       const held = new Set(entry.lists.map((list) => list.id))
       const missing = stored.filter((list) => !held.has(list.id) && !tombstones.has(list.id))
       if (missing.length > 0) {
-        entry.lists = [...toRaw(entry.lists), ...missing].sort(compareLists)
+        entry.lists = [...toRaw(entry.lists), ...missing].sort(compareCreatedAt)
       }
     }
 
@@ -187,7 +193,7 @@ export function defineListsStore(
       return listsOf(groupId).filter((list) => list.archivedAt !== null)
     }
 
-    function statusOf(groupId: string): ListsStatus {
+    function statusOf(groupId: string): LoadStatus {
       return byGroup.value[groupId]?.status ?? 'idle'
     }
 
@@ -211,19 +217,6 @@ export function defineListsStore(
       return byId(listId) ? undefined : deletions.get(listId)
     }
 
-    // The order of the server: oldest first, ties by ID. Dates are compared
-    // as instants, not as text (see compareItems in the items store).
-    function compareLists(a: List, b: List): number {
-      const byTime = Date.parse(a.createdAt) - Date.parse(b.createdAt)
-      if (byTime !== 0) {
-        return byTime
-      }
-      if (a.id === b.id) {
-        return 0
-      }
-      return a.id < b.id ? -1 : 1
-    }
-
     /**
      * The one place where a state of a list from the server (event or
      * answer) enters the store. An event must have a greater serverSeq than
@@ -239,12 +232,8 @@ export function defineListsStore(
       }
       const index = entry.lists.findIndex((l) => l.id === list.id)
       const local = entry.lists[index]
-      if (local) {
-        const outdated =
-          mode === 'event' ? list.serverSeq <= local.serverSeq : list.serverSeq < local.serverSeq
-        if (outdated) {
-          return
-        }
+      if (local && isOutdated(list, local, mode)) {
+        return
       }
       touchedAt.set(list.id, ++clock)
       persist(list.groupId)
@@ -253,12 +242,7 @@ export function defineListsStore(
         entry.lists[index] = list
         return
       }
-      const after = entry.lists.findIndex((other) => compareLists(other, list) > 0)
-      if (after === -1) {
-        entry.lists.push(list)
-      } else {
-        entry.lists.splice(after, 0, list)
-      }
+      insertSorted(entry.lists, list, compareCreatedAt)
     }
 
     // A list is deleted on the server, by us or someone else. Its items go
@@ -307,11 +291,7 @@ export function defineListsStore(
     // that started later was applied already. Otherwise this load is now the
     // newest one applied.
     function isCurrentLoad(started: number, groupId: string, startedAt: number): boolean {
-      if (started !== generation || startedAt < (appliedLoadStart.get(groupId) ?? 0)) {
-        return false
-      }
-      appliedLoadStart.set(groupId, startedAt)
-      return true
+      return started === generation && claimNewestLoad(appliedLoadStart, groupId, startedAt)
     }
 
     // Puts the answer of a load into the group; see load().
@@ -328,7 +308,7 @@ export function defineListsStore(
         const held = local.get(server.id)
         local.delete(server.id)
         // The answer may be older than what we have.
-        merged.push(held && held.serverSeq > server.serverSeq ? held : server)
+        merged.push(newerByServerSeq(held, server))
       }
 
       // What the answer does not list is deleted on the server (it lists
@@ -344,7 +324,7 @@ export function defineListsStore(
         }
       }
 
-      entry.lists = merged.sort(compareLists)
+      entry.lists = merged.sort(compareCreatedAt)
     }
 
     /**
@@ -443,10 +423,7 @@ export function defineListsStore(
       }
     }
 
-    // The setup function runs in the effect scope of the store, so
-    // onScopeDispose() runs at $dispose(): the handlers must not outlive the
-    // store, as the socket outlives it.
-    const unsubscribes = [
+    unsubscribeOnDispose([
       events.on('listChanged', ({ payload }) => takeServerList(payload.list, 'event')),
       events.on('listDeleted', ({ payload }) =>
         takeDeletion(
@@ -456,12 +433,7 @@ export function defineListsStore(
         ),
       ),
       events.on('groupRemoved', ({ payload }) => forgetGroup(payload.groupId)),
-    ]
-    onScopeDispose(() => {
-      for (const unsubscribe of unsubscribes) {
-        unsubscribe()
-      }
-    })
+    ])
 
     return {
       listsOf,

@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { useAuthStore } from '@/stores/auth'
+import { unsubscribeOnDispose } from '@/stores/storeHelpers'
 
 /** How long an item another member changed stays highlighted. */
 export const RECENT_CHANGE_MS = 5000
@@ -62,10 +63,9 @@ export function defineRecentChangesStore(
       return actors.value[itemId]
     }
 
-    // The setup function runs in the effect scope of the store, so
-    // onScopeDispose() runs at $dispose(): the handlers and timers must not
-    // outlive the store, as the socket outlives it.
-    const unsubscribes = [
+    // Registered before the unsubscribes so timers are cleared first on $dispose().
+    onScopeDispose(reset)
+    unsubscribeOnDispose([
       events.on('itemChanged', ({ payload }) => take(payload.item.id, payload.actorId)),
       events.on('itemDeleted', ({ payload }) => forget(payload.itemId)),
       events.on('itemsDeleted', ({ payload }) => {
@@ -73,13 +73,7 @@ export function defineRecentChangesStore(
           forget(deleted.itemId)
         }
       }),
-    ]
-    onScopeDispose(() => {
-      reset()
-      for (const unsubscribe of unsubscribes) {
-        unsubscribe()
-      }
-    })
+    ])
 
     return { changedBy }
   })

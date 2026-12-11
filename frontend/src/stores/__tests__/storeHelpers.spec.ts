@@ -1,0 +1,153 @@
+import { effectScope } from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+
+import {
+  claimNewestLoad,
+  compareCreatedAt,
+  insertSorted,
+  isOutdated,
+  newerByServerSeq,
+  unsubscribeOnDispose,
+} from '../storeHelpers'
+
+describe('compareCreatedAt', () => {
+  it('orders earlier timestamps before later ones', () => {
+    const a = { createdAt: '2026-01-01T10:00:00Z', id: 'b' }
+    const b = { createdAt: '2026-01-01T11:00:00Z', id: 'a' }
+
+    expect(compareCreatedAt(a, b)).toBeLessThan(0)
+    expect(compareCreatedAt(b, a)).toBeGreaterThan(0)
+  })
+
+  it('breaks ties on equal timestamps by id', () => {
+    const a = { createdAt: '2026-01-01T10:00:00Z', id: 'a' }
+    const b = { createdAt: '2026-01-01T10:00:00Z', id: 'b' }
+
+    expect(compareCreatedAt(a, b)).toBeLessThan(0)
+    expect(compareCreatedAt(b, a)).toBeGreaterThan(0)
+  })
+
+  it('compares timestamps as instants, not as strings', () => {
+    const earlier = { createdAt: '2026-01-01T10:00:00.25Z', id: 'z' }
+    const later = { createdAt: '2026-01-01T10:00:00.5Z', id: 'a' }
+
+    expect(compareCreatedAt(earlier, later)).toBeLessThan(0)
+    expect(compareCreatedAt(later, earlier)).toBeGreaterThan(0)
+  })
+
+  it('returns 0 when timestamp and id are equal', () => {
+    const a = { createdAt: '2026-01-01T10:00:00Z', id: 'same' }
+    const b = { createdAt: '2026-01-01T10:00:00Z', id: 'same' }
+
+    expect(compareCreatedAt(a, b)).toBe(0)
+  })
+})
+
+describe('insertSorted', () => {
+  const byNumber = (a: number, b: number) => a - b
+
+  it.each([
+    { label: 'empty array', initial: [] as number[], value: 5, expected: [5] },
+    { label: 'front', initial: [2, 4, 6], value: 1, expected: [1, 2, 4, 6] },
+    { label: 'middle', initial: [2, 4, 6], value: 5, expected: [2, 4, 5, 6] },
+    { label: 'end', initial: [2, 4, 6], value: 9, expected: [2, 4, 6, 9] },
+  ])('inserts at the $label', ({ initial, value, expected }) => {
+    const arr = [...initial]
+    insertSorted(arr, value, byNumber)
+    expect(arr).toEqual(expected)
+  })
+
+  it('is stable for equal elements', () => {
+    const first = { key: 1, tag: 'first' }
+    const second = { key: 1, tag: 'second' }
+    const arr = [first]
+
+    insertSorted(arr, second, (a, b) => a.key - b.key)
+
+    expect(arr).toEqual([first, second])
+  })
+})
+
+describe('isOutdated', () => {
+  it.each([
+    { mode: 'event' as const, incoming: 1, held: 2, expected: true },
+    { mode: 'event' as const, incoming: 2, held: 2, expected: true },
+    { mode: 'event' as const, incoming: 3, held: 2, expected: false },
+    { mode: 'answer' as const, incoming: 1, held: 2, expected: true },
+    { mode: 'answer' as const, incoming: 2, held: 2, expected: false },
+    { mode: 'answer' as const, incoming: 3, held: 2, expected: false },
+  ])(
+    'returns $expected for mode=$mode with incoming=$incoming and held=$held',
+    ({ mode, incoming, held, expected }) => {
+      expect(isOutdated({ serverSeq: incoming }, { serverSeq: held }, mode)).toBe(expected)
+    },
+  )
+})
+
+describe('newerByServerSeq', () => {
+  it('returns the server state when held is undefined', () => {
+    const server = { serverSeq: 2, label: 'server' }
+    expect(newerByServerSeq(undefined, server)).toBe(server)
+  })
+
+  it.each([
+    { label: 'held is older', heldSeq: 1, serverSeq: 2, winner: 'server' },
+    { label: 'held is equal (server wins)', heldSeq: 2, serverSeq: 2, winner: 'server' },
+    { label: 'held is newer', heldSeq: 3, serverSeq: 2, winner: 'held' },
+  ])('picks $winner when $label', ({ heldSeq, serverSeq, winner }) => {
+    const held = { serverSeq: heldSeq, label: 'held' }
+    const server = { serverSeq, label: 'server' }
+    expect(newerByServerSeq(held, server)).toBe(winner === 'held' ? held : server)
+  })
+})
+
+describe('claimNewestLoad', () => {
+  it('claims the first load and records it', () => {
+    const applied = new Map<string, number>()
+
+    expect(claimNewestLoad(applied, 'l1', 1)).toBe(true)
+    expect(applied.get('l1')).toBe(1)
+  })
+
+  it('claims a later load after an earlier one', () => {
+    const applied = new Map<string, number>([['l1', 1]])
+
+    expect(claimNewestLoad(applied, 'l1', 2)).toBe(true)
+    expect(applied.get('l1')).toBe(2)
+  })
+
+  it('rejects an earlier load after a later one and leaves the map unchanged', () => {
+    const applied = new Map<string, number>([['l1', 5]])
+
+    expect(claimNewestLoad(applied, 'l1', 3)).toBe(false)
+    expect(applied.get('l1')).toBe(5)
+  })
+
+  it('tracks different keys independently', () => {
+    const applied = new Map<string, number>([['l1', 10]])
+
+    expect(claimNewestLoad(applied, 'l2', 2)).toBe(true)
+    expect(applied.get('l1')).toBe(10)
+    expect(applied.get('l2')).toBe(2)
+  })
+})
+
+describe('unsubscribeOnDispose', () => {
+  it('calls every unsubscribe function when the effect scope stops', () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const scope = effectScope()
+
+    scope.run(() => {
+      unsubscribeOnDispose([first, second])
+    })
+
+    expect(first).not.toHaveBeenCalled()
+    expect(second).not.toHaveBeenCalled()
+
+    scope.stop()
+
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(second).toHaveBeenCalledTimes(1)
+  })
+})
