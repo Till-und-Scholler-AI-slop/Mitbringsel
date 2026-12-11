@@ -109,8 +109,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     logging: *logging
 
-  # Syncs /backups read-only to an encrypted restic S3 repository at 03:30 UTC
-  # (30 min after backup) and pings an external heartbeat endpoint.
+  # Syncs the latest daily dump read-only to an encrypted restic S3 repository
+  # at 03:30 UTC (30 min after backup) and pings an external heartbeat endpoint.
   backup-offsite:
     image: restic/restic:0.20.0
     restart: unless-stopped
@@ -124,22 +124,26 @@ services:
         ping_heartbeat() {
           kind=$$1
           url=$$2
-          if ! wget -qO- -T 10 "$$url" >/dev/null; then
-            echo "backup-offsite: WARNING heartbeat ping ($$kind) failed" >&2
-          fi
+          for attempt in 1 2 3; do
+            if wget -qO- -T 10 "$$url" >/dev/null; then
+              return 0
+            fi
+            [ "$$attempt" -lt 3 ] && sleep 10
+          done
+          echo "backup-offsite: WARNING heartbeat ping ($$kind) failed" >&2
         }
         sync_once() {
-          # Verify a non-empty .dump written within the last 24h exists before
-          # uploading, so a stalled pg_dump triggers an alert instead of
-          # keeping the heartbeat green with stale data.
-          fresh=$$(find /backups -maxdepth 1 -type f -name '*.dump' -size +0c -mmin -1440)
-          if [ -z "$$fresh" ]; then
+          # Back up only the newest non-empty .dump written within the last 24h:
+          # filenames carry UTC timestamps, so lexical sort is chronological.
+          # Backing up single files instead of all of /backups keeps off-site
+          # data strictly within 14 days rather than ~27 days.
+          latest=$$(find /backups -maxdepth 1 -type f -name '*.dump' -size +0c -mmin -1440 | sort | tail -n 1) || latest=
+          if [ -z "$$latest" ]; then
             echo "backup-offsite: ERROR no non-empty .dump newer than 24h in /backups" >&2
             ping_heartbeat fail "$${BACKUP_HEARTBEAT_URL%/}/fail"
             return 1
           fi
-          # --exclude='*.tmp' skips an aborted or still-running pg_dump.
-          if restic backup --exclude='*.tmp' /backups && restic forget --keep-daily 14 --prune; then
+          if timeout 2h restic backup --tag db-dump "$$latest" && timeout 2h restic forget --tag db-dump --group-by host --keep-within-daily 14d --prune; then
             echo "backup-offsite: sync complete"
             ping_heartbeat ok "$$BACKUP_HEARTBEAT_URL"
           else

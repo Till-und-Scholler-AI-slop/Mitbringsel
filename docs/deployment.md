@@ -118,25 +118,26 @@ Secrets liegen ausschließlich in den GitHub Environments `staging` und `product
 Nur Production. Zwei getrennte Services in `docker-compose.production.yml` teilen sich die Aufgabe nach dem Prinzip minimaler Rechte:
 
 1. **`backup`** (`postgres:18`): nutzt dasselbe Image wie `db`, damit `pg_dump` immer zur Server-Version passt. Wartet bis 03:00 UTC, schreibt den Dump und löscht lokale Dumps, die 14 Tage oder älter sind. Hängt nur am Netz `internal` (kein Internetzugang).
-2. **`backup-offsite`** (`restic/restic:0.20.0`): synchronisiert `BACKUP_DIR` täglich um 03:30 UTC clientseitig verschlüsselt auf einen S3-kompatiblen Objektspeicher, begrenzt die Historie strikt auf 14 Tage (`restic forget --keep-daily 14 --prune`) und meldet Erfolg oder Fehler an einen externen Heartbeat-Dienst. Hängt nur am eigenen Netz `offsite` (kein Zugang zu `db` oder `proxy`) und bindet `BACKUP_DIR` nur lesend (`/backups:ro`) ein.
+2. **`backup-offsite`** (`restic/restic:0.20.0`): sichert täglich um 03:30 UTC jeweils den neuesten frischen `.dump` aus `BACKUP_DIR` (`--tag db-dump`) clientseitig verschlüsselt auf einen S3-kompatiblen Objektspeicher, begrenzt die Historie strikt auf 14 Tage (`restic forget --tag db-dump --group-by host --keep-within-daily 14d --prune`) und meldet Erfolg oder Fehler an einen externen Heartbeat-Dienst. Hängt nur am eigenen Netz `offsite` (kein Zugang zu `db` oder `proxy`) und bindet `BACKUP_DIR` nur lesend (`/backups:ro`) ein.
 
 - **Wo:** `BACKUP_DIR` aus der `.env`, standardmäßig `backups/` im Ordner der Umgebung, also `/opt/personal-projects/slop/tuolino/prod/backups/`. Ein Ordner auf dem Host statt eines Volumes, damit die Dumps `docker compose down -v` überstehen und sich einfach vom Server kopieren lassen.
-- **Datei:** `<datenbank>-<UTC-Zeit>.dump` im Custom-Format von `pg_dump` (komprimiert, Wiederherstellung mit `pg_restore`). Geschrieben wird erst in eine `.tmp`-Datei, ein abgebrochener Lauf sieht also nie wie ein gültiger Dump aus; `backup-offsite` schließt `*.tmp` beim Sync aus.
+- **Datei:** `<datenbank>-<UTC-Zeit>.dump` im Custom-Format von `pg_dump` (komprimiert, Wiederherstellung mit `pg_restore`). Geschrieben wird erst in eine `.tmp`-Datei, ein abgebrochener Lauf sieht also nie wie ein gültiger Dump aus; `backup-offsite` wählt nur fertige `*.dump`-Dateien.
 - **Rechte und Härtung:** Beide Backup-Container laufen als `BACKUP_USER` (UID:GID von `deploy`), mit schreibgeschütztem Root-Dateisystem (`backup-offsite` mit `tmpfs` für `/tmp`), ohne Capabilities und mit `no-new-privileges`.
 - **Alerting (Heartbeat-Push):** `backup-offsite` prüft vor jedem Upload, ob in `/backups` eine nicht-leere `.dump`-Datei liegt, die jünger als 24 Stunden ist.
-  - Frischer Dump vorhanden + `restic backup` + `restic forget --keep-daily 14 --prune` erfolgreich → HTTP-Ping an `BACKUP_HEARTBEAT_URL`.
-  - Kein frischer/nicht-leerer Dump oder `restic`-Fehler → sofortiger HTTP-Ping an `${BACKUP_HEARTBEAT_URL}/fail` (sofortige E-Mail-Benachrichtigung).
+  - Frischer Dump vorhanden + `restic backup` + `restic forget --prune` erfolgreich → HTTP-Ping an `BACKUP_HEARTBEAT_URL` (mit bis zu 3 Versuchen).
+  - Kein frischer/nicht-leerer Dump oder `restic`-Fehler (inkl. 2 h Timeout) → sofortiger HTTP-Ping an `${BACKUP_HEARTBEAT_URL}/fail` (sofortige E-Mail-Benachrichtigung).
   - Bleibt auch der Ping ganz aus (z. B. Server oder Container down), schlägt Healthchecks.io nach Ablauf von Intervall (1 Tag) plus Karenzzeit (2 Stunden, also spätestens nach ~26 Stunden) Alarm.
   - Bewusst **kein** blockierender Docker-`HEALTHCHECK` auf das Dump-Alter: `deploy.sh` nutzt `docker compose up --wait`, wodurch ein `unhealthy`-Status beim Erststart oder während einer Fehlerbehebung ungewollte Rollbacks auslösen würde.
 - **Schlüsselaufbewahrung:** `RESTIC_PASSWORD` und die S3-Zugangsdaten müssen zusätzlich außerhalb des VPS (Passwortmanager) gesichert werden — geht der Server verloren, sind die Off-Site-Snapshots sonst nicht lesbar.
 
 **Einmalige Einrichtung (Off-Site-Backup & Alerting):**
 
-1. S3-kompatiblen Bucket (EU, z. B. Backblaze B2) und einen auf genau diesen Bucket beschränkten Application Key anlegen.
+1. S3-kompatiblen Bucket (EU, z. B. Backblaze B2) und einen auf genau diesen Bucket beschränkten Application Key anlegen. **Wichtig für die 14-Tage-Frist:** Bei Backblaze B2 stehen Buckets standardmäßig auf *„Keep all versions“* — ein Löschen über die S3-API versteckt Dateien dann nur, sodass `restic prune` keinen Speicher freigibt. Lifecycle-Regel auf *„Keep only the last version of the file“* stellen (oder ein kurzes Undelete-Fenster mit `daysFromHidingToDeleting` von 1–3 Tagen). Bei anderen S3-Anbietern Versionierung deaktivieren bzw. alte Versionen nach wenigen Tagen ablaufen lassen.
 2. Bei Healthchecks.io einen Check mit Period `1 day`, Grace Time `2 hours` und E-Mail-Benachrichtigung anlegen.
 3. `RESTIC_PASSWORD` erzeugen (`openssl rand -hex 32`) und zusammen mit Bucket-URL und S3-Keys im Passwortmanager sichern.
 4. `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` und `BACKUP_HEARTBEAT_URL` in `/opt/personal-projects/slop/tuolino/prod/.env` eintragen — **vor** dem Release-Deployment, das `backup-offsite` enthält. Die Variablen sind mit `${VAR:?…}` als Pflichtwerte markiert; fehlen sie, bricht `deploy.sh` schon bei `docker compose pull` ab und rollt auf den vorigen Stand zurück.
-5. Nach dem Deployment Repository initialisieren und einen ersten Lauf prüfen:
+5. Vor dem ersten Release auf dem VPS `docker pull restic/restic:0.20.0` ausführen, damit `docker compose up --wait` im Deploy-Skript nicht von einem anonymen Docker-Hub-Pull abhängt.
+6. Nach dem Deployment Repository initialisieren und einen ersten Lauf prüfen:
 
 ```bash
 cd /opt/personal-projects/slop/tuolino/prod
@@ -153,7 +154,7 @@ docker compose run --rm backup-offsite now       # Off-Site-Sync + Heartbeat sof
 docker compose run --rm backup-offsite check     # Repository-Integrität prüfen
 ```
 
-**Wiederherstellen** (lokal ausprobiert: Dump, `down -v`, Restore in die leere Datenbank, Restore über bestehende Daten, sowie Restore aus dem verschlüsselten Off-Site-Repo):
+**Wiederherstellen** (lokal ausprobiert: November 2026: Dump, `down -v`, Restore in die leere Datenbank und Restore über bestehende Daten; Dezember 2026: Restore aus einem lokalen `restic`-Repo):
 
 Liegt der Dump noch lokal in `backups/`:
 
@@ -165,16 +166,21 @@ docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_US
 docker compose start backend
 ```
 
-Liegt kein lokaler Dump mehr vor, zuerst den letzten Snapshot aus dem Off-Site-Repository in ein temporäres Verzeichnis holen (auf einem ganz neuen Server mit gesetzten `RESTIC_*`- und `AWS_*`-Variablen aus dem Passwortmanager auch direkt per `restic` CLI möglich):
+Liegt kein lokaler Dump mehr vor, zuerst den letzten Snapshot aus dem Off-Site-Repository in ein privates temporäres Verzeichnis (`0700`) holen:
 
 ```bash
 cd /opt/personal-projects/slop/tuolino/prod
-mkdir -p /tmp/restic-restore
-docker compose run --rm -v /tmp/restic-restore:/restore --entrypoint restic backup-offsite snapshots
-docker compose run --rm -v /tmp/restic-restore:/restore --entrypoint restic backup-offsite restore latest --target /restore
-# Gewünschten Dump aus /tmp/restic-restore/backups/ wie oben per pg_restore einspielen, danach aufräumen:
-rm -rf /tmp/restic-restore
+restore_dir=$(mktemp -d)
+docker compose run --rm --entrypoint restic backup-offsite snapshots
+docker compose run --rm -v "$restore_dir":/restore --entrypoint restic backup-offsite restore latest --target /restore
+docker compose stop backend
+docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < "$restore_dir"/backups/tuolino-<zeit>.dump
+docker compose start backend
+rm -rf "$restore_dir"
 ```
+
+Auf einem ganz neuen Server (noch ohne `.env`) lässt sich `restic` direkt mit den Zugangsdaten aus dem Passwortmanager aufrufen: `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID` (= `BACKUP_S3_ACCESS_KEY_ID`), `AWS_SECRET_ACCESS_KEY` (= `BACKUP_S3_SECRET_ACCESS_KEY`) sowie `RESTIC_HOST=tuolino-prod` (oder `--host ''` bei `restore latest`, sonst findet `latest` unter einem anderen Hostnamen keinen Snapshot).
 
 `--clean --if-exists` löscht vorher alle Objekte, die im Dump vorkommen, und legt sie neu an; Daten, die nach dem Dump geschrieben wurden, sind danach weg. Nach einem kompletten Verlust der Datenbank (`down -v` oder neuer Server) zuerst nur `db` starten (`docker compose up -d --wait db`), dann wie oben zurückspielen und erst danach alles starten. Das Backend wendet beim Start nur Migrationen an, die im Dump noch fehlen.
 
@@ -182,14 +188,14 @@ rm -rf /tmp/restic-restore
 
 Wer zusätzlich zum Objektspeicher eine lokale Kopie halten möchte, zieht die Dumps vom PC aus per `rsync` über SSH (kein Push vom VPS auf den PC).
 
-- **Datenschutz:** Die Dumps enthalten personenbezogene Daten (Google-Accounts, Namen, Listen). Auf dem PC eine vollständige Festplattenverschlüsselung (z. B. LUKS, FileVault, BitLocker) voraussetzen und die 14-Tage-Retention durch `rsync --delete` automatisch spiegeln.
-- **Eigener Read-Only-SSH-Key:** Auf dem PC ein eigenes Schlüsselpaar erzeugen (nicht den `deploy`-Key verwenden) und auf dem VPS in `~deploy/.ssh/authorized_keys` strikt auf das Backup-Verzeichnis und Leserechte einschränken:
+- **Datenschutz & Einschränkungen:** Die Dumps enthalten personenbezogene Daten (Google-Accounts, Namen, Listen). Auf dem PC eine vollständige Festplattenverschlüsselung (z. B. LUKS, FileVault, BitLocker) voraussetzen. `rsync --delete` spiegelt automatisch die 14-Tage-Retention vom VPS (und ebenso Löschungen oder Manipulationen bei einer Kompromittierung des VPS).
+- **Eigener Read-Only-SSH-Key:** Auf dem PC ein eigenes Schlüsselpaar erzeugen (nicht den `deploy`-Key verwenden) und auf dem VPS in `~deploy/.ssh/authorized_keys` strikt auf das Backup-Verzeichnis und Leserechte einschränken (`rrsync` liegt ab rsync 3.2.4 unter `/usr/bin/rrsync`, bei älteren Debian/Ubuntu unter `/usr/share/doc/rsync/scripts/rrsync` und benötigt Python 3):
 
 ```text
-command="rrsync -ro /opt/personal-projects/slop/tuolino/prod/backups",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty <public-key>
+restrict,command="rrsync -ro /opt/personal-projects/slop/tuolino/prod/backups" <public-key>
 ```
 
-- **`systemd`-User-Service und -Timer auf dem PC** (holt verpasste Läufe nach dem Einschalten über `Persistent=true` automatisch nach):
+- **`systemd`-User-Service und -Timer auf dem PC** (holt verpasste Läufe nach dem Einschalten über `Persistent=true` automatisch nach und schließt laufende `.tmp`-Dumps aus):
 
 ```ini
 # ~/.config/systemd/user/tuolino-backup-pull.service
@@ -198,7 +204,7 @@ Description=Pull Tuolino production database backups
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/rsync -av --delete -e "ssh -i <ssh-key-path> -p <port>" deploy@<vps-host>:. <local-backup-dir>/
+ExecStart=/usr/bin/rsync -av --delete --exclude='*.tmp' -e "ssh -i <ssh-key-path> -p <port>" deploy@<vps-host>:. <local-backup-dir>/
 ```
 
 ```ini
