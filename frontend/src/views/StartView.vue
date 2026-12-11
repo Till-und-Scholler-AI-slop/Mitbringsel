@@ -102,6 +102,7 @@ watch(online, (isOnline) => {
           <ProfileMenu
             v-if="auth.user"
             :name="auth.user.displayName"
+            :email="auth.user.email"
             :avatar-url="auth.user.avatarUrl"
             @logout="logout"
           />

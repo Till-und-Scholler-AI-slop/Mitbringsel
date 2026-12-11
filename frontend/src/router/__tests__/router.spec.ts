@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { AuthStatus } from '@/stores/auth'
 
 import { createAppRouter, type AuthGuardStore } from '../index'
+import { closeSettings } from '../settingsReturn'
 
 // StartView, InviteView and LoginView are imported by the router but never rendered here.
 beforeEach(() => {
@@ -24,8 +25,12 @@ function fakeAuth(statusAfterLoad: AuthStatus, sessionExpired = false): AuthGuar
   return auth
 }
 
-async function navigate(auth: AuthGuardStore, path: string) {
-  const router = createAppRouter(() => auth, createMemoryHistory())
+async function navigate(auth: AuthGuardStore, path: string, isDesktop = false) {
+  const router = createAppRouter(
+    () => auth,
+    createMemoryHistory(),
+    () => isDesktop,
+  )
   await router.push(path)
   return router.currentRoute.value.name
 }
@@ -40,6 +45,14 @@ describe('auth guard', () => {
     { status: 'anonymous', path: '/groups/g1/lists/l1', want: 'login' },
     { status: 'authenticated', path: '/groups/g1/settings', want: 'group-settings' },
     { status: 'anonymous', path: '/groups/g1/settings', want: 'login' },
+    { status: 'authenticated', path: '/settings', want: 'settings' },
+    { status: 'anonymous', path: '/settings', want: 'login' },
+    { status: 'authenticated', path: '/settings/general', want: 'settings-general' },
+    { status: 'anonymous', path: '/settings/general', want: 'login' },
+    { status: 'authenticated', path: '/settings/account', want: 'settings-account' },
+    { status: 'anonymous', path: '/settings/account', want: 'login' },
+    { status: 'authenticated', path: '/settings/unknown', want: 'settings' },
+    { status: 'anonymous', path: '/settings/unknown', want: 'login' },
     { status: 'authenticated', path: '/invite/abc', want: 'invite' },
     // The invite page is open to everyone; it asks anonymous visitors to sign in.
     { status: 'anonymous', path: '/invite/abc', want: 'invite' },
@@ -108,5 +121,69 @@ describe('auth guard', () => {
     await router.push('/')
 
     expect(router.currentRoute.value.query).toEqual({})
+  })
+})
+
+describe('settings routes', () => {
+  it('redirects /settings to /settings/general on desktop without overwriting the prior history entry', async () => {
+    const history = createMemoryHistory()
+    const router = createAppRouter(
+      () => fakeAuth('authenticated'),
+      history,
+      () => true,
+    )
+
+    await router.push('/groups/g1/lists/l1')
+    const replaceSpy = vi.spyOn(history, 'replace')
+    await router.push('/settings')
+
+    expect(router.currentRoute.value.name).toBe('settings-general')
+    expect(replaceSpy).not.toHaveBeenCalled()
+
+    await closeSettings(router)
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+  })
+
+  it('keeps /settings on the index route on phone', async () => {
+    const router = createAppRouter(
+      () => fakeAuth('authenticated'),
+      createMemoryHistory(),
+      () => false,
+    )
+
+    await router.push('/settings')
+
+    expect(router.currentRoute.value.name).toBe('settings')
+  })
+
+  it('redirects unknown /settings subpaths to /settings on phone and /settings/general on desktop', async () => {
+    const phoneRouter = createAppRouter(
+      () => fakeAuth('authenticated'),
+      createMemoryHistory(),
+      () => false,
+    )
+    await phoneRouter.push('/settings/foo/bar')
+    expect(phoneRouter.currentRoute.value.name).toBe('settings')
+
+    const desktopRouter = createAppRouter(
+      () => fakeAuth('authenticated'),
+      createMemoryHistory(),
+      () => true,
+    )
+    await desktopRouter.push('/settings/foo/bar')
+    expect(desktopRouter.currentRoute.value.name).toBe('settings-general')
+  })
+
+  it('sends anonymous visitors of unknown /settings subpaths to login with next=/settings', async () => {
+    const router = createAppRouter(
+      () => fakeAuth('anonymous'),
+      createMemoryHistory(),
+      () => true,
+    )
+
+    await router.push('/settings/foo/bar')
+
+    expect(router.currentRoute.value.name).toBe('login')
+    expect(router.currentRoute.value.query).toEqual({ next: '/settings' })
   })
 })

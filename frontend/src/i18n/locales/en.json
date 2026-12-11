@@ -32,6 +32,7 @@
     },
     "profile": {
       "label": "Profile of {name}",
+      "settings": "Settings",
       "logout": "Sign out",
       "you": "That's you"
     },
@@ -168,6 +169,49 @@
   },
   "preferences": {
     "saveFailed": "Your setting could not be saved to your profile."
+  },
+  "appSettings": {
+    "title": "Settings",
+    "navLabel": "Settings sections",
+    "back": "Back to settings",
+    "version": "{app} {version}",
+    "groups": {
+      "personal": "Personal"
+    },
+    "sections": {
+      "general": {
+        "title": "General",
+        "summary": "Language, appearance",
+        "subtitle": "How the app looks and speaks to you."
+      },
+      "account": {
+        "title": "Account",
+        "summary": "Profile",
+        "subtitle": "Your profile and account on {app}."
+      }
+    },
+    "general": {
+      "sectionTitle": "Language & appearance",
+      "language": {
+        "title": "Language",
+        "description": "Applies to the app on all your devices."
+      },
+      "theme": {
+        "title": "Appearance",
+        "description": "Light, dark, or match your device.",
+        "light": "Light",
+        "dark": "Dark",
+        "system": "System"
+      }
+    },
+    "account": {
+      "profile": {
+        "title": "Profile",
+        "googleHint": "Your name and picture come from your Google account and update the next time you sign in."
+      },
+      "loading": "Loading profile …",
+      "loadFailed": "Your profile could not be loaded."
+    }
   },
   "errors": {
     "CROSS_ORIGIN_REQUEST": "The request was blocked for security reasons.",

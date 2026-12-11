@@ -161,6 +161,7 @@ function onListKeydown(event: KeyboardEvent, list: List) {
       <ProfileMenu
         row
         :name="auth.user.displayName"
+        :email="auth.user.email"
         :avatar-url="auth.user.avatarUrl"
         @logout="logout"
       />

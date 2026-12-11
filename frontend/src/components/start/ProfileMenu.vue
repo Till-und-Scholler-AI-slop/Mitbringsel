@@ -1,21 +1,23 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 
 import BaseAvatar from '@/components/base/BaseAvatar.vue'
-import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 
 const AVATAR_SIZE = 40
 const ROW_AVATAR_SIZE = 34
+const PANEL_AVATAR_SIZE = 48
 
 // row: the profile at the bottom of the desktop sidebar, with the name next
 // to the avatar; its panel opens upwards.
-withDefaults(defineProps<{ name: string; avatarUrl: string | null; row?: boolean }>(), {
-  row: false,
-})
+withDefaults(
+  defineProps<{ name: string; email: string; avatarUrl: string | null; row?: boolean }>(),
+  { row: false },
+)
 const emit = defineEmits<{ logout: [] }>()
 
 const { t } = useI18n()
@@ -30,7 +32,7 @@ function close() {
 }
 
 // A disclosure, not role="menu": a menu promises arrow-key navigation,
-// which one button does not need.
+// which two entries do not need.
 function onEscape() {
   if (open.value) {
     close()
@@ -56,7 +58,11 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 </script>
 
 <template>
-  <div ref="root" :class="['profile', { 'profile--row': row }]" @keydown.esc="onEscape">
+  <div
+    ref="root"
+    :class="['profile', { 'profile--row': row, 'profile--open': open }]"
+    @keydown.esc="onEscape"
+  >
     <!-- The row shows the name, so it is the button's name too. -->
     <button
       ref="toggle"
@@ -80,12 +86,35 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
     </button>
 
     <div v-if="open" :id="panelId" class="panel">
-      <p class="name">{{ name }}</p>
-      <BaseButton variant="secondary" :disabled="!online" @click="logout">
-        <BaseIcon name="logOut" />
-        {{ t('start.profile.logout') }}
-      </BaseButton>
-      <BaseOfflineNotice v-if="!online" variant="inline" :text="t('offline.logoutHint')" />
+      <div class="head">
+        <BaseAvatar :name="name" :src="avatarUrl" :size="PANEL_AVATAR_SIZE" />
+        <div class="head-copy">
+          <p class="name">{{ name }}</p>
+          <p class="email">{{ email }}</p>
+        </div>
+      </div>
+
+      <RouterLink :to="{ name: 'settings' }" class="menu-row press-inset" @click="close">
+        <span class="menu-icon menu-icon--settings" aria-hidden="true">
+          <BaseIcon name="settings" :size="19" />
+        </span>
+        <span class="menu-label">{{ t('start.profile.settings') }}</span>
+        <BaseIcon class="menu-chevron" name="chevronRight" :size="18" :stroke-width="2.75" />
+      </RouterLink>
+
+      <button type="button" class="menu-row press-inset" :disabled="!online" @click="logout">
+        <span class="menu-icon menu-icon--logout" aria-hidden="true">
+          <BaseIcon name="logOut" :size="19" />
+        </span>
+        <span class="menu-label">{{ t('start.profile.logout') }}</span>
+      </button>
+
+      <BaseOfflineNotice
+        v-if="!online"
+        class="offline-hint"
+        variant="inline"
+        :text="t('offline.logoutHint')"
+      />
     </div>
   </div>
 </template>
@@ -104,7 +133,10 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   border: 0;
   border-radius: var(--radius-full);
   background: transparent;
-  cursor: pointer;
+}
+
+.profile--open:not(.profile--row) .toggle {
+  background: color-mix(in srgb, var(--color-on-brand) 30%, transparent);
 }
 
 .avatar {
@@ -118,10 +150,10 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   z-index: 10;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  min-width: 14rem;
-  max-width: min(17rem, calc(100vw - 2 * var(--space-4)));
-  padding: var(--space-4);
+  gap: var(--space-1-5);
+  width: 18.75rem;
+  max-width: calc(100vw - 2 * var(--space-3));
+  padding: 0.875rem 0.625rem 0.625rem;
   border: var(--border-width-md) solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -136,10 +168,15 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   display: flex;
   align-items: center;
   gap: 0.625rem;
-  padding: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
   border-radius: var(--radius-md);
   color: var(--color-on-brand);
   text-align: left;
+}
+
+.profile--row .toggle:hover,
+.profile--row.profile--open .toggle {
+  background: var(--color-sidebar-current-bg);
 }
 
 .profile--row .avatar {
@@ -169,12 +206,93 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   right: 0;
   bottom: calc(100% + var(--space-2));
   left: 0;
+  width: auto;
+  max-width: none;
+  max-height: calc(100dvh - 6rem);
+  overflow-y: auto;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 0 var(--space-1) var(--space-3);
+  margin-bottom: 2px;
+  border-bottom: 1.5px solid var(--color-divider);
+}
+
+.head-copy {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .name {
   margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
   font-weight: var(--font-weight-black);
   overflow-wrap: break-word;
+}
+
+.email {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.1875rem;
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--size-touch);
+  padding: var(--space-1) 0.625rem var(--space-1) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-heavy);
+  text-align: left;
+  text-decoration: none;
+}
+
+.menu-row:hover:not(:disabled) {
+  background: var(--color-bg);
+}
+
+.menu-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.375rem;
+  height: 2.375rem;
+  border-radius: var(--radius-full);
+  color: var(--color-text);
+}
+
+.menu-icon--settings {
+  background: var(--color-muted-bg);
+}
+
+.menu-icon--logout {
+  background: var(--color-bg);
+}
+
+.menu-label {
+  flex: 1;
+}
+
+.menu-chevron {
+  flex: none;
+}
+
+.offline-hint {
+  padding: 2px var(--space-1-5) var(--space-1);
 }
 </style>

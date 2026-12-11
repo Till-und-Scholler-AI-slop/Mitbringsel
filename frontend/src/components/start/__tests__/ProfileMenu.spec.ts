@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
+import { createTestRouter } from '@/test/helpers'
 
 import ProfileMenu from '../ProfileMenu.vue'
 
@@ -9,56 +10,87 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function mountMenu(row = false) {
-  return mount(ProfileMenu, {
-    props: { name: 'Lena Müller', avatarUrl: null, row },
-    global: { plugins: [createAppI18n(['en'], null)] },
+async function mountMenu(row = false) {
+  const router = createTestRouter()
+  await router.push('/')
+  const wrapper = mount(ProfileMenu, {
+    props: {
+      name: 'Lena Müller',
+      email: 'lena.mueller@example.com',
+      avatarUrl: null,
+      row,
+    },
+    global: { plugins: [createAppI18n(['en'], null), router] },
     attachTo: document.body,
   })
+  return { wrapper, router }
 }
 
 describe('ProfileMenu', () => {
-  it('shows the name in the row variant and is named by it', () => {
-    const wrapper = mountMenu(true)
+  it('shows the name in the row variant and is named by it', async () => {
+    const { wrapper } = await mountMenu(true)
 
     const toggle = wrapper.get('.toggle')
     expect(toggle.get('.row-name').text()).toBe('Lena Müller')
     expect(toggle.get('.row-you').text()).toBe("That's you")
     expect(toggle.attributes('aria-label')).toBeUndefined()
+    wrapper.unmount()
   })
 
-  it('is closed at first and named after the user', () => {
-    const wrapper = mountMenu()
+  it('is closed at first and named after the user', async () => {
+    const { wrapper } = await mountMenu()
 
     const toggle = wrapper.get('.toggle')
     expect(toggle.attributes('aria-label')).toBe('Profile of Lena Müller')
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(wrapper.find('.panel').exists()).toBe(false)
+    wrapper.unmount()
   })
 
-  it('opens and closes with the button', async () => {
-    const wrapper = mountMenu()
+  it('opens and shows avatar, name, email, and closes with the toggle', async () => {
+    const { wrapper } = await mountMenu()
 
     await wrapper.get('.toggle').trigger('click')
     expect(wrapper.get('.toggle').attributes('aria-expanded')).toBe('true')
-    expect(wrapper.get('.panel').text()).toContain('Lena Müller')
+    const panel = wrapper.get('.panel')
+    expect(panel.get('.head .avatar--initial').text()).toBe('L')
+    expect(panel.get('.name').text()).toBe('Lena Müller')
+    expect(panel.get('.email').text()).toBe('lena.mueller@example.com')
 
     await wrapper.get('.toggle').trigger('click')
     expect(wrapper.find('.panel').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('links to /settings, closes the pop-up, and navigates on click', async () => {
+    const { wrapper, router } = await mountMenu()
+    await wrapper.get('.toggle').trigger('click')
+
+    const settingsLink = wrapper.get('.panel a')
+    expect(settingsLink.text()).toBe('Settings')
+    expect(settingsLink.attributes('href')).toBe('/settings')
+
+    await settingsLink.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.panel').exists()).toBe(false)
+    expect(router.currentRoute.value.name).toBe('settings')
+    wrapper.unmount()
   })
 
   it('closes on Escape and gives the focus back to the button', async () => {
-    const wrapper = mountMenu()
+    const { wrapper } = await mountMenu()
     await wrapper.get('.toggle').trigger('click')
 
     await wrapper.get('.panel button').trigger('keydown.esc')
 
     expect(wrapper.find('.panel').exists()).toBe(false)
     expect(document.activeElement).toBe(wrapper.get('.toggle').element)
+    wrapper.unmount()
   })
 
   it('closes on a press outside but not inside', async () => {
-    const wrapper = mountMenu()
+    const { wrapper } = await mountMenu()
     await wrapper.get('.toggle').trigger('click')
 
     await wrapper.get('.panel').trigger('pointerdown')
@@ -67,16 +99,18 @@ describe('ProfileMenu', () => {
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.panel').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('reports the logout and closes', async () => {
-    const wrapper = mountMenu()
+    const { wrapper } = await mountMenu()
     await wrapper.get('.toggle').trigger('click')
 
     await wrapper.get('.panel button').trigger('click')
 
     expect(wrapper.emitted('logout')).toHaveLength(1)
     expect(wrapper.find('.panel').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it.each([
@@ -84,7 +118,7 @@ describe('ProfileMenu', () => {
     { name: 'sidebar row variant', row: true },
   ])('disables logout with an offline hint in the $name and re-enables online', async ({ row }) => {
     const spy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    const wrapper = mountMenu(row)
+    const { wrapper } = await mountMenu(row)
     await wrapper.get('.toggle').trigger('click')
 
     const button = wrapper.get('.panel button')
@@ -103,5 +137,6 @@ describe('ProfileMenu', () => {
 
     expect(wrapper.get('.panel button').attributes('disabled')).toBeUndefined()
     expect(wrapper.find('.panel [role="status"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 })

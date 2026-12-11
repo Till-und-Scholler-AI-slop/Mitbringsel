@@ -393,6 +393,7 @@ describe('error handling and retries', () => {
     prefs.setTheme('dark')
     await flushPromises()
 
+    expect(authService.updateMe).toHaveBeenCalledTimes(1)
     expect(rejected).toHaveBeenCalledWith({ code: 'INVALID_REQUEST' })
     expect(storage.pending).toBeNull()
     expect(prefs.theme).toBe('dark')
@@ -551,9 +552,11 @@ describe('error handling and retries', () => {
     prefs.setTheme('dark')
     await flushPromises()
     expect(authService.updateMe).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(1)
 
     await auth.logout()
     await flushPromises()
+    expect(vi.getTimerCount()).toBe(0)
 
     await vi.advanceTimersByTimeAsync(PREFERENCES_RETRY_MS)
     await flushPromises()
@@ -578,11 +581,13 @@ describe('error handling and retries', () => {
     prefs.setTheme('dark')
     await flushPromises()
     expect(authService.updateMe).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(1)
 
     events.emit({ type: 'ready' })
     await flushPromises()
     expect(authService.updateMe).toHaveBeenCalledTimes(2)
     expect(storage.pending).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
 
     await vi.advanceTimersByTimeAsync(PREFERENCES_RETRY_MS)
     await flushPromises()
