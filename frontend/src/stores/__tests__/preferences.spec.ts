@@ -212,6 +212,29 @@ describe('reconciliation with /me', () => {
     expect(storage.pending).toBeNull()
   })
 
+  it('applies pending values locally before the PATCH answers when preferencesSet is true', async () => {
+    const { auth, prefs, authService, storage } = setup({
+      storedLocale: 'de',
+      storedTheme: 'light',
+      pending: { userId: 'u1', theme: 'dark' },
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    const request = deferred<MeResponse>()
+    authService.updateMe.mockImplementationOnce(() => request.promise)
+
+    await auth.load()
+    await flushPromises()
+
+    // PATCH still open: the pending value already counts locally.
+    expect(prefs.theme).toBe('dark')
+    expect(storage.storedTheme).toBe('dark')
+    expect(authService.updateMe).toHaveBeenCalledWith({ theme: 'dark' })
+
+    request.resolve(makeUser({ id: 'u1', locale: 'de', theme: 'dark', preferencesSet: true }))
+    await flushPromises()
+    expect(prefs.theme).toBe('dark')
+  })
+
   it('keeps pending local values over the server profile and sends them', async () => {
     const { auth, prefs, authService, storage } = setup({
       storedLocale: 'en',
@@ -327,6 +350,46 @@ describe('changing preferences', () => {
     expect(prefs.theme).toBe('dark')
     expect(storage.pending).toBeNull()
     expect(authService.updateMe).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not let a late own PATCH response overwrite a newer change from another tab', async () => {
+    const { auth, prefs, authService, storage } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+
+    const request = deferred<MeResponse>()
+    authService.updateMe.mockImplementationOnce(() => request.promise)
+
+    // Tab A sends dark; tab B then switches to light (storage event in A).
+    prefs.setTheme('dark')
+    storage.storeTheme('light')
+    window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY, newValue: 'light' }))
+    expect(prefs.theme).toBe('light')
+
+    request.resolve(makeUser({ id: 'u1', locale: 'de', theme: 'dark', preferencesSet: true }))
+    await flushPromises()
+
+    expect(prefs.theme).toBe('light')
+    expect(storage.storedTheme).toBe('light')
+  })
+
+  it('still adopts the server profile after a real /me answer', async () => {
+    const { auth, prefs, authService } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+
+    authService.getMe.mockResolvedValueOnce(
+      makeUser({ id: 'u1', locale: 'en', theme: 'dark', preferencesSet: true }),
+    )
+    await auth.load()
+    await flushPromises()
+
+    expect(prefs.locale).toBe('en')
+    expect(prefs.theme).toBe('dark')
   })
 
   it('does not loop after applyProfile updates auth.user', async () => {
