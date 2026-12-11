@@ -40,7 +40,9 @@ describe('backOrReplace', () => {
 
     expect(backSpy).toHaveBeenCalledTimes(1)
     expect(replaceSpy).not.toHaveBeenCalled()
-    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    })
     expect(window.history.length).toBe(lengthBefore)
     expect(history.state.current).toBe('/groups/g1/lists/l1')
   })
@@ -78,5 +80,18 @@ describe('backOrReplace', () => {
     expect(replaceSpy).toHaveBeenCalledWith('/groups/g1/lists/l1')
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
     expect(window.history.length).toBe(lengthBefore)
+  })
+
+  it('settles right after back() even if no navigation follows', async () => {
+    const { router } = createWebTestRouter()
+    await router.push('/groups/g1/lists/l1')
+    await router.push('/settings/general')
+    const afterEach = vi.fn()
+    router.afterEach(afterEach)
+    // A back() that never reaches the router (or fails in a guard) must not hang.
+    vi.spyOn(router, 'back').mockImplementation(() => undefined)
+
+    await expect(backOrReplace(router, '/groups/g1/lists/l1')).resolves.toBeUndefined()
+    expect(afterEach).not.toHaveBeenCalled()
   })
 })

@@ -6,12 +6,14 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import SettingsSectionList from '@/components/app-settings/SettingsSectionList.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import { createAppI18n } from '@/i18n'
-import { installSettingsReturn } from '@/router/settingsReturn'
+import { installSettingsReturn, settingsBackground } from '@/router/settingsReturn'
 import { ApiError } from '@/services/api/client'
 import { useToastsStore } from '@/stores/toasts'
-import { makeUser } from '@/test/fixtures'
-import { createTestRouter } from '@/test/helpers'
+import { makeGroup, makeList, makeUser } from '@/test/fixtures'
+import { createTestRouter, stubMatchMedia } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
+import type { ServerMessage } from '@/types/api'
+import ListView from '@/views/ListView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 
 import App from '../App.vue'
@@ -29,27 +31,6 @@ const PlainPage = defineComponent({
     return () => h('p', 'Plain')
   },
 })
-
-function stubMatchMedia(matches: boolean) {
-  const listeners = new Set<(event: MediaQueryListEvent) => void>()
-  const media = {
-    matches,
-    addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) =>
-      listeners.add(listener),
-    removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) =>
-      listeners.delete(listener),
-  }
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn(() => media),
-  )
-  return {
-    change(now: boolean) {
-      media.matches = now
-      for (const listener of listeners) listener({ matches: now } as MediaQueryListEvent)
-    },
-  }
-}
 
 function createCounterPage(testId: string) {
   let mounts = 0
@@ -342,5 +323,160 @@ describe('App settings overlay', () => {
     expect(wrapper.find('[data-test="home-page"]').exists()).toBe(true)
     expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
     expect(homePage.mounts).toBe(1)
+  })
+
+  it('closes the window on browser back and keeps the same background instance', async () => {
+    const { listPage, router, mountOverlayApp } = setupOverlayApp(true)
+    await router.push('/groups/g1/lists/l1')
+
+    const wrapper = mountOverlayApp()
+    await flushPromises()
+
+    await router.push('/settings/general')
+    await flushPromises()
+    expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
+    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1/lists/l1')
+
+    router.back() // what the browser back button does
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    expect(wrapper.find('dialog.window').exists()).toBe(false)
+    expect(wrapper.find('[data-test="list-page"]').exists()).toBe(true)
+    expect(settingsBackground(router).value).toBeNull()
+    expect(listPage.mounts).toBe(1)
+    expect(listPage.unmounts).toBe(0)
+  })
+})
+
+describe('App settings overlay with a page that leaves by itself', () => {
+  const USER = 'user-1'
+  const OTHER = 'user-2'
+
+  // The real ListView behind the window, fed by fake services, as in the app.
+  async function openSettingsOverArea(
+    path: string,
+    lists = [makeList({ id: 'l1', name: 'Supermarkt' }), makeList({ id: 'l2', name: 'Baumarkt' })],
+  ) {
+    fake = createFakeStores({ userId: USER, autoOutbox: true })
+    fake.services.groups.list.mockResolvedValue([
+      makeGroup({ id: 'g1', name: 'WG', role: 'member', members: [] }),
+    ])
+    fake.services.lists.list.mockResolvedValue(lists)
+    fake.services.items.list.mockResolvedValue([])
+    localStorage.clear()
+    stubMatchMedia(true)
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/',
+          name: 'home',
+          component: { template: '<p data-test="home-page">home</p>' },
+        },
+        { path: '/groups/:groupId', name: 'group', component: ListView, props: true },
+        { path: '/groups/:groupId/lists/:listId', name: 'list', component: ListView, props: true },
+        {
+          path: '/settings',
+          component: SettingsView,
+          meta: { isSettings: true },
+          children: [
+            { path: '', name: 'settings', component: SettingsSectionList },
+            {
+              path: 'general',
+              name: 'settings-general',
+              component: { template: '<p data-test="general-body">general</p>' },
+            },
+            {
+              path: 'account',
+              name: 'settings-account',
+              component: { template: '<p data-test="account-body">account</p>' },
+            },
+          ],
+        },
+      ],
+    })
+    installSettingsReturn(router)
+    await router.push('/')
+    await router.push(path)
+
+    const wrapper = mount(App, {
+      global: { plugins: [fake.pinia, createAppI18n(['en'], null), router] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    await router.push('/settings/account')
+    await flushPromises()
+    expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
+    return { wrapper, router }
+  }
+
+  const listDeleted = (listId: string): ServerMessage => ({
+    type: 'listDeleted',
+    payload: { groupId: 'g1', listId, actorId: OTHER },
+  })
+
+  it('keeps the window open when another member deletes the list behind it, and closes onto the next list', async () => {
+    const { wrapper, router } = await openSettingsOverArea('/groups/g1/lists/l1')
+    const listViewBefore = wrapper.findComponent(ListView).vm.$.uid
+
+    fake.events.emit(listDeleted('l1'))
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('settings-account')
+    expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
+    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1/lists/l2')
+    expect(wrapper.findComponent(ListView).vm.$.uid).toBe(listViewBefore)
+    expect(wrapper.get('.page h1').text()).toBe('Baumarkt')
+
+    await wrapper.get('.close-btn').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
+    expect(wrapper.find('dialog.window').exists()).toBe(false)
+    expect(wrapper.findComponent(ListView).vm.$.uid).toBe(listViewBefore)
+  })
+
+  it('keeps the window open when the household behind it goes away, and closes onto the start page', async () => {
+    const { wrapper, router } = await openSettingsOverArea('/groups/g1/lists/l1')
+
+    fake.events.emit({
+      type: 'groupRemoved',
+      payload: { groupId: 'g1', reason: 'removed', actorId: OTHER },
+    })
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('settings-account')
+    expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
+    expect(settingsBackground(router).value?.name).toBe('home')
+    expect(wrapper.find('[data-test="home-page"]').exists()).toBe(true)
+
+    await wrapper.get('.close-btn').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(wrapper.find('dialog.window').exists()).toBe(false)
+  })
+
+  it('opens a list that appears behind the window by itself, without leaving settings', async () => {
+    const { wrapper, router } = await openSettingsOverArea('/groups/g1', [])
+    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1')
+
+    // Another member creates the first list: the household page opens it.
+    fake.events.emit({
+      type: 'listChanged',
+      payload: { list: makeList({ id: 'l9', name: 'Neu' }), actorId: OTHER },
+    })
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('settings-account')
+    expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
+    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1/lists/l9')
+
+    await wrapper.get('.close-btn').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l9')
   })
 })

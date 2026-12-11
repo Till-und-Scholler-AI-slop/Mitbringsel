@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterView, useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router'
 
 import { DESKTOP_SETTINGS_QUERY } from '@/components/app-settings/sections'
+import BackgroundScope from '@/components/layout/BackgroundScope.vue'
 import AppToasts from '@/components/layout/AppToasts.vue'
 import { provideAppFrameLayout } from '@/composables/useAppFrameLayout'
 import { useItemRejections } from '@/composables/useItemRejections'
@@ -40,7 +41,10 @@ function getHomeFallback(): RouteLocationNormalizedLoaded {
 // so it stays mounted with its state and scroll position, and the second
 // RouterView renders SettingsView as a modal window on top.
 // Components rendered in the background must not call useRoute() (it returns
-// the settings route there); they receive route params through props.
+// the settings route there); they receive route params through props. They
+// must not navigate on their own either (router.replace would act on the
+// settings route): BackgroundScope marks them, and usePageReplace moves only
+// the background route instead.
 const background = computed<RouteLocationNormalizedLoaded | null>(() =>
   isDesktop.value && isSettingsRoute(route) ? (storedBackground.value ?? getHomeFallback()) : null,
 )
@@ -54,7 +58,11 @@ watchEffect(() => {
 </script>
 
 <template>
-  <RouterView :route="background ?? undefined" />
+  <RouterView v-slot="{ Component }" :route="background ?? undefined">
+    <BackgroundScope :active="background !== null">
+      <component :is="Component" />
+    </BackgroundScope>
+  </RouterView>
   <RouterView v-if="background" />
   <AppToasts :sidebar="hasSidebar" :bottom-bar="hasBottomBar" />
 </template>

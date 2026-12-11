@@ -1,11 +1,12 @@
 import type { Ref } from 'vue'
 import { watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 
 import { useListsStore } from '@/stores/lists'
 import { useToastsStore } from '@/stores/toasts'
 import type { Group, List } from '@/types/api'
+
+import { usePageReplace } from './usePageReplace'
 
 /**
  * Leaves an open list when it disappears from the lists store (deleted by
@@ -24,7 +25,7 @@ export function useLeaveDeletedList(
   group: Ref<Group | undefined>,
 ) {
   const { t } = useI18n()
-  const router = useRouter()
+  const replacePage = usePageReplace()
   const lists = useListsStore()
   const toasts = useToastsStore()
 
@@ -39,6 +40,6 @@ export function useLeaveDeletedList(
       })
     }
     // replace: the back button must not return to the deleted list.
-    void router.replace({ name: 'group', params: { groupId: groupId() } })
+    replacePage({ name: 'group', params: { groupId: groupId() } })
   })
 }

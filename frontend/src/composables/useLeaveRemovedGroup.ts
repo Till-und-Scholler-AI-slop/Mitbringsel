@@ -1,9 +1,10 @@
 import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 
 import { useGroupsStore } from '@/stores/groups'
 import { useToastsStore } from '@/stores/toasts'
+
+import { usePageReplace } from './usePageReplace'
 
 /**
  * Leaves a screen of a household that disappears from the groups store
@@ -18,7 +19,7 @@ import { useToastsStore } from '@/stores/toasts'
  */
 export function useLeaveRemovedGroup(groupId: () => string) {
   const { t } = useI18n()
-  const router = useRouter()
+  const replacePage = usePageReplace()
   const groups = useGroupsStore()
   const toasts = useToastsStore()
   const group = computed(() => groups.byId(groupId()))
@@ -33,6 +34,6 @@ export function useLeaveRemovedGroup(groupId: () => string) {
       })
     }
     // replace: the back button must not lead to the household again.
-    void router.replace({ name: 'home' })
+    replacePage({ name: 'home' })
   })
 }

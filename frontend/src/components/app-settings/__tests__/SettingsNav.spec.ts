@@ -3,22 +3,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createWebHistory, type RouterHistory } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
-import { createTestRouter } from '@/test/helpers'
+import { createTestRouter, stubMatchMedia } from '@/test/helpers'
 
 import SettingsNav from '../SettingsNav.vue'
 
 const histories: RouterHistory[] = []
-
-function stubMatchMedia(matches: boolean) {
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn(() => ({
-      matches,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
-  )
-}
 
 afterEach(() => {
   while (histories.length > 0) {

@@ -8,6 +8,7 @@ import {
   closeSettings,
   installSettingsReturn,
   isSettingsPath,
+  retargetSettingsBackground,
   settingsBackground,
 } from '../settingsReturn'
 
@@ -62,8 +63,10 @@ describe('settings return navigation', () => {
     await closeSettings(router)
 
     expect(backSpy).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
+    })
     expect(window.history.length).toBe(lengthBefore)
-    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
     expect(background.value).toBeNull()
   })
 
@@ -148,8 +151,10 @@ describe('settings return navigation', () => {
     await backToSettingsIndex(router)
 
     expect(backSpy).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe('settings')
+    })
     expect(window.history.length).toBe(lengthBefore)
-    expect(router.currentRoute.value.name).toBe('settings')
 
     window.history.replaceState(null, '', '/settings/account')
     const directRouter = createWebTestRouter()
@@ -160,5 +165,74 @@ describe('settings return navigation', () => {
 
     expect(replaceSpy).toHaveBeenCalledWith({ name: 'settings' })
     expect(directRouter.currentRoute.value.name).toBe('settings')
+  })
+
+  describe('retargeting the background', () => {
+    it('moves the background and lets "Close" land on the new target, replacing the old entry', async () => {
+      const router = createWebTestRouter()
+      const background = settingsBackground(router)
+
+      await router.push('/') // the first navigation replaces, so start with a page to come from
+      await router.push('/groups/g1/lists/l1')
+      await router.push('/settings/general')
+      retargetSettingsBackground(router, '/groups/g1/lists/l2')
+
+      expect(background.value?.fullPath).toBe('/groups/g1/lists/l2')
+      expect(router.currentRoute.value.name).toBe('settings-general')
+
+      const lengthBefore = window.history.length
+      await closeSettings(router)
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
+      })
+
+      expect(window.history.length).toBe(lengthBefore)
+      expect(window.location.pathname).toBe('/groups/g1/lists/l2')
+      expect(background.value).toBeNull()
+
+      // The entry of the old list was replaced, not kept: the one before it is
+      // still the page the user came from.
+      expect(window.history.state.current).toBe('/groups/g1/lists/l2')
+      expect(window.history.state.back).toBe('/')
+    })
+
+    it('sends browser back to the new target and replaces the stale entry', async () => {
+      const router = createWebTestRouter()
+      await router.push('/groups/g1/lists/l1')
+      await router.push('/settings/account')
+      retargetSettingsBackground(router, { name: 'group', params: { groupId: 'g1' } })
+
+      const lengthBefore = window.history.length
+      window.history.back() // like the browser back button
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.fullPath).toBe('/groups/g1')
+      })
+
+      expect(window.history.length).toBe(lengthBefore)
+      expect(window.location.pathname).toBe('/groups/g1')
+      expect(settingsBackground(router).value).toBeNull()
+    })
+
+    it('does not redirect when the background still is the entry', async () => {
+      const router = createWebTestRouter()
+      await router.push('/groups/g1/lists/l1')
+      await router.push('/settings/account')
+
+      window.history.back()
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+      })
+    })
+
+    it('replaces with the retargeted background on direct entry', async () => {
+      window.history.replaceState(null, '', '/settings/account')
+      const router = createWebTestRouter()
+      await router.push('/settings/account')
+      retargetSettingsBackground(router, '/groups/g1/lists/l2')
+
+      await closeSettings(router)
+
+      expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
+    })
   })
 })

@@ -111,3 +111,29 @@ export function stubFetch(makeResponse: () => Response | Promise<Response>) {
   vi.stubGlobal('fetch', fn)
   return fn
 }
+
+/**
+ * Stub `window.matchMedia` with one switchable query list. `change` flips it
+ * and notifies the registered listeners like a resize would. Undo with
+ * `vi.unstubAllGlobals()`.
+ */
+export function stubMatchMedia(matches: boolean) {
+  const listeners = new Set<(event: MediaQueryListEvent) => void>()
+  const media = {
+    matches,
+    addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) =>
+      listeners.add(listener),
+    removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) =>
+      listeners.delete(listener),
+  }
+  const matchMedia = vi.fn(() => media)
+  vi.stubGlobal('matchMedia', matchMedia)
+  return {
+    matchMedia,
+    listeners,
+    change(now: boolean) {
+      media.matches = now
+      for (const listener of listeners) listener({ matches: now } as MediaQueryListEvent)
+    },
+  }
+}

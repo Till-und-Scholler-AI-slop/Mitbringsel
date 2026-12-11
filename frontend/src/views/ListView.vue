@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 
 import AppFrame from '@/components/layout/AppFrame.vue'
 import ItemFormHost from '@/components/list/ItemFormHost.vue'
@@ -14,6 +13,7 @@ import { provideItemFormControl } from '@/composables/useItemFormControl'
 import { useLeaveDeletedList } from '@/composables/useLeaveDeletedList'
 import { useLeaveRemovedGroup } from '@/composables/useLeaveRemovedGroup'
 import { useOpenCounts } from '@/composables/useOpenCounts'
+import { usePageReplace } from '@/composables/usePageReplace'
 import { listToOpen, rememberLastList } from '@/services/lastList'
 import { useGroupsStore } from '@/stores/groups'
 import { useItemsStore } from '@/stores/items'
@@ -27,7 +27,7 @@ type ViewState = ListNoticeState | 'ready'
 // first active list, or offers to create one.
 const props = defineProps<{ groupId: string; listId?: string }>()
 
-const router = useRouter()
+const replacePage = usePageReplace()
 const groups = useGroupsStore()
 const lists = useListsStore()
 const items = useItemsStore()
@@ -116,7 +116,7 @@ watch(
   ([listId, activeLists]) => {
     if (listId) return
     const next = listToOpen(props.groupId, activeLists)
-    if (next) router.replace({ name: 'list', params: { groupId: props.groupId, listId: next.id } })
+    if (next) replacePage({ name: 'list', params: { groupId: props.groupId, listId: next.id } })
   },
   { immediate: true },
 )
