@@ -66,7 +66,7 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | `BaseOfflineNotice` | Offline-Hinweis als gestrichelte Karte mit Badge (`card`) oder kompakte Zeile (`inline`, z.B. in Menüs und Dialogen) |
 
 - Props und Emits sind mit TypeScript typisiert (`defineProps<…>()`, `defineEmits<…>()`).
-- Wiederverwendbare Logik liegt in Composables (z.B. `useOnlineStatus`, `useTheme`, `useConfirm`).
+- Wiederverwendbare Logik liegt in Composables (z.B. `useOnlineStatus`, `useConfirm`). Sprache und Theme gehören als app-weiter Zustand in `stores/preferences.ts` (`usePreferencesStore`).
 - Zustand eines Bildschirms, den mehrere Komponenten darunter teilen (z.B. welches Artikel-Formular offen ist), gibt die View per `provide`/`inject` mit typisiertem `InjectionKey` weiter, gekapselt in `provideX()`/`useX()` (Beispiel `useItemFormControl`). Kein Pinia-Store dafür: Der Zustand gehört zur View und soll eine Navigation nicht überleben.
 - Barrierefreiheit: semantisches HTML, Tastaturbedienung, sichtbarer Fokus, Kontraste nach WCAG AA in beiden Themes.
 - Druck-Animation: Buttons und Links, die drückbar aussehen, bekommen die globale Klasse `press-sticker` (mit Sticker-Schatten, sinkt auf ihn; ein Umschalter mit `aria-pressed="true"` bleibt unten) oder `press-inset` (flach, sinkt mit Innenschatten ein) aus `styles/base.css`, keine eigenen `:active`-Regeln für Bewegung und Schatten und kein eigenes `transition`. Ausnahme: der aktuelle Eintrag der Seitenleiste mit eigenem Look laut Design.
@@ -76,5 +76,5 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 - Kein hart codierter UI-Text in Komponenten. Alle Texte kommen aus `i18n/locales/de.json` und `en.json`.
 - Schlüssel sind hierarchisch nach Bereich benannt, z.B. `list.item.addPlaceholder`.
 - Zahlen, Mengen und Datumsangaben werden über die Formatierungsfunktionen von `vue-i18n` lokalisiert.
-- Startsprache aus dem Browser, danach aus dem Nutzerprofil. Fallback ist Deutsch.
+- Startsprache aus dem lokalen Speicher (`mitbringsel.locale`), sonst aus dem Browser, Fallback ist Deutsch; nach `GET /me` gilt das Nutzerprofil, außer bei ausstehenden lokalen Änderungen oder erstem Abgleich ([ADR 0011](adr/0011-profil-einstellungen.md)).
 - Das Backend liefert Fehlercodes (z.B. `ITEM_NAME_TOO_LONG`), keine fertigen Texte; das Frontend übersetzt sie.

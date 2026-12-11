@@ -1,0 +1,432 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
+import { flushPromises } from '@vue/test-utils'
+
+import { LOCALE_STORAGE_KEY, type Locale } from '@/i18n'
+import type { AuthService } from '@/services/api/auth'
+import { ApiError } from '@/services/api/client'
+import {
+  THEME_STORAGE_KEY,
+  type PendingPreferences,
+  type PreferencesStorage,
+  type Theme,
+} from '@/services/preferences'
+import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
+import { defineAuthStore, type LocalProfile } from '@/stores/auth'
+import { makeUser } from '@/test/fixtures'
+import { deferred } from '@/test/helpers'
+import type { MeResponse, UpdateMeRequest } from '@/types/api'
+
+import { definePreferencesStore, PREFERENCES_RETRY_MS } from '../preferences'
+
+function createMemoryStorage(initial?: {
+  locale?: Locale | null
+  theme?: Theme | null
+  pending?: PendingPreferences | null
+}) {
+  let locale: Locale | null = initial?.locale ?? null
+  let theme: Theme | null = initial?.theme ?? null
+  let pending: PendingPreferences | null = initial?.pending ? { ...initial.pending } : null
+
+  return {
+    get storedLocale() {
+      return locale
+    },
+    get storedTheme() {
+      return theme
+    },
+    get pending() {
+      return pending
+    },
+    readLocale: () => locale,
+    storeLocale: (value: Locale) => {
+      locale = value
+    },
+    readTheme: () => theme,
+    storeTheme: (value: Theme) => {
+      theme = value
+    },
+    readPending: () => (pending ? { ...pending } : null),
+    writePending: (value: PendingPreferences) => {
+      pending = { ...value }
+    },
+    clearPending: () => {
+      pending = null
+    },
+  } satisfies PreferencesStorage & {
+    readonly storedLocale: Locale | null
+    readonly storedTheme: Theme | null
+    readonly pending: PendingPreferences | null
+  }
+}
+
+function createFakeLocal(initial: MeResponse | null = null): LocalProfile {
+  let stored = initial
+  return {
+    readMe: vi.fn(() => Promise.resolve(stored)),
+    claim: vi.fn((me: MeResponse) => {
+      stored = me
+      return Promise.resolve()
+    }),
+    clear: vi.fn(() => {
+      stored = null
+      return Promise.resolve()
+    }),
+  }
+}
+
+interface SetupOptions {
+  languages?: readonly string[]
+  storedLocale?: Locale | null
+  storedTheme?: Theme | null
+  pending?: PendingPreferences | null
+  cachedMe?: MeResponse | null
+  serverMe?: MeResponse | null
+}
+
+let activePinia: Pinia | null = null
+
+function setup(options: SetupOptions = {}) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  activePinia = pinia
+
+  const events = createFakeServerEvents()
+  const storage = createMemoryStorage({
+    locale: options.storedLocale,
+    theme: options.storedTheme,
+    pending: options.pending,
+  })
+  const local = createFakeLocal(options.cachedMe ?? null)
+
+  let serverMe = options.serverMe ?? null
+  const authService = {
+    getMe: vi.fn(() =>
+      serverMe ? Promise.resolve(serverMe) : Promise.reject(new ApiError('UNAUTHENTICATED', 401)),
+    ),
+    updateMe: vi.fn((body: UpdateMeRequest) => {
+      const base = serverMe ?? makeUser()
+      serverMe = {
+        ...base,
+        ...(body.locale !== undefined ? { locale: body.locale } : {}),
+        ...(body.theme !== undefined ? { theme: body.theme } : {}),
+        preferencesSet: true,
+      }
+      return Promise.resolve(serverMe)
+    }),
+    devLogin: vi.fn(() => Promise.resolve()),
+    logout: vi.fn(() => Promise.resolve()),
+  } satisfies AuthService
+
+  const auth = defineAuthStore(authService, null, undefined, local, events)(pinia)
+  const prefs = definePreferencesStore(
+    authService,
+    storage,
+    events,
+    () => options.languages ?? ['de'],
+  )(pinia)
+
+  return { pinia, auth, prefs, authService, storage, events }
+}
+
+beforeEach(() => {
+  localStorage.clear()
+})
+
+afterEach(() => {
+  if (activePinia) {
+    disposePinia(activePinia)
+    activePinia = null
+  }
+  vi.useRealTimers()
+})
+
+describe('preferences store startup', () => {
+  it('uses stored locale over browser language and falls back to de', () => {
+    expect(setup({ languages: ['fr-FR'] }).prefs.locale).toBe('de')
+    expect(setup({ languages: ['en-US'] }).prefs.locale).toBe('en')
+    expect(setup({ languages: ['de'], storedLocale: 'en' }).prefs.locale).toBe('en')
+    expect(setup({ storedTheme: 'dark' }).prefs.theme).toBe('dark')
+    expect(setup().prefs.theme).toBe('system')
+  })
+
+  it('ignores a cached profile from IndexedDB until the server answers', async () => {
+    const answer = deferred<MeResponse>()
+    const { auth, prefs, authService } = setup({
+      languages: ['de'],
+      cachedMe: makeUser({ locale: 'en', theme: 'dark', preferencesSet: true }),
+    })
+    authService.getMe.mockImplementationOnce(() => answer.promise)
+
+    await auth.load()
+    await flushPromises()
+
+    expect(auth.fromCache).toBe(true)
+    expect(prefs.locale).toBe('de')
+    expect(prefs.theme).toBe('system')
+    expect(authService.updateMe).not.toHaveBeenCalled()
+
+    answer.resolve(makeUser({ locale: 'en', theme: 'dark', preferencesSet: true }))
+    await flushPromises()
+
+    expect(prefs.locale).toBe('en')
+    expect(prefs.theme).toBe('dark')
+  })
+})
+
+describe('reconciliation with /me', () => {
+  it('adopts the server profile when preferencesSet is true and nothing is pending', async () => {
+    const { auth, prefs, authService, storage } = setup({
+      languages: ['de'],
+      serverMe: makeUser({ locale: 'en', theme: 'dark', preferencesSet: true }),
+    })
+
+    await auth.load()
+    await flushPromises()
+
+    expect(prefs.locale).toBe('en')
+    expect(prefs.theme).toBe('dark')
+    expect(storage.storedLocale).toBe('en')
+    expect(storage.storedTheme).toBe('dark')
+    expect(authService.updateMe).not.toHaveBeenCalled()
+  })
+
+  it('sends both local values when preferencesSet is false instead of adopting defaults', async () => {
+    const { auth, prefs, authService, storage } = setup({
+      storedLocale: 'en',
+      storedTheme: 'dark',
+      serverMe: makeUser({ locale: 'de', theme: 'system', preferencesSet: false }),
+    })
+
+    await auth.load()
+    await flushPromises()
+
+    expect(prefs.locale).toBe('en')
+    expect(prefs.theme).toBe('dark')
+    expect(authService.updateMe).toHaveBeenCalledTimes(1)
+    expect(authService.updateMe).toHaveBeenCalledWith({ locale: 'en', theme: 'dark' })
+    expect(storage.pending).toBeNull()
+    expect(auth.user?.preferencesSet).toBe(true)
+  })
+
+  it('keeps pending local values over the server profile and sends them', async () => {
+    const { auth, prefs, authService, storage } = setup({
+      storedLocale: 'en',
+      storedTheme: 'system',
+      pending: { userId: 'u1', locale: 'en' },
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'dark', preferencesSet: true }),
+    })
+
+    await auth.load()
+    await flushPromises()
+
+    expect(prefs.locale).toBe('en')
+    expect(prefs.theme).toBe('dark')
+    expect(authService.updateMe).toHaveBeenCalledTimes(1)
+    expect(authService.updateMe).toHaveBeenCalledWith({ locale: 'en' })
+    expect(storage.pending).toBeNull()
+  })
+
+  it('discards pending preferences that belong to another user', async () => {
+    const { auth, prefs, authService, storage } = setup({
+      storedLocale: 'en',
+      pending: { userId: 'u-other', locale: 'en', theme: 'dark' },
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'light', preferencesSet: true }),
+    })
+
+    await auth.load()
+    await flushPromises()
+
+    expect(storage.pending).toBeNull()
+    expect(authService.updateMe).not.toHaveBeenCalled()
+    expect(prefs.locale).toBe('de')
+    expect(prefs.theme).toBe('light')
+  })
+})
+
+describe('changing preferences', () => {
+  it('stores locally without sending when anonymous (login page)', async () => {
+    const { prefs, authService, storage } = setup({ languages: ['de'] })
+
+    prefs.setLocale('en')
+    prefs.setTheme('dark')
+    await flushPromises()
+
+    expect(prefs.locale).toBe('en')
+    expect(prefs.theme).toBe('dark')
+    expect(storage.storedLocale).toBe('en')
+    expect(storage.storedTheme).toBe('dark')
+    expect(storage.pending).toBeNull()
+    expect(authService.updateMe).not.toHaveBeenCalled()
+  })
+
+  it('coalesces multiple offline changes into one request on ready', async () => {
+    const { auth, prefs, authService, events, storage } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+
+    authService.updateMe.mockRejectedValue(new ApiError('NETWORK'))
+    prefs.setLocale('en')
+    await flushPromises()
+    prefs.setTheme('light')
+    await flushPromises()
+    prefs.setTheme('dark')
+    await flushPromises()
+
+    expect(storage.pending).toEqual({ userId: 'u1', locale: 'en', theme: 'dark' })
+
+    authService.updateMe.mockClear()
+    authService.updateMe.mockResolvedValueOnce(
+      makeUser({ id: 'u1', locale: 'en', theme: 'dark', preferencesSet: true }),
+    )
+
+    events.emit({ type: 'ready' })
+    await flushPromises()
+
+    expect(authService.updateMe).toHaveBeenCalledTimes(1)
+    expect(authService.updateMe).toHaveBeenCalledWith({ locale: 'en', theme: 'dark' })
+    expect(storage.pending).toBeNull()
+  })
+
+  it('sends a second request when changed while a request is in flight and keeps the newer value', async () => {
+    const { auth, prefs, authService, storage } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+
+    const first = deferred<MeResponse>()
+    const second = deferred<MeResponse>()
+    authService.updateMe
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise)
+
+    prefs.setLocale('en')
+    // User changes theme while the locale request is still running.
+    prefs.setTheme('dark')
+    expect(authService.updateMe).toHaveBeenCalledTimes(1)
+    expect(authService.updateMe).toHaveBeenNthCalledWith(1, { locale: 'en' })
+
+    first.resolve(makeUser({ id: 'u1', locale: 'en', theme: 'system', preferencesSet: true }))
+    await flushPromises()
+
+    // Newer local theme must not be overwritten by the first response.
+    expect(prefs.theme).toBe('dark')
+    expect(authService.updateMe).toHaveBeenCalledTimes(2)
+    expect(authService.updateMe).toHaveBeenNthCalledWith(2, { theme: 'dark' })
+
+    second.resolve(makeUser({ id: 'u1', locale: 'en', theme: 'dark', preferencesSet: true }))
+    await flushPromises()
+
+    expect(prefs.locale).toBe('en')
+    expect(prefs.theme).toBe('dark')
+    expect(storage.pending).toBeNull()
+    expect(authService.updateMe).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not loop after applyProfile updates auth.user', async () => {
+    const { auth, prefs, authService } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+
+    prefs.setTheme('dark')
+    await flushPromises()
+
+    expect(authService.updateMe).toHaveBeenCalledTimes(1)
+    expect(auth.user?.theme).toBe('dark')
+  })
+})
+
+describe('error handling and retries', () => {
+  it('clears pending, reports rejection, and keeps the local choice on 4xx', async () => {
+    const { auth, prefs, authService, storage } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+
+    const rejected = vi.fn()
+    prefs.onRejected(rejected)
+
+    authService.updateMe.mockRejectedValueOnce(new ApiError('INVALID_REQUEST', 400))
+    prefs.setTheme('dark')
+    await flushPromises()
+
+    expect(rejected).toHaveBeenCalledWith({ code: 'INVALID_REQUEST' })
+    expect(storage.pending).toBeNull()
+    expect(prefs.theme).toBe('dark')
+  })
+
+  it('keeps pending and reports nothing on 401', async () => {
+    const { auth, prefs, authService, storage } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+
+    const rejected = vi.fn()
+    prefs.onRejected(rejected)
+
+    authService.updateMe.mockRejectedValueOnce(new ApiError('UNAUTHENTICATED', 401))
+    prefs.setLocale('en')
+    await flushPromises()
+
+    expect(rejected).not.toHaveBeenCalled()
+    expect(storage.pending).toEqual({ userId: 'u1', locale: 'en' })
+  })
+
+  it('retries after a timer on 5xx', async () => {
+    vi.useFakeTimers()
+    const { auth, prefs, authService, storage } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+
+    authService.updateMe
+      .mockRejectedValueOnce(new ApiError('INTERNAL_ERROR', 500))
+      .mockResolvedValueOnce(
+        makeUser({ id: 'u1', locale: 'de', theme: 'dark', preferencesSet: true }),
+      )
+
+    prefs.setTheme('dark')
+    await flushPromises()
+
+    expect(authService.updateMe).toHaveBeenCalledTimes(1)
+    expect(storage.pending).toEqual({ userId: 'u1', theme: 'dark' })
+
+    await vi.advanceTimersByTimeAsync(PREFERENCES_RETRY_MS)
+    await flushPromises()
+
+    expect(authService.updateMe).toHaveBeenCalledTimes(2)
+    expect(storage.pending).toBeNull()
+  })
+})
+
+describe('cross-tab storage events', () => {
+  it('adopts locale and theme changes from another tab without sending', async () => {
+    const { auth, prefs, authService, pinia } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+
+    window.dispatchEvent(new StorageEvent('storage', { key: LOCALE_STORAGE_KEY, newValue: 'en' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY, newValue: 'dark' }))
+    await flushPromises()
+
+    expect(prefs.locale).toBe('en')
+    expect(prefs.theme).toBe('dark')
+    expect(authService.updateMe).not.toHaveBeenCalled()
+
+    // Disposing the Pinia scope removes the listener.
+    disposePinia(pinia)
+    activePinia = null
+    window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY, newValue: 'light' }))
+    expect(prefs.theme).toBe('dark')
+  })
+})

@@ -1,24 +1,15 @@
 import { computed } from 'vue'
-import { useI18n } from 'vue-i18n'
 
-import { FALLBACK_LOCALE, isSupported, storeLocale, type Locale } from '@/i18n'
+import type { Locale } from '@/i18n'
+import { usePreferencesStore } from '@/stores/preferences'
 
 /**
- * The active language and a way to switch it. Switching is remembered for
- * the next visit; App.vue keeps <html lang> in step.
+ * The active language and a way to switch it. Backed by the preferences store;
+ * App.vue keeps vue-i18n and <html lang> in step.
  */
 export function useLocale() {
-  // useScope 'global': switch the language of the whole app, not of one component.
-  const { locale } = useI18n({ useScope: 'global' })
+  const preferences = usePreferencesStore()
+  const locale = computed<Locale>(() => preferences.locale)
 
-  const current = computed<Locale>(() =>
-    isSupported(locale.value) ? locale.value : FALLBACK_LOCALE,
-  )
-
-  function setLocale(next: Locale) {
-    locale.value = next
-    storeLocale(next)
-  }
-
-  return { locale: current, setLocale }
+  return { locale, setLocale: preferences.setLocale }
 }

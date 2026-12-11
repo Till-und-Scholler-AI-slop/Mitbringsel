@@ -1,12 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 
 import AppFrame from '@/components/layout/AppFrame.vue'
 import { createAppI18n } from '@/i18n'
+import { ApiError } from '@/services/api/client'
 import { useToastsStore } from '@/stores/toasts'
+import { makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 
 import App from '../App.vue'
 
@@ -24,8 +26,14 @@ const PlainPage = defineComponent({
   },
 })
 
+let fake: FakeStoresContext
+
 beforeEach(() => {
-  setActivePinia(createPinia())
+  fake = createFakeStores()
+})
+
+afterEach(() => {
+  document.documentElement.removeAttribute('data-theme')
 })
 
 async function mountApp(initialPath: string) {
@@ -39,15 +47,16 @@ async function mountApp(initialPath: string) {
   await router.push(initialPath)
   await router.isReady()
 
+  const i18n = createAppI18n(['en'], null)
   const wrapper = mount(App, {
     global: {
-      plugins: [createAppI18n(['en'], null), router],
+      plugins: [fake.pinia, i18n, router],
       stubs: { AppSidebar: true, CreateGroupDialog: true },
     },
     attachTo: document.body,
   })
   await flushPromises()
-  return { wrapper, router }
+  return { wrapper, router, i18n }
 }
 
 describe('App', () => {
@@ -83,5 +92,34 @@ describe('App', () => {
     await flushPromises()
     expect(wrapper.get('.toasts').classes()).not.toContain('toasts--sidebar')
     expect(wrapper.get('.toasts').classes()).not.toContain('toasts--bottom-bar')
+  })
+
+  it('mirrors preferences to vue-i18n, <html lang>, and data-theme, and shows rejection toasts', async () => {
+    const { wrapper, i18n } = await mountApp('/login')
+
+    fake.stores.preferences.setLocale('de')
+    fake.stores.preferences.setTheme('dark')
+    await flushPromises()
+
+    expect(i18n.global.locale.value).toBe('de')
+    expect(document.documentElement.lang).toBe('de')
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+
+    fake.stores.preferences.setTheme('system')
+    await flushPromises()
+    expect(document.documentElement.hasAttribute('data-theme')).toBe(false)
+
+    // A rejected preference save triggers an error toast.
+    fake.services.auth.getMe.mockResolvedValueOnce(makeUser({ locale: 'en', theme: 'system' }))
+    await fake.stores.auth.load()
+    await flushPromises()
+
+    fake.services.auth.updateMe.mockRejectedValueOnce(new ApiError('INVALID_REQUEST', 400))
+    fake.stores.preferences.setTheme('light')
+    await flushPromises()
+
+    expect(wrapper.get('.toast .text').text()).toBe(
+      'Your setting could not be saved to your profile.',
+    )
   })
 })

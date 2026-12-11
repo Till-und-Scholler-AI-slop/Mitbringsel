@@ -1,19 +1,18 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
-import { createAppI18n, LOCALE_STORAGE_KEY } from '@/i18n'
+import { createAppI18n } from '@/i18n'
+import { createFakeStores } from '@/test/stores'
 
 import LanguageSwitch from '../LanguageSwitch.vue'
 
 function mountSwitch() {
+  const { pinia, stores, services } = createFakeStores()
+  stores.preferences.setLocale('de')
   const i18n = createAppI18n(['de'], null)
-  const wrapper = mount(LanguageSwitch, { global: { plugins: [i18n] } })
-  return { wrapper, i18n }
+  const wrapper = mount(LanguageSwitch, { global: { plugins: [pinia, i18n] } })
+  return { wrapper, preferences: stores.preferences, services }
 }
-
-afterEach(() => {
-  localStorage.clear()
-})
 
 describe('LanguageSwitch', () => {
   it('marks the active language as pressed', () => {
@@ -25,13 +24,15 @@ describe('LanguageSwitch', () => {
     expect(en?.attributes('aria-label')).toBe('English')
   })
 
-  it('switches the language and remembers it', async () => {
-    const { wrapper, i18n } = mountSwitch()
+  it('switches the language through the preferences store', async () => {
+    const { wrapper, preferences, services } = mountSwitch()
 
     await wrapper.get('button[lang="en"]').trigger('click')
 
-    expect(i18n.global.locale.value).toBe('en')
-    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en')
-    expect(wrapper.get('[role="group"]').attributes('aria-label')).toBe('Language')
+    expect(preferences.locale).toBe('en')
+    const [de, en] = wrapper.findAll('button')
+    expect(de?.attributes('aria-pressed')).toBe('false')
+    expect(en?.attributes('aria-pressed')).toBe('true')
+    expect(services.auth.updateMe).not.toHaveBeenCalled()
   })
 })

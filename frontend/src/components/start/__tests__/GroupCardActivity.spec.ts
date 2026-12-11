@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createAppI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
+import { usePreferencesStore } from '@/stores/preferences'
 import { makeActivityEntry, makeList, makeUser } from '@/test/fixtures'
 import type { ActivityEntry } from '@/types/api'
 
@@ -18,6 +19,7 @@ function entry(overrides: Partial<ActivityEntry> = {}): ActivityEntry {
 }
 
 function mountRow(e: ActivityEntry, now: Date, locale: 'en' | 'de' = 'en') {
+  usePreferencesStore().setLocale(locale)
   return mount(GroupCardActivity, {
     props: { entry: e, now },
     global: { plugins: [createAppI18n([locale], locale)] },

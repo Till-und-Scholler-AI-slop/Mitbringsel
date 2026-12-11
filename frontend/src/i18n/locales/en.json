@@ -166,6 +166,9 @@
   "language": {
     "label": "Language"
   },
+  "preferences": {
+    "saveFailed": "Your setting could not be saved to your profile."
+  },
   "errors": {
     "CROSS_ORIGIN_REQUEST": "The request was blocked for security reasons.",
     "DB_UNAVAILABLE": "The database is currently unavailable.",

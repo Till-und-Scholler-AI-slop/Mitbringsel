@@ -1,19 +1,26 @@
 <script setup lang="ts">
 import { watchEffect } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { RouterView } from 'vue-router'
 
 import AppToasts from '@/components/layout/AppToasts.vue'
 import { provideAppFrameLayout } from '@/composables/useAppFrameLayout'
 import { useItemRejections } from '@/composables/useItemRejections'
-import { useLocale } from '@/composables/useLocale'
+import { usePreferenceRejections } from '@/composables/usePreferenceRejections'
+import { applyTheme } from '@/services/theme'
+import { usePreferencesStore } from '@/stores/preferences'
 
-const { locale } = useLocale()
+const { locale: i18nLocale } = useI18n({ useScope: 'global' })
+const preferences = usePreferencesStore()
 const { hasSidebar, hasBottomBar } = provideAppFrameLayout()
 useItemRejections()
+usePreferenceRejections()
 
-// Screen readers and hyphenation follow <html lang>, so it tracks the app language.
+// Keep vue-i18n, <html lang>, and the document theme in step with the store.
 watchEffect(() => {
-  document.documentElement.lang = locale.value
+  i18nLocale.value = preferences.locale
+  document.documentElement.lang = preferences.locale
+  applyTheme(preferences.theme)
 })
 </script>
 
