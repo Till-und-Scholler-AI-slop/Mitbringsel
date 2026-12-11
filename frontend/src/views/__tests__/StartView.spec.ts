@@ -347,6 +347,20 @@ describe('StartView', () => {
     expect(router.currentRoute.value.name).toBe('login')
   })
 
+  it('shows the user email and opens /settings from the header profile pop-up', async () => {
+    const { wrapper, router } = await mountView()
+
+    await wrapper.get('.bar .toggle').trigger('click')
+    expect(wrapper.get('.bar .panel .email').text()).toBe(ME.email)
+
+    const settingsLink = wrapper.get('.bar .panel a')
+    expect(settingsLink.attributes('href')).toBe('/settings')
+    await settingsLink.trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('settings')
+  })
+
   it('asks before logging out when the outbox has pending changes', async () => {
     vi.spyOn(localData, 'readOutbox').mockResolvedValue([
       { seq: 1, queuedAt: 1, change: { kind: 'remove', itemId: 'i1' } },

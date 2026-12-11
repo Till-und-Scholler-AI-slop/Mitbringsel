@@ -267,6 +267,20 @@ describe('AppSidebar', () => {
     expect(router.currentRoute.value.name).toBe('login')
   })
 
+  it('shows the user email and navigates to /settings from the profile pop-up', async () => {
+    const { wrapper, router } = await mountSidebar()
+
+    await wrapper.get('.profile .toggle').trigger('click')
+    expect(wrapper.get('.profile .panel .email').text()).toBe(useAuthStore().user?.email)
+
+    const settingsLink = wrapper.get('.profile .panel a')
+    expect(settingsLink.attributes('href')).toBe('/settings')
+    await settingsLink.trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('settings')
+  })
+
   it('asks before signing out when the outbox has pending changes', async () => {
     vi.spyOn(localData, 'readOutbox').mockResolvedValue([
       { seq: 1, queuedAt: 1, change: { kind: 'remove', itemId: 'i1' } },
