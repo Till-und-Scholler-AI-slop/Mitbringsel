@@ -220,15 +220,12 @@ export function definePreferencesStore(
         }
 
         if (!me.preferencesSet) {
-          const next: PendingPreferences = {
-            userId: me.id,
-            locale: pending?.locale ?? locale.value,
-            theme: pending?.theme ?? theme.value,
-          }
-          storage.writePending(next)
+          const nextLocale = pending?.locale ?? locale.value
+          const nextTheme = pending?.theme ?? theme.value
+          storage.writePending({ userId: me.id, locale: nextLocale, theme: nextTheme })
           // The sent values are the ones that count, also locally.
-          applyLocalLocale(next.locale!)
-          applyLocalTheme(next.theme!)
+          applyLocalLocale(nextLocale)
+          applyLocalTheme(nextTheme)
           void flush()
           return
         }

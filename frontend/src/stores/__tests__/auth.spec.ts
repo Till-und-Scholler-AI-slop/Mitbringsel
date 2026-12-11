@@ -561,11 +561,13 @@ describe('local profile', () => {
     const { store, local } = setup(fakeService('anna@example.com'), null)
     await store.load()
     local.claim.mockClear()
+    expect(store.meLoads).toBe(1)
 
     const updated = { ...me('anna@example.com'), locale: 'en' as const, theme: 'dark' as const }
     await store.applyProfile(updated)
 
     expect(store.user).toEqual(updated)
+    expect(store.meLoads).toBe(1)
     expect(local.claim).toHaveBeenCalledWith(updated)
   })
 

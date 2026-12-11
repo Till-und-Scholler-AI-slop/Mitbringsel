@@ -27,4 +27,5 @@ Verworfene Alternativen:
 
 - Migration `00010` ist rein additiv und rollback-sicher: Ältere Backend-Versionen ignorieren die neue Spalte, weil sqlc Spaltenlisten explizit expandiert.
 - Das erste Gerät, mit dem sich ein bestehender Nutzer nach dem Release anmeldet, schreibt seine lokalen Werte ins Profil (`preferences_set = true`); weitere Geräte übernehmen sie beim nächsten `GET /me`.
+- Die eigene `PATCH /me`-Antwort gleicht nicht ab (#260); bei fast gleichzeitigen Änderungen in mehreren Tabs gilt am Server die zuletzt angekommene, auf dem Gerät die zuletzt gewählte, bis zum nächsten `GET /me`.
 - Ein `goose down` mit anschließendem `up` setzt alle Nutzer auf `preferences_set = false` zurück, sodass beim nächsten Login lokale Werte die gespeicherten Profile überschreiben würden; Deployments rollen jedoch ohnehin nur die Images zurück, nicht die Datenbank.
