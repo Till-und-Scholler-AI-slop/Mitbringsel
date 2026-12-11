@@ -11,6 +11,7 @@ import type { ActivityEntry } from '@/types/api'
 /** The activity feed of one group and how loading it went. */
 export interface GroupFeed {
   entries: ActivityEntry[]
+  /** error = last newest-page load failed; load-more failures set loadMoreFailed. */
   status: LoadStatus
   errorCode: string | null
   nextCursor: string | null

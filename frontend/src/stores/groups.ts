@@ -12,6 +12,7 @@ import { useListsStore } from '@/stores/lists'
 import { claimNewestLoad, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
 import type { Group, Role } from '@/types/api'
 
+// Groups load all at once, so appliedLoadStart holds one key; the shared helper expects a Map.
 const LOAD_KEY = 'groups'
 
 /**

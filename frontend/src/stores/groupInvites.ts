@@ -33,6 +33,7 @@ export function defineGroupInvitesStore(
   return defineStore('groupInvites', () => {
     const groupId = ref<string | null>(null)
     const invites = ref<Invite[]>([])
+    /** error: errorCode says why (e.g. FORBIDDEN). */
     const status = ref<LoadStatus>('idle')
     const errorCode = ref<string | null>(null)
     const fresh = ref<FreshInvite | null>(null)

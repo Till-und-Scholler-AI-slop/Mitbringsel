@@ -18,6 +18,7 @@ export function defineInvitesStore(service: InvitesService) {
   return defineStore('invites', () => {
     const token = ref<string | null>(null)
     const preview = ref<InvitePreview | null>(null)
+    /** error: errorCode says why (e.g. INVITE_EXPIRED). */
     const status = ref<LoadStatus>('idle')
     const errorCode = ref<string | null>(null)
     // Set when the server says "too many requests": seconds until the next try.
