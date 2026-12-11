@@ -21,14 +21,14 @@ Die Hierarchie ist: Nutzer gehören zu Gruppen, Gruppen haben mehrere Listen, Li
 
 - Anmeldung ausschließlich über Google Login
 - Profil mit Name und Avatar aus dem Google-Konto, Sprache (de/en) und Theme (hell/dunkel/System) einstellbar
-- Account löschen (inklusive Austritt aus allen Gruppen)
+- Account löschen ([ADR 0012](adr/0012-kontoloeschung.md)): Für jeden Haushalt, den der Nutzer besitzt und mit anderen teilt, wählt er einen Nachfolger, der Owner wird (vorgeschlagen: der älteste Admin, sonst das älteste Mitglied). Haushalte, die nur ihm gehören, werden samt Listen und Artikeln gelöscht, aus allen anderen tritt er aus. Seine Artikel, Aktivitäten und Einladungen in weiterbestehenden Haushalten bleiben als „Gelöschtes Konto“ erhalten.
 
 **Gruppen**
 
 - Nutzer können Gruppen erstellen (z.B. "WG Kaiserstraße")
 - Andere per Einladungslink beitreten lassen
 - Rollen: Eine Gruppe hat genau einen Owner (wer sie anlegt), beliebig viele Admins und Members. Der Owner löscht die Gruppe und ernennt oder entlässt Admins; Admins laden per Einladungslink ein, benennen die Gruppe um und entfernen Members. Members nutzen die Listen und können austreten.
-- Der Owner kann weder austreten noch die Rolle wechseln; er löscht die Gruppe, wenn er sie loswerden will. Eine Übergabe der Gruppe an jemand anderen ist nicht vorgesehen.
+- Der Owner kann weder austreten noch die Rolle wechseln; er löscht die Gruppe, wenn er sie loswerden will. Eine Übergabe an einen gewählten Nachfolger gibt es beim Löschen des eigenen Kontos; eine allgemeine Übergabe in „Verwalten“ ist noch offen (#101).
 - Gruppennamen haben höchstens 30 Zeichen; längere Anzeigen werden in der Oberfläche mit „…“ abgeschnitten.
 
 **Listen**

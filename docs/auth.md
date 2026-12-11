@@ -75,6 +75,17 @@ Sprache (`locale`) und Farbschema (`theme`) werden im Nutzerprofil gespeichert u
 
   Die Client-IP ist der **letzte** Eintrag von `X-Forwarded-For`: Traefik hängt dort die Adresse an, die er gesehen hat, alles davor schreibt der Client. In Entwicklung (ohne Proxy) gilt `RemoteAddr`. Der Zähler liegt im Speicher und passt zu einer Backend-Instanz pro Umgebung; bei mehreren müsste er in eine geteilte Ablage.
 
+## Konto löschen
+
+Zwei Routen, beide hinter `requireUser` ([ADR 0012](adr/0012-kontoloeschung.md)):
+
+- `GET /me/deletion-preview` sortiert die Gruppen des Nutzers in `transfers` (er ist Owner, es gibt andere Mitglieder; mit Mitgliedern und Vorschlag für den Nachfolger), `deletions` (er ist Owner und allein) und `leaves` (er ist Admin oder Member).
+- `DELETE /me` mit `successors` (genau ein Nachfolger je Transfer) und `deleteGroupIds` (genau die allein genutzten Gruppen) löscht das Konto in einer Transaktion. Der Server prüft den Request gegen den Stand unter Sperre: Widersprüche im Request sind `400 INVALID_REQUEST`, ein veränderter Stand ist `409 ACCOUNT_DELETION_OUTDATED` (nichts wird geändert; das Frontend lädt die Vorschau neu), ein Nutzer, den es nicht mehr gibt, `401 UNAUTHENTICATED`. Bei Erfolg antwortet der Server mit `204` und löscht das Session-Cookie.
+
+Alle Sessions des Nutzers fallen mit dem Konto weg (`ON DELETE CASCADE`): Andere Geräte und Tabs bekommen bei der nächsten Anfrage `401` und zeigen „Sitzung abgelaufen“. Ein neuer Login mit demselben Google-Konto legt einen neuen Nutzer mit neuer ID an; vom alten Konto bleibt nichts außer den Inhalten in weiterbestehenden Haushalten, die dann „Gelöschtes Konto“ als Autor zeigen. Die Rate-Limit-Tabelle oben enthält die Routen nicht: Sie brauchen eine Session, und gelöscht wird einmal.
+
+In Backups bleibt das Konto, bis der Dump nach 14 Tagen rotiert ([ADR 0010](adr/0010-offsite-backups-und-alerting.md), [Deployment](deployment.md)); der Hinweis in der Datenschutzerklärung folgt in #97.
+
 ## WebSocket
 
 `GET /api/v1/ws` öffnet die Live-Verbindung (siehe [Sync](sync.md) und [ADR 0005](adr/0005-live-sync-phase-5.md)). Der Upgrade ist ein gewöhnlicher GET-Request mit Cookie und läuft deshalb durch dieselben Prüfungen wie die REST-Routen, in dieser Reihenfolge:
