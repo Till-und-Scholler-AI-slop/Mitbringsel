@@ -1,8 +1,36 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createWebHistory, type RouterHistory } from 'vue-router'
 
 import { createTestRouter } from '@/test/helpers'
 
-import { closeSettings, installSettingsReturn, isSettingsPath } from '../settingsReturn'
+import {
+  backToSettingsIndex,
+  closeSettings,
+  installSettingsReturn,
+  isSettingsPath,
+  settingsBackground,
+} from '../settingsReturn'
+
+const histories: RouterHistory[] = []
+
+function createWebTestRouter() {
+  const history = createWebHistory()
+  histories.push(history)
+  const router = createTestRouter(undefined, history)
+  installSettingsReturn(router)
+  return router
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/')
+})
+
+afterEach(() => {
+  while (histories.length > 0) {
+    histories.pop()?.destroy()
+  }
+  vi.restoreAllMocks()
+})
 
 describe('isSettingsPath', () => {
   it.each([
@@ -18,54 +46,75 @@ describe('isSettingsPath', () => {
 })
 
 describe('settings return navigation', () => {
-  it('returns to the prior in-app route even after switching settings sections', async () => {
-    const router = createTestRouter()
-    installSettingsReturn(router)
+  it('keeps the origin route across section switches and returns via history back when replacing sections', async () => {
+    const router = createWebTestRouter()
+    const background = settingsBackground(router)
 
     await router.push('/groups/g1/lists/l2')
     await router.push('/settings/general')
-    await router.push('/settings/account')
-    await router.push('/settings/general')
+    await router.replace('/settings/account')
+    await router.replace('/settings/general')
 
+    expect(background.value?.fullPath).toBe('/groups/g1/lists/l2')
+
+    const backSpy = vi.spyOn(router, 'back')
+    const lengthBefore = window.history.length
     await closeSettings(router)
 
+    expect(backSpy).toHaveBeenCalledTimes(1)
+    expect(window.history.length).toBe(lengthBefore)
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
+    expect(background.value).toBeNull()
   })
 
-  it('goes home when /settings was opened directly', async () => {
-    const router = createTestRouter()
-    installSettingsReturn(router)
+  it('has null background and replaces with home on direct entry', async () => {
+    window.history.replaceState(null, '', '/settings/account')
+    const router = createWebTestRouter()
+    const background = settingsBackground(router)
 
     await router.push('/settings/account')
+    expect(background.value).toBeNull()
 
+    const replaceSpy = vi.spyOn(router, 'replace')
+    const lengthBefore = window.history.length
     await closeSettings(router)
 
+    expect(replaceSpy).toHaveBeenCalledWith({ name: 'home' })
+    expect(window.history.length).toBe(lengthBefore)
     expect(router.currentRoute.value.name).toBe('home')
   })
 
-  it('goes home instead of returning to /login', async () => {
+  it('ignores /login as an origin route and replaces with home', async () => {
     const router = createTestRouter()
     installSettingsReturn(router)
+    const background = settingsBackground(router)
 
     await router.push('/login?next=/settings/account')
     await router.push('/settings/account')
 
+    expect(background.value).toBeNull()
+
     await closeSettings(router)
 
     expect(router.currentRoute.value.name).toBe('home')
   })
 
-  it('replaces the saved path after leaving settings and entering again from elsewhere', async () => {
+  it('resets the saved route after leaving settings and records a new origin on re-entry', async () => {
     const router = createTestRouter()
     installSettingsReturn(router)
+    const background = settingsBackground(router)
 
     await router.push('/groups/g1/lists/l2')
     await router.push('/settings/general')
+    expect(background.value?.fullPath).toBe('/groups/g1/lists/l2')
+
     await router.push('/')
+    expect(background.value).toBeNull()
+
     await router.push('/settings/account')
+    expect(background.value?.fullPath).toBe('/')
 
     await closeSettings(router)
-
     expect(router.currentRoute.value.fullPath).toBe('/')
   })
 
@@ -79,10 +128,37 @@ describe('settings return navigation', () => {
     await first.push('/settings/general')
     await second.push('/settings/account')
 
+    expect(settingsBackground(first).value?.fullPath).toBe('/groups/g1/lists/l2')
+    expect(settingsBackground(second).value).toBeNull()
+
     await closeSettings(second)
     await closeSettings(first)
 
     expect(second.currentRoute.value.name).toBe('home')
     expect(first.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
+  })
+
+  it('returns to /settings via back when opened from the index, or replaces on direct section entry', async () => {
+    const router = createWebTestRouter()
+    await router.push('/settings')
+    await router.push('/settings/account')
+
+    const backSpy = vi.spyOn(router, 'back')
+    const lengthBefore = window.history.length
+    await backToSettingsIndex(router)
+
+    expect(backSpy).toHaveBeenCalledTimes(1)
+    expect(window.history.length).toBe(lengthBefore)
+    expect(router.currentRoute.value.name).toBe('settings')
+
+    window.history.replaceState(null, '', '/settings/account')
+    const directRouter = createWebTestRouter()
+    await directRouter.push('/settings/account')
+    const replaceSpy = vi.spyOn(directRouter, 'replace')
+
+    await backToSettingsIndex(directRouter)
+
+    expect(replaceSpy).toHaveBeenCalledWith({ name: 'settings' })
+    expect(directRouter.currentRoute.value.name).toBe('settings')
   })
 })

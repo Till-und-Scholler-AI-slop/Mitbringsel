@@ -1,7 +1,13 @@
 import { vi } from 'vitest'
 import type { ComponentPublicInstance } from 'vue'
 import { mount, type ComponentMountingOptions, type VueWrapper } from '@vue/test-utils'
-import { createMemoryHistory, createRouter, type RouteRecordRaw, type Router } from 'vue-router'
+import {
+  createMemoryHistory,
+  createRouter,
+  type RouteRecordRaw,
+  type Router,
+  type RouterHistory,
+} from 'vue-router'
 
 import { createAppI18n, type Locale } from '@/i18n'
 
@@ -29,10 +35,13 @@ const DEFAULT_ROUTES: RouteRecordRaw[] = [
   },
 ]
 
-/** Create an in-memory router with stub app routes (or custom routes) for unit tests. */
-export function createTestRouter(routes: RouteRecordRaw[] = DEFAULT_ROUTES): Router {
+/** Create a router with stub app routes (or custom routes) for unit tests. */
+export function createTestRouter(
+  routes: RouteRecordRaw[] = DEFAULT_ROUTES,
+  history: RouterHistory = createMemoryHistory(),
+): Router {
   return createRouter({
-    history: createMemoryHistory(),
+    history,
     routes,
   })
 }
