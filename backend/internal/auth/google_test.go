@@ -142,6 +142,7 @@ func TestAuthCodeURL(t *testing.T) {
 		"nonce":                 attempt.Nonce,
 		"code_challenge":        oauth2.S256ChallengeFromVerifier(attempt.Verifier),
 		"code_challenge_method": "S256",
+		"prompt":                "select_account",
 	}
 	for key, value := range want {
 		if q.Get(key) != value {
