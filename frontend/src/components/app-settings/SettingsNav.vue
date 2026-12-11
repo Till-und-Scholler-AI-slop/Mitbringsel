@@ -55,6 +55,8 @@ const isDesktop = useMediaQuery(DESKTOP_SETTINGS_QUERY)
   display: flex;
   flex-direction: column;
   gap: 1.375rem;
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--space-7) var(--space-4) 1.375rem;
   background: var(--color-bg);
   border-right: var(--border-width-sm) solid var(--color-divider);

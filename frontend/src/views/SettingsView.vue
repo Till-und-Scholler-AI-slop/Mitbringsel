@@ -18,6 +18,16 @@ const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 const titleId = useId()
 
 let previousFocus: HTMLElement | null = null
+// True while this component closes the dialog itself (resize, unmount). The
+// browser then fires `close` too, and that must not navigate a second time.
+let closingByRoute = false
+let downOnBackdrop = false
+
+function closeByRoute(el: HTMLDialogElement) {
+  closingByRoute = true
+  el.close()
+  closingByRoute = false
+}
 
 const isIndex = computed(() => route.name === 'settings')
 const section = computed(() => sectionByRouteName(route.name))
@@ -49,7 +59,7 @@ watch(
       }
     } else if (prev) {
       if (prev.open) {
-        prev.close()
+        closeByRoute(prev)
       }
       restoreFocus()
     }
@@ -61,7 +71,7 @@ watch(
 // dialog in place, so close first (un-inerting the background) and restore focus.
 onBeforeUnmount(() => {
   if (dialog.value?.open) {
-    dialog.value.close()
+    closeByRoute(dialog.value)
   }
   restoreFocus()
 })
@@ -86,6 +96,28 @@ function onCancel(event: Event) {
   onClose()
 }
 
+// Escape without a recent user activation skips `cancel`: the browser closes
+// the dialog directly and only fires `close`. Follow it with the route, or the
+// URL would stay on /settings with nothing visible. The `closingByRoute` flag
+// covers a synchronous `close`; the target check covers a `close` that arrives
+// after the dialog is gone (the browser queues it as a task).
+function onNativeClose(event: Event) {
+  if (closingByRoute || event.target !== dialog.value) return
+  onClose()
+}
+
+// A click that starts inside the window (selecting text in a field) and ends
+// on the dimmed area also targets the dialog. Only close if the press began there.
+function onPointerDown(event: PointerEvent) {
+  downOnBackdrop = event.target === dialog.value
+}
+
+function onBackdropClick() {
+  const startedOnBackdrop = downOnBackdrop
+  downOnBackdrop = false
+  if (startedOnBackdrop) onClose()
+}
+
 function onBack() {
   void backToSettingsIndex(router)
 }
@@ -99,7 +131,9 @@ function onBack() {
     aria-modal="true"
     :aria-labelledby="titleId"
     @cancel="onCancel"
-    @click.self="onClose"
+    @close="onNativeClose"
+    @pointerdown="onPointerDown"
+    @click.self="onBackdropClick"
   >
     <div class="frame">
       <SettingsNav />

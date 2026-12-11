@@ -14,32 +14,12 @@ import SettingsSectionList from '@/components/app-settings/SettingsSectionList.v
 import { createAppI18n } from '@/i18n'
 import { installSettingsReturn } from '@/router/settingsReturn'
 import { APP_VERSION } from '@/services/appVersion'
+import { stubMatchMedia } from '@/test/helpers'
 import { createFakeStores } from '@/test/stores'
 
 import SettingsView from '../SettingsView.vue'
 
 const histories: RouterHistory[] = []
-
-function stubMatchMedia(matches: boolean) {
-  const listeners = new Set<(event: MediaQueryListEvent) => void>()
-  const media = {
-    matches,
-    addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) =>
-      listeners.add(listener),
-    removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) =>
-      listeners.delete(listener),
-  }
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn(() => media),
-  )
-  return {
-    change(now: boolean) {
-      media.matches = now
-      for (const listener of listeners) listener({ matches: now } as MediaQueryListEvent)
-    },
-  }
-}
 
 const NestedDialogSection = defineComponent({
   components: { BaseDialog },
@@ -179,9 +159,77 @@ describe('SettingsView', () => {
 
     await router.push('/settings/general')
     await flushPromises()
+    await wrapper.get('dialog.window').trigger('pointerdown')
     await wrapper.get('dialog.window').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+  })
+
+  it('stays open when a press starts inside the window and the click ends on the backdrop', async () => {
+    stubMatchMedia(true)
+    const router = createSettingsRouter()
+    await router.push('/groups/g1/lists/l1')
+    await router.push('/settings/general')
+
+    const wrapper = mountSettings(router)
+    await flushPromises()
+
+    // Selecting text in a field: pointerdown inside, click lands on the dialog.
+    await wrapper.get('.frame').trigger('pointerdown')
+    await wrapper.get('dialog.window').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('settings-general')
+
+    // A click without any pointerdown on the backdrop does not close either, and a
+    // press on the backdrop only counts for the click that follows it.
+    await wrapper.get('dialog.window').trigger('pointerdown')
+    await wrapper.get('dialog.window').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+  })
+
+  it('follows the browser closing the dialog without cancel (Escape without user activation)', async () => {
+    stubMatchMedia(true)
+    const router = createSettingsRouter()
+    await router.push('/groups/g1/lists/l1')
+    await router.push('/settings/general')
+
+    const wrapper = mountSettings(router)
+    await flushPromises()
+
+    ;(wrapper.get('dialog.window').element as HTMLDialogElement).close()
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+  })
+
+  it('does not navigate again when the route closes the dialog itself', async () => {
+    const media = stubMatchMedia(true)
+    const router = createSettingsRouter()
+    await router.push('/groups/g1/lists/l1')
+    await router.push('/settings/general')
+    const replaceSpy = vi.spyOn(router, 'replace')
+    const backSpy = vi.spyOn(router, 'back')
+
+    const wrapper = mountSettings(router)
+    await flushPromises()
+
+    // Unmount through the route: close() fires `close`, which must be ignored.
+    await router.push('/')
+    await flushPromises()
+    expect(wrapper.find('dialog').exists()).toBe(false)
+    expect(backSpy).not.toHaveBeenCalled()
+    expect(replaceSpy).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.name).toBe('home')
+
+    // Resizing to phone removes the dialog; that close must not leave settings.
+    await router.push('/settings/general')
+    await flushPromises()
+    expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
+    media.change(false)
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('settings-general')
+    expect(backSpy).not.toHaveBeenCalled()
   })
 
   it('restores focus to the previously focused element when the desktop dialog unmounts', async () => {
