@@ -102,6 +102,10 @@ func (g *GoogleProvider) AuthCodeURL(attempt LoginAttempt) string {
 		// Only a hash of the verifier goes to Google now; the verifier
 		// itself follows with the code exchange.
 		oauth2.S256ChallengeOption(attempt.Verifier),
+		// Always show the account chooser, so that signing out and in
+		// again lets the user switch accounts instead of silently
+		// reusing the one Google session of the browser.
+		oauth2.SetAuthURLParam("prompt", "select_account"),
 	)
 }
 
