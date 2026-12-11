@@ -29,3 +29,4 @@ Status: vorgeschlagen | akzeptiert | ersetzt durch NNNN
 - [0007](0007-github-projects-statt-todo.md): Offene Punkte als GitHub-Issues statt in `todo.md`
 - [0008](0008-grosse-bildschirme.md): Große Bildschirme: Kontextspalte, Aktivität auf dem Server, Verschieben per `listId`
 - [0009](0009-production-unter-tuolino-de.md): Production unter `tuolino.de`
+- [0010](0010-offsite-backups-und-alerting.md): Off-Site-Backups und Backup-Alerting

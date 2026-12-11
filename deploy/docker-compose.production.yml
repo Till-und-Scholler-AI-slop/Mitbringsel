@@ -1,5 +1,6 @@
 # Production only, loaded on top of docker-compose.yml: a redirect from
-# www.<APP_DOMAIN> and a daily dump of the database. Named after the GitHub
+# www.<APP_DOMAIN>, a daily database dump (backup), and an encrypted off-site
+# sync with heartbeat alerting (backup-offsite). Named after the GitHub
 # Environment, because deploy.yml uploads docker-compose.<environment>.yml.
 #
 # The backup service uses the same postgres image as db, so pg_dump always matches
@@ -7,8 +8,9 @@
 # host, not into a volume: they survive "docker compose down -v" and can be
 # copied off the server from there.
 #
-# Extra dump by hand, e.g. before a risky migration:
+# Extra dump / off-site sync by hand, e.g. before a risky migration:
 #   docker compose run --rm backup now
+#   docker compose run --rm backup-offsite now
 
 x-logging: &logging
   driver: json-file
@@ -106,3 +108,91 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     logging: *logging
+
+  # Syncs /backups read-only to an encrypted restic S3 repository at 03:30 UTC
+  # (30 min after backup) and pings an external heartbeat endpoint.
+  backup-offsite:
+    image: restic/restic:0.20.0
+    restart: unless-stopped
+    # Does not depend on db/backup health: stays isolated on the offsite
+    # network and alerts via heartbeat if no fresh dump is present.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        ping_heartbeat() {
+          kind=$$1
+          url=$$2
+          if ! wget -qO- -T 10 "$$url" >/dev/null; then
+            echo "backup-offsite: WARNING heartbeat ping ($$kind) failed" >&2
+          fi
+        }
+        sync_once() {
+          # Verify a non-empty .dump written within the last 24h exists before
+          # uploading, so a stalled pg_dump triggers an alert instead of
+          # keeping the heartbeat green with stale data.
+          fresh=$$(find /backups -maxdepth 1 -type f -name '*.dump' -size +0c -mmin -1440)
+          if [ -z "$$fresh" ]; then
+            echo "backup-offsite: ERROR no non-empty .dump newer than 24h in /backups" >&2
+            ping_heartbeat fail "$${BACKUP_HEARTBEAT_URL%/}/fail"
+            return 1
+          fi
+          # --exclude='*.tmp' skips an aborted or still-running pg_dump.
+          if restic backup --exclude='*.tmp' /backups && restic forget --keep-daily 14 --prune; then
+            echo "backup-offsite: sync complete"
+            ping_heartbeat ok "$$BACKUP_HEARTBEAT_URL"
+          else
+            echo "backup-offsite: ERROR restic sync failed" >&2
+            ping_heartbeat fail "$${BACKUP_HEARTBEAT_URL%/}/fail"
+            return 1
+          fi
+        }
+        case $${1:-daily} in
+          now) sync_once ;;
+          init) restic init ;;
+          check) restic check ;;
+          daily)
+            echo "backup-offsite: daily at 03:30 UTC"
+            trap 'echo "backup-offsite: stopped"; exit 0' TERM INT
+            while true; do
+              # BusyBox date lacks GNU "-d 'today 03:30'"; 03:30 UTC is 12600s
+              # after UTC midnight.
+              now=$$(date -u +%s)
+              sec_today=$$((now % 86400))
+              wait_sec=$$(( (12600 - sec_today + 86400) % 86400 ))
+              [ "$$wait_sec" -gt 0 ] || wait_sec=86400
+              sleep "$$wait_sec" &
+              wait $$!
+              # A failed run is logged and sends /fail; try again tomorrow.
+              sync_once || true
+            done
+            ;;
+          *) echo "backup-offsite: unknown mode $$1, use daily, now, init or check" >&2; exit 2 ;;
+        esac
+      - backup-offsite
+    command: [daily]
+    environment:
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:?RESTIC_REPOSITORY is required}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:?RESTIC_PASSWORD is required}
+      # Fixed logical host so parent matching and "forget --keep-daily 14"
+      # apply consistently across container recreates and "run --rm" calls.
+      RESTIC_HOST: ${COMPOSE_PROJECT_NAME}
+      RESTIC_CACHE_DIR: /tmp/restic-cache
+      AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?BACKUP_S3_ACCESS_KEY_ID is required}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?BACKUP_S3_SECRET_ACCESS_KEY is required}
+      BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:?BACKUP_HEARTBEAT_URL is required}
+    user: ${BACKUP_USER:?BACKUP_USER is required, e.g. the uid:gid of deploy}
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups:ro
+    networks: [offsite]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+networks:
+  # Outbound internet for off-site backup sync and heartbeat pings; isolated
+  # from both internal (database) and proxy (Traefik).
+  offsite:

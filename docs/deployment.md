@@ -13,7 +13,7 @@ Die App läuft auf einem VPS mit Docker Compose in zwei Umgebungen: Staging und 
 | Image-Tag | Commit-SHA | Commit-SHA und Version (deployt wird per SHA) |
 | `APP_ENV` (fest in den Compose-Dateien, nicht in der `.env`) | `staging` | `production` |
 | Zugriff | Authelia (Traefik-ForwardAuth), dann Google-Login | Google-Login, vorerst nur für die Testnutzer der OAuth-App |
-| Backups | keine | täglich um 03:00 UTC, 14 Tage (siehe [Backups](#backups)) |
+| Backups | keine | täglich um 03:00 UTC (lokal) und 03:30 UTC (Off-Site), 14 Tage (siehe [Backups](#backups)) |
 
 Production-Images werden nie neu gebaut: Ein Release taggt das Image, das vorher auf Staging lief, zusätzlich mit der Version ("build once, promote"). Deshalb heißen die Images in beiden Umgebungen `mitbringsel-backend` und `mitbringsel-web`; Staging und die Images bekommen den neuen Namen erst mit [#195](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/195).
 
@@ -37,7 +37,7 @@ Im Repo unter `deploy/`:
 | --- | --- |
 | `docker-compose.yml` | Basis für beide Umgebungen: `web`, `backend`, `db`, Traefik-Labels, Healthchecks |
 | `docker-compose.staging.yml` | Nur der Unterschied für Staging: Authelia-Middleware an beiden Routern |
-| `docker-compose.production.yml` | Nur der Unterschied für Production: Weiterleitung von `www.<domain>` auf `<domain>`, Service `backup` (siehe [Backups](#backups)) |
+| `docker-compose.production.yml` | Nur der Unterschied für Production: Weiterleitung von `www.<domain>` auf `<domain>`, Services `backup` und `backup-offsite` (siehe [Backups](#backups)) |
 | `.env.example` | Vorlage für die `.env` auf dem Server, Werte für Staging, Abweichungen für Production als Kommentar |
 | `deploy.sh` | Läuft beim Deployment auf dem Server: Dateien installieren, Images ziehen, starten, bei Fehler zurückrollen |
 | `docker-compose.dev.yml` | Nur lokale Entwicklung (Postgres), kommt nie auf den Server |
@@ -115,21 +115,47 @@ Secrets liegen ausschließlich in den GitHub Environments `staging` und `product
 
 ## Backups
 
-Nur Production. Der Service `backup` in `docker-compose.production.yml` nutzt dasselbe Image `postgres:18` wie `db`: `pg_dump` passt so immer zur Server-Version und bekommt dieselben Updates, ein fremdes Backup-Image ist nicht nötig. Ein kurzes Shell-Skript in der Compose-Datei wartet bis 03:00 UTC, schreibt den Dump und löscht Dumps, die 14 Tage oder älter sind.
+Nur Production. Zwei getrennte Services in `docker-compose.production.yml` teilen sich die Aufgabe nach dem Prinzip minimaler Rechte:
+
+1. **`backup`** (`postgres:18`): nutzt dasselbe Image wie `db`, damit `pg_dump` immer zur Server-Version passt. Wartet bis 03:00 UTC, schreibt den Dump und löscht lokale Dumps, die 14 Tage oder älter sind. Hängt nur am Netz `internal` (kein Internetzugang).
+2. **`backup-offsite`** (`restic/restic:0.20.0`): synchronisiert `BACKUP_DIR` täglich um 03:30 UTC clientseitig verschlüsselt auf einen S3-kompatiblen Objektspeicher, begrenzt die Historie strikt auf 14 Tage (`restic forget --keep-daily 14 --prune`) und meldet Erfolg oder Fehler an einen externen Heartbeat-Dienst. Hängt nur am eigenen Netz `offsite` (kein Zugang zu `db` oder `proxy`) und bindet `BACKUP_DIR` nur lesend (`/backups:ro`) ein.
 
 - **Wo:** `BACKUP_DIR` aus der `.env`, standardmäßig `backups/` im Ordner der Umgebung, also `/opt/personal-projects/slop/tuolino/prod/backups/`. Ein Ordner auf dem Host statt eines Volumes, damit die Dumps `docker compose down -v` überstehen und sich einfach vom Server kopieren lassen.
-- **Datei:** `<datenbank>-<UTC-Zeit>.dump` im Custom-Format von `pg_dump` (komprimiert, Wiederherstellung mit `pg_restore`). Geschrieben wird erst in eine `.tmp`-Datei, ein abgebrochener Lauf sieht also nie wie ein gültiger Dump aus.
-- **Rechte:** Der Container läuft als `BACKUP_USER` (UID:GID von `deploy`), die Dumps gehören also `deploy`. Er hängt nur am Netz `internal` und läuft wie die anderen Services schreibgeschützt (außer `/backups`), ohne Capabilities und mit `no-new-privileges`.
-- **Fehler** stehen im Log (`docker compose logs backup`); der nächste Versuch folgt einen Tag später. Eine Warnung, wenn ein Backup ausbleibt, gibt es noch nicht ([#204](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/204)).
-- **Nur auf dem VPS:** Geht der Server verloren, sind die Dumps mit weg. Eine Kopie außerhalb fehlt noch ([#203](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/203)).
+- **Datei:** `<datenbank>-<UTC-Zeit>.dump` im Custom-Format von `pg_dump` (komprimiert, Wiederherstellung mit `pg_restore`). Geschrieben wird erst in eine `.tmp`-Datei, ein abgebrochener Lauf sieht also nie wie ein gültiger Dump aus; `backup-offsite` schließt `*.tmp` beim Sync aus.
+- **Rechte und Härtung:** Beide Backup-Container laufen als `BACKUP_USER` (UID:GID von `deploy`), mit schreibgeschütztem Root-Dateisystem (`backup-offsite` mit `tmpfs` für `/tmp`), ohne Capabilities und mit `no-new-privileges`.
+- **Alerting (Heartbeat-Push):** `backup-offsite` prüft vor jedem Upload, ob in `/backups` eine nicht-leere `.dump`-Datei liegt, die jünger als 24 Stunden ist.
+  - Frischer Dump vorhanden + `restic backup` + `restic forget --keep-daily 14 --prune` erfolgreich → HTTP-Ping an `BACKUP_HEARTBEAT_URL`.
+  - Kein frischer/nicht-leerer Dump oder `restic`-Fehler → sofortiger HTTP-Ping an `${BACKUP_HEARTBEAT_URL}/fail` (sofortige E-Mail-Benachrichtigung).
+  - Bleibt auch der Ping ganz aus (z. B. Server oder Container down), schlägt Healthchecks.io nach Ablauf von Intervall (1 Tag) plus Karenzzeit (2 Stunden, also spätestens nach ~26 Stunden) Alarm.
+  - Bewusst **kein** blockierender Docker-`HEALTHCHECK` auf das Dump-Alter: `deploy.sh` nutzt `docker compose up --wait`, wodurch ein `unhealthy`-Status beim Erststart oder während einer Fehlerbehebung ungewollte Rollbacks auslösen würde.
+- **Schlüsselaufbewahrung:** `RESTIC_PASSWORD` und die S3-Zugangsdaten müssen zusätzlich außerhalb des VPS (Passwortmanager) gesichert werden — geht der Server verloren, sind die Off-Site-Snapshots sonst nicht lesbar.
 
-**Dump von Hand**, z.B. vor einer riskanten Migration (im Ordner der Umgebung):
+**Einmalige Einrichtung (Off-Site-Backup & Alerting):**
+
+1. S3-kompatiblen Bucket (EU, z. B. Backblaze B2) und einen auf genau diesen Bucket beschränkten Application Key anlegen.
+2. Bei Healthchecks.io einen Check mit Period `1 day`, Grace Time `2 hours` und E-Mail-Benachrichtigung anlegen.
+3. `RESTIC_PASSWORD` erzeugen (`openssl rand -hex 32`) und zusammen mit Bucket-URL und S3-Keys im Passwortmanager sichern.
+4. `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` und `BACKUP_HEARTBEAT_URL` in `/opt/personal-projects/slop/tuolino/prod/.env` eintragen — **vor** dem Release-Deployment, das `backup-offsite` enthält. Die Variablen sind mit `${VAR:?…}` als Pflichtwerte markiert; fehlen sie, bricht `deploy.sh` schon bei `docker compose pull` ab und rollt auf den vorigen Stand zurück.
+5. Nach dem Deployment Repository initialisieren und einen ersten Lauf prüfen:
 
 ```bash
+cd /opt/personal-projects/slop/tuolino/prod
+docker compose run --rm backup-offsite init
 docker compose run --rm backup now
+docker compose run --rm backup-offsite now
 ```
 
-**Wiederherstellen** (lokal ausprobiert, November 2026: Dump, `down -v`, Restore in die leere Datenbank, und Restore über bestehende Daten):
+Weitere Handbefehle für Tests oder vor riskanten Migrationen:
+
+```bash
+docker compose run --rm backup now               # lokaler Dump sofort
+docker compose run --rm backup-offsite now       # Off-Site-Sync + Heartbeat sofort
+docker compose run --rm backup-offsite check     # Repository-Integrität prüfen
+```
+
+**Wiederherstellen** (lokal ausprobiert: Dump, `down -v`, Restore in die leere Datenbank, Restore über bestehende Daten, sowie Restore aus dem verschlüsselten Off-Site-Repo):
+
+Liegt der Dump noch lokal in `backups/`:
 
 ```bash
 cd /opt/personal-projects/slop/tuolino/prod
@@ -139,7 +165,56 @@ docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_US
 docker compose start backend
 ```
 
+Liegt kein lokaler Dump mehr vor, zuerst den letzten Snapshot aus dem Off-Site-Repository in ein temporäres Verzeichnis holen (auf einem ganz neuen Server mit gesetzten `RESTIC_*`- und `AWS_*`-Variablen aus dem Passwortmanager auch direkt per `restic` CLI möglich):
+
+```bash
+cd /opt/personal-projects/slop/tuolino/prod
+mkdir -p /tmp/restic-restore
+docker compose run --rm -v /tmp/restic-restore:/restore --entrypoint restic backup-offsite snapshots
+docker compose run --rm -v /tmp/restic-restore:/restore --entrypoint restic backup-offsite restore latest --target /restore
+# Gewünschten Dump aus /tmp/restic-restore/backups/ wie oben per pg_restore einspielen, danach aufräumen:
+rm -rf /tmp/restic-restore
+```
+
 `--clean --if-exists` löscht vorher alle Objekte, die im Dump vorkommen, und legt sie neu an; Daten, die nach dem Dump geschrieben wurden, sind danach weg. Nach einem kompletten Verlust der Datenbank (`down -v` oder neuer Server) zuerst nur `db` starten (`docker compose up -d --wait db`), dann wie oben zurückspielen und erst danach alles starten. Das Backend wendet beim Start nur Migrationen an, die im Dump noch fehlen.
+
+**Optional: Zusätzliche Kopie auf den eigenen PC (Pull per `rsync`):**
+
+Wer zusätzlich zum Objektspeicher eine lokale Kopie halten möchte, zieht die Dumps vom PC aus per `rsync` über SSH (kein Push vom VPS auf den PC).
+
+- **Datenschutz:** Die Dumps enthalten personenbezogene Daten (Google-Accounts, Namen, Listen). Auf dem PC eine vollständige Festplattenverschlüsselung (z. B. LUKS, FileVault, BitLocker) voraussetzen und die 14-Tage-Retention durch `rsync --delete` automatisch spiegeln.
+- **Eigener Read-Only-SSH-Key:** Auf dem PC ein eigenes Schlüsselpaar erzeugen (nicht den `deploy`-Key verwenden) und auf dem VPS in `~deploy/.ssh/authorized_keys` strikt auf das Backup-Verzeichnis und Leserechte einschränken:
+
+```text
+command="rrsync -ro /opt/personal-projects/slop/tuolino/prod/backups",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty <public-key>
+```
+
+- **`systemd`-User-Service und -Timer auf dem PC** (holt verpasste Läufe nach dem Einschalten über `Persistent=true` automatisch nach):
+
+```ini
+# ~/.config/systemd/user/tuolino-backup-pull.service
+[Unit]
+Description=Pull Tuolino production database backups
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rsync -av --delete -e "ssh -i <ssh-key-path> -p <port>" deploy@<vps-host>:. <local-backup-dir>/
+```
+
+```ini
+# ~/.config/systemd/user/tuolino-backup-pull.timer
+[Unit]
+Description=Daily Tuolino backup pull
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Aktivieren mit `systemctl --user enable --now tuolino-backup-pull.timer`.
 
 ## Einrichtung
 
@@ -190,7 +265,7 @@ Unter *Deployment branches and tags* nur `main` erlauben, damit kein anderer Bra
 
 Wie Staging, mit diesen Unterschieden (Checkliste: [#200](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/200)):
 
-- **Server:** Ordner `/opt/personal-projects/slop/tuolino/prod` (Owner `deploy`), `.env` aus `deploy/.env.example` mit den Production-Werten aus den Kommentaren (`tuolino-prod`, `tuolino.de`, Datenbank `tuolino`, `COMPOSE_FILE` mit `docker-compose.production.yml`, `BACKUP_USER`) und einem eigenen Passwort, `chmod 600`. Den Ordner für die Dumps vorher als `deploy` anlegen (`mkdir backups`); sonst legt Docker ihn als root an, und der Backup-Container darf nicht hineinschreiben. Der SSH-Key und der Server-User können dieselben sein wie bei Staging.
+- **Server:** Ordner `/opt/personal-projects/slop/tuolino/prod` (Owner `deploy`), `.env` aus `deploy/.env.example` mit den Production-Werten aus den Kommentaren (`tuolino-prod`, `tuolino.de`, Datenbank `tuolino`, `COMPOSE_FILE` mit `docker-compose.production.yml`, `BACKUP_USER`, sowie `RESTIC_*`, `BACKUP_S3_*` und `BACKUP_HEARTBEAT_URL` für das Off-Site-Backup und Alerting) und einem eigenen Passwort, `chmod 600`. `RESTIC_PASSWORD` und die S3-Zugangsdaten zusätzlich im Passwortmanager sichern. Den Ordner für die Dumps vorher als `deploy` anlegen (`mkdir backups`); sonst legt Docker ihn als root an, und der Backup-Container darf nicht hineinschreiben. Der SSH-Key und der Server-User können dieselben sein wie bei Staging.
 - **Google:** eigener OAuth-Client für Production mit der Redirect-URI `https://tuolino.de/api/v1/auth/google/callback`. Solange die OAuth-App im Testmodus ist, können sich nur die dort eingetragenen Testnutzer anmelden. Vor dem öffentlichen Start: Datenschutzerklärung und Impressum ([#97](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/97)), dann die App veröffentlichen ([#98](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/98)).
 - **GitHub Environment** `production` mit denselben Secrets und Variablen wie Staging; `DEPLOY_DIR` ist `/opt/personal-projects/slop/tuolino/prod`, `APP_URL` `https://tuolino.de`. Unter *Deployment branches and tags* nur Tags `v*` erlauben, nicht `main`.
 - **DNS:** `A`- und `AAAA`-Eintrag von `tuolino.de` auf den VPS. Das TLS-Zertifikat holt Traefik beim ersten Request. Dazu ein `A`-Eintrag für `www`: `docker-compose.production.yml` leitet `www.tuolino.de` mit eigenem Zertifikat auf `tuolino.de` um.
