@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { h } from 'vue'
-import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { RouterView } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import type { ActivityService } from '@/services/api/activity'
@@ -16,6 +16,7 @@ import { useGroupsStore } from '@/stores/groups'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { makeGroup, makeItem, makeList, makeMember } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { Item, List, ServerMessage } from '@/types/api'
 
 import ListView from '../ListView.vue'
@@ -134,19 +135,16 @@ beforeEach(() => {
 // Mounted behind a real RouterView, so a new URL renders the view again
 // with its props, as in the app.
 async function mountAt(path: string) {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { template: '<p />' } },
-      { path: '/groups/:groupId', name: 'group', component: ListView, props: true },
-      {
-        path: '/groups/:groupId/settings',
-        name: 'group-settings',
-        component: { template: '<p />' },
-      },
-      { path: '/groups/:groupId/lists/:listId', name: 'list', component: ListView, props: true },
-    ],
-  })
+  const router = createTestRouter([
+    { path: '/', name: 'home', component: { template: '<p />' } },
+    { path: '/groups/:groupId', name: 'group', component: ListView, props: true },
+    {
+      path: '/groups/:groupId/settings',
+      name: 'group-settings',
+      component: { template: '<p />' },
+    },
+    { path: '/groups/:groupId/lists/:listId', name: 'list', component: ListView, props: true },
+  ])
   await router.push(path)
   const wrapper = mount(
     { render: () => h(RouterView) },

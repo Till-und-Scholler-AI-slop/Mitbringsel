@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
 
-import { createAppI18n } from '@/i18n'
+import { mountDialog as mountWithDialog } from '@/test/helpers'
 
 import ConfirmDialog from '../ConfirmDialog.vue'
 
@@ -13,20 +12,15 @@ function mountDialog(
     offlineHint?: string
   } = {},
 ) {
-  const wrapper = mount(ConfirmDialog, {
+  return mountWithDialog(ConfirmDialog, {
     props: {
-      open: true,
-      'onUpdate:open': (value: boolean) => wrapper.setProps({ open: value }),
       title: 'Delete household?',
       message: 'It cannot be undone.',
       confirmLabel: 'Delete for good',
       cancelLabel: 'Cancel',
       ...props,
     },
-    global: { plugins: [createAppI18n(['en'], null)] },
-    attachTo: document.body,
   })
-  return wrapper
 }
 
 describe('ConfirmDialog', () => {

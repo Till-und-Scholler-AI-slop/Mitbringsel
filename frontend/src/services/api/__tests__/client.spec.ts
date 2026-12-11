@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { stubFetch } from '@/test/helpers'
+
 import {
   ApiError,
   apiDelete,
@@ -11,10 +13,6 @@ import {
   apiPutJson,
   setUnauthenticatedHandler,
 } from '../client'
-
-function stubFetch(impl: () => Promise<Response>) {
-  vi.stubGlobal('fetch', vi.fn(impl))
-}
 
 afterEach(() => {
   vi.unstubAllGlobals()

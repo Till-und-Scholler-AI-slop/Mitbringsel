@@ -1,28 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { apiGet, setUnauthenticatedHandler } from '@/services/api/client'
+import { createTestRouter, stubFetch } from '@/test/helpers'
 
 import { installSessionExpiry, type SessionExpiryStore } from '../sessionExpiry'
 
 function unauthorizedFetch() {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(() =>
-      Promise.resolve(Response.json({ error: { code: 'UNAUTHENTICATED' } }, { status: 401 })),
-    ),
-  )
+  stubFetch(() => Response.json({ error: { code: 'UNAUTHENTICATED' } }, { status: 401 }))
 }
 
 async function setup(expireResults: boolean[], startPath = '/') {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { template: '<p>home</p>' } },
-      { path: '/groups/:id', name: 'group', component: { template: '<p>group</p>' } },
-      { path: '/login', name: 'login', component: { template: '<p>login</p>' } },
-    ],
-  })
+  const router = createTestRouter([
+    { path: '/', name: 'home', component: { template: '<p>home</p>' } },
+    { path: '/groups/:id', name: 'group', component: { template: '<p>group</p>' } },
+    { path: '/login', name: 'login', component: { template: '<p>login</p>' } },
+  ])
   await router.push(startPath)
   const auth: SessionExpiryStore = { expireSession: vi.fn(() => expireResults.shift() ?? false) }
   installSessionExpiry(router, auth)

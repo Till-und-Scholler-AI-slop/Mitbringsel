@@ -1,20 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { makeItem } from '@/test/fixtures'
+import { stubFetch } from '@/test/helpers'
 import type { Item } from '@/types/api'
 
 import { itemsService } from '../items'
 
 function item(id: string, name: string): Item {
   return makeItem({ id, name, createdBy: null, updatedBy: null })
-}
-
-// A new Response per call: the body of a Response can only be read once.
-function stubFetch(makeResponse: () => Response) {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(() => Promise.resolve(makeResponse())),
-  )
 }
 
 afterEach(() => {

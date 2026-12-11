@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { makeActivityEntry } from '@/test/fixtures'
+import { stubFetch } from '@/test/helpers'
 import type { ActivityEntry, ActivityList } from '@/types/api'
 
 import { activityService } from '../activity'
@@ -13,13 +14,6 @@ function entry(id: string): ActivityEntry {
     itemName: 'Milch',
     createdAt: '2026-04-10T10:00:00Z',
   })
-}
-
-function stubFetch(makeResponse: () => Response) {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(() => Promise.resolve(makeResponse())),
-  )
 }
 
 afterEach(() => {

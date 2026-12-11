@@ -7,6 +7,7 @@ import type { AuthService } from '@/services/api/auth'
 import type { SignedInMarker } from '@/services/signedInMarker'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { makeUser } from '@/test/fixtures'
+import { deferred } from '@/test/helpers'
 import type { DevLoginRequest, MeResponse } from '@/types/api'
 
 import { defineAuthStore, type LocalProfile } from '../auth'
@@ -72,17 +73,6 @@ function fakeLocal(initial: MeResponse | null = null) {
       return Promise.resolve()
     }),
   } satisfies LocalProfile & { readonly stored: MeResponse | null }
-}
-
-/** A promise the test settles by hand, for a server that has not answered yet. */
-function pending<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (err: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
 }
 
 beforeEach(() => {
@@ -304,7 +294,7 @@ describe('local profile', () => {
   })
 
   it('starts with the stored profile at once and confirms it in the background', async () => {
-    const answer = pending<MeResponse>()
+    const answer = deferred<MeResponse>()
     const service = { ...fakeService(), getMe: vi.fn(() => answer.promise) }
     const { store, local } = setup(service, me('anna@example.com'))
 
@@ -459,7 +449,7 @@ describe('local profile', () => {
   })
 
   it('still accepts an in-flight check when logout fails', async () => {
-    const answer = pending<MeResponse>()
+    const answer = deferred<MeResponse>()
     const service = {
       ...fakeService(),
       getMe: vi.fn(() => answer.promise),
@@ -481,7 +471,7 @@ describe('local profile', () => {
   })
 
   it('does not sign in again when a check answers after the logout', async () => {
-    const answer = pending<MeResponse>()
+    const answer = deferred<MeResponse>()
     const service = { ...fakeService(), getMe: vi.fn(() => answer.promise) }
     const { store, local } = setup(service, me('anna@example.com'))
     await store.load()

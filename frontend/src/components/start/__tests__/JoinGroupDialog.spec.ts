@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
-import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { InvitesService } from '@/services/api/invites'
 import { makeInvitePreview } from '@/test/fixtures'
+import { createTestRouter, openDialog } from '@/test/helpers'
 
 import JoinGroupDialog from '../JoinGroupDialog.vue'
 
@@ -29,16 +28,8 @@ vi.mock('@/stores/invites', async (importOriginal) => {
 })
 
 async function mountDialog() {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: '/invite/:token', name: 'invite', component: { template: '<p />' } }],
-  })
-  const wrapper = mount(JoinGroupDialog, {
-    props: { open: false, 'onUpdate:open': (value: boolean) => wrapper.setProps({ open: value }) },
-    global: { plugins: [createAppI18n(['en'], null), router] },
-    attachTo: document.body,
-  })
-  await wrapper.setProps({ open: true })
+  const router = createTestRouter()
+  const wrapper = await openDialog(JoinGroupDialog, { router })
   return { wrapper, router }
 }
 

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
@@ -9,6 +8,7 @@ import type { AuthService } from '@/services/api/auth'
 import { redirectTo } from '@/services/navigation'
 import { defineAuthStore, type AuthStatus } from '@/stores/auth'
 import { makeUser } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { DevLoginRequest } from '@/types/api'
 
 import LoginView from '../LoginView.vue'
@@ -64,13 +64,10 @@ async function mountLogin({
   auth.status = status
   auth.errorCode = errorCode ?? null
 
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { template: '<p>home</p>' } },
-      { path: '/login', name: 'login', component: LoginView },
-    ],
-  })
+  const router = createTestRouter([
+    { path: '/', name: 'home', component: { template: '<p>home</p>' } },
+    { path: '/login', name: 'login', component: LoginView },
+  ])
   await router.push(path)
 
   const wrapper = mount(LoginView, {

@@ -2,11 +2,13 @@ import { ApiError, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
 import type { ItemsService } from '@/services/api/items'
 import type {
   HeldChanges,
+  LockRunner,
   Outbox,
   OutboxAnswer,
   OutboxChange,
   OutboxEntry,
   OutboxOptions,
+  OutboxStorage,
 } from '@/services/sync/outbox'
 
 /** What a store passes when it opens an outbox (the rest is wired in). */
@@ -330,6 +332,62 @@ export function createFakeOutbox(): FakeOutbox {
       triggers = 0
       sendRun++
       sending = false
+    },
+  }
+}
+
+/** In-memory `navigator.locks` stand-in: one holder per lock name, others wait in line. */
+export function fakeLocks(): LockRunner {
+  const tails = new Map<string, Promise<unknown>>()
+  return <T>(name: string, fn: () => Promise<T>) => {
+    const run = (tails.get(name) ?? Promise.resolve()).then(fn)
+    tails.set(
+      name,
+      run.catch(() => {}),
+    )
+    return run
+  }
+}
+
+export interface RamOutboxStorage extends OutboxStorage {
+  changes(): OutboxChange[]
+  claim(userId: string): void
+}
+
+/**
+ * In-memory `OutboxStorage` for tests. When `initialOwner` is given, mimics
+ * `localData` single-owner semantics (`null` for other users, cleared on `claim`).
+ * Without `initialOwner`, entries are partitioned per `userId`.
+ */
+export function createRamOutboxStorage(initialOwner?: string): RamOutboxStorage {
+  let owner: string | null = initialOwner ?? null
+  const singleOwner = initialOwner !== undefined
+  let entries: { userId: string; entry: OutboxEntry }[] = []
+  let seq = 0
+  const visible = (userId: string) => !singleOwner || userId === owner
+
+  return {
+    async addOutbox(userId, change, queuedAt, hold) {
+      if (!visible(userId)) return null
+      const nextSeq = ++seq
+      const entry: OutboxEntry = hold
+        ? { seq: nextSeq, change, queuedAt, hold }
+        : { seq: nextSeq, change, queuedAt }
+      entries.push({ userId, entry })
+      return nextSeq
+    },
+    async readOutbox(userId) {
+      if (!visible(userId)) return null
+      return entries.filter((e) => e.userId === userId).map((e) => e.entry)
+    },
+    async removeOutbox(userId, targetSeq) {
+      if (!visible(userId)) return
+      entries = entries.filter((e) => !(e.userId === userId && e.entry.seq === targetSeq))
+    },
+    changes: () => entries.map((e) => e.entry.change),
+    claim(userId: string) {
+      if (userId !== owner) entries = []
+      owner = userId
     },
   }
 }

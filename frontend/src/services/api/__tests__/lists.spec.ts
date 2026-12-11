@@ -1,20 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { makeList } from '@/test/fixtures'
+import { stubFetch } from '@/test/helpers'
 import type { List } from '@/types/api'
 
 import { listsService } from '../lists'
 
 function list(id: string, name: string): List {
   return makeList({ id, name })
-}
-
-// A new Response per call: the body of a Response can only be read once.
-function stubFetch(makeResponse: () => Response) {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(() => Promise.resolve(makeResponse())),
-  )
 }
 
 afterEach(() => {

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
-import { createAppI18n } from '@/i18n'
 import type { ItemsService } from '@/services/api/items'
 import { makeItem, makeList } from '@/test/fixtures'
+import { mountDialog as mountWithDialog } from '@/test/helpers'
 import type { Item, List } from '@/types/api'
 
 import ItemFormDialog from '../ItemFormDialog.vue'
@@ -54,20 +54,17 @@ function item(id: string, name: string): Item {
 }
 
 function mountDialog(name = '', locale: 'de' | 'en' = 'de', extra: Record<string, unknown> = {}) {
-  return mount(ItemFormDialog, {
+  return mountWithDialog(ItemFormDialog, {
     props: {
-      open: true,
       listId: 'l1',
       listName: 'Supermarkt',
       initialName: name,
       ...extra,
-      'onUpdate:open': (open: boolean) => wrapper.setProps({ open }),
     },
-    global: { plugins: [createAppI18n([locale], null)] },
-    attachTo: document.body,
+    locale,
   })
 }
-// Set by each test; the update handler above needs the mounted wrapper.
+// Set by each test so `field()` and `submit()` below can query the mounted wrapper.
 let wrapper: ReturnType<typeof mountDialog>
 
 const field = (label: string) => {

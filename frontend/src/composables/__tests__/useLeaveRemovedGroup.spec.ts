@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
-import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { RouterView } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import type { GroupsService } from '@/services/api/groups'
 import { useGroupsStore } from '@/stores/groups'
 import { useToastsStore } from '@/stores/toasts'
 import { makeGroup } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { Group, ServerMessage } from '@/types/api'
 
 import { useLeaveRemovedGroup } from '../useLeaveRemovedGroup'
@@ -61,13 +62,10 @@ async function openHousehold(locale: 'de' | 'en' = 'de') {
       return () => h('p', 'household')
     },
   })
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { render: () => h('p', 'home') } },
-      { path: '/groups/:groupId', name: 'group', component: Household },
-    ],
-  })
+  const router = createTestRouter([
+    { path: '/', name: 'home', component: { render: () => h('p', 'home') } },
+    { path: '/groups/:groupId', name: 'group', component: Household },
+  ])
   await router.push('/groups/g1')
   mount(
     { render: () => h(RouterView) },

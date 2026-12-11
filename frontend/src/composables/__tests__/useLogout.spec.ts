@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent } from 'vue'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
@@ -11,6 +10,7 @@ import type { OutboxEntry } from '@/services/sync/outbox'
 import { useAuthStore } from '@/stores/auth'
 import { useToastsStore } from '@/stores/toasts'
 import { makeUser } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 
 import { useLogout, type OutboxReader } from '../useLogout'
 
@@ -37,13 +37,7 @@ async function setup(signedIn = true) {
   const storage: OutboxReader = {
     readOutbox: vi.fn<OutboxReader['readOutbox']>().mockResolvedValue([]),
   }
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { template: '<p />' } },
-      { path: '/login', name: 'login', component: { template: '<p />' } },
-    ],
-  })
+  const router = createTestRouter()
   await router.push('/')
 
   if (signedIn) {

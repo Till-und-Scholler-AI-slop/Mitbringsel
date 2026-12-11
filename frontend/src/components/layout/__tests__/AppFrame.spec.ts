@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import type { GroupsService } from '@/services/api/groups'
@@ -9,6 +8,7 @@ import type { ListsService } from '@/services/api/lists'
 import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
 import { makeGroup, makeList } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 
 import AppFrame from '../AppFrame.vue'
 
@@ -47,14 +47,7 @@ beforeEach(() => {
 async function mountFrame(
   props: { groupId?: string; listId?: string; pinnedListId?: string } = {},
 ) {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { template: '<p />' } },
-      { path: '/groups/:groupId', name: 'group', component: { template: '<p />' } },
-      { path: '/groups/:groupId/lists/:listId', name: 'list', component: { template: '<p />' } },
-    ],
-  })
+  const router = createTestRouter()
   await router.push('/')
   const wrapper = mount(AppFrame, {
     props,

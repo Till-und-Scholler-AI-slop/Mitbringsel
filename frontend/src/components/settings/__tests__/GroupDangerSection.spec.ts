@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { GroupsService } from '@/services/api/groups'
 import type { ListsService } from '@/services/api/lists'
 import { makeGroup, makeList, makeMember } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { Group, List, Role } from '@/types/api'
 
 import GroupDangerSection from '../GroupDangerSection.vue'
@@ -66,13 +66,10 @@ beforeEach(() => {
 })
 
 async function mountSection(role: Role, memberCount = 2) {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { template: '<p />' } },
-      { path: '/settings', name: 'settings', component: {} },
-    ],
-  })
+  const router = createTestRouter([
+    { path: '/', name: 'home', component: { template: '<p />' } },
+    { path: '/settings', name: 'settings', component: {} },
+  ])
   await router.push('/settings')
   const wrapper = mount(GroupDangerSection, {
     props: { group: group(role, memberCount) },

@@ -7,6 +7,7 @@ import { ApiError } from '@/services/api/client'
 import type { GroupsService } from '@/services/api/groups'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { makeGroup, makeMember } from '@/test/fixtures'
+import { deferred } from '@/test/helpers'
 import type { Group, GroupMember, Role, ServerMessage } from '@/types/api'
 
 import { useActivityStore } from '../activity'
@@ -84,13 +85,6 @@ const removedFrom = (groupId: string): ServerMessage => ({
   type: 'groupRemoved',
   payload: { groupId, reason: 'removed', actorId: BEN },
 })
-
-/** A request that answers only when the test says so. */
-function pending<T>() {
-  let answer: (value: T) => void = () => undefined
-  const promise = new Promise<T>((resolve) => (answer = resolve))
-  return { promise, answer }
-}
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -328,14 +322,14 @@ describe('groups store: own writes and lists', () => {
     const service = fakeService([group('g1', 'WG')])
     const { store, events } = setup(service)
     await store.load()
-    const creating = pending<Group>()
+    const creating = deferred<Group>()
     service.create.mockReturnValueOnce(creating.promise)
     service.list.mockResolvedValueOnce([group('g1', 'WG'), group('g-new', 'Büro')])
 
     const result = store.create('Büro')
     events.emit(changed('g-new'))
     await flushPromises()
-    creating.answer(group('g-new', 'Büro'))
+    creating.resolve(group('g-new', 'Büro'))
     await result
 
     expect(store.groups.map((g) => g.id)).toEqual(['g1', 'g-new'])
@@ -343,14 +337,14 @@ describe('groups store: own writes and lists', () => {
 
   it('does not bring back an old user’s group with a late write answer', async () => {
     const service = fakeService()
-    const creating = pending<Group>()
+    const creating = deferred<Group>()
     service.create.mockReturnValueOnce(creating.promise)
     const { store, user } = setup(service)
 
     const result = store.create('Büro')
     user.value = BEN
     await Promise.resolve()
-    creating.answer(group('g-new', 'Büro'))
+    creating.resolve(group('g-new', 'Büro'))
     await result
 
     expect(store.groups).toEqual([])
@@ -358,14 +352,14 @@ describe('groups store: own writes and lists', () => {
 
   it('does not bring back a group the user was removed from while renaming', async () => {
     const service = fakeService([group('g1', 'WG')])
-    const renaming = pending<Group>()
+    const renaming = deferred<Group>()
     service.rename.mockReturnValueOnce(renaming.promise)
     const { store, events } = setup(service)
     await store.load()
 
     const result = store.rename('g1', 'Neu')
     events.emit(removedFrom('g1'))
-    renaming.answer(group('g1', 'Neu'))
+    renaming.resolve(group('g1', 'Neu'))
     await result
 
     expect(store.groups).toEqual([])
@@ -425,13 +419,13 @@ describe('groups store: live events', () => {
     const service = fakeService([group('g1', 'WG')])
     const { store, events } = setup(service)
     await store.load()
-    const reloading = pending<Group[]>()
+    const reloading = deferred<Group[]>()
     service.list.mockReturnValueOnce(reloading.promise)
 
     events.emit(changed('g1'))
 
     expect(store.status).toBe('ready')
-    reloading.answer([group('g1', 'Neu')])
+    reloading.resolve([group('g1', 'Neu')])
     await flushPromises()
     expect(store.byId('g1')?.name).toBe('Neu')
   })
@@ -452,12 +446,12 @@ describe('groups store: live events', () => {
     const service = fakeService([group('g1', 'WG'), group('g2', 'Büro')])
     const { store, events } = setup(service)
     await store.load()
-    const reloading = pending<Group[]>()
+    const reloading = deferred<Group[]>()
     service.list.mockReturnValueOnce(reloading.promise)
 
     const loading = store.load()
     events.emit(removedFrom('g1'))
-    reloading.answer([group('g1', 'WG'), group('g2', 'Büro')])
+    reloading.resolve([group('g1', 'WG'), group('g2', 'Büro')])
     await loading
 
     expect(store.groups.map((g) => g.id)).toEqual(['g2'])
@@ -490,12 +484,12 @@ describe('groups store: live events', () => {
     const service = fakeService([group('g1', 'WG')])
     const { store } = setup(service)
     await store.load()
-    const reloading = pending<Group[]>()
+    const reloading = deferred<Group[]>()
     service.list.mockReturnValueOnce(reloading.promise)
 
     const loading = store.load()
     await store.create('Büro')
-    reloading.answer([group('g1', 'WG')])
+    reloading.resolve([group('g1', 'WG')])
     await loading
 
     expect(store.groups.map((g) => g.id)).toEqual(['g1', 'g-new'])
@@ -505,12 +499,12 @@ describe('groups store: live events', () => {
     const service = fakeService([group('g1', 'WG')])
     const { store } = setup(service)
     await store.load()
-    const reloading = pending<Group[]>()
+    const reloading = deferred<Group[]>()
     service.list.mockReturnValueOnce(reloading.promise)
 
     const loading = store.load()
     await store.rename('g1', 'Neu')
-    reloading.answer([group('g1', 'WG')])
+    reloading.resolve([group('g1', 'WG')])
     await loading
 
     expect(store.byId('g1')?.name).toBe('Neu')
@@ -520,13 +514,13 @@ describe('groups store: live events', () => {
     const service = fakeService([group('g1', 'WG')])
     const { store } = setup(service)
     await store.load()
-    const first = pending<Group[]>()
+    const first = deferred<Group[]>()
     service.list.mockReturnValueOnce(first.promise)
     service.list.mockResolvedValueOnce([group('g1', 'Neu')])
 
     const older = store.load()
     await store.load()
-    first.answer([group('g1', 'Alt')])
+    first.resolve([group('g1', 'Alt')])
     await older
 
     expect(store.byId('g1')?.name).toBe('Neu')
@@ -616,7 +610,7 @@ describe('groups store: why a group went', () => {
 describe('groups store: storage on the device', () => {
   it('shows the stored groups while the server is asked', async () => {
     const service = fakeService()
-    const request = pending<Group[]>()
+    const request = deferred<Group[]>()
     service.list.mockReturnValueOnce(request.promise)
     const storage = fakeStorage([group('g1', 'WG')])
     const { store } = setup(service, ANNA, storage)
@@ -629,7 +623,7 @@ describe('groups store: storage on the device', () => {
     // A stored state is not the server's: "no groups" must not show early.
     expect(store.status).toBe('loading')
 
-    request.answer([group('g1', 'WG Kaiserstraße')])
+    request.resolve([group('g1', 'WG Kaiserstraße')])
     await flushPromises()
 
     expect(store.status).toBe('ready')
@@ -673,12 +667,12 @@ describe('groups store: storage on the device', () => {
 
   it('drops stored groups that arrive after the server answer', async () => {
     const storage = fakeStorage()
-    const read = pending<Group[] | null>()
+    const read = deferred<Group[] | null>()
     storage.readGroups.mockReturnValueOnce(read.promise)
     const { store } = setup(fakeService([group('g1', 'WG Kaiserstraße')]), ANNA, storage)
 
     await store.load()
-    read.answer([group('g1', 'WG'), group('g2', 'Familie')])
+    read.resolve([group('g1', 'WG'), group('g2', 'Familie')])
     await flushPromises()
 
     expect(store.groups.map((g) => g.name)).toEqual(['WG Kaiserstraße'])
@@ -686,15 +680,15 @@ describe('groups store: storage on the device', () => {
 
   it('keeps a newer group from an answer over the stored one', async () => {
     const service = fakeService()
-    service.list.mockReturnValueOnce(pending<Group[]>().promise)
+    service.list.mockReturnValueOnce(deferred<Group[]>().promise)
     const storage = fakeStorage()
-    const read = pending<Group[] | null>()
+    const read = deferred<Group[] | null>()
     storage.readGroups.mockReturnValueOnce(read.promise)
     const { store } = setup(service, ANNA, storage)
 
     void store.load()
     await store.create('WG neu')
-    read.answer([group('g-new', 'WG alt'), group('g2', 'Familie')])
+    read.resolve([group('g-new', 'WG alt'), group('g2', 'Familie')])
     await flushPromises()
 
     expect(store.groups.map((g) => g.name)).toEqual(['WG neu', 'Familie'])
@@ -748,9 +742,9 @@ describe('groups store: storage on the device', () => {
 
   it('writes nothing before the stored groups were read', async () => {
     const service = fakeService()
-    service.list.mockReturnValueOnce(pending<Group[]>().promise)
+    service.list.mockReturnValueOnce(deferred<Group[]>().promise)
     const storage = fakeStorage()
-    storage.readGroups.mockReturnValueOnce(pending<Group[] | null>().promise)
+    storage.readGroups.mockReturnValueOnce(deferred<Group[] | null>().promise)
     const { store } = setup(service, ANNA, storage)
 
     void store.load()
@@ -763,7 +757,7 @@ describe('groups store: storage on the device', () => {
 
   it('writes nothing from a load of the previous user', async () => {
     const service = fakeService()
-    const request = pending<Group[]>()
+    const request = deferred<Group[]>()
     service.list.mockReturnValueOnce(request.promise)
     const storage = fakeStorage()
     const { store, user } = setup(service, ANNA, storage)
@@ -772,7 +766,7 @@ describe('groups store: storage on the device', () => {
     await flushPromises()
     user.value = BEN
     await flushPromises()
-    request.answer([group('g1', 'WG')])
+    request.resolve([group('g1', 'WG')])
     await flushPromises()
 
     expect(storage.writeGroups).not.toHaveBeenCalled()

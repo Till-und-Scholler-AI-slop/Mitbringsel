@@ -9,6 +9,7 @@ import {
   type FakeServerEvents,
 } from '@/services/sync/__tests__/fakeServerEvents'
 import { makeActivityEntry } from '@/test/fixtures'
+import { deferred } from '@/test/helpers'
 import type { ActivityEntry, ActivityList } from '@/types/api'
 
 import { defineActivityStore } from '../activity'
@@ -22,16 +23,6 @@ function entry(id: string, overrides: Partial<ActivityEntry> = {}): ActivityEntr
     createdAt: '2026-04-10T10:00:00Z',
     ...overrides,
   })
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
 }
 
 describe('activity store', () => {

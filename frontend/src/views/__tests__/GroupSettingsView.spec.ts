@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
@@ -10,6 +9,7 @@ import type { GroupsService } from '@/services/api/groups'
 import type { ListsService } from '@/services/api/lists'
 import { useAuthStore } from '@/stores/auth'
 import { makeGroup, makeMember, makeUser } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { Group, GroupMember, Role } from '@/types/api'
 
 import GroupSettingsView from '../GroupSettingsView.vue'
@@ -85,14 +85,7 @@ beforeEach(() => {
 })
 
 async function mountView(groupId = 'g1') {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { template: '<p />' } },
-      { path: '/groups/:groupId', name: 'group', component: { template: '<p />' } },
-      { path: '/groups/:groupId/settings', name: 'group-settings', component: {} },
-    ],
-  })
+  const router = createTestRouter()
   await router.push(`/groups/${groupId}/settings`)
   const wrapper = mount(GroupSettingsView, {
     props: { groupId },

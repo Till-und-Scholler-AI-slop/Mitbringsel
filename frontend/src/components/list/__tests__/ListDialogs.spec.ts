@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import type { GroupsService } from '@/services/api/groups'
@@ -9,6 +8,7 @@ import type { ListsService } from '@/services/api/lists'
 import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
 import { makeGroup, makeList } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { List } from '@/types/api'
 
 import ListDialogs from '../ListDialogs.vue'
@@ -72,10 +72,7 @@ async function mountDialogs() {
   ])
   await useGroupsStore().load()
   await useListsStore().load('g1')
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: '/groups/:groupId/lists/:listId', name: 'list', component: {} }],
-  })
+  const router = createTestRouter()
   await router.push('/groups/g1/lists/l1')
   const wrapper = mount(ListDialogs, {
     props: { groupId: 'g1', currentId: 'l1' },

@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
-import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { GroupsService } from '@/services/api/groups'
 import { makeGroup } from '@/test/fixtures'
+import { openDialog } from '@/test/helpers'
 
 import CreateGroupDialog from '../CreateGroupDialog.vue'
 
@@ -31,15 +31,7 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
-async function mountDialog() {
-  const wrapper = mount(CreateGroupDialog, {
-    props: { open: false, 'onUpdate:open': (value: boolean) => wrapper.setProps({ open: value }) },
-    global: { plugins: [createAppI18n(['en'], null)] },
-    attachTo: document.body,
-  })
-  await wrapper.setProps({ open: true })
-  return wrapper
-}
+const mountDialog = () => openDialog(CreateGroupDialog)
 
 describe('CreateGroupDialog', () => {
   it('waits for a name: the button is disabled while the field is empty', async () => {

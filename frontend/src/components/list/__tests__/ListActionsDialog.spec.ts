@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
-import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { ListsService } from '@/services/api/lists'
 import { makeList } from '@/test/fixtures'
+import { mountDialog as mountWithDialog } from '@/test/helpers'
 import type { List } from '@/types/api'
 
 import ListActionsDialog from '../ListActionsDialog.vue'
@@ -33,17 +33,9 @@ beforeEach(() => {
 })
 
 function mountDialog(l: List, canDelete = true) {
-  const wrapper = mount(ListActionsDialog, {
-    props: {
-      list: l,
-      canDelete,
-      open: true,
-      'onUpdate:open': (value: boolean) => wrapper.setProps({ open: value }),
-    },
-    global: { plugins: [createAppI18n(['en'], null)] },
-    attachTo: document.body,
+  return mountWithDialog(ListActionsDialog, {
+    props: { list: l, canDelete },
   })
-  return wrapper
 }
 
 const titles = (wrapper: ReturnType<typeof mountDialog>) =>

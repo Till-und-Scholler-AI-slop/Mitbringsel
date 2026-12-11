@@ -9,15 +9,19 @@ import { createClock, formatHLC } from '@/services/sync/hlc'
 import {
   createOutbox,
   ERROR_CODE_OUTBOX_EXPIRED,
-  type LockRunner,
   type OutboxChange,
   type OutboxEntry,
-  type OutboxStorage,
 } from '@/services/sync/outbox'
 import { installPreload } from '@/services/sync/preload'
-import { createFakeOutbox, type FakeOutbox } from '@/services/sync/__tests__/fakeOutbox'
+import {
+  createFakeOutbox,
+  createRamOutboxStorage,
+  fakeLocks,
+  type FakeOutbox,
+} from '@/services/sync/__tests__/fakeOutbox'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { makeItem } from '@/test/fixtures'
+import { deferred } from '@/test/helpers'
 import type { CreateItemRequest, GroupItemList, Item, ServerMessage } from '@/types/api'
 
 import { defineItemsStore, type ItemRejection, type ItemsLocal } from '../items'
@@ -164,17 +168,6 @@ const later = (base: Item, serverSeq: number, change: Partial<Item> = {}): Item 
   serverSeq,
   ...change,
 })
-
-/** A promise the test settles by hand, to look at the state in between. */
-function deferred<T>() {
-  let resolve: (value: T) => void = () => undefined
-  let reject: (err: unknown) => void = () => undefined
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -2748,45 +2741,10 @@ describe('items store: storage on the device', () => {
 })
 
 describe('items store: real outbox integration', () => {
-  function ramOutboxStorage(): OutboxStorage {
-    let seq = 0
-    let entries: { userId: string; entry: OutboxEntry }[] = []
-    return {
-      addOutbox(userId, change, queuedAt, hold) {
-        const nextSeq = ++seq
-        const entry: OutboxEntry = hold
-          ? { seq: nextSeq, change, queuedAt, hold }
-          : { seq: nextSeq, change, queuedAt }
-        entries.push({ userId, entry })
-        return Promise.resolve(nextSeq)
-      },
-      readOutbox(userId) {
-        return Promise.resolve(entries.filter((e) => e.userId === userId).map((e) => e.entry))
-      },
-      removeOutbox(userId, targetSeq) {
-        entries = entries.filter((e) => !(e.userId === userId && e.entry.seq === targetSeq))
-        return Promise.resolve()
-      },
-    }
-  }
-
-  // Like navigator.locks: one holder per name, others wait in line.
-  function fakeLocks(): LockRunner {
-    const tails = new Map<string, Promise<unknown>>()
-    return <T>(name: string, fn: () => Promise<T>) => {
-      const run = (tails.get(name) ?? Promise.resolve()).then(fn)
-      tails.set(
-        name,
-        run.catch(() => {}),
-      )
-      return run
-    }
-  }
-
   it('sends a create through the real outbox, shows it once and stores it', async () => {
     const service = fakeService([item('i1', 'Milch')])
     const storage = fakeStorage()
-    const outboxStorage = ramOutboxStorage()
+    const outboxStorage = createRamOutboxStorage()
     const store = defineItemsStore(service, () => ANNA, createFakeServerEvents(), storage, {
       openOutbox: (options) =>
         createOutbox({
@@ -2820,7 +2778,7 @@ describe('items store: real outbox integration', () => {
   it('rolls back and reports a 400 update through the real outbox', async () => {
     const service = fakeService([item('i1', 'Milch')])
     service.update.mockRejectedValueOnce(new ApiError('ITEM_NAME_INVALID', 400))
-    const outboxStorage = ramOutboxStorage()
+    const outboxStorage = createRamOutboxStorage()
     const store = defineItemsStore(service, () => ANNA, createFakeServerEvents(), fakeStorage(), {
       openOutbox: (options) =>
         createOutbox({
@@ -2859,7 +2817,7 @@ describe('items store: real outbox integration', () => {
       calls.push('removeChecked')
       return Promise.resolve(ids.map((itemId) => ({ itemId, serverSeq: 10 })))
     })
-    const outboxStorage = ramOutboxStorage()
+    const outboxStorage = createRamOutboxStorage()
     const locks = fakeLocks()
     const store = defineItemsStore(service, () => ANNA, createFakeServerEvents(), fakeStorage(), {
       openOutbox: (options) =>
@@ -2891,7 +2849,7 @@ describe('items store: real outbox integration', () => {
 
   it('sends a held removeChecked from a new tab after the first tab closes without commit', async () => {
     const service = fakeService([item('i1', 'Milch'), item('i2', 'Brot', 'l1', true)])
-    const outboxStorage = ramOutboxStorage()
+    const outboxStorage = createRamOutboxStorage()
     const locks = fakeLocks()
     const makeStore = () =>
       defineItemsStore(service, () => ANNA, createFakeServerEvents(), fakeStorage(), {
@@ -2925,7 +2883,7 @@ describe('items store: real outbox integration', () => {
 
   it('sends nothing on undo through the real outbox, even with a second sender', async () => {
     const service = fakeService([item('i1', 'Milch'), item('i2', 'Brot', 'l1', true)])
-    const outboxStorage = ramOutboxStorage()
+    const outboxStorage = createRamOutboxStorage()
     const locks = fakeLocks()
     const store = defineItemsStore(service, () => ANNA, createFakeServerEvents(), fakeStorage(), {
       openOutbox: (options) =>
@@ -2964,7 +2922,7 @@ describe('items store: real outbox integration', () => {
     vi.useFakeTimers({ now: NOW })
     const service = fakeService([item('i1', 'Milch')])
     service.update.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
-    const outboxStorage = ramOutboxStorage()
+    const outboxStorage = createRamOutboxStorage()
     const events = createFakeServerEvents()
     const store = defineItemsStore(service, () => ANNA, events, fakeStorage(), {
       openOutbox: (options) =>
@@ -3005,7 +2963,7 @@ describe('items store: real outbox integration', () => {
     vi.useFakeTimers({ now: NOW })
     const service = fakeService([item('i1', 'Milch'), item('i2', 'Brot')])
     service.update.mockRejectedValueOnce(new ApiError('UNAUTHENTICATED', 401))
-    const outboxStorage = ramOutboxStorage()
+    const outboxStorage = createRamOutboxStorage()
     const events = createFakeServerEvents()
     const store = defineItemsStore(service, () => ANNA, events, fakeStorage(), {
       openOutbox: (options) =>
@@ -3049,7 +3007,7 @@ describe('items store: real outbox integration', () => {
     const milch = item('i1', 'Milch')
     const brot = item('i2', 'Brot')
     const service = fakeService([milch, brot])
-    const outboxStorage = ramOutboxStorage()
+    const outboxStorage = createRamOutboxStorage()
     const events = createFakeServerEvents()
     const store = defineItemsStore(service, () => ANNA, events, fakeStorage(), {
       openOutbox: (options) =>
@@ -3136,7 +3094,7 @@ describe('items store: real outbox integration', () => {
     const milch = item('i1', 'Milch')
     const brot = item('i2', 'Brot')
     const service = fakeService([milch, brot])
-    const outboxStorage = ramOutboxStorage()
+    const outboxStorage = createRamOutboxStorage()
     const events = createFakeServerEvents()
     const store = defineItemsStore(service, () => ANNA, events, fakeStorage(), {
       openOutbox: (options) =>
