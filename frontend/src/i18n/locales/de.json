@@ -32,6 +32,7 @@
     },
     "profile": {
       "label": "Profil von {name}",
+      "settings": "Einstellungen",
       "logout": "Abmelden",
       "you": "Das bist du"
     },
@@ -168,6 +169,49 @@
   },
   "preferences": {
     "saveFailed": "Deine Einstellung konnte nicht im Profil gespeichert werden."
+  },
+  "appSettings": {
+    "title": "Einstellungen",
+    "navLabel": "Bereiche der Einstellungen",
+    "back": "Zurück zu den Einstellungen",
+    "version": "{app} {version}",
+    "groups": {
+      "personal": "Persönlich"
+    },
+    "sections": {
+      "general": {
+        "title": "Allgemein",
+        "summary": "Sprache, Design",
+        "subtitle": "Wie die App für dich aussieht und spricht."
+      },
+      "account": {
+        "title": "Konto",
+        "summary": "Profil",
+        "subtitle": "Dein Profil und dein Konto bei {app}."
+      }
+    },
+    "general": {
+      "sectionTitle": "Sprache und Darstellung",
+      "language": {
+        "title": "Sprache",
+        "description": "Gilt für die App auf allen deinen Geräten."
+      },
+      "theme": {
+        "title": "Design",
+        "description": "Hell, dunkel oder wie dein Gerät.",
+        "light": "Hell",
+        "dark": "Dunkel",
+        "system": "System"
+      }
+    },
+    "account": {
+      "profile": {
+        "title": "Profil",
+        "googleHint": "Name und Bild kommen aus deinem Google-Konto und werden bei der nächsten Anmeldung aktualisiert."
+      },
+      "loading": "Profil wird geladen …",
+      "loadFailed": "Dein Profil konnte nicht geladen werden."
+    }
   },
   "errors": {
     "CROSS_ORIGIN_REQUEST": "Die Anfrage wurde aus Sicherheitsgründen abgelehnt.",
