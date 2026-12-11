@@ -57,6 +57,7 @@ type Deps struct {
 	DB         Pinger
 	Sessions   SessionManager
 	Users      UserService
+	Accounts   AccountService
 	Groups     GroupService
 	Invites    InviteService
 	Lists      ListService
@@ -119,6 +120,8 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 	r.handle(http.MethodGet, HealthPath, healthHandler(deps.DB))
 	r.handle(http.MethodGet, mePath, protect(meHandler(deps.Users)))
 	r.handle(http.MethodPatch, mePath, protect(updateMeHandler(deps.Users)))
+	r.handle(http.MethodDelete, mePath, protect(deleteMeHandler(deps.Accounts, deps.Env)))
+	r.handle(http.MethodGet, deletionPreviewPath, protect(deletionPreviewHandler(deps.Accounts)))
 	r.handle(http.MethodGet, groupsPath, protect(listGroupsHandler(deps.Groups)))
 	r.handle(http.MethodPost, groupsPath, protect(createGroupHandler(deps.Groups)))
 	r.handle(http.MethodGet, groupPath, protect(getGroupHandler(deps.Groups)))

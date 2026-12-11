@@ -387,7 +387,7 @@ func TestRouter_me(t *testing.T) {
 			method:     http.MethodPost,
 			cookie:     &http.Cookie{Name: devCookie, Value: validToken},
 			wantStatus: http.StatusMethodNotAllowed,
-			wantAllow:  "GET, PATCH",
+			wantAllow:  "GET, PATCH, DELETE",
 		},
 	}
 

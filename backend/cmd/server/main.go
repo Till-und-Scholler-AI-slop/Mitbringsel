@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"tuolino/internal/account"
 	"tuolino/internal/activity"
 	"tuolino/internal/auth"
 	"tuolino/internal/cleanup"
@@ -92,6 +93,10 @@ func run() error {
 	// transactions that keep a group and its owner together.
 	groupRepo := group.NewPostgresRepository(pool)
 	groups := group.NewService(groupRepo, broadcaster)
+	// Deleting an account hands groups over and deletes others in one
+	// transaction, so it has a pool-based repository of its own. The
+	// broadcaster tells the other members what happened.
+	accounts := account.NewService(account.NewPostgresRepository(pool), broadcaster)
 	invites := group.NewInviteService(groupRepo, broadcaster)
 	// The group repository doubles as the list service's membership lookup.
 	lists := list.NewService(list.NewPostgresRepository(pool), groupRepo, broadcaster)
@@ -123,6 +128,7 @@ func run() error {
 			DB:            pool,
 			Sessions:      sessions,
 			Users:         users,
+			Accounts:      accounts,
 			Groups:        groups,
 			Invites:       invites,
 			Lists:         lists,

@@ -43,26 +43,32 @@ type GroupService interface {
 // API contract. Timestamps are converted to UTC: pgx reads them in the local
 // zone of the server, which would put that offset into the JSON.
 func newGroupResponse(d group.Details) apigen.Group {
-	members := make([]apigen.GroupMember, len(d.Members))
-	for i, m := range d.Members {
-		members[i] = apigen.GroupMember{
+	return apigen.Group{
+		ID:        d.ID,
+		Name:      d.Name,
+		Role:      apigen.Role(d.Role),
+		Members:   newMemberResponses(d.Members),
+		CreatedAt: d.CreatedAt.UTC(),
+		UpdatedAt: d.UpdatedAt.UTC(),
+	}
+}
+
+// newMemberResponses translates group members into the GroupMember schema.
+// The result is never nil, so it is written as [] and not null.
+func newMemberResponses(members []group.Member) []apigen.GroupMember {
+	out := make([]apigen.GroupMember, len(members))
+	for i, m := range members {
+		out[i] = apigen.GroupMember{
 			UserID:      m.UserID,
 			DisplayName: m.DisplayName,
 			Role:        apigen.Role(m.Role),
 			JoinedAt:    m.JoinedAt.UTC(),
 		}
 		if m.AvatarURL != "" {
-			members[i].AvatarURL = &m.AvatarURL
+			out[i].AvatarURL = &m.AvatarURL
 		}
 	}
-	return apigen.Group{
-		ID:        d.ID,
-		Name:      d.Name,
-		Role:      apigen.Role(d.Role),
-		Members:   members,
-		CreatedAt: d.CreatedAt.UTC(),
-		UpdatedAt: d.UpdatedAt.UTC(),
-	}
+	return out
 }
 
 // listGroupsHandler returns the groups of the logged-in user.
