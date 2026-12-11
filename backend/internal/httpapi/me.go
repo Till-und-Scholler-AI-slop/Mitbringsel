@@ -102,6 +102,8 @@ func updateMeHandler(users UserPreferencesUpdater) http.HandlerFunc {
 	}
 }
 
+// meUserID returns the user from requireUser; if it is missing it answers 500
+// and returns false.
 func meUserID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	userID, ok := userIDFrom(r.Context())
 	if !ok {

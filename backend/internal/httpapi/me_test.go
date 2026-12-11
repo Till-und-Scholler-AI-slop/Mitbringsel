@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"tuolino/internal/config"
+	"tuolino/internal/httpapi/apigen"
 	"tuolino/internal/user"
 )
 
@@ -57,15 +58,6 @@ func (f *fakeUsers) UpdatePreferences(_ context.Context, id uuid.UUID, upd user.
 	f.updates = append(f.updates, upd)
 	if f.err != nil {
 		return user.User{}, f.err
-	}
-	if upd.Locale == nil && upd.Theme == nil {
-		return user.User{}, fmt.Errorf("%w: no fields to update", user.ErrInvalidPreferences)
-	}
-	if upd.Locale != nil && !upd.Locale.Valid() {
-		return user.User{}, fmt.Errorf("%w: unknown locale %q", user.ErrInvalidPreferences, *upd.Locale)
-	}
-	if upd.Theme != nil && !upd.Theme.Valid() {
-		return user.User{}, fmt.Errorf("%w: unknown theme %q", user.ErrInvalidPreferences, *upd.Theme)
 	}
 	u, ok := f.users[id]
 	if !ok {
@@ -151,9 +143,9 @@ func TestMeHandler(t *testing.T) {
 	}
 }
 
-// TestNewMeResponse_enumsMatchContract catches a locale or theme added to the
-// user domain but not to api/openapi.yaml: the conversion in newMeResponse
-// compiles either way, so only this test notices the drift.
+// TestNewMeResponse_enumsMatchContract catches a locale or theme added only on
+// one side (user domain or api/openapi.yaml): the conversions in newMeResponse
+// and updateMeHandler compile either way, so only this test notices the drift.
 func TestNewMeResponse_enumsMatchContract(t *testing.T) {
 	for _, locale := range []user.Locale{user.LocaleDE, user.LocaleEN} {
 		u := testUser()
@@ -162,11 +154,21 @@ func TestNewMeResponse_enumsMatchContract(t *testing.T) {
 			t.Errorf("locale %q is not in the API contract", got)
 		}
 	}
+	for _, locale := range []apigen.Locale{apigen.LocaleDe, apigen.LocaleEn} {
+		if !user.Locale(locale).Valid() {
+			t.Errorf("contract locale %q is not valid in the user domain", locale)
+		}
+	}
 	for _, theme := range []user.Theme{user.ThemeLight, user.ThemeDark, user.ThemeSystem} {
 		u := testUser()
 		u.Theme = theme
 		if got := newMeResponse(u).Theme; !got.Valid() {
 			t.Errorf("theme %q is not in the API contract", got)
+		}
+	}
+	for _, theme := range []apigen.Theme{apigen.ThemeLight, apigen.ThemeDark, apigen.ThemeSystem} {
+		if !user.Theme(theme).Valid() {
+			t.Errorf("contract theme %q is not valid in the user domain", theme)
 		}
 	}
 }
@@ -183,17 +185,21 @@ func TestMeHandler_withoutRequireUser(t *testing.T) {
 }
 
 func TestUpdateMeHandler(t *testing.T) {
+	localePtr := func(l user.Locale) *user.Locale { return &l }
+	themePtr := func(th user.Theme) *user.Theme { return &th }
+
 	tests := []struct {
 		name       string
 		body       string
-		missing    bool
 		serviceErr error
+		wantUpdate *user.PreferencesUpdate
 		wantStatus int
 		wantBody   string
 	}{
 		{
 			name:       "updates only locale",
 			body:       `{"locale":"en"}`,
+			wantUpdate: &user.PreferencesUpdate{Locale: localePtr(user.LocaleEN)},
 			wantStatus: http.StatusOK,
 			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller",` +
 				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"en","preferencesSet":true,"theme":"system"}`,
@@ -201,6 +207,7 @@ func TestUpdateMeHandler(t *testing.T) {
 		{
 			name:       "updates only theme",
 			body:       `{"theme":"dark"}`,
+			wantUpdate: &user.PreferencesUpdate{Theme: themePtr(user.ThemeDark)},
 			wantStatus: http.StatusOK,
 			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller",` +
 				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":true,"theme":"dark"}`,
@@ -208,6 +215,7 @@ func TestUpdateMeHandler(t *testing.T) {
 		{
 			name:       "updates both locale and theme",
 			body:       `{"locale":"en","theme":"light"}`,
+			wantUpdate: &user.PreferencesUpdate{Locale: localePtr(user.LocaleEN), Theme: themePtr(user.ThemeLight)},
 			wantStatus: http.StatusOK,
 			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller",` +
 				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"en","preferencesSet":true,"theme":"light"}`,
@@ -215,31 +223,31 @@ func TestUpdateMeHandler(t *testing.T) {
 		{
 			name:       "empty body object",
 			body:       `{}`,
+			serviceErr: fmt.Errorf("%w: no fields to update", user.ErrInvalidPreferences),
+			wantUpdate: &user.PreferencesUpdate{},
 			wantStatus: http.StatusBadRequest,
 			wantBody:   `{"error":{"code":"INVALID_REQUEST"}}`,
 		},
 		{
 			name:       "unknown theme",
 			body:       `{"theme":"pink"}`,
-			wantStatus: http.StatusBadRequest,
-			wantBody:   `{"error":{"code":"INVALID_REQUEST"}}`,
-		},
-		{
-			name:       "unknown locale",
-			body:       `{"locale":"fr"}`,
+			serviceErr: fmt.Errorf("%w: unknown theme", user.ErrInvalidPreferences),
+			wantUpdate: &user.PreferencesUpdate{Theme: themePtr("pink")},
 			wantStatus: http.StatusBadRequest,
 			wantBody:   `{"error":{"code":"INVALID_REQUEST"}}`,
 		},
 		{
 			name:       "malformed JSON",
 			body:       `{`,
+			wantUpdate: nil,
 			wantStatus: http.StatusBadRequest,
 			wantBody:   `{"error":{"code":"INVALID_REQUEST"}}`,
 		},
 		{
 			name:       "user deleted while session is valid",
 			body:       `{"theme":"dark"}`,
-			missing:    true,
+			serviceErr: fmt.Errorf("update preferences: %w", user.ErrNotFound),
+			wantUpdate: &user.PreferencesUpdate{Theme: themePtr(user.ThemeDark)},
 			wantStatus: http.StatusUnauthorized,
 			wantBody:   `{"error":{"code":"UNAUTHENTICATED"}}`,
 		},
@@ -247,6 +255,7 @@ func TestUpdateMeHandler(t *testing.T) {
 			name:       "database failure",
 			body:       `{"theme":"dark"}`,
 			serviceErr: errors.New("connection refused"),
+			wantUpdate: &user.PreferencesUpdate{Theme: themePtr(user.ThemeDark)},
 			wantStatus: http.StatusInternalServerError,
 			wantBody:   `{"error":{"code":"INTERNAL_ERROR"}}`,
 		},
@@ -254,9 +263,9 @@ func TestUpdateMeHandler(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			users := &fakeUsers{err: tt.serviceErr}
-			if !tt.missing {
-				users.users = map[uuid.UUID]user.User{testUserID: testUser()}
+			users := &fakeUsers{
+				users: map[uuid.UUID]user.User{testUserID: testUser()},
+				err:   tt.serviceErr,
 			}
 
 			ctx := context.WithValue(context.Background(), userIDKey{}, testUserID)
@@ -271,8 +280,42 @@ func TestUpdateMeHandler(t *testing.T) {
 			if got := strings.TrimSpace(rec.Body.String()); got != tt.wantBody {
 				t.Errorf("body = %s, want %s", got, tt.wantBody)
 			}
+			if tt.wantUpdate == nil {
+				if len(users.updates) != 0 {
+					t.Errorf("updates = %+v, want none", users.updates)
+				}
+				return
+			}
+			if len(users.updates) != 1 {
+				t.Fatalf("len(updates) = %d, want 1", len(users.updates))
+			}
+			assertPreferencesUpdate(t, users.updates[0], *tt.wantUpdate)
 		})
 	}
+}
+
+func assertPreferencesUpdate(t *testing.T, got, want user.PreferencesUpdate) {
+	t.Helper()
+	if !equalOpt(got.Locale, want.Locale) {
+		t.Errorf("Locale = %v, want %v", optStr(got.Locale), optStr(want.Locale))
+	}
+	if !equalOpt(got.Theme, want.Theme) {
+		t.Errorf("Theme = %v, want %v", optStr(got.Theme), optStr(want.Theme))
+	}
+}
+
+func equalOpt[T ~string](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func optStr[T ~string](p *T) string {
+	if p == nil {
+		return "<nil>"
+	}
+	return string(*p)
 }
 
 func TestUpdateMeHandler_withoutRequireUser(t *testing.T) {

@@ -19,9 +19,11 @@ Sprache (`locale`) und Farbschema (`theme`) sollen geräteübergreifend im Nutze
 Verworfene Alternativen:
 
 - **Nullable Spalten (`locale`/`theme` ohne Default):** Nicht rückwärtskompatibel für laufende ältere Backend-Instanzen während eines Rollouts oder Rollbacks.
-- **Lokale Werte beim OAuth-Login mitschicken:** Erfordert zusätzliches Cookie-Plumbing durch den OAuth-Flow und würde bestehende Nutzer beim Release nicht abdecken.
+- **Lokale Werte beim OAuth-Login mitschicken:** Erfordert zusätzliches Cookie-Plumbing durch den OAuth-Flow, und bestehende Nutzer würden zurückgesetzt.
+- **Nur im Frontend abbilden:** Erkennt neue Nutzer nicht und kann lokale Defaults nicht von gespeicherten Profilwerten unterscheiden.
 
 ## Konsequenzen
 
 - Migration `00010` ist rein additiv und rollback-sicher: Ältere Backend-Versionen ignorieren die neue Spalte, weil sqlc Spaltenlisten explizit expandiert.
 - Das erste Gerät, mit dem sich ein bestehender Nutzer nach dem Release anmeldet, schreibt seine lokalen Werte ins Profil (`preferences_set = true`); weitere Geräte übernehmen sie beim nächsten `GET /me`.
+- Ein `goose down` mit anschließendem `up` setzt alle Nutzer auf `preferences_set = false` zurück, sodass beim nächsten Login lokale Werte die gespeicherten Profile überschreiben würden; Deployments rollen jedoch ohnehin nur die Images zurück, nicht die Datenbank.
