@@ -2,15 +2,18 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useErrorText } from '@/composables/useErrorMessage'
-import { isItemNoteTooLong, parseQuantity, validateItemName } from '@/services/itemForm'
+import {
+  isItemNoteTooLong,
+  parseQuantity,
+  QUANTITY_DECIMALS,
+  validateItemName,
+} from '@/services/itemForm'
 import { useItemsStore, type ItemChange } from '@/stores/items'
 import type { Item, Unit } from '@/types/api'
 
 // A new item starts with this unit picked, as in the design; so does an
 // item without a unit, in case the user adds a quantity.
 const DEFAULT_UNIT: Unit = 'piece'
-// More digits than this are noise (as in useQuantityText).
-const MAX_FRACTION_DIGITS = 3
 
 // The API code's text names the limit; the client checks the same limits.
 const LIMIT_ERRORS = {
@@ -64,7 +67,7 @@ export function useItemForm(options: UseItemFormOptions) {
           initialQuantity === undefined
             ? ''
             : n(initialQuantity, {
-                maximumFractionDigits: MAX_FRACTION_DIGITS,
+                maximumFractionDigits: QUANTITY_DECIMALS,
                 useGrouping: false,
               }),
         unit: options.initialUnit?.() ?? (initialQuantity === undefined ? DEFAULT_UNIT : null),
@@ -76,7 +79,7 @@ export function useItemForm(options: UseItemFormOptions) {
       quantity:
         item.quantity === null
           ? ''
-          : n(item.quantity, { maximumFractionDigits: MAX_FRACTION_DIGITS, useGrouping: false }),
+          : n(item.quantity, { maximumFractionDigits: QUANTITY_DECIMALS, useGrouping: false }),
       unit: item.unit ?? DEFAULT_UNIT,
       note: item.note ?? '',
     }

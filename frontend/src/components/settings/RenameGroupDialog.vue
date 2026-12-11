@@ -2,7 +2,7 @@
 import { useI18n } from 'vue-i18n'
 
 import BaseNameDialog from '@/components/base/BaseNameDialog.vue'
-import { GROUP_NAME_MAX_LENGTH, validateGroupName } from '@/services/groupName'
+import { GROUP_NAME_MAX_LENGTH } from '@/services/names'
 import { useGroupsStore } from '@/stores/groups'
 import type { Group } from '@/types/api'
 
@@ -33,7 +33,6 @@ async function save(trimmed: string) {
     :too-long-error="tooLong"
     :empty-error="t('common.groupNameEmpty')"
     :initial-name="group.name"
-    :validate="validateGroupName"
     :save="save"
   />
 </template>

@@ -44,6 +44,9 @@ export function apiErrorCode(err: unknown): string {
   return err instanceof ApiError ? err.code : ERROR_CODE_UNKNOWN
 }
 
+/** Seconds to wait after a 429 whose answer gave no Retry-After. */
+export const DEFAULT_RETRY_AFTER_SECONDS = 30
+
 // Retry-After can also be a date; the backend only sends whole seconds, so
 // anything else counts as "not given".
 function readRetryAfter(response: Response): number | undefined {

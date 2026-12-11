@@ -1,3 +1,4 @@
+import { nameLength, validateName, type NameProblem } from '@/services/names'
 import type { Unit } from '@/types/api'
 
 /** The limits of the backend (api/openapi.yaml, CreateItemRequest). */
@@ -10,26 +11,20 @@ export const UNITS: readonly Unit[] = ['piece', 'g', 'kg', 'ml', 'l', 'pack']
 
 /** What the minus and plus buttons next to the quantity add. */
 const QUANTITY_STEP = 1
-/** Steps of 1 on 0.1 give 1.1000000000000001; rounding keeps what was typed. */
+/**
+ * Decimal places for quantities: rounding after steps of 1 keeps what was
+ * typed (0.1 + 1 -> 1.1), and formatting uses this as maximumFractionDigits.
+ */
 export const QUANTITY_DECIMALS = 3
 
-export type ItemNameProblem = 'empty' | 'tooLong'
-
-// Counted in characters, not UTF-16 units, so an emoji counts once (like on
-// the server).
-const lengthOf = (text: string) => Array.from(text.trim()).length
-
 /** Checks a name like the backend does: 1 to 100 characters after trimming. */
-export function validateItemName(name: string): ItemNameProblem | null {
-  const length = lengthOf(name)
-  if (length === 0) return 'empty'
-  if (length > ITEM_NAME_MAX_LENGTH) return 'tooLong'
-  return null
+export function validateItemName(name: string): NameProblem | null {
+  return validateName(name, ITEM_NAME_MAX_LENGTH)
 }
 
 /** A note may be empty; at most 500 characters after trimming. */
 export function isItemNoteTooLong(note: string): boolean {
-  return lengthOf(note) > ITEM_NOTE_MAX_LENGTH
+  return nameLength(note) > ITEM_NOTE_MAX_LENGTH
 }
 
 /**

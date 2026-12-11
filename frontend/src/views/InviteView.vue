@@ -15,7 +15,12 @@ import { useCountdown } from '@/composables/useCountdown'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { INVITE_PATH } from '@/services/inviteLink'
-import { ApiError, ERROR_CODE_NETWORK, ERROR_CODE_UNKNOWN } from '@/services/api/client'
+import {
+  ApiError,
+  DEFAULT_RETRY_AFTER_SECONDS,
+  ERROR_CODE_NETWORK,
+  ERROR_CODE_UNKNOWN,
+} from '@/services/api/client'
 import { googleLoginUrl } from '@/services/googleLogin'
 import { redirectTo } from '@/services/navigation'
 import { useAuthStore } from '@/stores/auth'
@@ -24,9 +29,6 @@ import { useInvitesStore } from '@/stores/invites'
 
 // The kinds of shops the app is made for, as stickers in the desktop header.
 const SHOPS = ['supermarket', 'drugstore', 'hardware'] as const
-
-// How long to wait after a rate limit if the server did not say.
-const DEFAULT_WAIT_SECONDS = 30
 
 type ViewState = 'loading' | 'ready' | 'invalid' | 'limit' | 'failed' | 'offline'
 
@@ -99,7 +101,7 @@ watch(online, (isOnline) => {
 watch(
   state,
   (current) => {
-    if (current === 'limit') countdown.start(retryAfter.value ?? DEFAULT_WAIT_SECONDS)
+    if (current === 'limit') countdown.start(retryAfter.value ?? DEFAULT_RETRY_AFTER_SECONDS)
   },
   { immediate: true },
 )

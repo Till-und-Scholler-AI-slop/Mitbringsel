@@ -1,9 +1,7 @@
 import { useI18n } from 'vue-i18n'
 
+import { QUANTITY_DECIMALS } from '@/services/itemForm'
 import type { Item } from '@/types/api'
-
-// A quantity like 0.333 is shown as typed; more digits are noise.
-const MAX_FRACTION_DIGITS = 3
 
 /**
  * Turns the quantity and unit of an item into text for the current
@@ -17,7 +15,7 @@ export function useQuantityText() {
 
   return (item: Pick<Item, 'quantity' | 'unit'>): string | null => {
     if (item.quantity === null) return null
-    const amount = n(item.quantity, { maximumFractionDigits: MAX_FRACTION_DIGITS })
+    const amount = n(item.quantity, { maximumFractionDigits: QUANTITY_DECIMALS })
     if (item.unit === null) return amount
     return `${amount} ${t(`units.${item.unit}`, item.quantity)}`
   }

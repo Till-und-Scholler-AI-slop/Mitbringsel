@@ -4,16 +4,9 @@ import { flushPromises } from '@vue/test-utils'
 import { ApiError } from '@/services/api/client'
 import { mountDialog as mountWithDialog } from '@/test/helpers'
 
-import BaseNameDialog, { type NameProblem } from '../BaseNameDialog.vue'
+import BaseNameDialog from '../BaseNameDialog.vue'
 
 const MAX_LENGTH = 10
-
-function validate(name: string): NameProblem | null {
-  const length = Array.from(name.trim()).length
-  if (length === 0) return 'empty'
-  if (length > MAX_LENGTH) return 'tooLong'
-  return null
-}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -41,7 +34,6 @@ function mountDialog(options?: {
       emptyError: 'Empty',
       initialName: options?.initialName,
       changed: options?.changed,
-      validate,
       save,
     },
     slots: { default: '<p class="extra">Extra field</p>' },
