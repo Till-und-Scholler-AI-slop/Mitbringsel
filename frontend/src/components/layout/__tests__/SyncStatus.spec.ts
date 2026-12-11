@@ -1,15 +1,22 @@
-import { describe, expect, it, vi } from 'vitest'
+import { ref, type Ref } from 'vue'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
-import type { SyncIndicator } from '@/stores/sync'
+import { createFakeStores, type FakeSyncStore } from '@/test/stores'
 
 import SyncStatus from '../SyncStatus.vue'
 
-const sync = vi.hoisted(() => ({ indicator: 'hidden' as SyncIndicator }))
-const items = vi.hoisted(() => ({ pendingCount: 0 }))
-vi.mock('@/stores/sync', () => ({ useSyncStore: () => sync }))
-vi.mock('@/stores/items', () => ({ useItemsStore: () => items }))
+let sync: FakeSyncStore
+let pendingCount: Ref<number>
+
+beforeEach(() => {
+  pendingCount = ref(0)
+  const fake = createFakeStores({
+    overrides: { items: { pendingCount } },
+  })
+  sync = fake.stores.sync
+})
 
 function mountStatus(extra: { householdName?: string } = {}) {
   return mount(SyncStatus, {
@@ -21,14 +28,14 @@ function mountStatus(extra: { householdName?: string } = {}) {
 describe('SyncStatus', () => {
   it('shows nothing while nobody is signed in', () => {
     sync.indicator = 'hidden'
-    items.pendingCount = 0
+    pendingCount.value = 0
 
     expect(mountStatus().find('[role="status"]').exists()).toBe(false)
   })
 
   it('shows the state of the store and passes size and hint on', () => {
     sync.indicator = 'offline'
-    items.pendingCount = 0
+    pendingCount.value = 0
 
     const wrapper = mountStatus()
 
@@ -38,7 +45,7 @@ describe('SyncStatus', () => {
 
   it('forwards pendingCount and householdName to the indicator', () => {
     sync.indicator = 'synced'
-    items.pendingCount = 2
+    pendingCount.value = 2
 
     const wrapper = mountStatus({ householdName: 'WG Kaiserstraße' })
 
@@ -48,7 +55,7 @@ describe('SyncStatus', () => {
 
   it('combines offline state with pending changes', () => {
     sync.indicator = 'offline'
-    items.pendingCount = 3
+    pendingCount.value = 3
 
     const wrapper = mountStatus()
 

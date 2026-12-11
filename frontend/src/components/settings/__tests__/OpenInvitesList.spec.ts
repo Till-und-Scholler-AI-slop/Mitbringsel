@@ -1,31 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import type { GroupInvitesService } from '@/services/api/groupInvites'
 import { useAuthStore } from '@/stores/auth'
+import { useGroupInvitesStore } from '@/stores/groupInvites'
 import { makeInvite, makeUser } from '@/test/fixtures'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { Invite } from '@/types/api'
 
 import OpenInvitesList from '../OpenInvitesList.vue'
 
-const service = vi.hoisted(() => ({
-  list: vi.fn<GroupInvitesService['list']>(),
-  create: vi.fn<GroupInvitesService['create']>(),
-  revoke: vi.fn<GroupInvitesService['revoke']>(),
-}))
-
-vi.mock('@/stores/groupInvites', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groupInvites')>()
-  return {
-    ...original,
-    useGroupInvitesStore: original.defineGroupInvitesStore(service, () => 'user-1'),
-  }
-})
-
-import { useGroupInvitesStore } from '@/stores/groupInvites'
+let service: FakeServices['groupInvites']
 
 // The creator's ID is made from the name; no name means a deleted account.
 function invite(id: string, name: string | null = 'Lena'): Invite {
@@ -37,14 +23,14 @@ function invite(id: string, name: string | null = 'Lena'): Invite {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
+  vi.clearAllMocks()
+  service = createFakeStores({ userId: 'user-1' }).services.groupInvites
   useAuthStore().user = makeUser({
     id: 'u-jonas',
     email: 'jonas@example.com',
     displayName: 'Jonas',
     locale: 'en',
   })
-  vi.clearAllMocks()
   service.list.mockResolvedValue([])
   service.revoke.mockResolvedValue(undefined)
 })

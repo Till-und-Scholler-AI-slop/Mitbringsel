@@ -1,59 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import type { ItemsService } from '@/services/api/items'
-import type { ListsService } from '@/services/api/lists'
 import { rememberTab } from '@/services/contextOverview'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { provideContextOverview } from '@/composables/useContextOverview'
 import { makeItem, makeList } from '@/test/fixtures'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { Item, List } from '@/types/api'
 
 import SecondListPanel from '../SecondListPanel.vue'
 
-const { listsService, itemsService } = vi.hoisted(() => ({
-  listsService: {
-    list: vi.fn<ListsService['list']>(),
-    create: vi.fn<ListsService['create']>(),
-    update: vi.fn<ListsService['update']>(),
-    setArchived: vi.fn<ListsService['setArchived']>(),
-    remove: vi.fn<ListsService['remove']>(),
-  },
-  itemsService: {
-    list: vi.fn<ItemsService['list']>(),
-    listGroup: vi.fn<ItemsService['listGroup']>(),
-    create: vi.fn<ItemsService['create']>(),
-    update: vi.fn<ItemsService['update']>(),
-    remove: vi.fn<ItemsService['remove']>(),
-    removeChecked: vi.fn<ItemsService['removeChecked']>(),
-  },
-}))
-
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-const outbox = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeOutbox')).createFakeOutbox(),
-)
-
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return { ...original, useListsStore: original.defineListsStore(listsService, () => 'u1') }
-})
-vi.mock('@/stores/items', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/items')>()
-  return {
-    ...original,
-    useItemsStore: original.defineItemsStore(itemsService, () => 'u1', serverEvents, undefined, {
-      openOutbox: outbox.open,
-    }),
-  }
-})
+let listsService: FakeServices['lists']
+let itemsService: FakeServices['items']
 
 function list(id: string, name: string): List {
   return makeList({ id, name, icon: 'bakery' })
@@ -84,15 +46,14 @@ async function mountPanel() {
 }
 
 beforeEach(async () => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
   vi.stubGlobal(
     'matchMedia',
     vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })),
   )
-  serverEvents.clear()
-  outbox.clear()
-  outbox.auto(itemsService)
+  const { services } = createFakeStores({ autoOutbox: true })
+  listsService = services.lists
+  itemsService = services.items
   localStorage.clear()
   rememberTab('g1', 'second')
   listsService.list.mockResolvedValue([list('l1', 'Supermarkt'), list('l2', 'Bäcker')])

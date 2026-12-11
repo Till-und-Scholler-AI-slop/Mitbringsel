@@ -1,15 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import type { GroupsService } from '@/services/api/groups'
-import type { InvitesService } from '@/services/api/invites'
 import { redirectTo } from '@/services/navigation'
 import { useAuthStore, type AuthStatus } from '@/stores/auth'
 import { makeInvitePreview } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 
 import InviteView from '../InviteView.vue'
 
@@ -18,34 +16,11 @@ const PREVIEW = makeInvitePreview({
   members: [{ firstName: 'Lena', avatarUrl: null }],
 })
 
-// The view asks the real getters; replacing them hands it stores built
-// around fakes. vi.hoisted makes the fakes exist before vi.mock runs.
-const { invitesService, groupsService } = vi.hoisted(() => ({
-  invitesService: {
-    preview: vi.fn<InvitesService['preview']>(),
-    accept: vi.fn<InvitesService['accept']>(),
-  },
-  groupsService: {
-    list: vi.fn<GroupsService['list']>(),
-    create: vi.fn<GroupsService['create']>(),
-    rename: vi.fn<GroupsService['rename']>(),
-    remove: vi.fn<GroupsService['remove']>(),
-    removeMember: vi.fn<GroupsService['removeMember']>(),
-    setMemberRole: vi.fn<GroupsService['setMemberRole']>(),
-  },
-}))
+let invitesService: FakeServices['invites']
+let groupsService: FakeServices['groups']
 
 // jsdom cannot leave the page; the test only checks where it would go.
 vi.mock('@/services/navigation', () => ({ redirectTo: vi.fn() }))
-
-vi.mock('@/stores/invites', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/invites')>()
-  return { ...original, useInvitesStore: original.defineInvitesStore(invitesService) }
-})
-vi.mock('@/stores/groups', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groups')>()
-  return { ...original, useGroupsStore: original.defineGroupsStore(groupsService, () => 'user-1') }
-})
 
 async function mountView(status: AuthStatus = 'authenticated') {
   useAuthStore().status = status
@@ -64,8 +39,10 @@ async function mountView(status: AuthStatus = 'authenticated') {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
+  const { services } = createFakeStores({ userId: 'user-1' })
+  invitesService = services.invites
+  groupsService = services.groups
   invitesService.preview.mockResolvedValue(PREVIEW)
   invitesService.accept.mockResolvedValue({ groupId: 'g1', groupName: 'WG Kaiserstraße' })
   groupsService.list.mockResolvedValue([])

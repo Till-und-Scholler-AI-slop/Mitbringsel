@@ -21,6 +21,7 @@ Getestet wird, was kaputtgehen darf, ohne dass man es sofort merkt: Sync- und Ko
 ## Regeln
 
 - Tests prüfen Verhalten, nicht Implementierungsdetails.
+- Komponenten-, View- und Composable-Tests nutzen `createFakeStores` aus `frontend/src/test/stores.ts`, statt `vi.mock('@/stores/...')` zu wiederholen.
 - Neue Sync- oder Berechtigungslogik kommt nie ohne Test. Bei einem Bugfix schreibt der Agent zuerst einen Test, der den Fehler zeigt.
 - Go-Tests sind tabellengetrieben, wo es passt, und laufen mit `-race`.
 

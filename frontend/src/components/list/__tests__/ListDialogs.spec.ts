@@ -1,55 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
-import type { GroupsService } from '@/services/api/groups'
-import type { ListsService } from '@/services/api/lists'
 import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
 import { makeGroup, makeList } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { List } from '@/types/api'
 
 import ListDialogs from '../ListDialogs.vue'
 
-const groupsService = vi.hoisted(() => ({
-  list: vi.fn<GroupsService['list']>(),
-  create: vi.fn<GroupsService['create']>(),
-  rename: vi.fn<GroupsService['rename']>(),
-  remove: vi.fn<GroupsService['remove']>(),
-  removeMember: vi.fn<GroupsService['removeMember']>(),
-  setMemberRole: vi.fn<GroupsService['setMemberRole']>(),
-}))
-
-const listsService = vi.hoisted(() => ({
-  list: vi.fn<ListsService['list']>(),
-  create: vi.fn<ListsService['create']>(),
-  update: vi.fn<ListsService['update']>(),
-  setArchived: vi.fn<ListsService['setArchived']>(),
-  remove: vi.fn<ListsService['remove']>(),
-}))
-
-// vi.hoisted runs before the imports, so the fake has to be imported by hand.
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-
-vi.mock('@/stores/groups', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groups')>()
-  return {
-    ...original,
-    useGroupsStore: original.defineGroupsStore(groupsService, () => 'user-1', serverEvents),
-  }
-})
-
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return {
-    ...original,
-    useListsStore: original.defineListsStore(listsService, () => 'user-1', serverEvents),
-  }
-})
+let groupsService: FakeServices['groups']
+let listsService: FakeServices['lists']
 
 const GROUP = makeGroup({ members: [] })
 
@@ -58,9 +21,10 @@ function list(id: string, name: string, archivedAt: string | null = null): List 
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
-  serverEvents.clear()
+  const fake = createFakeStores({ userId: 'user-1' })
+  groupsService = fake.services.groups
+  listsService = fake.services.lists
 })
 
 async function mountDialogs() {

@@ -1,19 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import type { ActivityService } from '@/services/api/activity'
-import type { AuthService } from '@/services/api/auth'
-import type { GroupsService } from '@/services/api/groups'
-import type { ListsService } from '@/services/api/lists'
 import { localData } from '@/services/storage/localData'
+import type { FakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupsStore } from '@/stores/groups'
 import { useToastsStore } from '@/stores/toasts'
-import { makeActivityEntry, makeGroup, makeList, makeMember, makeUser } from '@/test/fixtures'
+import {
+  makeActivityEntry,
+  makeGroup,
+  makeItem,
+  makeList,
+  makeMember,
+  makeUser,
+} from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { ActivityEntry, Group, List } from '@/types/api'
 
 import StartView from '../StartView.vue'
@@ -36,74 +40,14 @@ function list(id: string, groupId: string, name: string, archivedAt: string | nu
   return makeList({ id, groupId, name, archivedAt })
 }
 
-// The view asks the real getters; replacing them hands it stores built
-// around fakes, so the whole view -> store chain runs. vi.hoisted makes the
-// fakes exist before the (hoisted) vi.mock factories run.
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-
 // Open items per list id the fake items store knows; a list that is not in it is unknown.
-const openItemCounts = vi.hoisted(() => ({}) as Record<string, number>)
+const openItemCounts: Record<string, number> = {}
 
-const { groupsService, listsService, authService, activityService } = vi.hoisted(() => ({
-  activityService: { list: vi.fn<ActivityService['list']>() },
-  groupsService: {
-    list: vi.fn<GroupsService['list']>(),
-    create: vi.fn<GroupsService['create']>(),
-    rename: vi.fn<GroupsService['rename']>(),
-    remove: vi.fn<GroupsService['remove']>(),
-    removeMember: vi.fn<GroupsService['removeMember']>(),
-    setMemberRole: vi.fn<GroupsService['setMemberRole']>(),
-  },
-  listsService: {
-    list: vi.fn<ListsService['list']>(),
-    create: vi.fn<ListsService['create']>(),
-    update: vi.fn<ListsService['update']>(),
-    setArchived: vi.fn<ListsService['setArchived']>(),
-    remove: vi.fn<ListsService['remove']>(),
-  },
-  authService: {
-    getMe: vi.fn<AuthService['getMe']>(),
-    devLogin: vi.fn<AuthService['devLogin']>(),
-    logout: vi.fn<AuthService['logout']>(),
-  },
-}))
-
-// A signed-in user would start the real live socket and outbox; the chip stays hidden.
-vi.mock('@/stores/sync', () => ({ useSyncStore: () => ({ indicator: 'hidden' }) }))
-vi.mock('@/stores/items', () => ({
-  useItemsStore: () => ({
-    pendingCount: 0,
-    statusOf: (listId: string) => (listId in openItemCounts ? 'ready' : 'idle'),
-    itemsOf: () => [],
-    openItems: (listId: string) => Array.from({ length: openItemCounts[listId] ?? 0 }),
-  }),
-}))
-vi.mock('@/stores/auth', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/auth')>()
-  return { ...original, useAuthStore: original.defineAuthStore(authService, null) }
-})
-vi.mock('@/stores/groups', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groups')>()
-  return {
-    ...original,
-    useGroupsStore: original.defineGroupsStore(groupsService, () => 'user-1'),
-  }
-})
-
-vi.mock('@/stores/activity', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/activity')>()
-  return {
-    ...original,
-    useActivityStore: original.defineActivityStore(activityService, () => 'user-1', serverEvents),
-  }
-})
-
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return { ...original, useListsStore: original.defineListsStore(listsService, () => 'user-1') }
-})
+let serverEvents: FakeServerEvents
+let groupsService: FakeServices['groups']
+let listsService: FakeServices['lists']
+let authService: FakeServices['auth']
+let activityService: FakeServices['activity']
 
 function activityEntry(groupId: string): ActivityEntry {
   return makeActivityEntry({
@@ -133,10 +77,27 @@ function setOnline(value: boolean) {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
-  serverEvents.clear()
   for (const key of Object.keys(openItemCounts)) delete openItemCounts[key]
+  const fake = createFakeStores({
+    userId: 'user-1',
+    overrides: {
+      items: {
+        pendingCount: 0,
+        statusOf: (listId) => (listId in openItemCounts ? 'ready' : 'idle'),
+        itemsOf: () => [],
+        openItems: (listId) =>
+          Array.from({ length: openItemCounts[listId] ?? 0 }, (_, i) =>
+            makeItem({ id: `${listId}-${i}`, listId }),
+          ),
+      },
+    },
+  })
+  serverEvents = fake.events
+  groupsService = fake.services.groups
+  listsService = fake.services.lists
+  authService = fake.services.auth
+  activityService = fake.services.activity
   authService.getMe.mockResolvedValue(ME)
   authService.devLogin.mockResolvedValue()
   authService.logout.mockResolvedValue()

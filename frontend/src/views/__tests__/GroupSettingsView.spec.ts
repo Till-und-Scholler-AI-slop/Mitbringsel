@@ -1,62 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import type { GroupInvitesService } from '@/services/api/groupInvites'
-import type { GroupsService } from '@/services/api/groups'
-import type { ListsService } from '@/services/api/lists'
 import { useAuthStore } from '@/stores/auth'
 import { makeGroup, makeMember, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { Group, GroupMember, Role } from '@/types/api'
 
 import GroupSettingsView from '../GroupSettingsView.vue'
 
-const service = vi.hoisted(() => ({
-  list: vi.fn<GroupsService['list']>(),
-  create: vi.fn<GroupsService['create']>(),
-  rename: vi.fn<GroupsService['rename']>(),
-  remove: vi.fn<GroupsService['remove']>(),
-  removeMember: vi.fn<GroupsService['removeMember']>(),
-  setMemberRole: vi.fn<GroupsService['setMemberRole']>(),
-}))
-
-const invitesService = vi.hoisted(() => ({
-  list: vi.fn<GroupInvitesService['list']>(),
-  create: vi.fn<GroupInvitesService['create']>(),
-  revoke: vi.fn<GroupInvitesService['revoke']>(),
-}))
-
-// The danger zone counts the lists of the household it would delete.
-const listsService = vi.hoisted(() => ({
-  list: vi.fn<ListsService['list']>(),
-  create: vi.fn<ListsService['create']>(),
-  update: vi.fn<ListsService['update']>(),
-  setArchived: vi.fn<ListsService['setArchived']>(),
-  remove: vi.fn<ListsService['remove']>(),
-}))
-
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return { ...original, useListsStore: original.defineListsStore(listsService, () => 'user-1') }
-})
-
-vi.mock('@/stores/groupInvites', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groupInvites')>()
-  return {
-    ...original,
-    useGroupInvitesStore: original.defineGroupInvitesStore(invitesService, () => 'user-1'),
-  }
-})
-// A signed-in user would start the real live socket and outbox; the chip stays hidden.
-vi.mock('@/stores/sync', () => ({ useSyncStore: () => ({ indicator: 'hidden' }) }))
-vi.mock('@/stores/items', () => ({ useItemsStore: () => ({ pendingCount: 0 }) }))
-vi.mock('@/stores/groups', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groups')>()
-  return { ...original, useGroupsStore: original.defineGroupsStore(service, () => 'user-1') }
-})
+let service: FakeServices['groups']
+let invitesService: FakeServices['groupInvites']
+let listsService: FakeServices['lists']
 
 function member(userId: string, displayName: string, role: Role): GroupMember {
   return makeMember({ userId, displayName, role })
@@ -72,8 +29,11 @@ function group(role: Role, others: GroupMember[] = [], name = 'WG Kaiserstraße'
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
+  const { services } = createFakeStores({ userId: 'user-1' })
+  service = services.groups
+  invitesService = services.groupInvites
+  listsService = services.lists
   invitesService.list.mockResolvedValue([])
   listsService.list.mockResolvedValue([])
   useAuthStore().user = makeUser({

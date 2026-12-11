@@ -1,34 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { ApiError } from '@/services/api/client'
-import type { ListsService } from '@/services/api/lists'
 import { makeList } from '@/test/fixtures'
 import { mountDialog as mountWithDialog, openDialog } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { List } from '@/types/api'
 
 import ListNameDialog from '../ListNameDialog.vue'
 
-// The store is built around a fake service, like in the group dialogs.
-const service = vi.hoisted(() => ({
-  list: vi.fn<ListsService['list']>(),
-  create: vi.fn<ListsService['create']>(),
-  update: vi.fn<ListsService['update']>(),
-  setArchived: vi.fn<ListsService['setArchived']>(),
-  remove: vi.fn<ListsService['remove']>(),
-}))
-
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return { ...original, useListsStore: original.defineListsStore(service, () => 'user-1') }
-})
+let service: FakeServices['lists']
 
 const LIST = makeList()
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
+  service = createFakeStores({ userId: 'user-1' }).services.lists
 })
 
 const mountDialog = (list?: List) => openDialog(ListNameDialog, { props: { groupId: 'g1', list } })

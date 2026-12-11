@@ -1,63 +1,25 @@
 import { defineComponent, h, ref } from 'vue'
-import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideContextOverview } from '@/composables/useContextOverview'
 import { createAppI18n } from '@/i18n'
-import type { ActivityService } from '@/services/api/activity'
-import type { ItemsService } from '@/services/api/items'
-import type { ListsService } from '@/services/api/lists'
 import { useListsStore } from '@/stores/lists'
 import { makeList } from '@/test/fixtures'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { List } from '@/types/api'
 
 import OverviewTabs from '../OverviewTabs.vue'
 
-const { listsService, itemsService, activityService } = vi.hoisted(() => ({
-  listsService: {
-    list: vi.fn<ListsService['list']>(),
-    create: vi.fn<ListsService['create']>(),
-    update: vi.fn<ListsService['update']>(),
-    setArchived: vi.fn<ListsService['setArchived']>(),
-    remove: vi.fn<ListsService['remove']>(),
-  },
-  itemsService: {
-    list: vi.fn<ItemsService['list']>(),
-    listGroup: vi.fn<ItemsService['listGroup']>(),
-    create: vi.fn<ItemsService['create']>(),
-    update: vi.fn<ItemsService['update']>(),
-    remove: vi.fn<ItemsService['remove']>(),
-    removeChecked: vi.fn<ItemsService['removeChecked']>(),
-  },
-  activityService: {
-    list: vi.fn<ActivityService['list']>(),
-  },
-}))
-
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return { ...original, useListsStore: original.defineListsStore(listsService, () => 'u1') }
-})
-vi.mock('@/stores/items', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/items')>()
-  return { ...original, useItemsStore: original.defineItemsStore(itemsService, () => 'u1') }
-})
-vi.mock('@/stores/activity', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/activity')>()
-  return {
-    ...original,
-    useActivityStore: original.defineActivityStore(activityService, () => 'u1'),
-  }
-})
+let listsService: FakeServices['lists']
+let itemsService: FakeServices['items']
+let activityService: FakeServices['activity']
 
 function list(id: string): List {
   return makeList({ id, name: id })
 }
 
 async function mountTabs(allLists: List[]) {
-  const pinia = createPinia()
-  setActivePinia(pinia)
   listsService.list.mockResolvedValue(allLists)
   itemsService.list.mockResolvedValue([])
   activityService.list.mockResolvedValue({ entries: [], nextCursor: null })
@@ -80,12 +42,16 @@ async function mountTabs(allLists: List[]) {
 
   return mount(Host, {
     attachTo: document.body,
-    global: { plugins: [pinia, createAppI18n(['de'], 'de')] },
+    global: { plugins: [createAppI18n(['de'], 'de')] },
   })
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  const { services } = createFakeStores()
+  listsService = services.lists
+  itemsService = services.items
+  activityService = services.activity
   vi.stubGlobal(
     'matchMedia',
     vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })),

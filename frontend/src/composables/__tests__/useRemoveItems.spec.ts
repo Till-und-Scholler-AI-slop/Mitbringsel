@@ -1,50 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent } from 'vue'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import type { ItemsService } from '@/services/api/items'
 import { useItemsStore } from '@/stores/items'
 import { MAX_TOASTS, TOAST_DURATION_MS, useToastsStore } from '@/stores/toasts'
 import { makeItem } from '@/test/fixtures'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { Item } from '@/types/api'
 
 import { useRemoveItems } from '../useRemoveItems'
 
-const itemsService = vi.hoisted(() => ({
-  list: vi.fn<ItemsService['list']>(),
-  listGroup: vi.fn<ItemsService['listGroup']>(),
-  create: vi.fn<ItemsService['create']>(),
-  update: vi.fn<ItemsService['update']>(),
-  remove: vi.fn<ItemsService['remove']>(),
-  removeChecked: vi.fn<ItemsService['removeChecked']>(),
-}))
-
-// vi.hoisted runs before the imports, so the fakes have to be imported by hand.
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-const outbox = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeOutbox')).createFakeOutbox(),
-)
-
-vi.mock('@/stores/items', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/items')>()
-  return {
-    ...original,
-    useItemsStore: original.defineItemsStore(
-      itemsService,
-      () => 'user-1',
-      serverEvents,
-      undefined,
-      {
-        openOutbox: outbox.open,
-      },
-    ),
-  }
-})
+let itemsService: FakeServices['items']
 
 function item(id: string, name: string, checked: boolean): Item {
   return makeItem({
@@ -82,12 +50,9 @@ async function loadList(...listItems: Item[]) {
 const names = (items: Item[]) => items.map((i) => i.name)
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.useFakeTimers()
   vi.clearAllMocks()
-  serverEvents.clear()
-  outbox.clear()
-  outbox.auto(itemsService)
+  itemsService = createFakeStores({ userId: 'user-1', autoOutbox: true }).services.items
   itemsService.removeChecked.mockImplementation((_listId, ids) =>
     Promise.resolve(ids.map((itemId) => ({ itemId, serverSeq: 10 }))),
   )

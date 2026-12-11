@@ -1,34 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { ApiError } from '@/services/api/client'
-import type { GroupsService } from '@/services/api/groups'
 import { makeGroup } from '@/test/fixtures'
 import { openDialog } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 
 import CreateGroupDialog from '../CreateGroupDialog.vue'
 
-// The dialog asks useGroupsStore(); replacing the module hands it a store
-// built around a fake service. vi.hoisted makes the fake exist before the
-// (hoisted) vi.mock factory runs.
-const service = vi.hoisted(() => ({
-  list: vi.fn<GroupsService['list']>(),
-  create: vi.fn<GroupsService['create']>(),
-  rename: vi.fn<GroupsService['rename']>(),
-  remove: vi.fn<GroupsService['remove']>(),
-  removeMember: vi.fn<GroupsService['removeMember']>(),
-  setMemberRole: vi.fn<GroupsService['setMemberRole']>(),
-}))
-
-vi.mock('@/stores/groups', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groups')>()
-  return { ...original, useGroupsStore: original.defineGroupsStore(service, () => 'user-1') }
-})
+let service: FakeServices['groups']
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
+  service = createFakeStores({ userId: 'user-1' }).services.groups
 })
 
 const mountDialog = () => openDialog(CreateGroupDialog)

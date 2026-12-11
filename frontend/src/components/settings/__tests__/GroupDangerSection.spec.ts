@@ -1,44 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import type { GroupsService } from '@/services/api/groups'
-import type { ListsService } from '@/services/api/lists'
 import { makeGroup, makeList, makeMember } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { Group, List, Role } from '@/types/api'
 
 import GroupDangerSection from '../GroupDangerSection.vue'
 
-// See CreateGroupDialog.spec.ts: the store is built around a fake service.
-const service = vi.hoisted(() => ({
-  list: vi.fn<GroupsService['list']>(),
-  create: vi.fn<GroupsService['create']>(),
-  rename: vi.fn<GroupsService['rename']>(),
-  remove: vi.fn<GroupsService['remove']>(),
-  removeMember: vi.fn<GroupsService['removeMember']>(),
-  setMemberRole: vi.fn<GroupsService['setMemberRole']>(),
-}))
-
-const listsService = vi.hoisted(() => ({
-  list: vi.fn<ListsService['list']>(),
-  create: vi.fn<ListsService['create']>(),
-  update: vi.fn<ListsService['update']>(),
-  setArchived: vi.fn<ListsService['setArchived']>(),
-  remove: vi.fn<ListsService['remove']>(),
-}))
-
-vi.mock('@/stores/lists', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/lists')>()
-  return { ...original, useListsStore: original.defineListsStore(listsService, () => 'user-1') }
-})
-
-vi.mock('@/stores/groups', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/groups')>()
-  return { ...original, useGroupsStore: original.defineGroupsStore(service, () => 'user-1') }
-})
+let service: FakeServices['groups']
+let listsService: FakeServices['lists']
 
 function list(id: string, archived = false): List {
   return makeList({
@@ -58,8 +31,10 @@ function group(role: Role, memberCount = 2): Group {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
+  const { services } = createFakeStores({ userId: 'user-1' })
+  service = services.groups
+  listsService = services.lists
   service.remove.mockResolvedValue(undefined)
   listsService.list.mockResolvedValue([])
   service.removeMember.mockResolvedValue(undefined)

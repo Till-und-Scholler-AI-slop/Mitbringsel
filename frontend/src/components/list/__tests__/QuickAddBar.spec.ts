@@ -1,46 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
-import type { ItemsService } from '@/services/api/items'
 import { makeItem } from '@/test/fixtures'
+import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { Item } from '@/types/api'
 
 import QuickAddBar from '../QuickAddBar.vue'
 
-const itemsService = vi.hoisted(() => ({
-  list: vi.fn<ItemsService['list']>(),
-  listGroup: vi.fn<ItemsService['listGroup']>(),
-  create: vi.fn<ItemsService['create']>(),
-  update: vi.fn<ItemsService['update']>(),
-  remove: vi.fn<ItemsService['remove']>(),
-  removeChecked: vi.fn<ItemsService['removeChecked']>(),
-}))
-
-// vi.hoisted runs before the imports, so the fakes have to be imported by hand.
-const serverEvents = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeServerEvents')).createFakeServerEvents(),
-)
-const outbox = await vi.hoisted(async () =>
-  (await import('@/services/sync/__tests__/fakeOutbox')).createFakeOutbox(),
-)
-
-vi.mock('@/stores/items', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/stores/items')>()
-  return {
-    ...original,
-    useItemsStore: original.defineItemsStore(
-      itemsService,
-      () => 'user-1',
-      serverEvents,
-      undefined,
-      {
-        openOutbox: outbox.open,
-      },
-    ),
-  }
-})
+let itemsService: FakeServices['items']
 
 function item(id: string, name: string): Item {
   return makeItem({ id, name, createdBy: 'user-1', updatedBy: 'user-1' })
@@ -66,11 +34,8 @@ async function type(wrapper: ReturnType<typeof mountBar>, text: string) {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   vi.clearAllMocks()
-  serverEvents.clear()
-  outbox.clear()
-  outbox.auto(itemsService)
+  itemsService = createFakeStores({ userId: 'user-1', autoOutbox: true }).services.items
   itemsService.create.mockImplementation((_listId, request) =>
     Promise.resolve(item(request.id!, request.name)),
   )
