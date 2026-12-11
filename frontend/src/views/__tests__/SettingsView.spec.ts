@@ -1,7 +1,15 @@
+import { defineComponent, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import {
+  createMemoryHistory,
+  createRouter,
+  createWebHistory,
+  RouterView,
+  type RouterHistory,
+} from 'vue-router'
 
+import BaseDialog from '@/components/base/BaseDialog.vue'
 import SettingsSectionList from '@/components/app-settings/SettingsSectionList.vue'
 import { createAppI18n } from '@/i18n'
 import { installSettingsReturn } from '@/router/settingsReturn'
@@ -9,6 +17,8 @@ import { APP_VERSION } from '@/services/appVersion'
 import { createFakeStores } from '@/test/stores'
 
 import SettingsView from '../SettingsView.vue'
+
+const histories: RouterHistory[] = []
 
 function stubMatchMedia(matches: boolean) {
   const listeners = new Set<(event: MediaQueryListEvent) => void>()
@@ -31,9 +41,25 @@ function stubMatchMedia(matches: boolean) {
   }
 }
 
-function createSettingsRouter() {
+const NestedDialogSection = defineComponent({
+  components: { BaseDialog },
+  setup() {
+    const open = ref(false)
+    return { open }
+  },
+  template: `
+    <div>
+      <button type="button" data-test="open-nested" @click="open = true">Open nested</button>
+      <BaseDialog v-model:open="open" title="Nested dialog">
+        <p>Inner body</p>
+      </BaseDialog>
+    </div>
+  `,
+})
+
+function createSettingsRouter(history: RouterHistory = createMemoryHistory()) {
   const router = createRouter({
-    history: createMemoryHistory(),
+    history,
     routes: [
       { path: '/', name: 'home', component: { template: '<p>home</p>' } },
       {
@@ -55,7 +81,7 @@ function createSettingsRouter() {
           {
             path: 'account',
             name: 'settings-account',
-            component: { template: '<p data-test="account-body">account</p>' },
+            component: NestedDialogSection,
           },
         ],
       },
@@ -65,11 +91,21 @@ function createSettingsRouter() {
   return router
 }
 
+function createWebSettingsRouter() {
+  window.history.replaceState(null, '', '/')
+  const history = createWebHistory()
+  histories.push(history)
+  return createSettingsRouter(history)
+}
+
 beforeEach(() => {
   createFakeStores()
 })
 
 afterEach(() => {
+  while (histories.length > 0) {
+    histories.pop()?.destroy()
+  }
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -77,11 +113,12 @@ afterEach(() => {
 function mountSettings(router: ReturnType<typeof createSettingsRouter>) {
   return mount(RouterView, {
     global: { plugins: [createAppI18n(['en'], null), router] },
+    attachTo: document.body,
   })
 }
 
 describe('SettingsView', () => {
-  it('renders desktop navigation, active section header, version, and returns to the prior route on close', async () => {
+  it('renders an open modal dialog with navigation, title binding, version, and returns to the prior route on close', async () => {
     stubMatchMedia(true)
     const router = createSettingsRouter()
     await router.push('/groups/g1/lists/l1')
@@ -89,6 +126,13 @@ describe('SettingsView', () => {
 
     const wrapper = mountSettings(router)
     await flushPromises()
+
+    const dialog = wrapper.get('dialog.window')
+    expect(dialog.attributes('open')).toBeDefined()
+    expect(dialog.attributes('aria-modal')).toBe('true')
+    const heading = wrapper.get('h1.desktop-title')
+    expect(dialog.attributes('aria-labelledby')).toBe(heading.attributes('id'))
+    expect(heading.attributes('id')).toBeTruthy()
 
     expect(wrapper.findAll('h1')).toHaveLength(1)
     expect(wrapper.findAll('main')).toHaveLength(1)
@@ -105,13 +149,107 @@ describe('SettingsView', () => {
       ['Account', undefined],
     ])
 
-    expect(wrapper.get('h1').text()).toBe('General')
+    expect(heading.text()).toBe('General')
     expect(wrapper.get('.desktop-sub').text()).toBe('How the app looks and speaks to you.')
     expect(wrapper.get('[data-test="general-body"]').text()).toBe('general')
 
     await wrapper.get('.close-btn').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+  })
+
+  it('closes on Escape and backdrop click, but stays open when clicking inside the frame', async () => {
+    stubMatchMedia(true)
+    const router = createSettingsRouter()
+    await router.push('/groups/g1/lists/l1')
+    await router.push('/settings/general')
+
+    const wrapper = mountSettings(router)
+    await flushPromises()
+
+    await wrapper.get('.frame').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('settings-general')
+
+    const cancelEvent = new Event('cancel', { cancelable: true })
+    wrapper.get('dialog.window').element.dispatchEvent(cancelEvent)
+    expect(cancelEvent.defaultPrevented).toBe(true)
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+
+    await router.push('/settings/general')
+    await flushPromises()
+    await wrapper.get('dialog.window').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+  })
+
+  it('restores focus to the previously focused element when the desktop dialog unmounts', async () => {
+    stubMatchMedia(true)
+    const trigger = document.createElement('button')
+    document.body.appendChild(trigger)
+    trigger.focus()
+    expect(document.activeElement).toBe(trigger)
+
+    const router = createSettingsRouter()
+    await router.push('/groups/g1/lists/l1')
+    await router.push('/settings/general')
+
+    const wrapper = mountSettings(router)
+    await flushPromises()
+
+    const closeBtn = wrapper.get('.close-btn').element as HTMLButtonElement
+    closeBtn.focus()
+    expect(document.activeElement).toBe(closeBtn)
+
+    await wrapper.get('.close-btn').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    expect(document.activeElement).toBe(trigger)
+
+    trigger.remove()
+  })
+
+  it('keeps settings open when a nested BaseDialog handles cancel or backdrop click', async () => {
+    stubMatchMedia(true)
+    const router = createSettingsRouter()
+    await router.push('/groups/g1/lists/l1')
+    await router.push('/settings/account')
+
+    const wrapper = mountSettings(router)
+    await flushPromises()
+
+    await wrapper.get('[data-test="open-nested"]').trigger('click')
+    await flushPromises()
+
+    const dialogs = wrapper.findAll('dialog')
+    expect(dialogs).toHaveLength(2)
+    const outer = dialogs[0]!
+    const inner = dialogs[1]!
+    expect(outer.attributes('open')).toBeDefined()
+    expect(inner.attributes('open')).toBeDefined()
+
+    // In the browser, Escape fires cancel on the topmost dialog and then calls close().
+    const innerCancel = new Event('cancel', { cancelable: true })
+    inner.element.dispatchEvent(innerCancel)
+    expect(innerCancel.defaultPrevented).toBe(false)
+    ;(inner.element as HTMLDialogElement).close()
+    await flushPromises()
+
+    expect(inner.attributes('open')).toBeUndefined()
+    expect(outer.attributes('open')).toBeDefined()
+    expect(router.currentRoute.value.name).toBe('settings-account')
+
+    // Re-open nested dialog and close via its backdrop click.
+    await wrapper.get('[data-test="open-nested"]').trigger('click')
+    await flushPromises()
+    await inner.trigger('click')
+    await flushPromises()
+
+    expect(inner.attributes('open')).toBeUndefined()
+    expect(outer.attributes('open')).toBeDefined()
+    expect(router.currentRoute.value.name).toBe('settings-account')
   })
 
   it('goes home on close when opened directly', async () => {
@@ -130,14 +268,16 @@ describe('SettingsView', () => {
     expect(router.currentRoute.value.name).toBe('home')
   })
 
-  it('shows the phone section list on /settings and a back link to /settings on direct section visits', async () => {
+  it('renders the phone layout and navigates back and close without adding history entries', async () => {
     stubMatchMedia(false)
-    const router = createSettingsRouter()
+    const router = createWebSettingsRouter()
+    await router.push('/groups/g1/lists/l1')
     await router.push('/settings')
 
     const wrapper = mountSettings(router)
     await flushPromises()
 
+    expect(wrapper.find('dialog').exists()).toBe(false)
     expect(wrapper.findAll('h1')).toHaveLength(1)
     expect(wrapper.get('h1').text()).toBe('Settings')
     expect(wrapper.get('button.circle-action').attributes('aria-label')).toBe('Close')
@@ -151,9 +291,22 @@ describe('SettingsView', () => {
 
     expect(wrapper.get('h1').text()).toBe('Account')
     expect(wrapper.get('.phone-sub').text()).toBe('Your profile and account on Tuolino.')
-    const back = wrapper.get('a.circle-action')
+    const back = wrapper.get('button.circle-action')
     expect(back.attributes('aria-label')).toBe('Back to settings')
-    expect(back.attributes('href')).toBe('/settings')
+
+    const lengthBeforeBack = window.history.length
+    await back.trigger('click')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe('settings')
+    })
+    expect(window.history.length).toBe(lengthBeforeBack)
+
+    const lengthBeforeClose = window.history.length
+    await wrapper.get('button.circle-action').trigger('click')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    })
+    expect(window.history.length).toBe(lengthBeforeClose)
   })
 
   it('replaces /settings with /settings/general when resizing from phone to desktop', async () => {
