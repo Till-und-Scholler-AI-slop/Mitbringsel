@@ -1,13 +1,19 @@
 import { createRouter, createWebHistory, type RouterHistory } from 'vue-router'
 
+import { DESKTOP_SETTINGS_QUERY } from '@/components/app-settings/sections'
+import SettingsSectionList from '@/components/app-settings/SettingsSectionList.vue'
 import { useAuthStore, type AuthStatus } from '@/stores/auth'
 
+import AccountSettingsView from '../views/AccountSettingsView.vue'
+import GeneralSettingsView from '../views/GeneralSettingsView.vue'
 import GroupSettingsView from '../views/GroupSettingsView.vue'
 import InviteView from '../views/InviteView.vue'
 import ListView from '../views/ListView.vue'
+import SettingsView from '../views/SettingsView.vue'
 import StartView from '../views/StartView.vue'
 import LoginView from '../views/LoginView.vue'
 import { loginNext, loginRoute } from './loginQuery'
+import { installSettingsReturn } from './settingsReturn'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -26,9 +32,18 @@ export interface AuthGuardStore {
   load(): Promise<void>
 }
 
+function defaultIsDesktop(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia(DESKTOP_SETTINGS_QUERY).matches
+  )
+}
+
 export function createAppRouter(
   useAuth: () => AuthGuardStore = useAuthStore,
   history: RouterHistory = createWebHistory(import.meta.env.BASE_URL),
+  isDesktop: () => boolean = defaultIsDesktop,
 ) {
   const router = createRouter({
     history,
@@ -64,6 +79,17 @@ export function createAppRouter(
         props: true,
         meta: { requiresAuth: true },
       },
+      {
+        path: '/settings',
+        component: SettingsView,
+        meta: { requiresAuth: true, isSettings: true },
+        children: [
+          { path: '', name: 'settings', component: SettingsSectionList },
+          { path: 'general', name: 'settings-general', component: GeneralSettingsView },
+          { path: 'account', name: 'settings-account', component: AccountSettingsView },
+          { path: ':pathMatch(.*)*', redirect: '/settings' },
+        ],
+      },
       { path: '/login', name: 'login', component: LoginView },
     ],
   })
@@ -83,8 +109,15 @@ export function createAppRouter(
     if (to.name === 'login' && auth.status === 'authenticated') {
       return loginNext(to.query) ?? { name: 'home' }
     }
+    if (to.name === 'settings' && isDesktop()) {
+      // No replace: true — Vue Router's guard redirect skips /settings in
+      // history without overwriting the previous entry the user came from.
+      return { name: 'settings-general' }
+    }
     return true
   })
+
+  installSettingsReturn(router)
 
   return router
 }
