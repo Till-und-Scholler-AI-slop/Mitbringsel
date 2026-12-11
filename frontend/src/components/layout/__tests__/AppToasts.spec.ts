@@ -17,8 +17,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function mountToasts() {
+function mountToasts(props: { sidebar?: boolean; bottomBar?: boolean } = {}) {
   return mount(AppToasts, {
+    props,
     global: { plugins: [createAppI18n(['en'], null)] },
     attachTo: document.body,
   })
@@ -116,5 +117,21 @@ describe('AppToasts', () => {
     store.show({ kind: 'info', text: 'B' })
 
     expect(store.paused).toBe(false)
+  })
+
+  it('sets layout classes only when sidebar or bottomBar are active', async () => {
+    const wrapper = mountToasts()
+    expect(wrapper.get('.toasts').classes()).toEqual(['toasts'])
+
+    await wrapper.setProps({ sidebar: true })
+    expect(wrapper.get('.toasts').classes()).toContain('toasts--sidebar')
+    expect(wrapper.get('.toasts').classes()).not.toContain('toasts--bottom-bar')
+
+    await wrapper.setProps({ sidebar: true, bottomBar: true })
+    expect(wrapper.get('.toasts').classes()).toContain('toasts--sidebar')
+    expect(wrapper.get('.toasts').classes()).toContain('toasts--bottom-bar')
+
+    await wrapper.setProps({ sidebar: false, bottomBar: false })
+    expect(wrapper.get('.toasts').classes()).toEqual(['toasts'])
   })
 })

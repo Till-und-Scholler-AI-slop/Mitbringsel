@@ -5,6 +5,8 @@ import { h } from 'vue'
 import { RouterView } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
+import AppToasts from '@/components/layout/AppToasts.vue'
+import { provideAppFrameLayout } from '@/composables/useAppFrameLayout'
 import type { ActivityService } from '@/services/api/activity'
 import { ApiError } from '@/services/api/client'
 import type { GroupsService } from '@/services/api/groups'
@@ -147,7 +149,16 @@ async function mountAt(path: string) {
   ])
   await router.push(path)
   const wrapper = mount(
-    { render: () => h(RouterView) },
+    {
+      setup() {
+        const { hasSidebar, hasBottomBar } = provideAppFrameLayout()
+        return () =>
+          h('div', [
+            h(RouterView),
+            h(AppToasts, { sidebar: hasSidebar.value, bottomBar: hasBottomBar.value }),
+          ])
+      },
+    },
     {
       global: { plugins: [createAppI18n(['en'], null), router] },
       attachTo: document.body,
@@ -834,7 +845,7 @@ describe('ListView: quick add', () => {
       }),
     )
     expect(openNames(wrapper)).toEqual(['Hafermilch'])
-    expect(wrapper.get('.frame').classes()).toContain('frame--bottom-bar')
+    expect(wrapper.get('.toasts').classes()).toContain('toasts--bottom-bar')
   })
 
   it('has no quick add without a list', async () => {
@@ -842,7 +853,7 @@ describe('ListView: quick add', () => {
     const { wrapper } = await mountAt('/groups/g1')
 
     expect(wrapper.find('.add-bar').exists()).toBe(false)
-    expect(wrapper.get('.frame').classes()).not.toContain('frame--bottom-bar')
+    expect(wrapper.get('.toasts').classes()).not.toContain('toasts--bottom-bar')
   })
 
   it('adds an item with details from the form', async () => {
