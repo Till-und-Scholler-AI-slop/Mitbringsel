@@ -2,7 +2,7 @@
  * Remembers per household which list was open last on this device, so
  * opening the household goes back to it.
  */
-const LAST_LIST_STORAGE_KEY = 'mitbringsel.lastList'
+export const LAST_LIST_STORAGE_KEY = 'mitbringsel.lastList'
 
 type LastLists = Record<string, string>
 

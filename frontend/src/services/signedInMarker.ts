@@ -9,7 +9,7 @@ export interface SignedInMarker {
   clear(): void
 }
 
-const SIGNED_IN_STORAGE_KEY = 'mitbringsel.signedIn'
+export const SIGNED_IN_STORAGE_KEY = 'mitbringsel.signedIn'
 const SIGNED_IN_VALUE = '1'
 
 // localStorage can throw (blocked site data, some private modes). Without it

@@ -3,7 +3,7 @@
  * beside the current one in the context column, on this device only (not
  * synced, ADR 0008).
  */
-const OVERVIEW_STORAGE_KEY = 'mitbringsel.overview'
+export const OVERVIEW_STORAGE_KEY = 'mitbringsel.overview'
 
 export type OverviewTab = 'activity' | 'second'
 
