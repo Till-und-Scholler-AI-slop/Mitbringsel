@@ -11,6 +11,21 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteUser = `-- name: DeleteUser :execrows
+DELETE FROM users
+WHERE id = $1
+`
+
+// Sessions and memberships go with the user (ON DELETE CASCADE); authors in
+// groups, invites, items and activity become NULL (ON DELETE SET NULL).
+func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getUserByID = `-- name: GetUserByID :one
 SELECT id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set FROM users
 WHERE id = $1
@@ -31,6 +46,21 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.PreferencesSet,
 	)
 	return i, err
+}
+
+const lockUser = `-- name: LockUser :one
+SELECT id FROM users
+WHERE id = $1
+FOR UPDATE
+`
+
+// Serialises two deletions of the same account (two tabs). No row: the user
+// is gone already.
+func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUser, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const updateUserPreferences = `-- name: UpdateUserPreferences :one

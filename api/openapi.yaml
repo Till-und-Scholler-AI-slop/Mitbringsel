@@ -83,6 +83,71 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteMe
+      summary: Delete the logged-in user's account
+      description: |
+        Deletes the account for good, in one transaction. Every group the
+        user owns together with other members needs exactly one entry in
+        `successors`: that member becomes the owner, and the user leaves the
+        group. `deleteGroupIds` must name exactly the groups the user owns
+        alone; they are deleted with their lists, items and invites. In all
+        other groups the user just leaves. The user's sessions go with the
+        account, and the response clears the session cookie.
+
+        The request is checked against the current state (see
+        `GET /me/deletion-preview`). If it does not match any more, because
+        a successor left or someone joined a group in the meantime, nothing
+        is changed and the answer is `409 ACCOUNT_DELETION_OUTDATED`. A
+        request that contradicts itself (a group twice, the user as their own
+        successor, a group both handed over and deleted) is
+        `400 INVALID_REQUEST`.
+      tags: [auth]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteMeRequest"
+      responses:
+        "204":
+          description: Account deleted; the response clears the session cookie.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+
+  /me/deletion-preview:
+    get:
+      operationId: getAccountDeletionPreview
+      summary: Preview what deleting the account would do
+      description: |
+        Sorts the user's groups into those to hand over, those to delete and
+        those to leave, with the successor the server suggests. The frontend
+        shows this before deleting and sends the choice back with
+        `DELETE /me`.
+      tags: [auth]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: What deleting the account would do.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountDeletionPreview"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
 
   /auth/logout:
     post:
@@ -1265,6 +1330,122 @@ components:
         role:
           $ref: "#/components/schemas/Role"
 
+    AccountDeletionPreview:
+      type: object
+      required: [transfers, deletions, leaves]
+      properties:
+        transfers:
+          type: array
+          description: Groups the user owns that have other members. Each needs a successor.
+          items:
+            $ref: "#/components/schemas/DeletionTransfer"
+        deletions:
+          type: array
+          description: |
+            Groups the user owns alone. They are deleted. Pending invites do
+            not count as members.
+          items:
+            $ref: "#/components/schemas/DeletionGroup"
+        leaves:
+          type: array
+          description: Groups where the user is admin or member. The user just leaves them.
+          items:
+            $ref: "#/components/schemas/DeletionLeave"
+
+    DeletionTransfer:
+      type: object
+      required: [groupId, groupName, listCount, members, suggestedSuccessorId]
+      properties:
+        groupId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        groupName:
+          type: string
+        listCount:
+          type: integer
+          description: All lists of the group, archived ones included.
+        members:
+          type: array
+          description: Everyone except the user, ordered by joinedAt, then userId.
+          items:
+            $ref: "#/components/schemas/GroupMember"
+        suggestedSuccessorId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: |
+            The admin who joined first, otherwise the member who joined first.
+            Always one of `members`.
+
+    DeletionGroup:
+      type: object
+      required: [groupId, groupName, listCount]
+      properties:
+        groupId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        groupName:
+          type: string
+        listCount:
+          type: integer
+          description: All lists of the group, archived ones included.
+
+    DeletionLeave:
+      type: object
+      required: [groupId, groupName, role]
+      properties:
+        groupId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        groupName:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+
+    DeleteMeRequest:
+      type: object
+      required: [successors, deleteGroupIds]
+      properties:
+        successors:
+          type: array
+          description: One entry for every group in `transfers` of the preview.
+          items:
+            type: object
+            required: [groupId, userId]
+            properties:
+              groupId:
+                type: string
+                format: uuid
+                x-go-type: uuid.UUID
+                x-go-type-import:
+                  path: github.com/google/uuid
+              userId:
+                type: string
+                format: uuid
+                x-go-type: uuid.UUID
+                x-go-type-import:
+                  path: github.com/google/uuid
+        deleteGroupIds:
+          type: array
+          description: Exactly the groups in `deletions` of the preview.
+          items:
+            type: string
+            format: uuid
+            x-go-type: uuid.UUID
+            x-go-type-import:
+              path: github.com/google/uuid
+
     Role:
       type: string
       description: |
@@ -1973,6 +2154,7 @@ components:
         - ITEM_NOTE_INVALID
         - ITEM_ID_TAKEN
         - LIST_ARCHIVED
+        - ACCOUNT_DELETION_OUTDATED
       # Go constant names; without them oapi-codegen would turn NOT_FOUND
       # into NOTFOUND.
       x-enum-varnames:
@@ -2005,6 +2187,7 @@ components:
         - ItemNoteInvalid
         - ItemIDTaken
         - ListArchived
+        - AccountDeletionOutdated
 
     # WebSocket messages (see GET /ws). Every message has a `type` with a
     # single allowed value, so the TypeScript types narrow on it and the

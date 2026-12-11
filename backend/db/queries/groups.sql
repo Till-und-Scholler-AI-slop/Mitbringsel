@@ -66,3 +66,21 @@ WHERE group_id = $1 AND user_id = $2;
 UPDATE group_members
 SET role = $3
 WHERE group_id = $1 AND user_id = $2;
+
+-- name: LockGroupsForUser :many
+-- The user's groups with their role, locked until the transaction ends.
+-- Ordered by id so two transactions lock shared groups in the same order
+-- (no deadlock). Membership changes and invite accepts on these groups wait.
+SELECT sqlc.embed(g), m.role
+FROM groups g
+JOIN group_members m ON m.group_id = g.id
+WHERE m.user_id = $1
+ORDER BY g.id
+FOR UPDATE OF g;
+
+-- name: CountListsByGroup :many
+-- Lists per group, archived ones included. Groups without lists are missing.
+SELECT group_id, count(*) AS list_count
+FROM lists
+WHERE group_id = ANY(sqlc.arg(group_ids)::uuid[])
+GROUP BY group_id;

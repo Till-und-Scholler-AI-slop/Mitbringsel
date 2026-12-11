@@ -13,6 +13,21 @@ export type MeResponse = Schemas['Me']
 /** Body of PATCH /api/v1/me: only the preferences to change. */
 export type UpdateMeRequest = Schemas['UpdateMeRequest']
 
+/** Response of GET /api/v1/me/deletion-preview: what deleting the account would do. */
+export type AccountDeletionPreview = Schemas['AccountDeletionPreview']
+
+/** A group the user owns with other members: needs a successor. */
+export type DeletionTransfer = Schemas['DeletionTransfer']
+
+/** A group the user owns alone: deleted with the account. */
+export type DeletionGroup = Schemas['DeletionGroup']
+
+/** A group the user just leaves when the account is deleted. */
+export type DeletionLeave = Schemas['DeletionLeave']
+
+/** Body of DELETE /api/v1/me: the successors and the groups to delete. */
+export type DeleteMeRequest = Schemas['DeleteMeRequest']
+
 /** Color scheme preference of a user. */
 export type Theme = Schemas['Theme']
 
