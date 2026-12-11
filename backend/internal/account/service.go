@@ -115,14 +115,16 @@ func (s *Service) Delete(ctx context.Context, userID uuid.UUID, req Request) err
 }
 
 // load reads the user's groups and sorts them with classify. With lock the
-// group rows stay locked until the transaction ends.
+// group rows stay locked until the transaction ends. Without lock (the
+// preview) it also counts the lists; Delete does not need them, and the
+// query would only prolong the locks.
 func load(ctx context.Context, repo Repository, userID uuid.UUID, lock bool) (Preview, error) {
 	memberships, err := repo.Memberships(ctx, userID, lock)
 	if err != nil {
 		return Preview{}, fmt.Errorf("list memberships: %w", err)
 	}
 
-	// Only the groups the user owns need members and list counts.
+	// Only the groups the user owns need members (and list counts).
 	var owned []uuid.UUID
 	for _, m := range memberships {
 		if m.Role == group.RoleOwner {
@@ -137,8 +139,10 @@ func load(ctx context.Context, repo Repository, userID uuid.UUID, lock bool) (Pr
 		if members, err = repo.Members(ctx, owned); err != nil {
 			return Preview{}, fmt.Errorf("list members: %w", err)
 		}
-		if counts, err = repo.ListCounts(ctx, owned); err != nil {
-			return Preview{}, fmt.Errorf("count lists: %w", err)
+		if !lock {
+			if counts, err = repo.ListCounts(ctx, owned); err != nil {
+				return Preview{}, fmt.Errorf("count lists: %w", err)
+			}
 		}
 	}
 	return classify(userID, memberships, members, counts), nil

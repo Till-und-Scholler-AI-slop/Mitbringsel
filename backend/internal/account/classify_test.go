@@ -197,6 +197,22 @@ func TestValidate(t *testing.T) {
 			req: with(func(r *Request) { r.DeleteGroupIDs = append(r.DeleteGroupIDs, wgID) }),
 		},
 		{
+			name: "nil group in successor", preview: preview, wantErr: ErrInvalidRequest,
+			req: with(func(r *Request) { r.Successors[0].GroupID = uuid.Nil }),
+		},
+		{
+			name: "nil user in successor", preview: preview, wantErr: ErrInvalidRequest,
+			req: with(func(r *Request) { r.Successors[0].UserID = uuid.Nil }),
+		},
+		{
+			name: "nil delete group", preview: preview, wantErr: ErrInvalidRequest,
+			req: with(func(r *Request) { r.DeleteGroupIDs[0] = uuid.Nil }),
+		},
+		{
+			name: "nil entries beat outdated", preview: Preview{}, wantErr: ErrInvalidRequest,
+			req: Request{Successors: []Successor{{wgID, uuid.Nil}}},
+		},
+		{
 			name: "the user as successor", preview: preview, wantErr: ErrInvalidRequest,
 			req: with(func(r *Request) { r.Successors[0].UserID = userID }),
 		},

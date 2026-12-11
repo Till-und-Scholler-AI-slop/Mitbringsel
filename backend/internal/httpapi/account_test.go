@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -56,10 +57,17 @@ func (f *fakeAccounts) Delete(_ context.Context, userID uuid.UUID, req account.R
 // false sends no cookie.
 func accountRequest(t *testing.T, accounts AccountService, method, path, body string, withSession bool, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
+	return accountRequestRenewed(t, accounts, time.Time{}, method, path, body, withSession, headers)
+}
+
+// accountRequestRenewed is accountRequest where the session validation
+// reports a renewal until renewedUntil (zero: none).
+func accountRequestRenewed(t *testing.T, accounts AccountService, renewedUntil time.Time, method, path, body string, withSession bool, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
 	router := NewRouter(Deps{
 		Env:      config.EnvDevelopment,
 		DB:       fakePinger{},
-		Sessions: &fakeSessions{fakeValidator: fakeValidator{validToken: accountToken}},
+		Sessions: &fakeSessions{fakeValidator: fakeValidator{validToken: accountToken, renewedUntil: renewedUntil}},
 		Users:    &fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}},
 		Accounts: accounts,
 	})
@@ -186,6 +194,21 @@ func TestDeleteMeHandler(t *testing.T) {
 		}
 		if cleared == nil || cleared.MaxAge >= 0 || cleared.Value != "" {
 			t.Errorf("session cookie = %+v, want one that expires now", cleared)
+		}
+	})
+
+	t.Run("a renewed session sends only the clearing cookie", func(t *testing.T) {
+		rec := accountRequestRenewed(t, &fakeAccounts{}, time.Now().Add(24*time.Hour), http.MethodDelete, mePath, validBody, true, nil)
+
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+		}
+		set := rec.Result().Header.Values("Set-Cookie")
+		if len(set) != 1 {
+			t.Fatalf("Set-Cookie headers = %q, want exactly one", set)
+		}
+		if c := rec.Result().Cookies()[0]; c.Name != testCookieName || c.MaxAge >= 0 || c.Value != "" {
+			t.Errorf("cookie = %+v, want the session cookie expiring now", c)
 		}
 	})
 

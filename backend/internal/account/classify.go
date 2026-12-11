@@ -58,6 +58,11 @@ func validate(userID uuid.UUID, p Preview, req Request) (map[uuid.UUID]uuid.UUID
 	// keys count.
 	deleting := make(map[uuid.UUID]struct{}, len(req.DeleteGroupIDs))
 	for _, id := range req.DeleteGroupIDs {
+		// A missing or null ID decodes to uuid.Nil (the zero value), which
+		// is a malformed request, not a change made by someone else.
+		if id == uuid.Nil {
+			return nil, ErrInvalidRequest
+		}
 		if _, dup := deleting[id]; dup {
 			return nil, ErrInvalidRequest
 		}
@@ -66,6 +71,9 @@ func validate(userID uuid.UUID, p Preview, req Request) (map[uuid.UUID]uuid.UUID
 
 	successors := make(map[uuid.UUID]uuid.UUID, len(req.Successors))
 	for _, s := range req.Successors {
+		if s.GroupID == uuid.Nil || s.UserID == uuid.Nil {
+			return nil, ErrInvalidRequest
+		}
 		if _, dup := successors[s.GroupID]; dup {
 			return nil, ErrInvalidRequest
 		}

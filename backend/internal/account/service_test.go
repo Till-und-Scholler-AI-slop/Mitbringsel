@@ -30,15 +30,28 @@ type fakeRepo struct {
 	calls  []string
 	// inTx is true while fn of InTx runs.
 	inTx bool
+	// failCommit makes InTx fail after fn succeeded, like a failed COMMIT.
+	failCommit bool
+	// countCalls counts ListCounts calls: Delete does not need them.
+	countCalls int
 }
 
 func (r *fakeRepo) InTx(_ context.Context, fn func(tx Repository) error) error {
 	r.inTx = true
 	defer func() { r.inTx = false }()
-	return fn(r)
+	if err := fn(r); err != nil {
+		return err
+	}
+	if r.failCommit {
+		return errRepo
+	}
+	return nil
 }
 
 func (r *fakeRepo) LockUser(context.Context, uuid.UUID) error {
+	if !r.inTx {
+		return errors.New("LockUser outside a transaction")
+	}
 	if !r.userExists {
 		return ErrNotFound
 	}
@@ -56,10 +69,14 @@ func (r *fakeRepo) Members(context.Context, []uuid.UUID) (map[uuid.UUID][]group.
 }
 
 func (r *fakeRepo) ListCounts(context.Context, []uuid.UUID) (map[uuid.UUID]int, error) {
+	r.countCalls++
 	return r.counts, nil
 }
 
 func (r *fakeRepo) write(desc string) error {
+	if !r.inTx {
+		return errors.New("write outside a transaction: " + desc)
+	}
 	if r.failOn == desc {
 		return errRepo
 	}
@@ -87,23 +104,35 @@ func (r *fakeRepo) DeleteUser(_ context.Context, userID uuid.UUID) error {
 // apart in a message.
 func short(id uuid.UUID) string { return id.String()[len(id.String())-4:] }
 
-// fakePublisher records events in order.
-type fakePublisher struct{ events []string }
+// fakePublisher records events in order. If repo is set, an event published
+// while its transaction is still open is marked, so a test comparing events
+// fails: events must only follow the commit.
+type fakePublisher struct {
+	events []string
+	repo   *fakeRepo
+}
+
+func (p *fakePublisher) record(event string) {
+	if p.repo != nil && p.repo.inTx {
+		event = "IN TRANSACTION: " + event
+	}
+	p.events = append(p.events, event)
+}
 
 func (p *fakePublisher) GroupChanged(_ context.Context, g, a uuid.UUID) {
-	p.events = append(p.events, fmt.Sprintf("changed %s by %s", short(g), short(a)))
+	p.record(fmt.Sprintf("changed %s by %s", short(g), short(a)))
 }
 
 func (p *fakePublisher) MemberJoined(_ context.Context, g, u uuid.UUID) {
-	p.events = append(p.events, fmt.Sprintf("joined %s %s", short(g), short(u)))
+	p.record(fmt.Sprintf("joined %s %s", short(g), short(u)))
 }
 
 func (p *fakePublisher) MemberRemoved(_ context.Context, g, actor, u uuid.UUID) {
-	p.events = append(p.events, fmt.Sprintf("removed %s by %s user %s", short(g), short(actor), short(u)))
+	p.record(fmt.Sprintf("removed %s by %s user %s", short(g), short(actor), short(u)))
 }
 
 func (p *fakePublisher) GroupDeleted(_ context.Context, g, a uuid.UUID) {
-	p.events = append(p.events, fmt.Sprintf("deleted %s by %s", short(g), short(a)))
+	p.record(fmt.Sprintf("deleted %s by %s", short(g), short(a)))
 }
 
 // newFakeFixture has: WG (owner, with Ben and Cloé), Solo (owner alone) and
@@ -145,6 +174,9 @@ func TestServicePreview(t *testing.T) {
 	if len(got.Leaves) != 1 || got.Leaves[0].Group.ID != guestID || got.Leaves[0].Role != group.RoleMember {
 		t.Errorf("Leaves = %+v, want Gast as member", got.Leaves)
 	}
+	if repo.countCalls != 1 {
+		t.Errorf("ListCounts called %d times, want once for the preview", repo.countCalls)
+	}
 	if !reflect.DeepEqual(repo.locked, []bool{false}) || len(repo.calls) != 0 {
 		t.Errorf("Preview locked = %v, wrote %v; want no lock and no write", repo.locked, repo.calls)
 	}
@@ -152,7 +184,10 @@ func TestServicePreview(t *testing.T) {
 
 func TestServiceDelete(t *testing.T) {
 	t.Run("success: order of writes and events", func(t *testing.T) {
-		repo, pub := newFakeFixture(), &fakePublisher{}
+		repo := newFakeFixture()
+		// Wired to the repo, the publisher marks events sent before the
+		// commit, so this test fails if they move into the closure.
+		pub := &fakePublisher{repo: repo}
 		if err := NewService(repo, pub).Delete(context.Background(), userID, goodRequest()); err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
@@ -169,6 +204,9 @@ func TestServiceDelete(t *testing.T) {
 		}
 		if !reflect.DeepEqual(repo.locked, []bool{true}) {
 			t.Errorf("Memberships lock = %v, want one locked read", repo.locked)
+		}
+		if repo.countCalls != 0 {
+			t.Errorf("ListCounts called %d times, want none while locks are held", repo.countCalls)
 		}
 		wantEvents := []string{
 			"removed 0101 by 00a0 user 00a0",
@@ -241,6 +279,21 @@ func TestServiceDelete(t *testing.T) {
 			}
 		})
 	}
+
+	// The publish calls come after InTx returns. Inside the closure they
+	// would already have run here, before the commit failed.
+	t.Run("a failed commit publishes nothing", func(t *testing.T) {
+		repo := newFakeFixture()
+		pub := &fakePublisher{repo: repo}
+		repo.failCommit = true
+		err := NewService(repo, pub).Delete(context.Background(), userID, goodRequest())
+		if !errors.Is(err, errRepo) {
+			t.Fatalf("Delete() error = %v, want %v", err, errRepo)
+		}
+		if len(pub.events) != 0 {
+			t.Errorf("events = %q, want none after a failed commit", pub.events)
+		}
+	})
 
 	t.Run("user is gone", func(t *testing.T) {
 		repo, pub := newFakeFixture(), &fakePublisher{}

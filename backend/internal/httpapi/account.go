@@ -116,9 +116,10 @@ func deleteMeHandler(accounts AccountService, env config.Env) http.HandlerFunc {
 		}
 
 		// The sessions are deleted with the user; the cookie would only
-		// point at nothing. requireUser may have set a renewed cookie
-		// before; the browser keeps the last Set-Cookie of a name, which is
-		// this one.
+		// point at nothing. requireUser may have set a renewed session
+		// cookie before: drop it, so the deleted token is not sent again.
+		// This route sets no other cookie.
+		w.Header().Del("Set-Cookie")
 		clearSessionCookie(w, env)
 		w.WriteHeader(http.StatusNoContent)
 	}
