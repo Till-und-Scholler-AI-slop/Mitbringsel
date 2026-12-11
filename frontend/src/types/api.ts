@@ -7,9 +7,6 @@ import type { components } from './openapi.gen'
 
 type Schemas = components['schemas']
 
-/** Response of GET /api/v1/health. */
-export type HealthResponse = Schemas['Health']
-
 /** Response of GET /api/v1/me. */
 export type MeResponse = Schemas['Me']
 
@@ -35,8 +32,6 @@ export type SetRoleRequest = Schemas['SetRoleRequest']
 
 /** What an invite link leads to, as sent by GET /api/v1/invites/{token}. */
 export type InvitePreview = Schemas['InvitePreview']
-
-export type InviteMember = Schemas['InviteMember']
 
 /** An open invite link of a group, without its token (GET /api/v1/groups/{groupId}/invites). */
 export type Invite = Schemas['Invite']
