@@ -3,10 +3,7 @@ import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import { parseQuantity, stepQuantity } from '@/services/itemForm'
-
-// More digits than this are noise (as in useQuantityText).
-const MAX_FRACTION_DIGITS = 3
+import { parseQuantity, QUANTITY_DECIMALS, stepQuantity } from '@/services/itemForm'
 
 // The quantity as text, as typed: a text field and not type="number", which
 // reads the decimal comma differently in each browser and changes the value
@@ -24,7 +21,7 @@ function step(direction: -1 | 1) {
   const parsed = parseQuantity(model.value)
   const next = stepQuantity(parsed.ok ? parsed.value : null, direction)
   model.value =
-    next === null ? '' : n(next, { maximumFractionDigits: MAX_FRACTION_DIGITS, useGrouping: false })
+    next === null ? '' : n(next, { maximumFractionDigits: QUANTITY_DECIMALS, useGrouping: false })
 }
 </script>
 

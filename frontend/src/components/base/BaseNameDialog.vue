@@ -8,13 +8,13 @@ import BaseInput from '@/components/base/BaseInput.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import { useAsyncAction } from '@/composables/useAsyncAction'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
-
-export type NameProblem = 'empty' | 'tooLong'
+import { nameLength, validateName } from '@/services/names'
 
 // Shared dialog for creating or renaming a named entity (group, list).
-// With `initialName` it starts prefilled and closes without calling `save`
-// when the trimmed value is unchanged, unless `changed` says that a field in
-// the default slot (below the name) differs from its start value.
+// Validates emptiness and length itself against `maxLength`. With `initialName`
+// it starts prefilled and closes without calling `save` when the trimmed value
+// is unchanged, unless `changed` says that a field in the default slot (below
+// the name) differs from its start value.
 const props = defineProps<{
   title: string
   label: string
@@ -29,7 +29,6 @@ const props = defineProps<{
   emptyError: string
   initialName?: string
   changed?: boolean
-  validate: (name: string) => NameProblem | null
   save: (trimmedName: string) => Promise<void>
 }>()
 
@@ -42,7 +41,7 @@ const { online } = useOnlineStatus()
 const name = ref('')
 const { busy, errorCode, errorMessage, run } = useAsyncAction()
 
-const problem = computed(() => props.validate(name.value))
+const problem = computed(() => validateName(name.value, props.maxLength))
 
 // True once the user typed in the field and then left it. Only then is an
 // empty name an error: whoever opens the dialog and cancels right away is
@@ -61,7 +60,7 @@ function onBlur() {
 const error = computed(() => {
   if (problem.value === 'tooLong') {
     if (typeof props.tooLongError === 'string') return props.tooLongError
-    return props.tooLongError(Array.from(name.value.trim()).length - props.maxLength)
+    return props.tooLongError(nameLength(name.value) - props.maxLength)
   }
   if (problem.value === 'empty' && touched.value) return props.emptyError
   return errorCode.value ? errorMessage.value : null

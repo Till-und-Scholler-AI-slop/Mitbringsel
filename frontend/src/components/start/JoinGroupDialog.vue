@@ -11,11 +11,9 @@ import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import { useCountdown } from '@/composables/useCountdown'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { DEFAULT_RETRY_AFTER_SECONDS } from '@/services/api/client'
 import { extractInviteToken } from '@/services/inviteLink'
 import { useInvitesStore } from '@/stores/invites'
-
-// How long to wait after a rate limit if the server did not say.
-const DEFAULT_WAIT_SECONDS = 30
 
 const open = defineModel<boolean>('open', { required: true })
 
@@ -84,7 +82,7 @@ async function submit() {
     return
   }
   serverCode.value = invites.errorCode
-  if (limited.value) countdown.start(invites.retryAfterSeconds ?? DEFAULT_WAIT_SECONDS)
+  if (limited.value) countdown.start(invites.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS)
 }
 </script>
 

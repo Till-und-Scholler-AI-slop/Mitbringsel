@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseNameDialog from '@/components/base/BaseNameDialog.vue'
 import ListIconPicker from '@/components/list/ListIconPicker.vue'
 import { DEFAULT_LIST_ICON, suggestListIcon } from '@/services/listIcons'
-import { LIST_NAME_MAX_LENGTH, validateListName } from '@/services/listName'
+import { LIST_NAME_MAX_LENGTH } from '@/services/names'
 import { useListsStore } from '@/stores/lists'
 import type { List, ListIcon } from '@/types/api'
 
@@ -64,7 +64,6 @@ async function save(trimmed: string) {
     :empty-error="t('list.name.empty')"
     :initial-name="list?.name"
     :changed="icon !== startIcon"
-    :validate="validateListName"
     :save="save"
     @update:name="onNameChange"
   >
