@@ -17,6 +17,8 @@ type fakeRepo struct {
 	bySubject map[string]User
 	// lastUpsert is the identity the service passed on, after normalising.
 	lastUpsert Identity
+	// updateCalls counts how many times UpdatePreferences was called.
+	updateCalls int
 	// failWith, if set, is returned by every method.
 	failWith error
 }
@@ -53,6 +55,28 @@ func (r *fakeRepo) UpsertByGoogleSub(_ context.Context, identity Identity) (User
 	u.AvatarURL = identity.AvatarURL
 	r.bySubject[identity.Subject] = u
 	return u, nil
+}
+
+func (r *fakeRepo) UpdatePreferences(_ context.Context, id uuid.UUID, upd PreferencesUpdate) (User, error) {
+	r.updateCalls++
+	if r.failWith != nil {
+		return User{}, r.failWith
+	}
+	for sub, u := range r.bySubject {
+		if u.ID != id {
+			continue
+		}
+		if upd.Locale != nil {
+			u.Locale = *upd.Locale
+		}
+		if upd.Theme != nil {
+			u.Theme = *upd.Theme
+		}
+		u.PreferencesSet = true
+		r.bySubject[sub] = u
+		return u, nil
+	}
+	return User{}, ErrNotFound
 }
 
 func TestService_SignIn(t *testing.T) {
@@ -221,6 +245,121 @@ func TestService_Get_errors(t *testing.T) {
 
 			if _, err := svc.Get(context.Background(), uuid.New()); !errors.Is(err, tt.wantErr) {
 				t.Errorf("Get() error = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestService_UpdatePreferences(t *testing.T) {
+	localePtr := func(l Locale) *Locale { return &l }
+	themePtr := func(th Theme) *Theme { return &th }
+
+	tests := []struct {
+		name        string
+		upd         PreferencesUpdate
+		unknownID   bool
+		failWith    error
+		wantLocale  Locale
+		wantTheme   Theme
+		wantErr     error
+		wantRepoHit bool
+	}{
+		{
+			name:        "empty update is rejected",
+			upd:         PreferencesUpdate{},
+			wantErr:     ErrInvalidPreferences,
+			wantRepoHit: false,
+		},
+		{
+			name:        "invalid locale is rejected",
+			upd:         PreferencesUpdate{Locale: localePtr("fr")},
+			wantErr:     ErrInvalidPreferences,
+			wantRepoHit: false,
+		},
+		{
+			name:        "invalid theme is rejected",
+			upd:         PreferencesUpdate{Theme: themePtr("pink")},
+			wantErr:     ErrInvalidPreferences,
+			wantRepoHit: false,
+		},
+		{
+			name:        "valid locale with invalid theme is rejected",
+			upd:         PreferencesUpdate{Locale: localePtr(LocaleEN), Theme: themePtr("pink")},
+			wantErr:     ErrInvalidPreferences,
+			wantRepoHit: false,
+		},
+		{
+			name:        "updates only locale",
+			upd:         PreferencesUpdate{Locale: localePtr(LocaleEN)},
+			wantLocale:  LocaleEN,
+			wantTheme:   ThemeSystem,
+			wantRepoHit: true,
+		},
+		{
+			name:        "updates only theme",
+			upd:         PreferencesUpdate{Theme: themePtr(ThemeDark)},
+			wantLocale:  LocaleDE,
+			wantTheme:   ThemeDark,
+			wantRepoHit: true,
+		},
+		{
+			name:        "updates both locale and theme",
+			upd:         PreferencesUpdate{Locale: localePtr(LocaleEN), Theme: themePtr(ThemeLight)},
+			wantLocale:  LocaleEN,
+			wantTheme:   ThemeLight,
+			wantRepoHit: true,
+		},
+		{
+			name:        "unknown user returns ErrNotFound",
+			upd:         PreferencesUpdate{Locale: localePtr(LocaleEN)},
+			unknownID:   true,
+			wantErr:     ErrNotFound,
+			wantRepoHit: true,
+		},
+		{
+			name:        "repository error is wrapped",
+			upd:         PreferencesUpdate{Theme: themePtr(ThemeDark)},
+			failWith:    errRepo,
+			wantErr:     errRepo,
+			wantRepoHit: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepo()
+			svc := NewService(repo)
+			ctx := context.Background()
+
+			created, err := svc.SignIn(ctx, Identity{Subject: "sub-1", Email: "anna@example.com", Name: "Anna"})
+			if err != nil {
+				t.Fatalf("SignIn() error = %v", err)
+			}
+			repo.failWith = tt.failWith
+
+			targetID := created.ID
+			if tt.unknownID {
+				targetID = uuid.New()
+			}
+
+			got, err := svc.UpdatePreferences(ctx, targetID, tt.upd)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("UpdatePreferences() error = %v, want %v", err, tt.wantErr)
+			}
+			if (repo.updateCalls > 0) != tt.wantRepoHit {
+				t.Errorf("repo.updateCalls = %d, wantRepoHit = %t", repo.updateCalls, tt.wantRepoHit)
+			}
+			if tt.wantErr != nil {
+				return
+			}
+			if got.Locale != tt.wantLocale {
+				t.Errorf("Locale = %q, want %q", got.Locale, tt.wantLocale)
+			}
+			if got.Theme != tt.wantTheme {
+				t.Errorf("Theme = %q, want %q", got.Theme, tt.wantTheme)
+			}
+			if !got.PreferencesSet {
+				t.Error("PreferencesSet = false, want true")
 			}
 		})
 	}

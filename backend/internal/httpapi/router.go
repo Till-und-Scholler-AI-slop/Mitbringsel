@@ -33,11 +33,18 @@ type UserGetter interface {
 	Get(ctx context.Context, id uuid.UUID) (user.User, error)
 }
 
+// UserPreferencesUpdater updates a user's UI preferences. *user.Service
+// satisfies it; tests use a fake.
+type UserPreferencesUpdater interface {
+	UpdatePreferences(ctx context.Context, id uuid.UUID, upd user.PreferencesUpdate) (user.User, error)
+}
+
 // UserService is everything the handlers need from users. Embedding
-// UserGetter adds its Get method to this interface, so handlers that only
-// read users can keep asking for the smaller UserGetter.
+// UserGetter and UserPreferencesUpdater adds their methods to this interface,
+// so handlers that only need one capability can ask for the smaller interface.
 type UserService interface {
 	UserGetter
+	UserPreferencesUpdater
 	SignIn(ctx context.Context, identity user.Identity) (user.User, error)
 }
 
@@ -111,6 +118,7 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 
 	r.handle(http.MethodGet, HealthPath, healthHandler(deps.DB))
 	r.handle(http.MethodGet, mePath, protect(meHandler(deps.Users)))
+	r.handle(http.MethodPatch, mePath, protect(updateMeHandler(deps.Users)))
 	r.handle(http.MethodGet, groupsPath, protect(listGroupsHandler(deps.Groups)))
 	r.handle(http.MethodPost, groupsPath, protect(createGroupHandler(deps.Groups)))
 	r.handle(http.MethodGet, groupPath, protect(getGroupHandler(deps.Groups)))

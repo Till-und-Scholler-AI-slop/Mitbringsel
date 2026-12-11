@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"tuolino/internal/config"
+	"tuolino/internal/httpapi/apigen"
 	"tuolino/internal/user"
 )
 
@@ -25,6 +26,8 @@ type fakeUsers struct {
 	err error
 	// signIns records the identities SignIn was called with.
 	signIns []user.Identity
+	// updates records the preference updates UpdatePreferences was called with.
+	updates []user.PreferencesUpdate
 }
 
 // SignIn needs a pointer receiver to record the call. Get keeps its value
@@ -48,6 +51,26 @@ func (f fakeUsers) Get(_ context.Context, id uuid.UUID) (user.User, error) {
 	if !ok {
 		return user.User{}, fmt.Errorf("get user: %w", user.ErrNotFound)
 	}
+	return u, nil
+}
+
+func (f *fakeUsers) UpdatePreferences(_ context.Context, id uuid.UUID, upd user.PreferencesUpdate) (user.User, error) {
+	f.updates = append(f.updates, upd)
+	if f.err != nil {
+		return user.User{}, f.err
+	}
+	u, ok := f.users[id]
+	if !ok {
+		return user.User{}, fmt.Errorf("update preferences: %w", user.ErrNotFound)
+	}
+	if upd.Locale != nil {
+		u.Locale = *upd.Locale
+	}
+	if upd.Theme != nil {
+		u.Theme = *upd.Theme
+	}
+	u.PreferencesSet = true
+	f.users[id] = u
 	return u, nil
 }
 
@@ -78,14 +101,14 @@ func TestMeHandler(t *testing.T) {
 			users:      fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}},
 			wantStatus: http.StatusOK,
 			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller",` +
-				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","theme":"system"}`,
+				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":false,"theme":"system"}`,
 		},
 		{
 			name:       "user without avatar",
 			users:      fakeUsers{users: map[uuid.UUID]user.User{testUserID: withoutAvatar}},
 			wantStatus: http.StatusOK,
 			wantBody: `{"avatarUrl":null,"displayName":"Anna Müller",` +
-				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","theme":"system"}`,
+				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":false,"theme":"system"}`,
 		},
 		{
 			name:       "user deleted while session is valid",
@@ -120,9 +143,9 @@ func TestMeHandler(t *testing.T) {
 	}
 }
 
-// TestNewMeResponse_enumsMatchContract catches a locale or theme added to the
-// user domain but not to api/openapi.yaml: the conversion in newMeResponse
-// compiles either way, so only this test notices the drift.
+// TestNewMeResponse_enumsMatchContract catches a locale or theme added only on
+// one side (user domain or api/openapi.yaml): the conversions in newMeResponse
+// and updateMeHandler compile either way, so only this test notices the drift.
 func TestNewMeResponse_enumsMatchContract(t *testing.T) {
 	for _, locale := range []user.Locale{user.LocaleDE, user.LocaleEN} {
 		u := testUser()
@@ -131,11 +154,21 @@ func TestNewMeResponse_enumsMatchContract(t *testing.T) {
 			t.Errorf("locale %q is not in the API contract", got)
 		}
 	}
+	for _, locale := range []apigen.Locale{apigen.LocaleDe, apigen.LocaleEn} {
+		if !user.Locale(locale).Valid() {
+			t.Errorf("contract locale %q is not valid in the user domain", locale)
+		}
+	}
 	for _, theme := range []user.Theme{user.ThemeLight, user.ThemeDark, user.ThemeSystem} {
 		u := testUser()
 		u.Theme = theme
 		if got := newMeResponse(u).Theme; !got.Valid() {
 			t.Errorf("theme %q is not in the API contract", got)
+		}
+	}
+	for _, theme := range []apigen.Theme{apigen.ThemeLight, apigen.ThemeDark, apigen.ThemeSystem} {
+		if !user.Theme(theme).Valid() {
+			t.Errorf("contract theme %q is not valid in the user domain", theme)
 		}
 	}
 }
@@ -151,6 +184,151 @@ func TestMeHandler_withoutRequireUser(t *testing.T) {
 	}
 }
 
+func TestUpdateMeHandler(t *testing.T) {
+	localePtr := func(l user.Locale) *user.Locale { return &l }
+	themePtr := func(th user.Theme) *user.Theme { return &th }
+
+	tests := []struct {
+		name       string
+		body       string
+		serviceErr error
+		wantUpdate *user.PreferencesUpdate
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "updates only locale",
+			body:       `{"locale":"en"}`,
+			wantUpdate: &user.PreferencesUpdate{Locale: localePtr(user.LocaleEN)},
+			wantStatus: http.StatusOK,
+			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller",` +
+				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"en","preferencesSet":true,"theme":"system"}`,
+		},
+		{
+			name:       "updates only theme",
+			body:       `{"theme":"dark"}`,
+			wantUpdate: &user.PreferencesUpdate{Theme: themePtr(user.ThemeDark)},
+			wantStatus: http.StatusOK,
+			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller",` +
+				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":true,"theme":"dark"}`,
+		},
+		{
+			name:       "updates both locale and theme",
+			body:       `{"locale":"en","theme":"light"}`,
+			wantUpdate: &user.PreferencesUpdate{Locale: localePtr(user.LocaleEN), Theme: themePtr(user.ThemeLight)},
+			wantStatus: http.StatusOK,
+			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller",` +
+				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"en","preferencesSet":true,"theme":"light"}`,
+		},
+		{
+			name:       "empty body object",
+			body:       `{}`,
+			serviceErr: fmt.Errorf("%w: no fields to update", user.ErrInvalidPreferences),
+			wantUpdate: &user.PreferencesUpdate{},
+			wantStatus: http.StatusBadRequest,
+			wantBody:   `{"error":{"code":"INVALID_REQUEST"}}`,
+		},
+		{
+			name:       "unknown theme",
+			body:       `{"theme":"pink"}`,
+			serviceErr: fmt.Errorf("%w: unknown theme", user.ErrInvalidPreferences),
+			wantUpdate: &user.PreferencesUpdate{Theme: themePtr("pink")},
+			wantStatus: http.StatusBadRequest,
+			wantBody:   `{"error":{"code":"INVALID_REQUEST"}}`,
+		},
+		{
+			name:       "malformed JSON",
+			body:       `{`,
+			wantUpdate: nil,
+			wantStatus: http.StatusBadRequest,
+			wantBody:   `{"error":{"code":"INVALID_REQUEST"}}`,
+		},
+		{
+			name:       "user deleted while session is valid",
+			body:       `{"theme":"dark"}`,
+			serviceErr: fmt.Errorf("update preferences: %w", user.ErrNotFound),
+			wantUpdate: &user.PreferencesUpdate{Theme: themePtr(user.ThemeDark)},
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   `{"error":{"code":"UNAUTHENTICATED"}}`,
+		},
+		{
+			name:       "database failure",
+			body:       `{"theme":"dark"}`,
+			serviceErr: errors.New("connection refused"),
+			wantUpdate: &user.PreferencesUpdate{Theme: themePtr(user.ThemeDark)},
+			wantStatus: http.StatusInternalServerError,
+			wantBody:   `{"error":{"code":"INTERNAL_ERROR"}}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			users := &fakeUsers{
+				users: map[uuid.UUID]user.User{testUserID: testUser()},
+				err:   tt.serviceErr,
+			}
+
+			ctx := context.WithValue(context.Background(), userIDKey{}, testUserID)
+			req := httptest.NewRequestWithContext(ctx, http.MethodPatch, mePath, strings.NewReader(tt.body))
+			rec := httptest.NewRecorder()
+
+			updateMeHandler(users).ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if got := strings.TrimSpace(rec.Body.String()); got != tt.wantBody {
+				t.Errorf("body = %s, want %s", got, tt.wantBody)
+			}
+			if tt.wantUpdate == nil {
+				if len(users.updates) != 0 {
+					t.Errorf("updates = %+v, want none", users.updates)
+				}
+				return
+			}
+			if len(users.updates) != 1 {
+				t.Fatalf("len(updates) = %d, want 1", len(users.updates))
+			}
+			assertPreferencesUpdate(t, users.updates[0], *tt.wantUpdate)
+		})
+	}
+}
+
+func assertPreferencesUpdate(t *testing.T, got, want user.PreferencesUpdate) {
+	t.Helper()
+	if !equalOpt(got.Locale, want.Locale) {
+		t.Errorf("Locale = %v, want %v", optStr(got.Locale), optStr(want.Locale))
+	}
+	if !equalOpt(got.Theme, want.Theme) {
+		t.Errorf("Theme = %v, want %v", optStr(got.Theme), optStr(want.Theme))
+	}
+}
+
+func equalOpt[T ~string](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func optStr[T ~string](p *T) string {
+	if p == nil {
+		return "<nil>"
+	}
+	return string(*p)
+}
+
+func TestUpdateMeHandler_withoutRequireUser(t *testing.T) {
+	users := &fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}}
+	rec := httptest.NewRecorder()
+
+	updateMeHandler(users).ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, mePath, strings.NewReader(`{"theme":"dark"}`)))
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+}
+
 // TestRouter_me goes through the real router, so it also checks that the
 // route exists and requireUser sits in front of it.
 func TestRouter_me(t *testing.T) {
@@ -160,7 +338,9 @@ func TestRouter_me(t *testing.T) {
 	tests := []struct {
 		name       string
 		method     string
+		body       string
 		cookie     *http.Cookie
+		crossSite  bool
 		wantStatus int
 		wantAllow  string
 	}{
@@ -182,11 +362,32 @@ func TestRouter_me(t *testing.T) {
 			wantStatus: http.StatusUnauthorized,
 		},
 		{
+			name:       "patch with valid session",
+			method:     http.MethodPatch,
+			body:       `{"theme":"dark"}`,
+			cookie:     &http.Cookie{Name: devCookie, Value: validToken},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "patch without cookie",
+			method:     http.MethodPatch,
+			body:       `{"theme":"dark"}`,
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "patch cross-origin rejected",
+			method:     http.MethodPatch,
+			body:       `{"theme":"dark"}`,
+			cookie:     &http.Cookie{Name: devCookie, Value: validToken},
+			crossSite:  true,
+			wantStatus: http.StatusForbidden,
+		},
+		{
 			name:       "wrong method",
 			method:     http.MethodPost,
 			cookie:     &http.Cookie{Name: devCookie, Value: validToken},
 			wantStatus: http.StatusMethodNotAllowed,
-			wantAllow:  "GET",
+			wantAllow:  "GET, PATCH",
 		},
 	}
 
@@ -198,9 +399,13 @@ func TestRouter_me(t *testing.T) {
 				Sessions: &fakeSessions{fakeValidator: fakeValidator{validToken: validToken}},
 				Users:    &fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}},
 			})
-			req := httptest.NewRequest(tt.method, mePath, nil)
+			req := httptest.NewRequest(tt.method, mePath, strings.NewReader(tt.body))
 			if tt.cookie != nil {
 				req.AddCookie(tt.cookie)
+			}
+			if tt.crossSite {
+				req.Header.Set("Origin", "https://evil.example")
+				req.Header.Set("Sec-Fetch-Site", "cross-site")
 			}
 			rec := httptest.NewRecorder()
 

@@ -49,20 +49,46 @@ func (r *PostgresRepository) UpsertByGoogleSub(ctx context.Context, identity Ide
 	return fromRow(row), nil
 }
 
+func (r *PostgresRepository) UpdatePreferences(ctx context.Context, id uuid.UUID, upd PreferencesUpdate) (User, error) {
+	row, err := r.q.UpdateUserPreferences(ctx, sqlcgen.UpdateUserPreferencesParams{
+		ID:     id,
+		Locale: stringPtr(upd.Locale),
+		Theme:  stringPtr(upd.Theme),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	return fromRow(row), nil
+}
+
 func fromRow(row sqlcgen.User) User {
 	u := User{
-		ID:          row.ID,
-		Email:       row.Email,
-		DisplayName: row.DisplayName,
-		Locale:      Locale(row.Locale),
-		Theme:       Theme(row.Theme),
-		CreatedAt:   row.CreatedAt,
+		ID:             row.ID,
+		Email:          row.Email,
+		DisplayName:    row.DisplayName,
+		Locale:         Locale(row.Locale),
+		Theme:          Theme(row.Theme),
+		PreferencesSet: row.PreferencesSet,
+		CreatedAt:      row.CreatedAt,
 	}
 	// sqlc maps the nullable column to *string; nil is SQL NULL.
 	if row.AvatarURL != nil {
 		u.AvatarURL = *row.AvatarURL
 	}
 	return u
+}
+
+// stringPtr converts a pointer to a string-based type into *string for sqlc,
+// keeping nil as SQL NULL.
+func stringPtr[T ~string](p *T) *string {
+	if p == nil {
+		return nil
+	}
+	s := string(*p)
+	return &s
 }
 
 // nullIfEmpty stores a missing avatar as NULL instead of an empty string, so

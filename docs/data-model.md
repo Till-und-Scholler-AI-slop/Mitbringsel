@@ -4,7 +4,7 @@ Sieben Tabellen tragen das erste Release. Alle Primärschlüssel sind UUIDs, all
 
 | Tabelle | Wichtige Spalten | Hinweise |
 | --- | --- | --- |
-| `users` | `id`, `google_sub` (unique), `email`, `display_name`, `avatar_url`, `locale`, `theme`, `created_at` | Identität über `google_sub` |
+| `users` | `id`, `google_sub` (unique), `email`, `display_name`, `avatar_url`, `locale`, `theme`, `preferences_set`, `created_at` | Identität über `google_sub`; `preferences_set` bleibt `false`, bis der Nutzer Sprache oder Theme einmal speichert ([ADR 0011](adr/0011-profil-einstellungen.md)) |
 | `sessions` | `id_hash`, `user_id`, `expires_at`, `created_at`, `last_seen_at` | Nur SHA-256-Hash der Session-ID (`bytea`, 32 Bytes); Sessions fallen beim Löschen des Nutzers weg |
 | `groups` | `id`, `name`, `created_by`, `created_at`, `updated_at` | Name 1 bis 30 Zeichen (Service und `CHECK`); `created_by` wird `NULL`, wenn der Account gelöscht wird |
 | `group_members` | `group_id`, `user_id`, `role` (`owner`, `admin`, `member`), `joined_at` | Primärschlüssel aus `group_id` + `user_id`; fällt mit Gruppe oder Nutzer weg (`ON DELETE CASCADE`); ein partieller Unique-Index erlaubt pro Gruppe genau einen Owner |

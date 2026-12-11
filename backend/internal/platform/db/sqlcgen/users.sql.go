@@ -12,7 +12,7 @@ import (
 )
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, google_sub, email, display_name, avatar_url, locale, theme, created_at FROM users
+SELECT id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set FROM users
 WHERE id = $1
 `
 
@@ -28,6 +28,41 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Locale,
 		&i.Theme,
 		&i.CreatedAt,
+		&i.PreferencesSet,
+	)
+	return i, err
+}
+
+const updateUserPreferences = `-- name: UpdateUserPreferences :one
+UPDATE users
+SET locale          = COALESCE($1, locale),
+    theme           = COALESCE($2, theme),
+    preferences_set = true
+WHERE id = $3
+RETURNING id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set
+`
+
+type UpdateUserPreferencesParams struct {
+	Locale *string
+	Theme  *string
+	ID     uuid.UUID
+}
+
+// Changes only the fields that are given (NULL keeps the stored value) and
+// marks the preferences as saved by the user.
+func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPreferencesParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUserPreferences, arg.Locale, arg.Theme, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.GoogleSub,
+		&i.Email,
+		&i.DisplayName,
+		&i.AvatarURL,
+		&i.Locale,
+		&i.Theme,
+		&i.CreatedAt,
+		&i.PreferencesSet,
 	)
 	return i, err
 }
@@ -47,7 +82,7 @@ SET email        = EXCLUDED.email,
                        ELSE users.display_name
                    END,
     avatar_url   = EXCLUDED.avatar_url
-RETURNING id, google_sub, email, display_name, avatar_url, locale, theme, created_at
+RETURNING id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set
 `
 
 type UpsertUserByGoogleSubParams struct {
@@ -80,6 +115,7 @@ func (q *Queries) UpsertUserByGoogleSub(ctx context.Context, arg UpsertUserByGoo
 		&i.Locale,
 		&i.Theme,
 		&i.CreatedAt,
+		&i.PreferencesSet,
 	)
 	return i, err
 }

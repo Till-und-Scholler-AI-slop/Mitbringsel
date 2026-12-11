@@ -35,7 +35,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update the logged-in user's preferences */
+        patch: operations["updateMe"];
         trace?: never;
     };
     "/auth/logout": {
@@ -626,6 +627,13 @@ export interface components {
             avatarUrl: string | null;
             locale: components["schemas"]["Locale"];
             theme: components["schemas"]["Theme"];
+            /** @description false until the user saved locale or theme once; until then `locale` and `theme` are only server defaults. */
+            preferencesSet: boolean;
+        };
+        /** @description At least one field. Fields left out stay unchanged. */
+        UpdateMeRequest: {
+            locale?: components["schemas"]["Locale"];
+            theme?: components["schemas"]["Theme"];
         };
         Group: {
             /** Format: uuid */
@@ -1289,6 +1297,34 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMeRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };
