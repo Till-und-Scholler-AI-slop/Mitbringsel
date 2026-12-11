@@ -45,8 +45,8 @@ const idPrefix = useId()
 
 <style scoped>
 .nav {
-  flex: 1 1 15rem;
-  max-width: 17.5rem;
+  flex: 0 1 17.5rem;
+  min-width: 13.75rem;
   display: flex;
   flex-direction: column;
   gap: 1.375rem;

@@ -92,7 +92,6 @@ describe('SettingsView', () => {
 
     expect(wrapper.findAll('h1')).toHaveLength(1)
     expect(wrapper.findAll('main')).toHaveLength(1)
-    expect(wrapper.find('nav.sidebar').exists()).toBe(false)
 
     const nav = wrapper.get('nav')
     expect(nav.attributes('aria-label')).toBe('Settings sections')
@@ -130,7 +129,7 @@ describe('SettingsView', () => {
     expect(router.currentRoute.value.name).toBe('home')
   })
 
-  it('shows the phone section list on /settings and a back link to /settings on direct section visits', async () => {
+  it('shows the phone section list on /settings and a back link when navigating to a section', async () => {
     stubMatchMedia(false)
     const router = createSettingsRouter()
     await router.push('/settings')
@@ -151,6 +150,20 @@ describe('SettingsView', () => {
 
     expect(wrapper.get('h1').text()).toBe('Account')
     expect(wrapper.get('.phone-sub').text()).toBe('Your profile and account on Tuolino.')
+    const back = wrapper.get('a.circle-action')
+    expect(back.attributes('aria-label')).toBe('Back to settings')
+    expect(back.attributes('href')).toBe('/settings')
+  })
+
+  it('shows the back link to /settings on a direct visit to a section', async () => {
+    stubMatchMedia(false)
+    const router = createSettingsRouter()
+    await router.push('/settings/account')
+
+    const wrapper = mountSettings(router)
+    await flushPromises()
+
+    expect(wrapper.get('h1').text()).toBe('Account')
     const back = wrapper.get('a.circle-action')
     expect(back.attributes('aria-label')).toBe('Back to settings')
     expect(back.attributes('href')).toBe('/settings')

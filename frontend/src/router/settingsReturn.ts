@@ -22,16 +22,18 @@ export function isSettingsRoute(route: RouteLocationNormalizedGeneric): boolean 
 export function installSettingsReturn(router: Router): void {
   returnPaths.set(router, null)
 
-  router.beforeEach((to, from) => {
+  // afterEach: only remember the path once the navigation actually succeeded.
+  router.afterEach((to, from, failure) => {
+    if (failure) return
+
     if (!isSettingsRoute(to)) {
       returnPaths.set(router, null)
-      return true
+      return
     }
 
     if (!isSettingsRoute(from) && from.matched.length > 0 && from.name !== 'login') {
       returnPaths.set(router, from.fullPath)
     }
-    return true
   })
 }
 

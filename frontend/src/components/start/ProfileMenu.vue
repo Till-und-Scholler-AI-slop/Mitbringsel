@@ -143,6 +143,12 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   box-shadow: 0 0 0 var(--border-width-md) var(--color-on-brand);
 }
 
+.profile--open:not(.profile--row) .avatar {
+  box-shadow:
+    0 0 0 var(--border-width-md) var(--color-on-brand),
+    0 0 0 4px rgb(255 255 255 / 0.3);
+}
+
 .panel {
   position: absolute;
   top: calc(100% + var(--space-2));

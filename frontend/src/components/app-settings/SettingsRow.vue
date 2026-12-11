@@ -62,8 +62,9 @@ defineProps<{
 @media (min-width: 48rem) {
   .row {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-6);
+    gap: var(--space-2) var(--space-6);
     padding: var(--space-4) 0;
   }
 }

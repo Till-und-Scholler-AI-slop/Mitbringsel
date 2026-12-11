@@ -79,7 +79,10 @@ jobs:
       # release tag so production never displays a stale version.
       - name: Check frontend package version
         run: |
-          pkg_version=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/frontend/package.json?ref=$SHA" | jq -r '.version')
+          if ! pkg_version=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/frontend/package.json?ref=$SHA" --jq .version); then
+            echo "::error::Could not read frontend/package.json at $SHA"
+            exit 1
+          fi
           if [[ "v$pkg_version" != "$VERSION" ]]; then
             echo "::error::frontend/package.json version ($pkg_version) does not match release tag $VERSION"
             exit 1

@@ -105,7 +105,6 @@ function onClose() {
   max-width: 67.5rem;
   min-height: 48.75rem;
   display: flex;
-  flex-wrap: wrap;
   border: var(--border-width-lg) solid var(--color-border);
   border-radius: var(--radius-2xl);
   background: var(--color-surface);
@@ -114,7 +113,7 @@ function onClose() {
 }
 
 .desktop-content {
-  flex: 999 1 32.5rem;
+  flex: 1 1 0;
   min-width: 0;
   padding: 1.875rem var(--space-10) var(--space-10);
   display: flex;
