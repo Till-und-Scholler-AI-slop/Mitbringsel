@@ -3,19 +3,25 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import AppSidebar from '@/components/layout/AppSidebar.vue'
-import AppToasts from '@/components/layout/AppToasts.vue'
 import CreateGroupDialog from '@/components/start/CreateGroupDialog.vue'
+import { useAppFrameLayout } from '@/composables/useAppFrameLayout'
 import type { Group, List } from '@/types/api'
 
 // The frame of the start page and the list view. From 48rem on the sidebar
 // stands left of the page; below, the page brings its own green header and
-// the sidebar is hidden (display: none, so screen readers skip it too). The
-// toasts of the app show here, as only these pages have them so far.
+// the sidebar is hidden (display: none, so screen readers skip it too).
 // bottomBar: the page keeps a bar at the bottom of the phone screen (the
-// quick-add bar of the list view); the toasts move above it.
+// quick-add bar of the list view), so AppToasts moves above it.
 // pinnedListId: the list pinned in the context column, marked in the sidebar.
-defineProps<{ groupId?: string; listId?: string; pinnedListId?: string; bottomBar?: boolean }>()
+const props = defineProps<{
+  groupId?: string
+  listId?: string
+  pinnedListId?: string
+  bottomBar?: boolean
+}>()
 const emit = defineEmits<{ listActions: [list: List] }>()
+
+useAppFrameLayout(() => props.bottomBar ?? false)
 
 const router = useRouter()
 const createOpen = ref(false)
@@ -26,7 +32,7 @@ function openCreated(group: Group) {
 </script>
 
 <template>
-  <div class="frame" :class="{ 'frame--bottom-bar': bottomBar }">
+  <div class="frame">
     <div class="side">
       <AppSidebar
         class="sidebar"
@@ -41,17 +47,12 @@ function openCreated(group: Group) {
       <slot />
     </div>
     <CreateGroupDialog v-model:open="createOpen" @created="openCreated" />
-    <AppToasts />
   </div>
 </template>
 
 <style scoped>
 .side {
   display: none;
-}
-
-.frame--bottom-bar {
-  --app-bottom-bar: var(--size-quick-add-bar);
 }
 
 @media (min-width: 48rem) {
@@ -83,11 +84,6 @@ function openCreated(group: Group) {
   .page {
     flex: 1;
     min-width: 0;
-  }
-
-  /* The desktop keeps the bar above the list, not at the bottom. */
-  .frame--bottom-bar {
-    --app-bottom-bar: 0px;
   }
 }
 </style>

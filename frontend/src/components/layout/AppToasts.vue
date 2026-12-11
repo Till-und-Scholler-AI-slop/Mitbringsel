@@ -8,6 +8,8 @@ import { TOAST_DURATION_MS, useToastsStore } from '@/stores/toasts'
 // or the focus in it pauses every toast (design "toast-stapel"). Only a
 // mouse counts as hovering: a finger that taps the text would pause the
 // toasts until the next tap elsewhere.
+defineProps<{ sidebar?: boolean; bottomBar?: boolean }>()
+
 const toasts = useToastsStore()
 const stack = ref<HTMLElement | null>(null)
 const hovered = ref(false)
@@ -45,6 +47,7 @@ function onFocusOut(event: FocusEvent) {
   <div
     ref="stack"
     class="toasts"
+    :class="{ 'toasts--sidebar': sidebar, 'toasts--bottom-bar': bottomBar }"
     role="status"
     aria-live="polite"
     @pointerenter="onPointerEnter"
@@ -75,29 +78,40 @@ function onFocusOut(event: FocusEvent) {
 
 <style scoped>
 /* Phone: across the screen, above the safe area and above a bar the page
-   keeps at the bottom (--app-bottom-bar, set by AppFrame). Above the menus
-   of the page (z-index 10); dialogs are in the top layer and cover it
+   keeps at the bottom (e.g. the quick-add bar of the list view). Above the
+   menus of the page (z-index 10); dialogs are in the top layer and cover it
    anyway. */
 .toasts {
+  --app-bottom-bar: 0px;
+  --app-sidebar: 0px;
   position: fixed;
   left: var(--space-3);
   right: var(--space-3);
-  bottom: calc(var(--space-2) + var(--app-bottom-bar, 0px) + env(safe-area-inset-bottom));
+  bottom: calc(var(--space-2) + var(--app-bottom-bar) + env(safe-area-inset-bottom));
   z-index: 20;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
-/* Desktop: centered at the bottom of the content, right of the sidebar. */
+.toasts--bottom-bar {
+  --app-bottom-bar: var(--size-quick-add-bar);
+}
+
+/* Desktop: centered at the bottom of the content, right of the sidebar when
+   AppFrame shows one, or centered across the screen otherwise. */
 @media (min-width: 48rem) {
   .toasts {
-    left: var(--size-sidebar);
+    left: var(--app-sidebar);
     right: 0;
     bottom: var(--space-6);
-    width: calc(100% - var(--size-sidebar) - 2 * var(--space-6));
+    width: calc(100% - var(--app-sidebar) - 2 * var(--space-6));
     max-width: var(--size-toast-max);
     margin-inline: auto;
+  }
+
+  .toasts--sidebar {
+    --app-sidebar: var(--size-sidebar);
   }
 }
 
