@@ -13,6 +13,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Only logged-in users may open the route; others are sent to the login. */
     requiresAuth?: boolean
+    /** Marks the /settings route group for return-path tracking. */
+    isSettings?: boolean
   }
 }
 
