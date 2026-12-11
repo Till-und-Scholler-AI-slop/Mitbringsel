@@ -3,10 +3,8 @@ import { defineStore } from 'pinia'
 
 import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
 import { invitesService, type InvitesService } from '@/services/api/invites'
+import type { LoadStatus } from '@/stores/storeHelpers'
 import type { InviteAccepted, InvitePreview } from '@/types/api'
-
-/** idle: nothing loaded. error: `errorCode` says why (e.g. INVITE_EXPIRED). */
-export type InviteStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 /**
  * Builds the store around a service. Setup stores cannot take parameters,
@@ -20,7 +18,7 @@ export function defineInvitesStore(service: InvitesService) {
   return defineStore('invites', () => {
     const token = ref<string | null>(null)
     const preview = ref<InvitePreview | null>(null)
-    const status = ref<InviteStatus>('idle')
+    const status = ref<LoadStatus>('idle')
     const errorCode = ref<string | null>(null)
     // Set when the server says "too many requests": seconds until the next try.
     const retryAfterSeconds = ref<number | null>(null)

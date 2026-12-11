@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, toRaw, watch } from 'vue'
+import { ref, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 
 import { ApiError, ERROR_CODE_UNKNOWN, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
@@ -9,10 +9,10 @@ import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
+import { claimNewestLoad, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
 import type { Group, Role } from '@/types/api'
 
-/** idle: not loaded yet. error: the last load failed (groups may still be shown). */
-export type GroupsStatus = 'idle' | 'loading' | 'ready' | 'error'
+const LOAD_KEY = 'groups'
 
 /**
  * Builds the store around a service, a getter for the ID of the signed-in
@@ -73,7 +73,7 @@ export function defineGroupsStore(
 ) {
   return defineStore('groups', () => {
     const groups = ref<Group[]>([])
-    const status = ref<GroupsStatus>('idle')
+    const status = ref<LoadStatus>('idle')
     const errorCode = ref<string | null>(null)
 
     // Bumped by reset(). A load or write that started before it is outdated
@@ -96,7 +96,7 @@ export function defineGroupsStore(
     const touchedAt = new Map<string, number>()
     const removedAt = new Map<string, number>()
     // The start of the newest load whose answer was applied.
-    let appliedLoadStart = 0
+    const appliedLoadStart = new Map<string, number>()
     // Why each group went, read once by the screen that was showing it.
     // Read only right after the group went, so not reactive.
     const departures = new Map<string, Departure>()
@@ -109,7 +109,7 @@ export function defineGroupsStore(
       touchedAt.clear()
       removedAt.clear()
       departures.clear()
-      appliedLoadStart = 0
+      appliedLoadStart.clear()
       holdsState = false
       persistQueue.clear()
     }
@@ -134,7 +134,7 @@ export function defineGroupsStore(
         return
       }
       const stored = await storage.readGroups(userId)
-      if (started !== generation || appliedLoadStart > 0) {
+      if (started !== generation || appliedLoadStart.has(LOAD_KEY)) {
         return
       }
       holdsState = true
@@ -176,11 +176,7 @@ export function defineGroupsStore(
     // that started later was applied already. Otherwise this load is now the
     // newest one applied.
     function isCurrentLoad(started: number, startedAt: number): boolean {
-      if (started !== generation || startedAt < appliedLoadStart) {
-        return false
-      }
-      appliedLoadStart = startedAt
-      return true
+      return started === generation && claimNewestLoad(appliedLoadStart, LOAD_KEY, startedAt)
     }
 
     // Puts the answer of a load into the store. The answer is the truth,
@@ -347,20 +343,12 @@ export function defineGroupsStore(
       }
     }
 
-    // The setup function runs in the effect scope of the store, so
-    // onScopeDispose() runs at $dispose(): the handlers must not outlive the
-    // store, as the socket outlives it.
-    const unsubscribes = [
+    unsubscribeOnDispose([
       events.on('groupChanged', reloadIfLoaded),
       events.on('groupRemoved', ({ payload }) =>
         takeRemoval(payload.groupId, payload.actorId === currentUserId() ? 'self' : payload.reason),
       ),
-    ]
-    onScopeDispose(() => {
-      for (const unsubscribe of unsubscribes) {
-        unsubscribe()
-      }
-    })
+    ])
 
     return {
       groups,

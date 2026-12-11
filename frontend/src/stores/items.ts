@@ -18,6 +18,15 @@ import { applyPending, foldPending, type QueuedChange } from '@/services/sync/pe
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
+import {
+  claimNewestLoad,
+  compareCreatedAt,
+  insertSorted,
+  isOutdated,
+  newerByServerSeq,
+  unsubscribeOnDispose,
+  type LoadStatus,
+} from '@/stores/storeHelpers'
 import type { CreateItemRequest, GroupItemList, Item, UpdateItemRequest } from '@/types/api'
 
 // The error code of the API for an item that does not exist (anymore).
@@ -28,9 +37,6 @@ const ITEM_ID_TAKEN = 'ITEM_ID_TAKEN'
 // The error code of the API for a list that does not exist (anymore) or is
 // no longer accessible to the user.
 const LIST_NOT_FOUND = 'LIST_NOT_FOUND'
-
-/** idle: not loaded yet. error: the last load failed (items may still be shown). */
-export type ItemsStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 /** A new item as the caller gives it; the store adds the ID and the clock. */
 export type NewItem = Omit<CreateItemRequest, 'id' | 'clock'>
@@ -92,7 +98,7 @@ export type ItemsLocal = Pick<LocalData, 'readItems' | 'writeItems' | 'removeIte
 /** The items of one list and how loading them went. */
 interface ListItems {
   items: Item[]
-  status: ItemsStatus
+  status: LoadStatus
   errorCode: string | null
 }
 
@@ -331,7 +337,7 @@ export function defineItemsStore(
       saved.forEach(observeItem)
       const missing = saved.filter((item) => !locate(item.id) && !tombstones.has(item.id))
       if (missing.length > 0) {
-        entry.items = [...toRaw(entry.items), ...missing].sort(compareItems)
+        entry.items = [...toRaw(entry.items), ...missing].sort(compareCreatedAt)
       }
     }
 
@@ -441,7 +447,7 @@ export function defineItemsStore(
 
       const perId = new Map<string, Item>()
       for (const [listId, items] of Object.entries(perList)) {
-        if (unsorted.has(listId)) items.sort(compareItems)
+        if (unsorted.has(listId)) items.sort(compareCreatedAt)
         for (const item of items) perId.set(item.id, item)
       }
       return { perList, perId }
@@ -462,7 +468,7 @@ export function defineItemsStore(
       return itemsOf(listId).filter((item) => item.checked)
     }
 
-    function statusOf(listId: string): ItemsStatus {
+    function statusOf(listId: string): LoadStatus {
       return byList.value[listId]?.status ?? 'idle'
     }
 
@@ -519,29 +525,6 @@ export function defineItemsStore(
       persist(found.listId)
     }
 
-    // The order of the server: oldest first, ties by ID. Dates are compared
-    // as instants, not as text: the server drops trailing zeros of the
-    // fraction, so "…:00.5Z" and "…:00.25Z" do not sort as strings.
-    function compareItems(a: Item, b: Item): number {
-      const byTime = Date.parse(a.createdAt) - Date.parse(b.createdAt)
-      if (byTime !== 0) {
-        return byTime
-      }
-      if (a.id === b.id) {
-        return 0
-      }
-      return a.id < b.id ? -1 : 1
-    }
-
-    function insertSorted(entry: ListItems, item: Item) {
-      const index = entry.items.findIndex((other) => compareItems(other, item) > 0)
-      if (index === -1) {
-        entry.items.push(item)
-      } else {
-        entry.items.splice(index, 0, item)
-      }
-    }
-
     function touch(itemId: string) {
       touchedAt.set(itemId, ++clock)
     }
@@ -560,14 +543,8 @@ export function defineItemsStore(
         return
       }
       const found = locate(item.id)
-      if (found) {
-        const outdated =
-          mode === 'event'
-            ? item.serverSeq <= found.item.serverSeq
-            : item.serverSeq < found.item.serverSeq
-        if (outdated) {
-          return
-        }
+      if (found && isOutdated(item, found.item, mode)) {
+        return
       }
       const moved = found !== undefined && found.listId !== item.listId
       if (moved) {
@@ -585,7 +562,7 @@ export function defineItemsStore(
       if (found && !moved) {
         entry.items[found.index] = item
       } else {
-        insertSorted(entry, item)
+        insertSorted(entry.items, item, compareCreatedAt)
       }
       persist(item.listId)
     }
@@ -625,11 +602,7 @@ export function defineItemsStore(
     // that started later was applied already. Otherwise this load is now the
     // newest one applied.
     function isCurrentLoad(started: number, listId: string, startedAt: number): boolean {
-      if (started !== generation || startedAt < (appliedLoadStart.get(listId) ?? 0)) {
-        return false
-      }
-      appliedLoadStart.set(listId, startedAt)
-      return true
+      return started === generation && claimNewestLoad(appliedLoadStart, listId, startedAt)
     }
 
     // Puts the answer of a load into the list `listId`; see load(). An item
@@ -665,7 +638,7 @@ export function defineItemsStore(
         const mine = held.get(server.id)
         held.delete(server.id)
         // The answer is older than what we have.
-        merged.push(mine && mine.serverSeq > server.serverSeq ? mine : server)
+        merged.push(newerByServerSeq(mine, server))
       }
 
       // What the answer does not list is gone on the server, unless it came
@@ -680,7 +653,7 @@ export function defineItemsStore(
         }
       }
 
-      entry.items = merged.sort(compareItems)
+      entry.items = merged.sort(compareCreatedAt)
     }
 
     /**
@@ -1134,10 +1107,7 @@ export function defineItemsStore(
       { immediate: true },
     )
 
-    // The setup function runs in the effect scope of the store, so
-    // onScopeDispose() runs at $dispose(): the handlers must not outlive the
-    // store, as the socket outlives it.
-    const unsubscribes = [
+    unsubscribeOnDispose([
       events.on('ready', () => outbox?.trigger()),
       events.on('itemChanged', ({ payload }) => takeServerItem(payload.item, 'event')),
       events.on('itemDeleted', ({ payload }) => takeDeletion(payload.itemId, payload.serverSeq)),
@@ -1146,13 +1116,8 @@ export function defineItemsStore(
           takeDeletion(deleted.itemId, deleted.serverSeq)
         }
       }),
-    ]
-    onScopeDispose(() => {
-      for (const unsubscribe of unsubscribes) {
-        unsubscribe()
-      }
-      closeOutbox()
-    })
+    ])
+    onScopeDispose(closeOutbox)
 
     return {
       itemsOf,

@@ -1,19 +1,17 @@
-import { onScopeDispose, ref, toRaw, watch } from 'vue'
+import { ref, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 
 import { activityService, type ActivityService } from '@/services/api/activity'
 import { ApiError, ERROR_CODE_UNKNOWN } from '@/services/api/client'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { useAuthStore } from '@/stores/auth'
+import { compareCreatedAt, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
 import type { ActivityEntry } from '@/types/api'
-
-/** idle: not loaded yet. error: the last newest-page load failed (entries may still be shown). */
-export type ActivityStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 /** The activity feed of one group and how loading it went. */
 export interface GroupFeed {
   entries: ActivityEntry[]
-  status: ActivityStatus
+  status: LoadStatus
   errorCode: string | null
   nextCursor: string | null
   loadingMore: boolean
@@ -34,16 +32,7 @@ const EMPTY_FEED: GroupFeed = Object.freeze({
  * createdAt and get uuidv7 IDs in the order changed -> checked/unchecked ->
  * moved, so sorting id DESC puts moved on top.
  */
-function compareEntries(a: ActivityEntry, b: ActivityEntry): number {
-  const byTime = Date.parse(b.createdAt) - Date.parse(a.createdAt)
-  if (byTime !== 0) {
-    return byTime
-  }
-  if (a.id === b.id) {
-    return 0
-  }
-  return a.id > b.id ? -1 : 1
-}
+const compareEntries = (a: ActivityEntry, b: ActivityEntry): number => compareCreatedAt(b, a)
 
 /** Merges two entry lists, deduplicating by id and sorting newest first. */
 export function mergeEntries(
@@ -250,7 +239,7 @@ export function defineActivityStore(
       loadedGroups.delete(groupId)
     }
 
-    const unsubscribes = [
+    unsubscribeOnDispose([
       events.on('activityCreated', ({ payload }) => takeEvent(payload.entry)),
       events.on('ready', () => {
         for (const [groupId, feed] of Object.entries(byGroup.value)) {
@@ -263,12 +252,7 @@ export function defineActivityStore(
       }),
       events.on('listDeleted', ({ payload }) => dropList(payload.listId)),
       events.on('groupRemoved', ({ payload }) => forgetGroup(payload.groupId)),
-    ]
-    onScopeDispose(() => {
-      for (const unsubscribe of unsubscribes) {
-        unsubscribe()
-      }
-    })
+    ])
 
     return {
       feedOf,
