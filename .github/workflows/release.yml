@@ -75,6 +75,16 @@ jobs:
             exit 1
           fi
 
+      # The UI shows frontend/package.json's version; keep it aligned with the
+      # release tag so production never displays a stale version.
+      - name: Check frontend package version
+        run: |
+          pkg_version=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/frontend/package.json?ref=$SHA" | jq -r '.version')
+          if [[ "v$pkg_version" != "$VERSION" ]]; then
+            echo "::error::frontend/package.json version ($pkg_version) does not match release tag $VERSION"
+            exit 1
+          fi
+
       - name: Log in to GHCR
         uses: docker/login-action@v4.7.0
         with:
