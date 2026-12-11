@@ -19,7 +19,6 @@ export interface HLCParts {
   node: string
 }
 
-export const MAX_NODE_LENGTH = 64
 const MAX_COUNTER = 0xffff
 // Like item.MaxClockSkew: the server sets a clock further ahead to its time.
 export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000

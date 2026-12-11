@@ -40,9 +40,6 @@ export function defineSyncStore(
 ) {
   return defineStore('sync', () => {
     const status = ref(socket.status)
-    // When the server last said `ready`; null before the first one.
-    const lastReadyAt = ref<number | null>(null)
-    const connected = computed(() => status.value === 'connected')
 
     // Lives in the store, not in the chip: a new page must not restart it
     // and show "synced" for a moment while the connection is down.
@@ -73,9 +70,6 @@ export function defineSyncStore(
     socket.onStatusChange((next) => {
       status.value = next
     })
-    socket.on('ready', () => {
-      lastReadyAt.value = Date.now()
-    })
 
     // A failed handshake only shows up as "closed" (no HTTP status), so a
     // dead session looks like any outage. Asking /me tells them apart: a 401
@@ -94,7 +88,6 @@ export function defineSyncStore(
       currentUserId,
       (userId) => {
         socket.stop()
-        lastReadyAt.value = null
         if (userId) {
           socket.start()
         }
@@ -102,7 +95,7 @@ export function defineSyncStore(
       { immediate: true },
     )
 
-    return { status, lastReadyAt, connected, indicator }
+    return { status, indicator }
   })
 }
 

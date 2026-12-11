@@ -752,7 +752,7 @@ describe('items store: remove', () => {
     await store.load('l1')
     await store.load('l2')
 
-    await store.remove('i1')
+    await store.startRemovingItem('i1')?.commit()
 
     expect(outbox.changes()).toEqual([{ kind: 'remove', itemId: 'i1' }])
     expect(names(store.itemsOf('l1'))).toEqual(['Brot'])
@@ -764,14 +764,6 @@ describe('items store: remove', () => {
     events.emit(changed(later(item('i1', 'Milch'), 9)))
 
     expect(names(store.itemsOf('l1'))).toEqual(['Brot'])
-  })
-
-  it('still enqueues a removal for an item it does not know', async () => {
-    const { store, outbox } = setup(fakeService())
-
-    await store.remove('unknown')
-
-    expect(outbox.changes()).toEqual([{ kind: 'remove', itemId: 'unknown' }])
   })
 })
 
@@ -831,7 +823,7 @@ describe('items store: load merge', () => {
     const { store, outbox } = setup(service)
 
     const loading = store.load('l1')
-    await store.remove('i1')
+    outbox.fromOtherTab({ kind: 'remove', itemId: 'i1' })
     outbox.answer({ kind: 'remove' })
     answer.resolve([item('i1', 'Milch'), item('i2', 'Brot')])
     await loading
@@ -919,7 +911,7 @@ describe('items store: load merge', () => {
     service.list.mockReturnValueOnce(answer.promise)
 
     const reloading = store.load('l1')
-    await store.remove('i1')
+    await store.startRemovingItem('i1')?.commit()
     outbox.answer({ kind: 'remove' })
     answer.resolve([item('i1', 'Milch'), item('i2', 'Brot')])
     await reloading
@@ -1185,7 +1177,7 @@ describe('items store: live events', () => {
     const { store, events, outbox } = setup(fakeService([item('i1', 'Milch'), item('i2', 'Brot')]))
     await store.load('l1')
 
-    await store.remove('i1')
+    await store.startRemovingItem('i1')?.commit()
     outbox.answer({ kind: 'remove' })
     await flushPromises()
     events.emit(changed(later(item('i1', 'Milch'), 9)))
@@ -1421,7 +1413,7 @@ describe('items store: rejections', () => {
     expect(store.byId('i1')?.checked).toBe(false)
 
     // remove
-    await store.remove('i1')
+    await store.startRemovingItem('i1')?.commit()
     expect(store.itemsOf('l1')).toEqual([])
     outbox.reject(new ApiError('FORBIDDEN', 403))
     await flushPromises()
@@ -2577,7 +2569,7 @@ describe('items store: storage on the device', () => {
     it('never writes pending changes to the device until the server confirms them', async () => {
       const { store, events, storage, outbox } = await loadedWithPendingChanges()
       await store.create('l1', { name: 'Käse' })
-      await store.remove('i2')
+      await store.startRemovingItem('i2')?.commit()
       // Another change makes the store write while everything is pending.
       events.emit(changed(later(item('i1', 'Milch'), 2, { name: 'Hafermilch' })))
       await flushPromises()
@@ -3078,7 +3070,7 @@ describe('items store: real outbox integration', () => {
       service.update.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
       await store.setChecked('i1', true)
       await store.create('l1', { name: 'Käse' })
-      await store.remove('i2')
+      await store.startRemovingItem('i2')?.commit()
       await vi.advanceTimersByTimeAsync(0)
       expect(store.pendingCount).toBe(3)
 
@@ -3164,7 +3156,7 @@ describe('items store: real outbox integration', () => {
       service.update.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
       await store.setChecked('i1', true)
       await store.create('l1', { name: 'Käse' })
-      await store.remove('i2')
+      await store.startRemovingItem('i2')?.commit()
       await vi.advanceTimersByTimeAsync(0)
 
       // On ready, loadGroup stays in flight while the outbox settles all three changes first.
@@ -3527,7 +3519,7 @@ describe('items store: moving an item', () => {
 
     store.startRemovingItem('i1')
     store.startRemovingChecked('l1')
-    await store.remove('i3')
+    await store.startRemovingItem('i3')?.commit()
     await flushPromises()
 
     expect(store.isDeleted('i1')).toBe(true)

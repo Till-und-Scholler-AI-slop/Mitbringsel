@@ -109,7 +109,7 @@ describe('useItemRejections', () => {
     ],
     [
       'remove',
-      async (items: ReturnType<typeof useItemsStore>) => items.remove('i1'),
+      async (items: ReturnType<typeof useItemsStore>) => items.startRemovingItem('i1')?.commit(),
       new ApiError('FORBIDDEN', 403),
       '„Milch“ konnte nicht gelöscht werden.',
       'Dafür fehlt dir die Berechtigung.',

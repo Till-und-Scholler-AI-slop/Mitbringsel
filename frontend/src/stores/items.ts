@@ -951,11 +951,6 @@ export function defineItemsStore(
       await write({ kind: 'update', itemId, change: { checked, clock: hlc.next() } })
     }
 
-    /** Deletes an item; it disappears at once. */
-    async function remove(itemId: string): Promise<void> {
-      await write({ kind: 'remove', itemId })
-    }
-
     /**
      * Calls `listener` whenever the server refuses an own change of this
      * tab, with the name of the item; not when the item was deleted by
@@ -1175,7 +1170,6 @@ export function defineItemsStore(
       create,
       update,
       setChecked,
-      remove,
       onRejected,
       startRemovingChecked,
       startRemovingItem,

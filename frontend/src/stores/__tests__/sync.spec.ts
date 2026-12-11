@@ -125,39 +125,15 @@ describe('sync store: state', () => {
   it('mirrors the socket status', () => {
     const { store, socket } = setup()
     expect(store.status).toBe('idle')
-    expect(store.connected).toBe(false)
 
     socket.setStatus('connecting')
     expect(store.status).toBe('connecting')
 
     socket.setStatus('connected')
     expect(store.status).toBe('connected')
-    expect(store.connected).toBe(true)
 
     socket.setStatus('offline')
     expect(store.status).toBe('offline')
-    expect(store.connected).toBe(false)
-  })
-
-  it('sets lastReadyAt on ready', () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-05-01T10:00:00Z'))
-    const { store, socket } = setup()
-    expect(store.lastReadyAt).toBeNull()
-
-    socket.receive({ type: 'ready' })
-
-    expect(store.lastReadyAt).toBe(Date.parse('2026-05-01T10:00:00Z'))
-  })
-
-  it('forgets lastReadyAt when the user changes', async () => {
-    const { store, socket, user } = setup(ANNA)
-    socket.receive({ type: 'ready' })
-
-    user.value = null
-    await nextTick()
-
-    expect(store.lastReadyAt).toBeNull()
   })
 })
 
