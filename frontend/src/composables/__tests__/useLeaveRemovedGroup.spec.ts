@@ -8,6 +8,7 @@ import { createAppI18n } from '@/i18n'
 import type { GroupsService } from '@/services/api/groups'
 import { useGroupsStore } from '@/stores/groups'
 import { useToastsStore } from '@/stores/toasts'
+import { makeGroup } from '@/test/fixtures'
 import type { Group, ServerMessage } from '@/types/api'
 
 import { useLeaveRemovedGroup } from '../useLeaveRemovedGroup'
@@ -44,14 +45,7 @@ vi.mock('@/stores/groups', async (importOriginal) => {
 })
 
 function group(id: string, name: string): Group {
-  return {
-    id,
-    name,
-    role: 'member',
-    members: [],
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-  }
+  return makeGroup({ id, name, role: 'member', members: [] })
 }
 
 const removal = (reason: 'removed' | 'deleted', actorId: string): ServerMessage => ({

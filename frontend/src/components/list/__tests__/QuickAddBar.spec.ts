@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import type { ItemsService } from '@/services/api/items'
+import { makeItem } from '@/test/fixtures'
 import type { Item } from '@/types/api'
 
 import QuickAddBar from '../QuickAddBar.vue'
@@ -42,23 +43,7 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 
 function item(id: string, name: string): Item {
-  return {
-    id,
-    listId: 'l1',
-    name,
-    quantity: null,
-    unit: null,
-    note: null,
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
-    createdBy: 'user-1',
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: 'user-1',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  return makeItem({ id, name, createdBy: 'user-1', updatedBy: 'user-1' })
 }
 
 function mountBar(
@@ -99,7 +84,6 @@ describe('QuickAddBar', () => {
     expect(input.attributes('aria-label')).toBe('Add item')
     expect(input.attributes('placeholder')).toBe('What do we need?')
     expect(input.attributes('maxlength')).toBe('100')
-    wrapper.unmount()
   })
 
   it('adds the trimmed name through the outbox and empties the field at once', async () => {
@@ -117,7 +101,6 @@ describe('QuickAddBar', () => {
       }),
     )
     expect(wrapper.get('input').element.value).toBe('')
-    wrapper.unmount()
   })
 
   it('keeps the focus in the field for the next item', async () => {
@@ -128,7 +111,6 @@ describe('QuickAddBar', () => {
     await flushPromises()
 
     expect(document.activeElement).toBe(wrapper.get('input').element)
-    wrapper.unmount()
   })
 
   it('sends nothing for a blank name', async () => {
@@ -137,7 +119,6 @@ describe('QuickAddBar', () => {
     await type(wrapper, '   ')
 
     expect(itemsService.create).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('hands what was typed to the form with details', async () => {
@@ -150,7 +131,6 @@ describe('QuickAddBar', () => {
     expect(wrapper.get('input').element.value).toBe('')
     expect(itemsService.create).not.toHaveBeenCalled()
     expect(wrapper.get('.details').attributes('aria-label')).toBe('Add with details')
-    wrapper.unmount()
   })
 
   it('announces a dialog only when the form with details is one', () => {
@@ -159,8 +139,6 @@ describe('QuickAddBar', () => {
 
     expect(dialog.get('.details').attributes('aria-haspopup')).toBe('dialog')
     expect(panel.get('.details').attributes('aria-haspopup')).toBeUndefined()
-    dialog.unmount()
-    panel.unmount()
   })
 
   it('is no toggle without pressed, and says it adds with details', () => {
@@ -168,7 +146,6 @@ describe('QuickAddBar', () => {
 
     expect(wrapper.get('.details').attributes('aria-pressed')).toBeUndefined()
     expect(wrapper.get('.details').attributes('aria-label')).toBe('Add with details')
-    wrapper.unmount()
   })
 
   it('shows whether the card offers a new item, and says what it does', () => {
@@ -179,8 +156,6 @@ describe('QuickAddBar', () => {
     expect(released.get('.details').attributes('aria-pressed')).toBe('false')
     expect(pressed.get('.details').attributes('aria-label')).toBe('Add item with quantity and note')
     expect(pressed.get('.details').attributes('title')).toBe('Add item with quantity and note')
-    pressed.unmount()
-    released.unmount()
   })
 
   describe('compact', () => {
@@ -190,7 +165,6 @@ describe('QuickAddBar', () => {
       expect(wrapper.find('.details').exists()).toBe(false)
       expect(wrapper.find('.hint').exists()).toBe(false)
       expect(wrapper.get('input').attributes('aria-label')).toBe('Add item')
-      wrapper.unmount()
     })
 
     it('takes its own label', () => {
@@ -200,7 +174,6 @@ describe('QuickAddBar', () => {
       })
 
       expect(wrapper.get('input').attributes('aria-label')).toBe('Artikel zu Bäcker hinzufügen')
-      wrapper.unmount()
     })
 
     it('adds to the list it was given', async () => {
@@ -214,7 +187,6 @@ describe('QuickAddBar', () => {
         expect.objectContaining({ name: 'Brötchen' }),
       )
       expect(wrapper.get('input').element.value).toBe('')
-      wrapper.unmount()
     })
 
     it('leaves the normal bar as it was', () => {
@@ -222,7 +194,6 @@ describe('QuickAddBar', () => {
 
       expect(wrapper.find('.details').exists()).toBe(true)
       expect(wrapper.find('.hint').exists()).toBe(true)
-      wrapper.unmount()
     })
   })
 
@@ -256,7 +227,6 @@ describe('QuickAddBar', () => {
       )
       expect(wrapper.find('.preview').exists()).toBe(false)
       vi.useRealTimers()
-      wrapper.unmount()
     })
 
     it('debounces live announcements while typing and announces only after pausing', async () => {
@@ -279,7 +249,6 @@ describe('QuickAddBar', () => {
       expect(live().text()).toBe('Erkannt: 500 g Mehl')
 
       vi.useRealTimers()
-      wrapper.unmount()
     })
 
     it('follows the locale decimal separator when parsing and formatting', async () => {
@@ -299,7 +268,6 @@ describe('QuickAddBar', () => {
 
       await enWrapper.get('input').setValue('1,5 l Milk')
       expect(enWrapper.find('.preview').exists()).toBe(false)
-      enWrapper.unmount()
     })
 
     it('keeps the input as a plain name when tapping the preview and refocuses the field', async () => {
@@ -323,7 +291,6 @@ describe('QuickAddBar', () => {
         expect.objectContaining({ name: '7 Up' }),
       )
       expect(itemsService.create.mock.calls[0]![1]).not.toHaveProperty('quantity')
-      wrapper.unmount()
     })
 
     it('re-enables parsing when text changes or the list switches after keeping as name', async () => {
@@ -344,7 +311,6 @@ describe('QuickAddBar', () => {
       // Switching to another list also resets the override.
       await wrapper.setProps({ listId: 'l2' })
       expect(wrapper.find('.preview').exists()).toBe(true)
-      wrapper.unmount()
     })
 
     it('hands recognized quantity and unit to the details form, unless kept as name', async () => {
@@ -363,7 +329,6 @@ describe('QuickAddBar', () => {
       await wrapper.get('.preview').trigger('click')
       await wrapper.get('.details').trigger('click')
       expect(wrapper.emitted('details')?.[2]).toEqual(['7 Up'])
-      wrapper.unmount()
     })
 
     it('also shows the preview in compact mode', async () => {
@@ -384,7 +349,6 @@ describe('QuickAddBar', () => {
           unit: 'pack',
         }),
       )
-      wrapper.unmount()
     })
   })
 })

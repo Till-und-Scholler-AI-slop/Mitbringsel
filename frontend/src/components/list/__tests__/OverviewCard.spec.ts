@@ -12,6 +12,7 @@ import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
+import { makeActivityEntry, makeItem, makeList, makeUser } from '@/test/fixtures'
 import type { ActivityEntry, Item, List } from '@/types/api'
 
 import OverviewCard from '../OverviewCard.vue'
@@ -63,53 +64,27 @@ vi.mock('@/stores/activity', async (importOriginal) => {
 })
 
 function list(id: string, name: string): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon: 'supermarket',
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name, icon: 'supermarket' })
 }
 
 function item(id: string, listId: string, name: string): Item {
-  return {
+  return makeItem({
     id,
     listId,
     name,
-    quantity: null,
-    unit: null,
-    note: null,
-    checked: false,
-    createdBy: 'u1',
     createdAt: '2026-04-10T10:00:00Z',
-    updatedBy: 'u1',
     updatedAt: '2026-04-10T10:00:00Z',
-    checkedBy: null,
-    checkedAt: null,
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  })
 }
 
 function entry(id: string, overrides: Partial<ActivityEntry> = {}): ActivityEntry {
-  return {
+  return makeActivityEntry({
     id,
-    groupId: 'g1',
-    listId: 'l1',
-    actorId: 'u2',
     actorName: 'Ben',
-    actorAvatarUrl: null,
-    kind: 'added',
     itemName: 'Milch',
-    listName: null,
-    detail: null,
     createdAt: new Date(2026, 11, 9, 14, 26).toISOString(),
     ...overrides,
-  }
+  })
 }
 
 async function mountCard(
@@ -119,14 +94,7 @@ async function mountCard(
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
-  auth.user = {
-    id: 'u1',
-    displayName: 'Anna',
-    email: 'anna@example.com',
-    avatarUrl: null,
-    locale: 'de',
-    theme: 'system',
-  }
+  auth.user = makeUser({ displayName: 'Anna', email: 'anna@example.com' })
 
   listsService.list.mockResolvedValue(allLists)
   await useListsStore().load('g1')
@@ -197,8 +165,6 @@ describe('OverviewCard', () => {
 
     cardRef.value?.focusStart()
     expect(document.activeElement).toBe(wrapper.get('[role="tabpanel"] input').element)
-
-    wrapper.unmount()
   })
 
   it('shows collapsed bar summary for Activity states and for Second list', async () => {
@@ -245,6 +211,5 @@ describe('OverviewCard', () => {
     await flushPromises()
     expect(secondMount.wrapper.get('.bar-title').text()).toBe('Drogerie')
     expect(secondMount.wrapper.get('.bar-summary').text()).toBe('1 offen · zuletzt Shampoo')
-    secondMount.wrapper.unmount()
   })
 })

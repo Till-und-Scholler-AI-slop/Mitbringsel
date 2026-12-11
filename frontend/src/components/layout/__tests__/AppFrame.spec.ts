@@ -8,6 +8,7 @@ import type { GroupsService } from '@/services/api/groups'
 import type { ListsService } from '@/services/api/lists'
 import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
+import { makeGroup, makeList } from '@/test/fixtures'
 
 import AppFrame from '../AppFrame.vue'
 
@@ -41,13 +42,6 @@ vi.mock('@/stores/lists', async (importOriginal) => {
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 async function mountFrame(
@@ -77,18 +71,10 @@ describe('AppFrame', () => {
 
     expect(wrapper.find('.side nav').exists()).toBe(true)
     expect(wrapper.get('.page .content').text()).toBe('Page')
-    wrapper.unmount()
   })
 
   it('founds a household from the sidebar and opens it', async () => {
-    groupsService.create.mockResolvedValue({
-      id: 'g9',
-      name: 'Familie',
-      role: 'owner',
-      members: [],
-      createdAt: '2026-01-01T10:00:00Z',
-      updatedAt: '2026-01-01T10:00:00Z',
-    })
+    groupsService.create.mockResolvedValue(makeGroup({ id: 'g9', name: 'Familie', members: [] }))
     const { wrapper, router } = await mountFrame()
 
     await wrapper.get('.side button.create').trigger('click')
@@ -98,32 +84,11 @@ describe('AppFrame', () => {
 
     expect(groupsService.create).toHaveBeenCalledWith('Familie')
     expect(router.currentRoute.value.fullPath).toBe('/groups/g9')
-    wrapper.unmount()
   })
 
   it('forwards listActions from the sidebar', async () => {
-    groupsService.list.mockResolvedValue([
-      {
-        id: 'g1',
-        name: 'WG',
-        role: 'owner',
-        members: [],
-        createdAt: '2026-01-01T10:00:00Z',
-        updatedAt: '2026-01-01T10:00:00Z',
-      },
-    ])
-    listsService.list.mockResolvedValue([
-      {
-        id: 'l1',
-        groupId: 'g1',
-        name: 'Supermarkt',
-        icon: 'supermarket',
-        archivedAt: null,
-        createdAt: '2026-01-01T10:00:00Z',
-        updatedAt: '2026-01-01T10:00:00Z',
-        serverSeq: 1,
-      },
-    ])
+    groupsService.list.mockResolvedValue([makeGroup({ name: 'WG', members: [] })])
+    listsService.list.mockResolvedValue([makeList({ name: 'Supermarkt', icon: 'supermarket' })])
     await useGroupsStore().load()
     await useListsStore().load('g1')
     const { wrapper } = await mountFrame({ groupId: 'g1', listId: 'l1' })
@@ -131,37 +96,15 @@ describe('AppFrame', () => {
     await wrapper.get('.side .lists a').trigger('contextmenu')
 
     expect(wrapper.emitted('listActions')).toEqual([[expect.objectContaining({ id: 'l1' })]])
-    wrapper.unmount()
   })
 
   it('passes the pinned list on to the sidebar', async () => {
-    groupsService.list.mockResolvedValue([
-      {
-        id: 'g1',
-        name: 'WG',
-        role: 'owner',
-        members: [],
-        createdAt: '2026-01-01T10:00:00Z',
-        updatedAt: '2026-01-01T10:00:00Z',
-      },
-    ])
-    listsService.list.mockResolvedValue([
-      {
-        id: 'l1',
-        groupId: 'g1',
-        name: 'Supermarkt',
-        icon: 'supermarket',
-        archivedAt: null,
-        createdAt: '2026-01-01T10:00:00Z',
-        updatedAt: '2026-01-01T10:00:00Z',
-        serverSeq: 1,
-      },
-    ])
+    groupsService.list.mockResolvedValue([makeGroup({ name: 'WG', members: [] })])
+    listsService.list.mockResolvedValue([makeList({ name: 'Supermarkt', icon: 'supermarket' })])
     await useGroupsStore().load()
     await useListsStore().load('g1')
     const { wrapper } = await mountFrame({ groupId: 'g1', listId: 'l2', pinnedListId: 'l1' })
 
     expect(wrapper.get('.side .lists [role="img"]').attributes('aria-label')).toBe('pinned')
-    wrapper.unmount()
   })
 })

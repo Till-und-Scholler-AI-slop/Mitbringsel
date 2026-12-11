@@ -5,60 +5,32 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { STICKERS } from '@/components/base/stickers'
-import type { ActivityEntry, Group, GroupMember, List, ListIcon } from '@/types/api'
+import { makeActivityEntry, makeGroup, makeList, makeMember } from '@/test/fixtures'
+import type { ActivityEntry, Group, List, ListIcon } from '@/types/api'
 
 import GroupCard from '../GroupCard.vue'
 
-function member(index: number): GroupMember {
-  return {
-    userId: `user-${index}`,
-    displayName: `Member ${index}`,
-    avatarUrl: null,
-    role: index === 0 ? 'owner' : 'member',
-    joinedAt: '2026-01-01T10:00:00Z',
-  }
-}
-
 function group(name: string, memberCount: number): Group {
-  return {
-    id: 'g1',
+  return makeGroup({
     name,
-    role: 'owner',
-    members: Array.from({ length: memberCount }, (_, i) => member(i)),
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-  }
+    members: Array.from({ length: memberCount }, (_, i) =>
+      makeMember({
+        userId: `user-${i}`,
+        displayName: `Member ${i}`,
+        role: i === 0 ? 'owner' : 'member',
+      }),
+    ),
+  })
 }
 
 function list(id: string, name: string, icon: ListIcon = 'general'): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon,
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name, icon })
 }
 
 const NOW = new Date('2026-12-10T10:04:00Z')
 
 function activity(): ActivityEntry {
-  return {
-    id: 'e1',
-    groupId: 'g1',
-    listId: 'l1',
-    actorId: 'user-1',
-    actorName: 'Mehmet',
-    actorAvatarUrl: null,
-    kind: 'added',
-    itemName: 'Hafermilch',
-    listName: null,
-    detail: null,
-    createdAt: '2026-12-10T10:00:00Z',
-  }
+  return makeActivityEntry({ actorId: 'user-1', createdAt: '2026-12-10T10:00:00Z' })
 }
 
 function mountCard(

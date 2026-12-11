@@ -17,13 +17,6 @@ function validate(name: string): NameProblem | null {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 function mountDialog(options?: {
@@ -75,7 +68,6 @@ describe('BaseNameDialog', () => {
 
     expect(save).toHaveBeenCalledWith('Bread')
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('starts with initialName when mounted open and closes without saving if unchanged', async () => {
@@ -87,7 +79,6 @@ describe('BaseNameDialog', () => {
 
     expect(save).not.toHaveBeenCalled()
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('saves an unchanged name when another field changed', async () => {
@@ -98,14 +89,12 @@ describe('BaseNameDialog', () => {
 
     expect(save).toHaveBeenCalledWith('Market')
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('shows extra fields below the name, inside the form', () => {
     const { wrapper } = mountDialog()
 
     expect(wrapper.get('form .extra').text()).toBe('Extra field')
-    wrapper.unmount()
   })
 
   it('shows tooLongError while typing and blocks submit', async () => {
@@ -117,7 +106,6 @@ describe('BaseNameDialog', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('Too long')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     expect(save).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('builds tooLongError from how many characters are too many', async () => {
@@ -127,7 +115,6 @@ describe('BaseNameDialog', () => {
     await wrapper.get('input').setValue(`  ${'x'.repeat(MAX_LENGTH + 1)}🥖  `)
 
     expect(wrapper.get('[role="alert"]').text()).toContain('Cut 2')
-    wrapper.unmount()
   })
 
   it('does not call an untouched empty field an error when it is left', async () => {
@@ -137,7 +124,6 @@ describe('BaseNameDialog', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Hint')
-    wrapper.unmount()
   })
 
   it('shows emptyError once an edited field is left empty, until a name is back', async () => {
@@ -157,7 +143,6 @@ describe('BaseNameDialog', () => {
     // Once left, clearing the field again shows the error right away.
     await wrapper.get('input').setValue('')
     expect(wrapper.get('[role="alert"]').text()).toContain('Empty')
-    wrapper.unmount()
   })
 
   it('keeps the focus in the field while Cancel is pressed', async () => {
@@ -172,7 +157,6 @@ describe('BaseNameDialog', () => {
 
     await wrapper.get('button.cancel').trigger('click')
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('forgets a field left empty when reopened', async () => {
@@ -188,7 +172,6 @@ describe('BaseNameDialog', () => {
     await wrapper.get('input').trigger('blur')
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('shows server error while staying open, and clears it when input changes', async () => {
@@ -204,7 +187,6 @@ describe('BaseNameDialog', () => {
 
     await wrapper.get('input').setValue('Market 2')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('resets input and error when reopened', async () => {
@@ -221,7 +203,6 @@ describe('BaseNameDialog', () => {
 
     expect(inputEl(wrapper).value).toBe('Old')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('emits update:name when the input changes', async () => {
@@ -230,7 +211,6 @@ describe('BaseNameDialog', () => {
     await wrapper.get('input').setValue('Drogerie')
 
     expect(wrapper.emitted('update:name')).toContainEqual(['Drogerie'])
-    wrapper.unmount()
   })
 
   it('shows a hint and disables submit when going offline, preserving input until online', async () => {
@@ -256,7 +236,6 @@ describe('BaseNameDialog', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(save).toHaveBeenCalledWith('Bakery')
-    wrapper.unmount()
   })
 })
 

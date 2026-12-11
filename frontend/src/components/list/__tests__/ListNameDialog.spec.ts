@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { ListsService } from '@/services/api/lists'
+import { makeList } from '@/test/fixtures'
 import type { List } from '@/types/api'
 
 import ListNameDialog from '../ListNameDialog.vue'
@@ -23,28 +24,11 @@ vi.mock('@/stores/lists', async (importOriginal) => {
   return { ...original, useListsStore: original.defineListsStore(service, () => 'user-1') }
 })
 
-const LIST: List = {
-  id: 'l1',
-  groupId: 'g1',
-  name: 'Supermarkt',
-  icon: 'general',
-  archivedAt: null,
-  createdAt: '2026-01-01T10:00:00Z',
-  updatedAt: '2026-01-01T10:00:00Z',
-  serverSeq: 1,
-}
+const LIST = makeList()
 
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 async function mountDialog(list?: List) {
@@ -76,7 +60,6 @@ describe('ListNameDialog: new list', () => {
     expect(wrapper.get('h2').text()).toBe('New list')
     expect(input(wrapper).value).toBe('')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
-    wrapper.unmount()
   })
 
   it('creates the list with the trimmed name and closes', async () => {
@@ -89,7 +72,6 @@ describe('ListNameDialog: new list', () => {
 
     expect(service.create).toHaveBeenCalledWith('g1', 'Urlaub', 'general')
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('suggests an icon from the name and follows changes until picked by hand', async () => {
@@ -112,7 +94,6 @@ describe('ListNameDialog: new list', () => {
     await flushPromises()
 
     expect(service.create).toHaveBeenCalledWith('g1', 'Bäcker', 'bakery')
-    wrapper.unmount()
   })
 
   it('keeps the manually picked icon even when the name changes afterwards', async () => {
@@ -132,7 +113,6 @@ describe('ListNameDialog: new list', () => {
     await flushPromises()
 
     expect(service.create).toHaveBeenCalledWith('g1', 'Drogerie', 'garden')
-    wrapper.unmount()
   })
 
   it('keeps general when the user picks it back by hand', async () => {
@@ -144,7 +124,6 @@ describe('ListNameDialog: new list', () => {
     await wrapper.get('input[value="general"]').setValue(true)
     await wrapper.get('input').setValue('Baumarkt')
     expect(picked(wrapper)).toBe('general')
-    wrapper.unmount()
   })
 
   it('creates the list with the picked icon', async () => {
@@ -158,7 +137,6 @@ describe('ListNameDialog: new list', () => {
     await flushPromises()
 
     expect(service.create).toHaveBeenCalledWith('g1', 'Urlaub', 'hardware')
-    wrapper.unmount()
   })
 
   it('says so while typing when the name is too long', async () => {
@@ -168,7 +146,6 @@ describe('ListNameDialog: new list', () => {
 
     expect(wrapper.text()).toContain('The list name must be 1 to 50 characters long.')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
-    wrapper.unmount()
   })
 
   it('asks for a name when the field is left empty', async () => {
@@ -179,7 +156,6 @@ describe('ListNameDialog: new list', () => {
     await wrapper.get('input').trigger('blur')
 
     expect(wrapper.get('[role="alert"]').text()).toContain('Give the list a name.')
-    wrapper.unmount()
   })
 
   it('shows the error of the server and stays open', async () => {
@@ -192,7 +168,6 @@ describe('ListNameDialog: new list', () => {
 
     expect(wrapper.text()).toContain('The server cannot be reached.')
     expect(wrapper.props('open')).toBe(true)
-    wrapper.unmount()
   })
 
   it('says when the household has too many lists', async () => {
@@ -206,7 +181,6 @@ describe('ListNameDialog: new list', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain(
       'This household already has 100 lists, archived ones included.',
     )
-    wrapper.unmount()
   })
 
   it('starts empty again and suggests again when it is opened a second time', async () => {
@@ -222,7 +196,6 @@ describe('ListNameDialog: new list', () => {
 
     await wrapper.get('input').setValue('Drogerie')
     expect(picked(wrapper)).toBe('drugstore')
-    wrapper.unmount()
   })
 })
 
@@ -233,7 +206,6 @@ describe('ListNameDialog: edit', () => {
     expect(wrapper.get('h2').text()).toBe('Edit list')
     expect(input(wrapper).value).toBe('Supermarkt')
     expect(picked(wrapper)).toBe('bakery')
-    wrapper.unmount()
   })
 
   it('does not suggest a new icon when renaming an existing list', async () => {
@@ -241,7 +213,6 @@ describe('ListNameDialog: edit', () => {
 
     await wrapper.get('input').setValue('Drogerie')
     expect(picked(wrapper)).toBe('bakery')
-    wrapper.unmount()
   })
 
   it('renames with the trimmed name and closes', async () => {
@@ -254,7 +225,6 @@ describe('ListNameDialog: edit', () => {
 
     expect(service.update).toHaveBeenCalledWith('l1', 'Drogerie', 'general')
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('sends nothing when name and icon did not change', async () => {
@@ -265,7 +235,6 @@ describe('ListNameDialog: edit', () => {
 
     expect(service.update).not.toHaveBeenCalled()
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('saves a new icon even when the name stays', async () => {
@@ -278,7 +247,6 @@ describe('ListNameDialog: edit', () => {
 
     expect(service.update).toHaveBeenCalledWith('l1', 'Supermarkt', 'supermarket')
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('shows the error of the server and keeps the dialog open', async () => {
@@ -291,7 +259,6 @@ describe('ListNameDialog: edit', () => {
 
     expect(wrapper.text()).toContain('This list does not exist')
     expect(wrapper.props('open')).toBe(true)
-    wrapper.unmount()
   })
 })
 
@@ -304,6 +271,5 @@ describe('ListNameDialog: already open when mounted', () => {
     })
 
     expect(input(wrapper as never).value).toBe('Supermarkt')
-    wrapper.unmount()
   })
 })

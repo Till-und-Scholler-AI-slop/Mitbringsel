@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { GroupsService } from '@/services/api/groups'
-import type { Group } from '@/types/api'
+import { makeGroup } from '@/test/fixtures'
 
 import CreateGroupDialog from '../CreateGroupDialog.vue'
 
@@ -26,28 +26,9 @@ vi.mock('@/stores/groups', async (importOriginal) => {
   return { ...original, useGroupsStore: original.defineGroupsStore(service, () => 'user-1') }
 })
 
-function created(name: string): Group {
-  return {
-    id: 'g1',
-    name,
-    role: 'owner',
-    members: [],
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-  }
-}
-
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 async function mountDialog() {
@@ -66,11 +47,10 @@ describe('CreateGroupDialog', () => {
 
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('creates the group with the trimmed name and closes', async () => {
-    service.create.mockResolvedValue(created('WG'))
+    service.create.mockResolvedValue(makeGroup({ name: 'WG', members: [] }))
     const wrapper = await mountDialog()
 
     await wrapper.get('input').setValue('  WG  ')
@@ -80,7 +60,6 @@ describe('CreateGroupDialog', () => {
     expect(service.create).toHaveBeenCalledWith('WG')
     expect(wrapper.props('open')).toBe(false)
     expect(wrapper.emitted('created')).toEqual([[expect.objectContaining({ name: 'WG' })]])
-    wrapper.unmount()
   })
 
   it('shows the error for a name that is too long and does not send it', async () => {
@@ -92,7 +71,6 @@ describe('CreateGroupDialog', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('Please shorten it by one character.')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     expect(service.create).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('asks for a name when the field is left empty', async () => {
@@ -103,7 +81,6 @@ describe('CreateGroupDialog', () => {
     await wrapper.get('input').trigger('blur')
 
     expect(wrapper.get('[role="alert"]').text()).toContain('Give your household a name.')
-    wrapper.unmount()
   })
 
   it('shows the message of a server error and stays open, until the name changes', async () => {
@@ -119,7 +96,6 @@ describe('CreateGroupDialog', () => {
 
     await wrapper.get('input').setValue('WG 2')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('says when the user has created too many households', async () => {
@@ -133,7 +109,6 @@ describe('CreateGroupDialog', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain(
       'You have already created 10 households. Delete one to create a new one.',
     )
-    wrapper.unmount()
   })
 
   it('starts empty every time it is opened', async () => {
@@ -144,6 +119,5 @@ describe('CreateGroupDialog', () => {
     await wrapper.setProps({ open: true })
 
     expect((wrapper.get('input').element as HTMLInputElement).value).toBe('')
-    wrapper.unmount()
   })
 })

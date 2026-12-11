@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { LONG_PRESS_MS } from '@/composables/useLongPress'
 import { createAppI18n } from '@/i18n'
+import { makeList } from '@/test/fixtures'
 import type { List, ListIcon } from '@/types/api'
 
 import { STICKERS } from '@/components/base/stickers'
@@ -11,16 +12,7 @@ import { STICKERS } from '@/components/base/stickers'
 import ListChips from '../ListChips.vue'
 
 function list(id: string, name: string, icon: ListIcon = 'general'): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon,
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name, icon })
 }
 
 interface Options {

@@ -1,20 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { makeList } from '@/test/fixtures'
 import type { List } from '@/types/api'
 
 import { listsService } from '../lists'
 
 function list(id: string, name: string): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon: 'general',
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name })
 }
 
 // A new Response per call: the body of a Response can only be read once.

@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
 import type { ItemsService } from '@/services/api/items'
+import { makeItem, makeList } from '@/test/fixtures'
 import type { Item, List } from '@/types/api'
 
 import ItemFormDialog from '../ItemFormDialog.vue'
@@ -42,39 +43,14 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 
 function list(id: string, name: string, icon: List['icon']): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon,
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name, icon })
 }
 
 const garden = list('l2', 'Gartenmarkt', 'garden')
 const pharmacy = list('l3', 'Apotheke', 'pharmacy')
 
 function item(id: string, name: string): Item {
-  return {
-    id,
-    listId: 'l1',
-    name,
-    quantity: null,
-    unit: null,
-    note: null,
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
-    createdBy: 'user-1',
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: 'user-1',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  return makeItem({ id, name, createdBy: 'user-1', updatedBy: 'user-1' })
 }
 
 function mountDialog(name = '', locale: 'de' | 'en' = 'de', extra: Record<string, unknown> = {}) {
@@ -112,14 +88,6 @@ beforeEach(() => {
   itemsService.create.mockImplementation((_listId, request) =>
     Promise.resolve(item(request.id!, request.name)),
   )
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 describe('ItemFormDialog: new item', () => {
@@ -131,7 +99,6 @@ describe('ItemFormDialog: new item', () => {
     expect((field('Name').element as HTMLInputElement).value).toBe('Tomaten')
     expect((field('Menge').element as HTMLInputElement).value).toBe('')
     expect(wrapper.get('[aria-pressed="true"]').text()).toBe('Stück')
-    wrapper.unmount()
   })
 
   it('adds the item with all details and closes', async () => {
@@ -155,7 +122,6 @@ describe('ItemFormDialog: new item', () => {
       }),
     )
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('sends no unit and no note without them', async () => {
@@ -175,7 +141,6 @@ describe('ItemFormDialog: new item', () => {
         clock: expect.any(String),
       }),
     )
-    wrapper.unmount()
   })
 
   it('asks for a name only after trying to save', async () => {
@@ -186,7 +151,6 @@ describe('ItemFormDialog: new item', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toBe('Bitte gib einen Namen ein.')
     expect(itemsService.create).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('says at once that a quantity is not a number, and does not send it', async () => {
@@ -197,7 +161,6 @@ describe('ItemFormDialog: new item', () => {
     await submit()
 
     expect(itemsService.create).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('starts afresh when opened again', async () => {
@@ -209,7 +172,6 @@ describe('ItemFormDialog: new item', () => {
 
     expect((field('Name').element as HTMLInputElement).value).toBe('Milch')
     expect((field('Menge').element as HTMLInputElement).value).toBe('')
-    wrapper.unmount()
   })
 })
 
@@ -243,14 +205,12 @@ describe('ItemFormDialog: editing', () => {
     expect((field('Notiz').element as HTMLTextAreaElement).value).toBe('die kleinen')
     expect(wrapper.get('.remove').text()).toBe('Löschen')
     expect(wrapper.get('.submit').text()).toBe('Speichern')
-    wrapper.unmount()
   })
 
   it('names only the list if the creator is unknown', () => {
     wrapper = mountEdit(tomatoes(), null)
 
     expect(wrapper.get('.meta').text()).toBe('Supermarkt')
-    wrapper.unmount()
   })
 
   it('sends only the fields the user changed', async () => {
@@ -265,7 +225,6 @@ describe('ItemFormDialog: editing', () => {
       clock: expect.any(String),
     })
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('clears the unit with the quantity', async () => {
@@ -280,7 +239,6 @@ describe('ItemFormDialog: editing', () => {
       unit: null,
       clock: expect.any(String),
     })
-    wrapper.unmount()
   })
 
   it('closes without a request if nothing changed', async () => {
@@ -291,7 +249,6 @@ describe('ItemFormDialog: editing', () => {
 
     expect(itemsService.update).not.toHaveBeenCalled()
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('keeps what is typed when the item changes meanwhile', async () => {
@@ -307,7 +264,6 @@ describe('ItemFormDialog: editing', () => {
       name: 'Cherrytomaten',
       clock: expect.any(String),
     })
-    wrapper.unmount()
   })
 
   it.each([
@@ -320,7 +276,6 @@ describe('ItemFormDialog: editing', () => {
 
     expect(wrapper.emitted('remove')).toEqual([[fromKeyboard]])
     expect(itemsService.remove).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('offers the move only when editing with lists to move to', () => {
@@ -338,7 +293,6 @@ describe('ItemFormDialog: editing', () => {
       'Gartenmarkt',
       'Apotheke',
     ])
-    wrapper.unmount()
   })
 
   it('emits a move with the target list and changed or empty fields', async () => {
@@ -352,7 +306,6 @@ describe('ItemFormDialog: editing', () => {
       [garden, {}],
       [pharmacy, { name: 'Cherrytomaten' }],
     ])
-    wrapper.unmount()
   })
 
   it('blocks moving while the form is invalid, shows errors and keeps the dialog open', async () => {
@@ -365,6 +318,5 @@ describe('ItemFormDialog: editing', () => {
     expect(wrapper.get('[role="alert"]').text()).toBe('Bitte gib einen Namen ein.')
     expect(wrapper.emitted('update:open')).toBeUndefined()
     expect(wrapper.find('dialog[open]').exists()).toBe(true)
-    wrapper.unmount()
   })
 })

@@ -6,6 +6,7 @@ import { defineComponent, ref } from 'vue'
 import { createAppI18n } from '@/i18n'
 import type { ItemsService } from '@/services/api/items'
 import { ITEM_NAME_MAX_LENGTH, ITEM_NOTE_MAX_LENGTH, ITEM_QUANTITY_MAX } from '@/services/itemForm'
+import { makeItem as makeBaseItem } from '@/test/fixtures'
 import type { Item, Unit } from '@/types/api'
 
 import { useItemForm } from '../useItemForm'
@@ -43,24 +44,15 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 
 function makeItem(overrides: Partial<Item> = {}): Item {
-  return {
-    id: 'i1',
-    listId: 'l1',
+  return makeBaseItem({
     name: 'Tomaten',
     quantity: 2.5,
     unit: 'kg',
     note: 'die kleinen',
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
     createdBy: 'user-1',
-    createdAt: '2026-01-01T10:00:00Z',
     updatedBy: 'user-1',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
     ...overrides,
-  }
+  })
 }
 
 function setupForm(options?: {

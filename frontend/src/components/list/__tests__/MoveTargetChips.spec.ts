@@ -2,21 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
+import { makeList } from '@/test/fixtures'
 import type { List } from '@/types/api'
 
 import MoveTargetChips from '../MoveTargetChips.vue'
 
 function list(id: string, name: string, icon: List['icon']): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon,
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name, icon })
 }
 
 const lists = [list('l2', 'Gartenmarkt', 'garden'), list('l3', 'Apotheke', 'pharmacy')]

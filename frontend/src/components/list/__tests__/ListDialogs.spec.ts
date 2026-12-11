@@ -8,7 +8,8 @@ import type { GroupsService } from '@/services/api/groups'
 import type { ListsService } from '@/services/api/lists'
 import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
-import type { Group, List } from '@/types/api'
+import { makeGroup, makeList } from '@/test/fixtures'
+import type { List } from '@/types/api'
 
 import ListDialogs from '../ListDialogs.vue'
 
@@ -50,40 +51,16 @@ vi.mock('@/stores/lists', async (importOriginal) => {
   }
 })
 
-const GROUP: Group = {
-  id: 'g1',
-  name: 'WG Kaiserstraße',
-  role: 'owner',
-  members: [],
-  createdAt: '2026-01-01T10:00:00Z',
-  updatedAt: '2026-01-01T10:00:00Z',
-}
+const GROUP = makeGroup({ members: [] })
 
 function list(id: string, name: string, archivedAt: string | null = null): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon: 'general',
-    archivedAt,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name, archivedAt })
 }
 
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
   serverEvents.clear()
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 async function mountDialogs() {
@@ -113,10 +90,9 @@ const openTitles = () =>
 
 describe('ListDialogs', () => {
   it('shows no dialog until one is opened', async () => {
-    const { wrapper } = await mountDialogs()
+    await mountDialogs()
 
     expect(openTitles()).toEqual([])
-    wrapper.unmount()
   })
 
   it('opens the dialog to create a list', async () => {
@@ -126,7 +102,6 @@ describe('ListDialogs', () => {
     await flushPromises()
 
     expect(openTitles()).toEqual(['New list'])
-    wrapper.unmount()
   })
 
   it('opens the archive with the archived lists', async () => {
@@ -139,7 +114,6 @@ describe('ListDialogs', () => {
     expect([...document.querySelectorAll('dialog[open] a')].map((a) => a.textContent)).toEqual([
       'Umzug',
     ])
-    wrapper.unmount()
   })
 
   it('goes from the actions of a list to renaming it', async () => {
@@ -157,7 +131,6 @@ describe('ListDialogs', () => {
     await flushPromises()
 
     expect(openTitles()).toEqual(['Edit list'])
-    wrapper.unmount()
   })
 
   it('closes every dialog when the open list changes', async () => {
@@ -169,6 +142,5 @@ describe('ListDialogs', () => {
     await flushPromises()
 
     expect(openTitles()).toEqual([])
-    wrapper.unmount()
   })
 })

@@ -3,18 +3,15 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import { ApiError } from '@/services/api/client'
 import type { InvitesService } from '@/services/api/invites'
+import { makeInvitePreview } from '@/test/fixtures'
 import type { InvitePreview } from '@/types/api'
 
 import { defineInvitesStore } from '../invites'
 
-const PREVIEW: InvitePreview = {
-  groupName: 'WG Kaiserstraße',
-  invitedByName: 'Lena',
-  invitedByAvatarUrl: null,
-  expiresAt: '2026-12-01T10:00:00Z',
+const PREVIEW = makeInvitePreview({
   memberCount: 6,
   members: [{ firstName: 'Lena', avatarUrl: null }],
-}
+})
 
 function fakeService() {
   return {

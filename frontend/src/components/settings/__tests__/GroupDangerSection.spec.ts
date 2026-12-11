@@ -7,7 +7,8 @@ import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { GroupsService } from '@/services/api/groups'
 import type { ListsService } from '@/services/api/lists'
-import type { Group, GroupMember, List, Role } from '@/types/api'
+import { makeGroup, makeList, makeMember } from '@/test/fixtures'
+import type { Group, List, Role } from '@/types/api'
 
 import GroupDangerSection from '../GroupDangerSection.vue'
 
@@ -39,32 +40,21 @@ vi.mock('@/stores/groups', async (importOriginal) => {
   return { ...original, useGroupsStore: original.defineGroupsStore(service, () => 'user-1') }
 })
 
-function member(userId: string): GroupMember {
-  return { userId, displayName: userId, avatarUrl: null, role: 'member', joinedAt: '' }
-}
-
 function list(id: string, archived = false): List {
-  return {
+  return makeList({
     id,
-    groupId: 'g1',
     name: id,
-    icon: 'general',
     archivedAt: archived ? '2026-01-02T10:00:00Z' : null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  })
 }
 
 function group(role: Role, memberCount = 2): Group {
-  return {
-    id: 'g1',
-    name: 'WG Kaiserstraße',
+  return makeGroup({
     role,
-    members: Array.from({ length: memberCount }, (_, i) => member(`user-${i + 1}`)),
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-  }
+    members: Array.from({ length: memberCount }, (_, i) =>
+      makeMember({ userId: `user-${i + 1}`, displayName: `user-${i + 1}`, joinedAt: '' }),
+    ),
+  })
 }
 
 beforeEach(() => {
@@ -73,14 +63,6 @@ beforeEach(() => {
   service.remove.mockResolvedValue(undefined)
   listsService.list.mockResolvedValue([])
   service.removeMember.mockResolvedValue(undefined)
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 async function mountSection(role: Role, memberCount = 2) {
@@ -106,7 +88,6 @@ describe('GroupDangerSection', () => {
 
     expect(wrapper.get('h2').text()).toBe('Delete household')
     expect(wrapper.get('button.open').text()).toBe('Delete household')
-    wrapper.unmount()
   })
 
   it.each(['admin', 'member'] as const)('offers a %s to leave', async (role) => {
@@ -114,7 +95,6 @@ describe('GroupDangerSection', () => {
 
     expect(wrapper.get('h2').text()).toBe('Leave household')
     expect(wrapper.get('button.open').text()).toBe('Leave')
-    wrapper.unmount()
   })
 
   it('names how many lists and members go with the household, archived lists included', async () => {
@@ -128,7 +108,6 @@ describe('GroupDangerSection', () => {
     expect(wrapper.get('.message').text()).toBe(
       '“WG Kaiserstraße” is deleted with all 3 lists and all items for all 6 members. This cannot be undone.',
     )
-    wrapper.unmount()
   })
 
   it.each([
@@ -146,7 +125,6 @@ describe('GroupDangerSection', () => {
     await wrapper.get('button.open').trigger('click')
 
     expect(wrapper.get('.message').text()).toBe(text)
-    wrapper.unmount()
   })
 
   it('leaves the numbers out while the lists are not there', async () => {
@@ -159,15 +137,13 @@ describe('GroupDangerSection', () => {
     expect(wrapper.get('.message').text()).toBe(
       '“WG Kaiserstraße” is deleted with all lists and items for all members. This cannot be undone.',
     )
-    wrapper.unmount()
   })
 
   it('does not load the lists for someone who can only leave', async () => {
-    const { wrapper } = await mountSection('member')
+    await mountSection('member')
     await flushPromises()
 
     expect(listsService.list).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('deletes the household after the confirmation and goes to the start page', async () => {
@@ -183,7 +159,6 @@ describe('GroupDangerSection', () => {
 
     expect(service.remove).toHaveBeenCalledWith('g1')
     expect(router.currentRoute.value.name).toBe('home')
-    wrapper.unmount()
   })
 
   it('leaves with the own user ID and goes to the start page', async () => {
@@ -196,7 +171,6 @@ describe('GroupDangerSection', () => {
 
     expect(service.removeMember).toHaveBeenCalledWith('g1', 'user-1')
     expect(router.currentRoute.value.name).toBe('home')
-    wrapper.unmount()
   })
 
   it('shows the message of a server error, stays on the page and forgets it when asked again', async () => {
@@ -214,7 +188,6 @@ describe('GroupDangerSection', () => {
     await wrapper.get('button.open').trigger('click')
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('disables leaving or deleting with a hint while offline, also inside the open dialog', async () => {
@@ -230,7 +203,6 @@ describe('GroupDangerSection', () => {
     expect(wrapper.get('dialog [role="status"]').text()).toBe('Requires an internet connection.')
     expect(wrapper.get('dialog .confirm').attributes('disabled')).toBeDefined()
     expect(wrapper.get('dialog .cancel').attributes('disabled')).toBeUndefined()
-    wrapper.unmount()
   })
 })
 

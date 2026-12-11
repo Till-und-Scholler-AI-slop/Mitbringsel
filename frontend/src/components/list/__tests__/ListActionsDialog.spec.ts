@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { ListsService } from '@/services/api/lists'
+import { makeList } from '@/test/fixtures'
 import type { List } from '@/types/api'
 
 import ListActionsDialog from '../ListActionsDialog.vue'
@@ -23,29 +24,12 @@ vi.mock('@/stores/lists', async (importOriginal) => {
 })
 
 function list(archivedAt: string | null = null): List {
-  return {
-    id: 'l1',
-    groupId: 'g1',
-    name: 'Supermarkt',
-    icon: 'general',
-    archivedAt,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ archivedAt })
 }
 
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 function mountDialog(l: List, canDelete = true) {
@@ -70,28 +54,24 @@ describe('ListActionsDialog', () => {
     const wrapper = mountDialog(list())
 
     expect(wrapper.get('.question').text()).toBe('What should happen to “Supermarkt”?')
-    wrapper.unmount()
   })
 
   it('offers edit, archive and delete for an active list', () => {
     const wrapper = mountDialog(list())
 
     expect(titles(wrapper)).toEqual(['Edit', 'Archive', 'Delete'])
-    wrapper.unmount()
   })
 
   it('offers restore instead of archive for an archived list', () => {
     const wrapper = mountDialog(list('2026-02-01T10:00:00Z'))
 
     expect(titles(wrapper)).toEqual(['Edit', 'Restore', 'Delete'])
-    wrapper.unmount()
   })
 
   it('hides delete from members who may not delete', () => {
     const wrapper = mountDialog(list(), false)
 
     expect(titles(wrapper)).toEqual(['Edit', 'Archive'])
-    wrapper.unmount()
   })
 
   it('hands over to the name form on rename, without a request', async () => {
@@ -101,7 +81,6 @@ describe('ListActionsDialog', () => {
 
     expect(wrapper.emitted('rename')).toHaveLength(1)
     expect(service.update).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('archives right away and closes', async () => {
@@ -113,7 +92,6 @@ describe('ListActionsDialog', () => {
 
     expect(service.setArchived).toHaveBeenCalledWith('l1', true)
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('restores an archived list', async () => {
@@ -125,7 +103,6 @@ describe('ListActionsDialog', () => {
 
     expect(service.setArchived).toHaveBeenCalledWith('l1', false)
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('shows the error and stays open when archiving fails', async () => {
@@ -137,7 +114,6 @@ describe('ListActionsDialog', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The server cannot be reached.')
     expect(wrapper.props('open')).toBe(true)
-    wrapper.unmount()
   })
 
   it('asks again before deleting, and the first click deletes nothing', async () => {
@@ -150,7 +126,6 @@ describe('ListActionsDialog', () => {
     expect(wrapper.findAll('.action')).toHaveLength(0)
     // The final "yes" is the filled red button, as in the household settings.
     expect(wrapper.get('.delete').classes()).toContain('base-button--danger-solid')
-    wrapper.unmount()
   })
 
   it('goes back from the question without deleting', async () => {
@@ -161,7 +136,6 @@ describe('ListActionsDialog', () => {
 
     expect(service.remove).not.toHaveBeenCalled()
     expect(titles(wrapper)).toEqual(['Edit', 'Archive', 'Delete'])
-    wrapper.unmount()
   })
 
   it('deletes after the confirmation and closes', async () => {
@@ -174,7 +148,6 @@ describe('ListActionsDialog', () => {
 
     expect(service.remove).toHaveBeenCalledWith('l1')
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('shows the error and stays on the question when deleting is refused', async () => {
@@ -188,7 +161,6 @@ describe('ListActionsDialog', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('You are not allowed to do this.')
     expect(wrapper.find('.confirm').exists()).toBe(true)
     expect(wrapper.props('open')).toBe(true)
-    wrapper.unmount()
   })
 
   it('disables all actions with a hint while offline', async () => {
@@ -205,7 +177,6 @@ describe('ListActionsDialog', () => {
     await buttons[1]!.trigger('click')
     expect(wrapper.emitted('rename')).toBeUndefined()
     expect(service.setArchived).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('disables confirming deletion if the connection drops, keeping back active', async () => {
@@ -221,7 +192,6 @@ describe('ListActionsDialog', () => {
     )
     expect(wrapper.get('.delete').attributes('disabled')).toBeDefined()
     expect(wrapper.get('.back').attributes('disabled')).toBeUndefined()
-    wrapper.unmount()
   })
 })
 

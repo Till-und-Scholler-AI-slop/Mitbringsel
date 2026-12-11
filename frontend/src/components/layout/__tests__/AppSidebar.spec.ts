@@ -16,6 +16,7 @@ import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { useToastsStore } from '@/stores/toasts'
 import { STICKERS } from '@/components/base/stickers'
+import { makeGroup, makeItem, makeList, makeMember, makeUser } from '@/test/fixtures'
 import type { Group, Item, List } from '@/types/api'
 
 import AppSidebar from '../AppSidebar.vue'
@@ -83,53 +84,29 @@ vi.mock('@/stores/items', async (importOriginal) => {
 })
 
 function group(id: string, name: string, memberCount: number): Group {
-  return {
+  return makeGroup({
     id,
     name,
     role: 'member',
-    members: Array.from({ length: memberCount }, (_, i) => ({
-      userId: `u${i}`,
-      displayName: `Member ${i}`,
-      avatarUrl: null,
-      role: 'member' as const,
-      joinedAt: '2026-01-01T10:00:00Z',
-    })),
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-  }
+    members: Array.from({ length: memberCount }, (_, i) =>
+      makeMember({ userId: `u${i}`, displayName: `Member ${i}` }),
+    ),
+  })
 }
 
 function list(id: string, name: string, groupId = 'g1', archivedAt: string | null = null): List {
-  return {
-    id,
-    groupId,
-    name,
-    icon: 'general',
-    archivedAt,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name, groupId, archivedAt })
 }
 
 function item(id: string, listId: string, checked = false): Item {
-  return {
+  return makeItem({
     id,
     listId,
     name: id,
-    quantity: null,
-    unit: null,
-    note: null,
     checked,
     checkedBy: checked ? 'u1' : null,
     checkedAt: checked ? '2026-01-02T10:00:00Z' : null,
-    createdBy: 'u1',
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: 'u1',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  })
 }
 
 beforeEach(async () => {
@@ -138,21 +115,7 @@ beforeEach(async () => {
   syncState.indicator = 'hidden'
   serverEvents.clear()
   outbox.clear()
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
-  authService.getMe.mockResolvedValue({
-    id: 'u1',
-    email: 'lena@example.com',
-    displayName: 'Lena',
-    avatarUrl: null,
-    locale: 'en',
-    theme: 'system',
-  })
+  authService.getMe.mockResolvedValue(makeUser({ locale: 'en' }))
   authService.logout.mockResolvedValue()
   groupsService.list.mockResolvedValue([group('g1', 'WG Kaiserstraße', 4), group('g2', 'Home', 2)])
   listsService.list.mockImplementation(async (groupId) => {
@@ -243,7 +206,6 @@ describe('AppSidebar', () => {
     ])
     expect(households.map((h) => h.attributes('href'))).toEqual(['/groups/g1', '/groups/g2'])
     expect(wrapper.find('.lists').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('shows the active lists of the open household and marks the open list', async () => {
@@ -269,7 +231,6 @@ describe('AppSidebar', () => {
       ['Baumarkt', '1', '/groups/g1/lists/l2'],
     ])
     expect(links.map((l) => l.attributes('aria-current'))).toEqual([undefined, 'page'])
-    wrapper.unmount()
   })
 
   it('marks the pinned list with a pin the screen reader announces', async () => {
@@ -283,14 +244,12 @@ describe('AppSidebar', () => {
 
     const german = await mountSidebar({ groupId: 'g1', listId: 'l2', pinnedListId: 'l1' }, 'de')
     expect(german.wrapper.get('.lists [role="img"]').attributes('aria-label')).toBe('angepinnt')
-    german.wrapper.unmount()
   })
 
   it('shows no pin without a pinned list', async () => {
     const { wrapper } = await mountSidebar({ groupId: 'g1', listId: 'l2' })
 
     expect(wrapper.find('.lists [role="img"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('shows open item counts for households and lists with screen reader text', async () => {
@@ -317,7 +276,6 @@ describe('AppSidebar', () => {
     const [deSupermarket, deHardware] = german.wrapper.get('.lists').findAll('a')
     expect(deSupermarket!.get('.sr-only').text()).toBe(', 2 offene Artikel')
     expect(deHardware!.get('.sr-only').text()).toBe(', 1 offener Artikel')
-    german.wrapper.unmount()
   })
 
   it('shows no counts while lists or items are not loaded yet', async () => {
@@ -338,7 +296,6 @@ describe('AppSidebar', () => {
       expect(link.find('.list-count').exists()).toBe(false)
       expect(link.find('.sr-only').exists()).toBe(false)
     }
-    wrapper.unmount()
   })
 
   it('shows the sticker of each list, but none for the households', async () => {
@@ -353,7 +310,6 @@ describe('AppSidebar', () => {
       `rotate(${STICKERS.hardware.rotate} 24 24)`,
     ])
     expect(entries(wrapper).some((e) => e.find('.sticker').exists())).toBe(false)
-    wrapper.unmount()
   })
 
   it('asks the parent to found a household', async () => {
@@ -362,7 +318,6 @@ describe('AppSidebar', () => {
     await wrapper.get('button.create').trigger('click')
 
     expect(wrapper.emitted('create')).toHaveLength(1)
-    wrapper.unmount()
   })
 
   it('signs out from the profile at the bottom', async () => {
@@ -374,7 +329,6 @@ describe('AppSidebar', () => {
 
     expect(authService.logout).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('login')
-    wrapper.unmount()
   })
 
   it('asks before signing out when the outbox has pending changes', async () => {
@@ -408,7 +362,6 @@ describe('AppSidebar', () => {
 
     expect(authService.logout).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('login')
-    wrapper.unmount()
   })
 
   it('opens list actions on right click without navigating and suppresses the browser menu', async () => {
@@ -423,7 +376,6 @@ describe('AppSidebar', () => {
     expect(event.defaultPrevented).toBe(true)
     expect(wrapper.emitted('listActions')).toEqual([[expect.objectContaining({ id: 'l1' })]])
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
-    wrapper.unmount()
   })
 
   it.each([
@@ -441,7 +393,6 @@ describe('AppSidebar', () => {
     expect(event.defaultPrevented).toBe(true)
     expect(wrapper.emitted('listActions')).toEqual([[expect.objectContaining({ id: 'l2' })]])
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
-    wrapper.unmount()
   })
 
   it('ignores other keys and navigates on normal click', async () => {
@@ -459,7 +410,6 @@ describe('AppSidebar', () => {
 
     expect(wrapper.emitted('listActions')).toBeUndefined()
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
-    wrapper.unmount()
   })
 
   it('tells screen readers how to open list actions on every sidebar list entry', async () => {
@@ -472,7 +422,6 @@ describe('AppSidebar', () => {
     expect(wrapper.get(`#${describedByIds[0]}`).text()).toBe(
       'Right-click or press Context Menu (Shift+F10) to edit, archive or delete',
     )
-    wrapper.unmount()
   })
 
   it('names the open household in the pending sync hint, and stays neutral on the start page', async () => {
@@ -486,7 +435,6 @@ describe('AppSidebar', () => {
 
     const onStart = await mountSidebar()
     expect(onStart.wrapper.get('.sync .hint').text()).toBe('Sending changes …')
-    onStart.wrapper.unmount()
   })
 
   it('disables creating a household and signing out with offline hints when offline', async () => {
@@ -507,7 +455,6 @@ describe('AppSidebar', () => {
     expect(wrapper.get('.profile .panel [role="status"]').text()).toBe(
       'Signing out requires an internet connection so your session actually ends.',
     )
-    wrapper.unmount()
   })
 
   it('shows a persistent error toast when signing out fails without pending changes', async () => {
@@ -528,7 +475,6 @@ describe('AppSidebar', () => {
         detail: 'The server cannot be reached.',
       }),
     ])
-    wrapper.unmount()
   })
 
   it('keeps the logout dialog open with an error when confirming fails', async () => {
@@ -548,6 +494,5 @@ describe('AppSidebar', () => {
     expect(dialog.get('[role="alert"]').text()).toContain('The server cannot be reached.')
     expect(useAuthStore().user?.id).toBe('u1')
     expect(router.currentRoute.value.name).toBe('home')
-    wrapper.unmount()
   })
 })

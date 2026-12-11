@@ -15,7 +15,8 @@ import { rememberLastList } from '@/services/lastList'
 import { useGroupsStore } from '@/stores/groups'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
-import type { Group, Item, List, ServerMessage } from '@/types/api'
+import { makeGroup, makeItem, makeList, makeMember } from '@/test/fixtures'
+import type { Item, List, ServerMessage } from '@/types/api'
 
 import ListView from '../ListView.vue'
 
@@ -101,62 +102,20 @@ vi.mock('@/stores/items', async (importOriginal) => {
   }
 })
 
-const GROUP: Group = {
-  id: 'g1',
-  name: 'WG Kaiserstraße',
+const GROUP = makeGroup({
   role: 'member',
   members: [
-    {
-      userId: 'user-1',
-      displayName: 'Lena',
-      avatarUrl: null,
-      role: 'owner',
-      joinedAt: '2026-01-01T10:00:00Z',
-    },
-    {
-      userId: 'user-2',
-      displayName: 'Jonas',
-      avatarUrl: null,
-      role: 'member',
-      joinedAt: '2026-01-01T10:00:00Z',
-    },
+    makeMember({ userId: 'user-1', displayName: 'Lena', role: 'owner' }),
+    makeMember({ userId: 'user-2', displayName: 'Jonas', role: 'member' }),
   ],
-  createdAt: '2026-01-01T10:00:00Z',
-  updatedAt: '2026-01-01T10:00:00Z',
-}
+})
 
 function list(id: string, name: string, archivedAt: string | null = null): List {
-  return {
-    id,
-    groupId: 'g1',
-    name,
-    icon: 'general',
-    archivedAt,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name, archivedAt })
 }
 
 function item(id: string, name: string, overrides: Partial<Item> = {}): Item {
-  return {
-    id,
-    listId: 'l1',
-    name,
-    quantity: null,
-    unit: null,
-    note: null,
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
-    createdBy: 'user-2',
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedBy: 'user-2',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-    ...overrides,
-  }
+  return makeItem({ id, name, createdBy: 'user-2', updatedBy: 'user-2', ...overrides })
 }
 
 beforeEach(() => {
@@ -170,14 +129,6 @@ beforeEach(() => {
   groupsService.list.mockResolvedValue([GROUP])
   listsService.list.mockResolvedValue([list('l1', 'Supermarkt'), list('l2', 'Baumarkt')])
   itemsService.list.mockResolvedValue([])
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 // Mounted behind a real RouterView, so a new URL renders the view again
@@ -228,7 +179,6 @@ describe('ListView: loading', () => {
     expect(wrapper.get('h1').text()).toBe('Supermarkt')
     expect(wrapper.get('.switcher .toggle').text()).toBe('WG Kaiserstraße')
     expect(openNames(wrapper)).toEqual(['Milch', 'Brot'])
-    wrapper.unmount()
   })
 
   it('shows a spinner while the list loads', async () => {
@@ -237,7 +187,6 @@ describe('ListView: loading', () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.get('[role="status"]').text()).toBe('Loading list …')
-    wrapper.unmount()
   })
 
   it('says so and offers a retry when the lists cannot be loaded', async () => {
@@ -252,7 +201,6 @@ describe('ListView: loading', () => {
     await flushPromises()
 
     expect(wrapper.get('h1').text()).toBe('Supermarkt')
-    wrapper.unmount()
   })
 
   it('says that the list is not found when it is not among the loaded ones', async () => {
@@ -263,7 +211,6 @@ describe('ListView: loading', () => {
     await flushPromises()
 
     expect(router.currentRoute.value.params).toMatchObject({ groupId: 'g1', listId: 'l1' })
-    wrapper.unmount()
   })
 
   it('does not show a list of another household', async () => {
@@ -271,7 +218,6 @@ describe('ListView: loading', () => {
     const { wrapper } = await mountView('l1', 'g2')
 
     expect(wrapper.text()).toContain('List not found')
-    wrapper.unmount()
   })
 
   it('shows a spinner for the items and an error with retry', async () => {
@@ -290,14 +236,12 @@ describe('ListView: loading', () => {
     await flushPromises()
 
     expect(openNames(wrapper)).toEqual(['Milch'])
-    wrapper.unmount()
   })
 
   it('invites to fill an empty list', async () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.get('.empty-state h2').text()).toBe('Nothing on the list yet')
-    wrapper.unmount()
   })
 })
 
@@ -313,11 +257,10 @@ describe('ListView: opening the household', () => {
 
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
     expect(wrapper.get('h1').text()).toBe('Supermarkt')
-    wrapper.unmount()
   })
 
   it('opens the list that was open last, without a way back to the household', async () => {
-    const { wrapper, router } = await mountView('l2')
+    const { router } = await mountView('l2')
     await router.push('/')
     await router.push('/groups/g1')
     await flushPromises()
@@ -326,7 +269,6 @@ describe('ListView: opening the household', () => {
     router.back()
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/')
-    wrapper.unmount()
   })
 
   it('skips the last list once it is archived', async () => {
@@ -336,10 +278,9 @@ describe('ListView: opening the household', () => {
       list('l2', 'Baumarkt', '2026-01-02T10:00:00Z'),
     ])
 
-    const { wrapper, router } = await mountAt('/groups/g1')
+    const { router } = await mountAt('/groups/g1')
 
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
-    wrapper.unmount()
   })
 
   it('offers to create the first list, and the archive', async () => {
@@ -361,7 +302,6 @@ describe('ListView: opening the household', () => {
 
     expect(listsService.create).toHaveBeenCalledWith('g1', 'Drogerie', 'drugstore')
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l3')
-    wrapper.unmount()
   })
 
   it('says so and offers a retry when the lists cannot be loaded', async () => {
@@ -370,7 +310,6 @@ describe('ListView: opening the household', () => {
     const { wrapper } = await mountAt('/groups/g1')
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The list could not be loaded.')
-    wrapper.unmount()
   })
 })
 
@@ -381,7 +320,6 @@ describe('ListView: header', () => {
     const sidebarLists = wrapper.findAll('.side .lists a')
     expect(sidebarLists.map((a) => a.get('.list-name').text())).toEqual(['Supermarkt', 'Baumarkt'])
     expect(sidebarLists.map((a) => a.attributes('aria-current'))).toEqual([undefined, 'page'])
-    wrapper.unmount()
   })
 
   it('links the logo to the start page', async () => {
@@ -390,7 +328,6 @@ describe('ListView: header', () => {
     const home = wrapper.get('a.home')
     expect(home.attributes('href')).toBe('/')
     expect(home.attributes('aria-label')).toBe('To the start page')
-    wrapper.unmount()
   })
 
   it('switches the household with the menu at its name', async () => {
@@ -408,7 +345,6 @@ describe('ListView: header', () => {
 
     expect(router.currentRoute.value.fullPath).toBe('/groups/g2/lists/l5')
     expect(wrapper.get('.switcher .toggle').text()).toBe('Familie')
-    wrapper.unmount()
   })
 
   it('founds a household from the menu and opens it', async () => {
@@ -427,7 +363,6 @@ describe('ListView: header', () => {
     expect(groupsService.create).toHaveBeenCalledWith('Familie')
     expect(router.currentRoute.value.fullPath).toBe('/groups/g9')
     expect(wrapper.text()).toContain('No list yet')
-    wrapper.unmount()
   })
 
   it('shows the active lists as chips and the open count only on the current one below 80rem', async () => {
@@ -462,7 +397,6 @@ describe('ListView: header', () => {
     expect(chips.map((c) => c.get('.chip-name').text())).toEqual(['Supermarkt', 'Baumarkt'])
     expect(chips[0]!.get('.count').text()).toBe('2')
     expect(chips[1]!.find('.count').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('keeps the chips in the header below the context column width', async () => {
@@ -471,7 +405,6 @@ describe('ListView: header', () => {
     expect(wrapper.find('header nav.chips').exists()).toBe(true)
     expect(wrapper.find('main nav.chips').exists()).toBe(false)
     expect(wrapper.get('.add-bar .details').attributes('aria-pressed')).toBeUndefined()
-    wrapper.unmount()
   })
 
   it('marks an archived list', async () => {
@@ -479,7 +412,6 @@ describe('ListView: header', () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.get('.archived').text()).toBe('Archived')
-    wrapper.unmount()
   })
 
   it('creates a list from the plus chip and opens it', async () => {
@@ -493,7 +425,6 @@ describe('ListView: header', () => {
 
     expect(listsService.create).toHaveBeenCalledWith('g1', 'Drogerie', 'drugstore')
     expect(router.currentRoute.value.params).toMatchObject({ groupId: 'g1', listId: 'l9' })
-    wrapper.unmount()
   })
 })
 
@@ -517,7 +448,6 @@ describe('ListView: list actions', () => {
       'Wocheneinkauf',
       'Baumarkt',
     ])
-    wrapper.unmount()
   })
 
   it('opens the actions of another list on a right click', async () => {
@@ -526,7 +456,6 @@ describe('ListView: list actions', () => {
     await wrapper.findAll('.chip--list')[1]!.trigger('contextmenu')
 
     expect(wrapper.get('dialog[open] .question').text()).toBe('What should happen to “Baumarkt”?')
-    wrapper.unmount()
   })
 
   it('goes on with the first active list when the open one is deleted', async () => {
@@ -542,7 +471,6 @@ describe('ListView: list actions', () => {
     expect(listsService.remove).toHaveBeenCalledWith('l1')
     expect(router.currentRoute.value.params).toMatchObject({ groupId: 'g1', listId: 'l2' })
     expect(wrapper.find('.toast').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('shows a toast and moves to the next active list when another member deletes the open list', async () => {
@@ -556,7 +484,6 @@ describe('ListView: list actions', () => {
 
     expect(router.currentRoute.value.params).toMatchObject({ groupId: 'g1', listId: 'l2' })
     expect(wrapper.get('.toast .text').text()).toBe('“Supermarkt” was deleted')
-    wrapper.unmount()
   })
 
   it('shows a toast when the open list is gone after a reload', async () => {
@@ -568,7 +495,6 @@ describe('ListView: list actions', () => {
 
     expect(router.currentRoute.value.params).toMatchObject({ groupId: 'g1', listId: 'l2' })
     expect(wrapper.get('.toast .text').text()).toBe('“Supermarkt” was deleted')
-    wrapper.unmount()
   })
 
   it('closes an open item form and shows only the list toast when someone deletes the list', async () => {
@@ -588,7 +514,6 @@ describe('ListView: list actions', () => {
     expect(wrapper.findAll('.toast .text').map((t) => t.text())).toEqual([
       '“Supermarkt” was deleted',
     ])
-    wrapper.unmount()
   })
 
   it('offers a new list when the last one is deleted', async () => {
@@ -604,7 +529,6 @@ describe('ListView: list actions', () => {
 
     expect(router.currentRoute.value.name).toBe('group')
     expect(wrapper.text()).toContain('No list yet')
-    wrapper.unmount()
   })
 
   it('shows the archived lists behind the archive chip', async () => {
@@ -618,7 +542,6 @@ describe('ListView: list actions', () => {
 
     expect(wrapper.get('dialog[open] h2').text()).toBe('Archived lists')
     expect(wrapper.findAll('dialog[open] a').map((a) => a.text())).toEqual(['Grillparty'])
-    wrapper.unmount()
   })
 
   it('opens list actions from the sidebar on right click and renames the list', async () => {
@@ -644,7 +567,6 @@ describe('ListView: list actions', () => {
       'Supermarkt',
       'Gartencenter',
     ])
-    wrapper.unmount()
   })
 
   it('opens list actions from the sidebar via context menu key and archives the list', async () => {
@@ -663,7 +585,6 @@ describe('ListView: list actions', () => {
       'Supermarkt',
     ])
     expect(wrapper.get('.chip--archive').text()).toBe('Archive (1)')
-    wrapper.unmount()
   })
 
   it('deletes the open list from the sidebar via Shift+F10 and moves to the next active list', async () => {
@@ -679,7 +600,6 @@ describe('ListView: list actions', () => {
     expect(listsService.remove).toHaveBeenCalledWith('l1')
     expect(router.currentRoute.value.params).toMatchObject({ groupId: 'g1', listId: 'l2' })
     expect(wrapper.find('.toast').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('navigates on a normal click on a sidebar list entry without opening actions', async () => {
@@ -690,7 +610,6 @@ describe('ListView: list actions', () => {
 
     expect(router.currentRoute.value.params).toMatchObject({ groupId: 'g1', listId: 'l2' })
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
-    wrapper.unmount()
   })
 })
 
@@ -709,7 +628,6 @@ describe('ListView: items', () => {
     expect(openNames(wrapper)).toEqual(['Milch', 'Brot'])
     expect(doneNames(wrapper)).toEqual(['Eier'])
     expect(wrapper.get('.done-toggle').text()).toBe('Done (1)')
-    wrapper.unmount()
   })
 
   it('has no done section without checked items', async () => {
@@ -717,7 +635,6 @@ describe('ListView: items', () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.find('.done').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('says who added an item and who checked one', async () => {
@@ -730,7 +647,6 @@ describe('ListView: items', () => {
       'Brot, Vollkorn, by Jonas – check off',
       'Eier, 10 pieces, checked by Lena – bring back',
     ])
-    wrapper.unmount()
   })
 
   it('folds the done section away and back', async () => {
@@ -745,7 +661,6 @@ describe('ListView: items', () => {
 
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(wrapper.get('#done-items').isVisible()).toBe(false)
-    wrapper.unmount()
   })
 
   it('checks an item at once and moves it to the done section', async () => {
@@ -761,7 +676,6 @@ describe('ListView: items', () => {
     })
     expect(openNames(wrapper)).toEqual(['Brot'])
     expect(doneNames(wrapper)).toEqual(['Milch', 'Eier'])
-    wrapper.unmount()
   })
 
   it('brings a checked item back', async () => {
@@ -776,7 +690,6 @@ describe('ListView: items', () => {
       clock: expect.any(String),
     })
     expect(openNames(wrapper)).toEqual(['Milch', 'Eier', 'Brot'])
-    wrapper.unmount()
   })
 
   it('puts the item back when the server refuses the check', async () => {
@@ -788,7 +701,6 @@ describe('ListView: items', () => {
     await flushPromises()
 
     expect(openNames(wrapper)).toEqual(['Milch', 'Brot'])
-    wrapper.unmount()
   })
 })
 
@@ -809,7 +721,6 @@ describe('ListView: live changes', () => {
 
     expect(openNames(wrapper)).toEqual(['Brot'])
     expect(doneNames(wrapper)).toEqual(['Milch'])
-    wrapper.unmount()
   })
 
   it('shows an item another member adds', async () => {
@@ -822,7 +733,6 @@ describe('ListView: live changes', () => {
     await flushPromises()
 
     expect(openNames(wrapper)).toEqual(['Milch', 'Käse'])
-    wrapper.unmount()
   })
 
   it('highlights an item another member just changed, with the name', async () => {
@@ -835,11 +745,10 @@ describe('ListView: live changes', () => {
     const recent = wrapper.findAll('.open .row--recent')
     expect(recent.map((row) => row.get('.name').text())).toEqual(['Vollkornbrot'])
     expect(recent[0]!.get('.recent').text()).toBe('Jonas · just changed')
-    wrapper.unmount()
   })
 
   it('goes to the start page when the user is removed from the household', async () => {
-    const { wrapper, router } = await mountView()
+    const { router } = await mountView()
     const replace = vi.spyOn(router, 'replace')
 
     serverEvents.emit({
@@ -855,18 +764,16 @@ describe('ListView: live changes', () => {
     router.back()
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('home')
-    wrapper.unmount()
   })
 
   it('goes to the start page when a reload no longer lists the household', async () => {
-    const { wrapper, router } = await mountView()
+    const { router } = await mountView()
     groupsService.list.mockResolvedValue([])
 
     await useGroupsStore().load()
     await flushPromises()
 
     expect(router.currentRoute.value.name).toBe('home')
-    wrapper.unmount()
   })
 })
 
@@ -892,7 +799,6 @@ describe('ListView: removing done items', () => {
 
     expect(doneNames(wrapper)).toEqual(['Eier', 'Brot'])
     expect(itemsService.removeChecked).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('sends the removal when the toast goes away', async () => {
@@ -909,7 +815,6 @@ describe('ListView: removing done items', () => {
     expect(itemsService.removeChecked).toHaveBeenCalledWith('l1', ['i2', 'i3'])
     expect(wrapper.find('.done').exists()).toBe(false)
     expect(wrapper.find('.toast').exists()).toBe(false)
-    wrapper.unmount()
   })
 })
 
@@ -932,7 +837,6 @@ describe('ListView: quick add', () => {
     )
     expect(openNames(wrapper)).toEqual(['Hafermilch'])
     expect(wrapper.get('.frame').classes()).toContain('frame--bottom-bar')
-    wrapper.unmount()
   })
 
   it('has no quick add without a list', async () => {
@@ -941,7 +845,6 @@ describe('ListView: quick add', () => {
 
     expect(wrapper.find('.add-bar').exists()).toBe(false)
     expect(wrapper.get('.frame').classes()).not.toContain('frame--bottom-bar')
-    wrapper.unmount()
   })
 
   it('adds an item with details from the form', async () => {
@@ -971,7 +874,6 @@ describe('ListView: quick add', () => {
     )
     expect(openNames(wrapper)).toEqual(['Tomaten'])
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('prefills recognized quantity and unit in the details form', async () => {
@@ -997,7 +899,6 @@ describe('ListView: quick add', () => {
         unit: 'g',
       }),
     )
-    wrapper.unmount()
   })
 
   it('passes only the raw text to the details form after keeping as name', async () => {
@@ -1023,7 +924,6 @@ describe('ListView: quick add', () => {
         unit: null,
       }),
     )
-    wrapper.unmount()
   })
 })
 
@@ -1048,7 +948,6 @@ describe('ListView: editing items', () => {
     })
     expect(openNames(wrapper)).toEqual(['Hafermilch', 'Brot'])
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('deletes an item from its form with undo', async () => {
@@ -1068,7 +967,6 @@ describe('ListView: editing items', () => {
 
     expect(openNames(wrapper)).toEqual(['Milch', 'Brot'])
     expect(itemsService.remove).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('closes the form and says so when someone else deletes the item', async () => {
@@ -1084,7 +982,6 @@ describe('ListView: editing items', () => {
 
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
     expect(wrapper.get('.toast .text').text()).toBe('“Milch” was deleted')
-    wrapper.unmount()
   })
 
   it('shows only other active lists as move targets in the dialog', async () => {
@@ -1102,7 +999,6 @@ describe('ListView: editing items', () => {
     expect(
       wrapper.findAll('dialog[open] [role="group"] button').map((chip) => chip.text()),
     ).toEqual(['Baumarkt', 'Apotheke'])
-    wrapper.unmount()
   })
 
   it('hides move targets in the dialog when there is only one active list', async () => {
@@ -1116,7 +1012,6 @@ describe('ListView: editing items', () => {
     await wrapper.findAll('.open .edit')[0]!.trigger('click')
 
     expect(wrapper.find('dialog[open] [role="group"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('moves an edited item with changed fields from the dialog, closes and shows a toast without undo', async () => {
@@ -1141,7 +1036,6 @@ describe('ListView: editing items', () => {
     expect(openNames(wrapper)).toEqual(['Brot'])
     expect(wrapper.get('.toast .text').text()).toBe('“Hafermilch” is now in Baumarkt.')
     expect(wrapper.find('.toast .action').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('moves optimistically from the dialog while the update is still pending', async () => {
@@ -1160,7 +1054,6 @@ describe('ListView: editing items', () => {
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
     expect(openNames(wrapper)).toEqual(['Brot'])
     expect(wrapper.get('.toast .text').text()).toBe('“Milch” is now in Baumarkt.')
-    wrapper.unmount()
   })
 
   it('shows all active lists as move targets in the dialog when the current list is archived', async () => {
@@ -1177,7 +1070,6 @@ describe('ListView: editing items', () => {
     expect(
       wrapper.findAll('dialog[open] [role="group"] button').map((chip) => chip.text()),
     ).toEqual(['Baumarkt', 'Apotheke'])
-    wrapper.unmount()
   })
 })
 
@@ -1230,7 +1122,6 @@ describe('ListView: context column on a wide screen', () => {
     await flushPromises()
 
     expect(router.currentRoute.value.params).toMatchObject({ listId: 'l2' })
-    wrapper.unmount()
   })
 
   it('shows the open count on every loaded list chip from 80rem on, including 0', async () => {
@@ -1263,14 +1154,12 @@ describe('ListView: context column on a wide screen', () => {
     serverEvents.emit(changed(item('i4', 'Schrauben', { listId: 'l2', serverSeq: 2 })))
     await flushPromises()
     expect(loaded.map((c) => c.get('.count').text())).toEqual(['2', '1', '1'])
-    wrapper.unmount()
   })
 
   it('shows the member avatars larger in the header', async () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.get('header .member').attributes('style')).toContain('width: 34px')
-    wrapper.unmount()
   })
 
   it('checks off with the checkbox without opening the card', async () => {
@@ -1289,7 +1178,6 @@ describe('ListView: context column on a wide screen', () => {
     )
     expect(formBarOf(wrapper).exists()).toBe(true)
     expect(wrapper.find('.row--editing').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('shows the round button pressed while the card offers a new item', async () => {
@@ -1311,7 +1199,6 @@ describe('ListView: context column on a wide screen', () => {
     await cardOf(wrapper).get('input').trigger('keydown', { key: 'Escape' })
     await flushPromises()
     expect(details().attributes('aria-pressed')).toBe('false')
-    wrapper.unmount()
   })
 
   it('keeps what was typed in the card when the pressed round button is pressed again', async () => {
@@ -1325,7 +1212,6 @@ describe('ListView: context column on a wide screen', () => {
 
     expect(nameField(wrapper).value).toBe('Tomaten')
     expect(document.activeElement).toBe(nameField(wrapper))
-    wrapper.unmount()
   })
 
   it('offers an empty form for a new item next to the list, opened by its bar', async () => {
@@ -1343,7 +1229,6 @@ describe('ListView: context column on a wide screen', () => {
     expect(titleOf(wrapper)).toBe('New item')
     expect(cardOf(wrapper).get('.tag').text()).toBe('New in Supermarkt')
     expect(document.activeElement).toBe(nameField(wrapper))
-    wrapper.unmount()
   })
 
   it('edits an item in the card, not in a dialog, and offers a new item again after saving', async () => {
@@ -1373,7 +1258,6 @@ describe('ListView: context column on a wide screen', () => {
     expect(wrapper.find('.row--editing').exists()).toBe(false)
     // Back where the user was.
     expect(document.activeElement).toBe(button)
-    wrapper.unmount()
   })
 
   it('switches to another item while it stays open', async () => {
@@ -1387,7 +1271,6 @@ describe('ListView: context column on a wide screen', () => {
     expect(nameField(wrapper).value).toBe('Brot')
     expect(document.activeElement).toBe(nameField(wrapper))
     expect(rows(wrapper).map((r) => r.classes().includes('row--editing'))).toEqual([false, true])
-    wrapper.unmount()
   })
 
   it('keeps what was typed when someone else changes the same item', async () => {
@@ -1400,7 +1283,6 @@ describe('ListView: context column on a wide screen', () => {
     await flushPromises()
 
     expect(nameField(wrapper).value).toBe('Hafermilch')
-    wrapper.unmount()
   })
 
   it('opens a new item with details in place of the edited one', async () => {
@@ -1417,7 +1299,6 @@ describe('ListView: context column on a wide screen', () => {
     expect(document.activeElement).toBe(nameField(wrapper))
     expect(wrapper.find('.row--editing').exists()).toBe(false)
     expect(wrapper.get('.add-bar .details').attributes('aria-haspopup')).toBeUndefined()
-    wrapper.unmount()
   })
 
   it('prefills recognized quantity and unit in the new item card on large screens', async () => {
@@ -1434,7 +1315,6 @@ describe('ListView: context column on a wide screen', () => {
       (cardOf(wrapper).get('input[inputmode="decimal"]').element as HTMLInputElement).value,
     ).toBe('500')
     expect(cardOf(wrapper).get('.unit--on').text()).toBe('g')
-    wrapper.unmount()
   })
 
   it('stays open and empty after adding, for the next item', async () => {
@@ -1455,7 +1335,6 @@ describe('ListView: context column on a wide screen', () => {
     expect(titleOf(wrapper)).toBe('New item')
     expect(nameField(wrapper).value).toBe('')
     expect(document.activeElement).toBe(nameField(wrapper))
-    wrapper.unmount()
   })
 
   it('empties the new item form on cancel', async () => {
@@ -1467,7 +1346,6 @@ describe('ListView: context column on a wide screen', () => {
     await flushPromises()
 
     expect(nameField(wrapper).value).toBe('')
-    wrapper.unmount()
   })
 
   it('closes the edit form with Escape and gives the focus back', async () => {
@@ -1480,7 +1358,6 @@ describe('ListView: context column on a wide screen', () => {
 
     expect(formBarOf(wrapper).text()).toContain('New item')
     expect(document.activeElement).toBe(button)
-    wrapper.unmount()
   })
 
   it('offers a new item again when the item is deleted from it, with undo', async () => {
@@ -1494,7 +1371,6 @@ describe('ListView: context column on a wide screen', () => {
     expect(formBarOf(wrapper).text()).toContain('New item')
     expect(openNames(wrapper)).toEqual(['Brot'])
     expect(wrapper.get('.toast .text').text()).toBe('“Milch” removed')
-    wrapper.unmount()
   })
 })
 
@@ -1538,7 +1414,6 @@ describe('ListView: second list in the context column', () => {
     expect(overview.findAll('.items .name').map((e) => e.text())).toEqual(['Brötchen', 'Kuchen'])
     expect(formOf(wrapper).find('.bar').exists()).toBe(true)
     expect(wrapper.get('.add-bar .details').attributes('aria-pressed')).toBe('false')
-    wrapper.unmount()
   })
 
   it('marks the pinned list in the sidebar', async () => {
@@ -1546,7 +1421,6 @@ describe('ListView: second list in the context column', () => {
 
     expect(sidebarPin(wrapper)).toHaveLength(1)
     expect(sidebarPin(wrapper)[0]).toContain('Baumarkt')
-    wrapper.unmount()
   })
 
   it('opens the form card by its bar with the focus in the name, and the overview by its bar', async () => {
@@ -1567,7 +1441,6 @@ describe('ListView: second list in the context column', () => {
 
     expect(formOf(wrapper).get('.bar').attributes('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(pinnedAdd(wrapper).element)
-    wrapper.unmount()
   })
 
   it('collapses a card with its button and opens the other', async () => {
@@ -1581,7 +1454,6 @@ describe('ListView: second list in the context column', () => {
     await flushPromises()
     expect(formOf(wrapper).find('.bar').exists()).toBe(true)
     expect(overviewOf(wrapper).find('.bar').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('opens the overview again after saving or closing the form', async () => {
@@ -1594,7 +1466,6 @@ describe('ListView: second list in the context column', () => {
 
     expect(overviewOf(wrapper).find('.bar').exists()).toBe(false)
     expect(formOf(wrapper).find('.bar').exists()).toBe(true)
-    wrapper.unmount()
   })
 
   it('moves an edited item to another active list from the card', async () => {
@@ -1629,7 +1500,6 @@ describe('ListView: second list in the context column', () => {
         .map((e) => e.text()),
     ).toEqual(['Milch', 'Brötchen', 'Kuchen'])
     expect(wrapper.get('.toast .text').text()).toBe('“Milch” is now in Baumarkt.')
-    wrapper.unmount()
   })
 
   it('adds an item to the pinned list with its own quick-add bar', async () => {
@@ -1652,7 +1522,6 @@ describe('ListView: second list in the context column', () => {
         .map((e) => e.text()),
     ).toContain('Croissant')
     expect(openNames(wrapper)).toEqual(['Milch', 'Brot'])
-    wrapper.unmount()
   })
 
   it('checks off an item of the pinned list, which then leaves the overview', async () => {
@@ -1673,7 +1542,6 @@ describe('ListView: second list in the context column', () => {
         .findAll('.items .name')
         .map((e) => e.text()),
     ).toEqual(['Kuchen'])
-    wrapper.unmount()
   })
 
   it('shows what happens on the pinned list live', async () => {
@@ -1690,7 +1558,6 @@ describe('ListView: second list in the context column', () => {
     await flushPromises()
 
     expect(overviewOf(wrapper).get('.count').text()).toBe('3 open')
-    wrapper.unmount()
   })
 
   it('pins another list with its chip and remembers it', async () => {
@@ -1716,7 +1583,6 @@ describe('ListView: second list in the context column', () => {
     expect(JSON.parse(localStorage.getItem('mitbringsel.overview')!)).toEqual({
       g1: { pinnedListId: 'l3', tab: 'second' },
     })
-    wrapper.unmount()
   })
 
   it('pins the list that was open when the pinned list becomes the open one', async () => {
@@ -1728,7 +1594,6 @@ describe('ListView: second list in the context column', () => {
     expect(wrapper.get('h1').text()).toBe('Baumarkt')
     expect(overviewOf(wrapper).get('h2').text()).toBe('Supermarkt')
     expect(sidebarPin(wrapper)[0]).toContain('Supermarkt')
-    wrapper.unmount()
   })
 
   it('shows the overview card in Activity with disabled Second list and no sidebar pin with one active list', async () => {
@@ -1740,7 +1605,6 @@ describe('ListView: second list in the context column', () => {
     expect(overviewOf(wrapper).findAll('[role="tab"]')[1]!.attributes('aria-disabled')).toBe('true')
     expect(formOf(wrapper).find('.bar').exists()).toBe(true)
     expect(sidebarPin(wrapper)).toEqual([])
-    wrapper.unmount()
   })
 
   it('defaults to the Activity tab without a sidebar pin when no tab is remembered', async () => {
@@ -1749,7 +1613,6 @@ describe('ListView: second list in the context column', () => {
 
     expect(overviewOf(wrapper).attributes('aria-label')).toBe('Overview: Activity')
     expect(sidebarPin(wrapper)).toEqual([])
-    wrapper.unmount()
   })
 
   it('has no overview card, pin or stored setting below the context column width', async () => {
@@ -1762,7 +1625,6 @@ describe('ListView: second list in the context column', () => {
     expect(wrapper.find('.add-bar .details').exists()).toBe(true)
     expect(wrapper.get('.add-bar input').attributes('aria-label')).toBe('Add item')
     expect(localStorage.getItem('mitbringsel.overview')).toBeNull()
-    wrapper.unmount()
   })
 })
 
@@ -1782,7 +1644,6 @@ describe('ListView: switching lists', () => {
     expect(openNames(wrapper)).toEqual(['Schrauben'])
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
     expect(wrapper.find('.toast').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('keeps text typed into the quick-add bar on switch', async () => {
@@ -1794,7 +1655,6 @@ describe('ListView: switching lists', () => {
 
     expect(wrapper.get('h1').text()).toBe('Baumarkt')
     expect((wrapper.get('.add-bar input').element as HTMLInputElement).value).toBe('Hafermilch')
-    wrapper.unmount()
   })
 
   it('keeps the done section folded when switching back to a loaded list', async () => {
@@ -1818,7 +1678,6 @@ describe('ListView: switching lists', () => {
     expect(doneNames(wrapper)).toEqual(['Eier'])
     expect(wrapper.get('.done-toggle').attributes('aria-expanded')).toBe('false')
     expect(wrapper.get('#done-items').isVisible()).toBe(false)
-    wrapper.unmount()
   })
 })
 
@@ -1849,6 +1708,5 @@ describe('ListView: pending indicator', () => {
     await flushPromises()
 
     expect(wrapper.find('.open .pending').exists()).toBe(false)
-    wrapper.unmount()
   })
 })

@@ -25,7 +25,6 @@ describe('ProfileMenu', () => {
     expect(toggle.get('.row-name').text()).toBe('Lena Müller')
     expect(toggle.get('.row-you').text()).toBe("That's you")
     expect(toggle.attributes('aria-label')).toBeUndefined()
-    wrapper.unmount()
   })
 
   it('is closed at first and named after the user', () => {
@@ -35,7 +34,6 @@ describe('ProfileMenu', () => {
     expect(toggle.attributes('aria-label')).toBe('Profile of Lena Müller')
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(wrapper.find('.panel').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('opens and closes with the button', async () => {
@@ -47,7 +45,6 @@ describe('ProfileMenu', () => {
 
     await wrapper.get('.toggle').trigger('click')
     expect(wrapper.find('.panel').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('closes on Escape and gives the focus back to the button', async () => {
@@ -58,7 +55,6 @@ describe('ProfileMenu', () => {
 
     expect(wrapper.find('.panel').exists()).toBe(false)
     expect(document.activeElement).toBe(wrapper.get('.toggle').element)
-    wrapper.unmount()
   })
 
   it('closes on a press outside but not inside', async () => {
@@ -71,7 +67,6 @@ describe('ProfileMenu', () => {
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.panel').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('reports the logout and closes', async () => {
@@ -82,7 +77,6 @@ describe('ProfileMenu', () => {
 
     expect(wrapper.emitted('logout')).toHaveLength(1)
     expect(wrapper.find('.panel').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it.each([
@@ -109,6 +103,5 @@ describe('ProfileMenu', () => {
 
     expect(wrapper.get('.panel button').attributes('disabled')).toBeUndefined()
     expect(wrapper.find('.panel [role="status"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 })

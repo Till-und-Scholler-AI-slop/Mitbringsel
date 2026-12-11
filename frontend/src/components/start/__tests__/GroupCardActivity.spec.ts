@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createAppI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
+import { makeActivityEntry, makeList, makeUser } from '@/test/fixtures'
 import type { ActivityEntry } from '@/types/api'
 
 import GroupCardActivity from '../GroupCardActivity.vue'
@@ -13,20 +14,7 @@ const CREATED = '2026-12-10T10:00:00Z'
 const at = (minutesAfter: number) => new Date(Date.parse(CREATED) + minutesAfter * 60_000)
 
 function entry(overrides: Partial<ActivityEntry> = {}): ActivityEntry {
-  return {
-    id: 'e1',
-    groupId: 'g1',
-    listId: 'l1',
-    actorId: 'u2',
-    actorName: 'Mehmet',
-    actorAvatarUrl: null,
-    kind: 'added',
-    itemName: 'Hafermilch',
-    listName: null,
-    detail: null,
-    createdAt: CREATED,
-    ...overrides,
-  }
+  return makeActivityEntry({ createdAt: CREATED, ...overrides })
 }
 
 function mountRow(e: ActivityEntry, now: Date, locale: 'en' | 'de' = 'en') {
@@ -38,14 +26,7 @@ function mountRow(e: ActivityEntry, now: Date, locale: 'en' | 'de' = 'en') {
 
 beforeEach(() => {
   setActivePinia(createPinia())
-  useAuthStore().user = {
-    id: 'u1',
-    displayName: 'Lena',
-    email: 'lena@example.com',
-    avatarUrl: null,
-    locale: 'en',
-    theme: 'system',
-  }
+  useAuthStore().user = makeUser({ locale: 'en' })
 })
 
 describe('GroupCardActivity', () => {
@@ -92,6 +73,12 @@ describe('GroupCardActivity', () => {
     expect(deleted.get('.sentence').text()).toBe('Deleted account added Hafermilch')
   })
 
+  it('shows "?" as the avatar for a deleted account', () => {
+    const wrapper = mountRow(entry({ actorId: null, actorName: null, actorAvatarUrl: null }), at(1))
+
+    expect(wrapper.get('.avatar--initial').text()).toBe('?')
+  })
+
   it('reads in German', () => {
     const wrapper = mountRow(entry({ actorId: 'u1', actorName: 'Lena' }), at(4), 'de')
 
@@ -110,16 +97,9 @@ describe('GroupCardActivity', () => {
   })
 
   it('fills the list slot of a moved item', () => {
-    vi.spyOn(useListsStore(), 'byId').mockReturnValue({
-      id: 'l1',
-      groupId: 'g1',
-      name: 'Drogerie',
-      icon: 'drugstore',
-      archivedAt: null,
-      createdAt: CREATED,
-      updatedAt: CREATED,
-      serverSeq: 1,
-    })
+    vi.spyOn(useListsStore(), 'byId').mockReturnValue(
+      makeList({ name: 'Drogerie', icon: 'drugstore', createdAt: CREATED, updatedAt: CREATED }),
+    )
 
     const wrapper = mountRow(entry({ kind: 'moved' }), at(1))
 

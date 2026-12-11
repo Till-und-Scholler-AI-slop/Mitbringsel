@@ -9,6 +9,7 @@ import type { GroupInvitesService } from '@/services/api/groupInvites'
 import type { GroupsService } from '@/services/api/groups'
 import type { ListsService } from '@/services/api/lists'
 import { useAuthStore } from '@/stores/auth'
+import { makeGroup, makeMember, makeUser } from '@/test/fixtures'
 import type { Group, GroupMember, Role } from '@/types/api'
 
 import GroupSettingsView from '../GroupSettingsView.vue'
@@ -58,19 +59,16 @@ vi.mock('@/stores/groups', async (importOriginal) => {
 })
 
 function member(userId: string, displayName: string, role: Role): GroupMember {
-  return { userId, displayName, avatarUrl: null, role, joinedAt: '2026-01-01T10:00:00Z' }
+  return makeMember({ userId, displayName, role })
 }
 
 // The viewer is always "user-1" (Jonas); the other members are given per test.
 function group(role: Role, others: GroupMember[] = [], name = 'WG Kaiserstraße'): Group {
-  return {
-    id: 'g1',
+  return makeGroup({
     name,
     role,
     members: [member('user-1', 'Jonas', role), ...others],
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-  }
+  })
 }
 
 beforeEach(() => {
@@ -78,22 +76,12 @@ beforeEach(() => {
   vi.clearAllMocks()
   invitesService.list.mockResolvedValue([])
   listsService.list.mockResolvedValue([])
-  useAuthStore().user = {
+  useAuthStore().user = makeUser({
     id: 'user-1',
     email: 'jonas@example.com',
     displayName: 'Jonas',
-    avatarUrl: null,
     locale: 'en',
-    theme: 'system',
-  }
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
+  })
 })
 
 async function mountView(groupId = 'g1') {
@@ -124,7 +112,6 @@ describe('GroupSettingsView', () => {
     expect(service.list).toHaveBeenCalledTimes(1)
     expect(wrapper.get('h1').text()).toBe('Manage household')
     expect(wrapper.get('.name').text()).toBe('WG Kaiserstraße')
-    wrapper.unmount()
   })
 
   it('puts name and members in the first column, invites and danger zone in the second', async () => {
@@ -137,7 +124,6 @@ describe('GroupSettingsView', () => {
     expect(first!.find('.members-card').exists()).toBe(true)
     expect(second!.find('.invites').exists()).toBe(true)
     expect(second!.find('.danger').exists()).toBe(true)
-    wrapper.unmount()
   })
 
   it('shows a spinner while loading', async () => {
@@ -146,7 +132,6 @@ describe('GroupSettingsView', () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.get('[role="status"]').text()).toBe('Loading household …')
-    wrapper.unmount()
   })
 
   it('says so and offers a retry when the households cannot be loaded', async () => {
@@ -161,7 +146,6 @@ describe('GroupSettingsView', () => {
     await flushPromises()
 
     expect(wrapper.get('.name').text()).toBe('WG Kaiserstraße')
-    wrapper.unmount()
   })
 
   it('says that the household is not found when it is not among the loaded ones', async () => {
@@ -173,7 +157,6 @@ describe('GroupSettingsView', () => {
     await wrapper.get('main button').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('home')
-    wrapper.unmount()
   })
 
   it.each([
@@ -187,7 +170,6 @@ describe('GroupSettingsView', () => {
 
     const rename = wrapper.findAll('main button').find((b) => b.text() === 'Rename')
     expect(rename !== undefined).toBe(mayRename)
-    wrapper.unmount()
   })
 
   it('renames the household and shows the new name', async () => {
@@ -205,7 +187,6 @@ describe('GroupSettingsView', () => {
 
     expect(service.rename).toHaveBeenCalledWith('g1', 'WG Süd')
     expect(wrapper.get('.name').text()).toBe('WG Süd')
-    wrapper.unmount()
   })
 
   it('lists the members, owner first, and marks the signed-in user', async () => {
@@ -223,7 +204,6 @@ describe('GroupSettingsView', () => {
       'Jonas (You)',
       'Mehmet',
     ])
-    wrapper.unmount()
   })
 
   it.each([
@@ -241,7 +221,6 @@ describe('GroupSettingsView', () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.findAll('.member button').map((b) => b.attributes('aria-label'))).toEqual(labels)
-    wrapper.unmount()
   })
 
   it('makes a member admin from the actions dialog', async () => {
@@ -256,7 +235,6 @@ describe('GroupSettingsView', () => {
     expect(service.setMemberRole).toHaveBeenCalledWith('g1', 'u-mehmet', 'admin')
     expect(wrapper.findAll('.member .role').map((e) => e.text())).toEqual(['Founder', 'Admin'])
     expect(wrapper.find('dialog .action').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('drops a removed member from the list', async () => {
@@ -274,7 +252,6 @@ describe('GroupSettingsView', () => {
     expect(service.removeMember).toHaveBeenCalledWith('g1', 'u-mehmet')
     expect(wrapper.findAll('.member .name').map((e) => e.text())).toEqual(['Lena', 'Jonas (You)'])
     expect(wrapper.find('dialog .action').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it.each([
@@ -287,7 +264,6 @@ describe('GroupSettingsView', () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.get('.card--danger h2').text()).toBe(title)
-    wrapper.unmount()
   })
 
   it.each([
@@ -301,7 +277,6 @@ describe('GroupSettingsView', () => {
 
     expect(wrapper.find('.invites').exists()).toBe(sees)
     expect(invitesService.list).toHaveBeenCalledTimes(sees ? 1 : 0)
-    wrapper.unmount()
   })
 
   it('goes back to the household', async () => {
@@ -313,12 +288,11 @@ describe('GroupSettingsView', () => {
 
     expect(router.currentRoute.value.name).toBe('group')
     expect(router.currentRoute.value.params.groupId).toBe('g1')
-    wrapper.unmount()
   })
 
   it('goes to the start page when the household disappears', async () => {
     service.list.mockResolvedValue([group('member')])
-    const { wrapper, router } = await mountView()
+    const { router } = await mountView()
     service.list.mockResolvedValue([])
 
     const { useGroupsStore } = await import('@/stores/groups')
@@ -326,7 +300,6 @@ describe('GroupSettingsView', () => {
     await flushPromises()
 
     expect(router.currentRoute.value.name).toBe('home')
-    wrapper.unmount()
   })
 
   it('stays on a household it does not know and shows "not found"', async () => {
@@ -336,7 +309,6 @@ describe('GroupSettingsView', () => {
 
     expect(router.currentRoute.value.name).toBe('group-settings')
     expect(wrapper.text()).toContain('not found')
-    wrapper.unmount()
   })
 
   it('shows an offline card, disables management actions and reloads open links when back online', async () => {
@@ -372,7 +344,6 @@ describe('GroupSettingsView', () => {
     expect(wrapper.get('.invites button.create').attributes('disabled')).toBeUndefined()
     expect(wrapper.get('.danger button.open').attributes('disabled')).toBeUndefined()
     expect(invitesService.list).toHaveBeenCalledWith('g1')
-    wrapper.unmount()
   })
 
   it('reloads the household automatically when back online after a failed load', async () => {
@@ -387,7 +358,6 @@ describe('GroupSettingsView', () => {
     await flushPromises()
 
     expect(wrapper.get('.name').text()).toBe('WG Kaiserstraße')
-    wrapper.unmount()
   })
 })
 

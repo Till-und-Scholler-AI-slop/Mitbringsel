@@ -6,21 +6,17 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { InvitesService } from '@/services/api/invites'
-import type { InvitePreview } from '@/types/api'
+import { makeInvitePreview } from '@/test/fixtures'
 
 import JoinGroupDialog from '../JoinGroupDialog.vue'
 
 const TOKEN = 'Kx9f2mQ7vLp3Zt8RnW4cYb6HdJs1Ua5EoN0gXiT7wBq'
 const LINK = `https://mitbringsel.tinowolter.com/invite/${TOKEN}`
 
-const PREVIEW: InvitePreview = {
-  groupName: 'WG Kaiserstraße',
-  invitedByName: 'Lena',
-  invitedByAvatarUrl: null,
-  expiresAt: '2026-12-01T10:00:00Z',
+const PREVIEW = makeInvitePreview({
   memberCount: 1,
   members: [{ firstName: 'Lena', avatarUrl: null }],
-}
+})
 
 const service = vi.hoisted(() => ({
   preview: vi.fn<InvitesService['preview']>(),
@@ -56,13 +52,6 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
   service.preview.mockResolvedValue(PREVIEW)
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 afterEach(() => {
@@ -76,7 +65,6 @@ describe('JoinGroupDialog', () => {
     const { wrapper } = await mountDialog()
 
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
-    wrapper.unmount()
   })
 
   it('opens the invite page for a valid link and closes', async () => {
@@ -88,7 +76,6 @@ describe('JoinGroupDialog', () => {
     expect(router.currentRoute.value.name).toBe('invite')
     expect(router.currentRoute.value.params.token).toBe(TOKEN)
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('explains a text that is no invite link, without asking the server', async () => {
@@ -99,7 +86,6 @@ describe('JoinGroupDialog', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('not a Tuolino invite link')
     expect(service.preview).not.toHaveBeenCalled()
     expect(wrapper.props('open')).toBe(true)
-    wrapper.unmount()
   })
 
   it('says so when the link has expired, and clears the message when the text changes', async () => {
@@ -113,7 +99,6 @@ describe('JoinGroupDialog', () => {
 
     await wrapper.get('input').setValue(`${LINK}x`)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('makes the user wait after a rate limit and counts down', async () => {
@@ -135,7 +120,6 @@ describe('JoinGroupDialog', () => {
     expect(wrapper.find('.limit').exists()).toBe(false)
     expect(wrapper.get('button[type="submit"]').text()).toBe('Open invite')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
-    wrapper.unmount()
   })
 
   it('pastes from the clipboard', async () => {
@@ -146,7 +130,6 @@ describe('JoinGroupDialog', () => {
     await flushPromises()
 
     expect((wrapper.get('input').element as HTMLInputElement).value).toBe(LINK)
-    wrapper.unmount()
   })
 
   it('leaves the field alone when the clipboard cannot be read', async () => {
@@ -159,7 +142,6 @@ describe('JoinGroupDialog', () => {
     await flushPromises()
 
     expect((wrapper.get('input').element as HTMLInputElement).value).toBe('')
-    wrapper.unmount()
   })
 
   it('shows an offline hint and disables submit while offline, keeping the typed link', async () => {
@@ -182,6 +164,5 @@ describe('JoinGroupDialog', () => {
 
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
-    wrapper.unmount()
   })
 })

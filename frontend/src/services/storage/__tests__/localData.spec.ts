@@ -5,6 +5,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 
+import { makeGroup, makeItem, makeList, makeMember, makeUser } from '@/test/fixtures'
 import type { Group, Item, List, MeResponse } from '@/types/api'
 
 import type { OutboxChange } from '@/services/sync/outbox'
@@ -17,66 +18,36 @@ const GROUP = '0190a8c4-0000-7000-8000-0000000000a1'
 const LIST = '0190a8c4-0000-7000-8000-0000000000b1'
 
 function me(id: string): MeResponse {
-  return {
+  return makeUser({
     id,
     email: `${id}@example.com`,
     displayName: id === ANNA ? 'Anna' : 'Ben',
-    avatarUrl: null,
-    locale: 'de',
-    theme: 'system',
-  }
+  })
 }
 
 function group(name: string): Group {
-  return {
+  return makeGroup({
     id: GROUP,
     name,
-    role: 'owner',
-    members: [
-      {
-        userId: ANNA,
-        displayName: 'Anna',
-        avatarUrl: null,
-        role: 'owner',
-        joinedAt: '2026-01-01T10:00:00Z',
-      },
-    ],
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-  }
+    members: [makeMember({ userId: ANNA, displayName: 'Anna', role: 'owner' })],
+  })
 }
 
 function list(name: string): List {
-  return {
-    id: LIST,
-    groupId: GROUP,
-    name,
-    icon: 'general',
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id: LIST, groupId: GROUP, name })
 }
 
 function item(name: string): Item {
-  return {
+  return makeItem({
     id: '0190a8c4-0000-7000-8000-0000000000c1',
     listId: LIST,
     name,
     quantity: 2,
     unit: 'piece',
-    note: null,
-    checked: false,
-    checkedBy: null,
-    checkedAt: null,
     createdBy: ANNA,
-    createdAt: '2026-01-01T10:00:00Z',
     updatedBy: ANNA,
-    updatedAt: '2026-01-01T10:00:00Z',
     serverSeq: 3,
-    clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
-  }
+  })
 }
 
 let data: LocalData

@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { GroupsService } from '@/services/api/groups'
-import type { Group } from '@/types/api'
+import { makeGroup } from '@/test/fixtures'
 
 import RenameGroupDialog from '../RenameGroupDialog.vue'
 
@@ -24,26 +24,11 @@ vi.mock('@/stores/groups', async (importOriginal) => {
   return { ...original, useGroupsStore: original.defineGroupsStore(service, () => 'user-1') }
 })
 
-const GROUP: Group = {
-  id: 'g1',
-  name: 'WG Kaiserstraße',
-  role: 'owner',
-  members: [],
-  createdAt: '2026-01-01T10:00:00Z',
-  updatedAt: '2026-01-01T10:00:00Z',
-}
+const GROUP = makeGroup({ members: [] })
 
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
-  // jsdom has no modal <dialog>.
-  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
-  }
 })
 
 async function mountDialog() {
@@ -65,7 +50,6 @@ describe('RenameGroupDialog', () => {
     const wrapper = await mountDialog()
 
     expect((wrapper.get('input').element as HTMLInputElement).value).toBe('WG Kaiserstraße')
-    wrapper.unmount()
   })
 
   it('renames with the trimmed name and closes', async () => {
@@ -78,7 +62,6 @@ describe('RenameGroupDialog', () => {
 
     expect(service.rename).toHaveBeenCalledWith('g1', 'WG Süd')
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('closes without a request when the name did not change', async () => {
@@ -88,7 +71,6 @@ describe('RenameGroupDialog', () => {
 
     expect(service.rename).not.toHaveBeenCalled()
     expect(wrapper.props('open')).toBe(false)
-    wrapper.unmount()
   })
 
   it('does not send an empty or a too long name', async () => {
@@ -102,7 +84,6 @@ describe('RenameGroupDialog', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain('Please shorten it by one character.')
     expect(service.rename).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('asks for a name when the field is left empty', async () => {
@@ -112,7 +93,6 @@ describe('RenameGroupDialog', () => {
     await wrapper.get('input').trigger('blur')
 
     expect(wrapper.get('[role="alert"]').text()).toContain('Give your household a name.')
-    wrapper.unmount()
   })
 
   it('says by how many characters to shorten the name', async () => {
@@ -123,7 +103,6 @@ describe('RenameGroupDialog', () => {
     expect(wrapper.get('[role="alert"]').text()).toBe(
       'The name can have at most 30 characters. Please shorten it by 3 characters.',
     )
-    wrapper.unmount()
   })
 
   it('names the field like the design and says who sees the new name', async () => {
@@ -131,7 +110,6 @@ describe('RenameGroupDialog', () => {
 
     expect(wrapper.get('label').text()).toContain('Name of the household')
     expect(wrapper.text()).toContain('All members see the new name right away.')
-    wrapper.unmount()
   })
 
   it('shows the message of a server error and stays open, until the name changes', async () => {
@@ -147,7 +125,6 @@ describe('RenameGroupDialog', () => {
 
     await wrapper.get('input').setValue('WG Nord')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('starts again with the current name every time it is opened', async () => {
@@ -158,6 +135,5 @@ describe('RenameGroupDialog', () => {
     await wrapper.setProps({ open: true })
 
     expect((wrapper.get('input').element as HTMLInputElement).value).toBe('WG Kaiserstraße')
-    wrapper.unmount()
   })
 })

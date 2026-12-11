@@ -9,6 +9,7 @@ import type { ActivityService } from '@/services/api/activity'
 import type { ItemsService } from '@/services/api/items'
 import type { ListsService } from '@/services/api/lists'
 import { useListsStore } from '@/stores/lists'
+import { makeList } from '@/test/fixtures'
 import type { List } from '@/types/api'
 
 import OverviewTabs from '../OverviewTabs.vue'
@@ -51,16 +52,7 @@ vi.mock('@/stores/activity', async (importOriginal) => {
 })
 
 function list(id: string): List {
-  return {
-    id,
-    groupId: 'g1',
-    name: id,
-    icon: 'general',
-    archivedAt: null,
-    createdAt: '2026-01-01T10:00:00Z',
-    updatedAt: '2026-01-01T10:00:00Z',
-    serverSeq: 1,
-  }
+  return makeList({ id, name: id })
 }
 
 async function mountTabs(allLists: List[]) {
@@ -129,8 +121,6 @@ describe('OverviewTabs', () => {
     expect(actTab!.attributes('tabindex')).toBe('-1')
     expect(secTab!.attributes('aria-selected')).toBe('true')
     expect(secTab!.attributes('tabindex')).toBe('0')
-
-    wrapper.unmount()
   })
 
   it('activates tabs automatically with Arrow, Home and End keys', async () => {
@@ -152,8 +142,6 @@ describe('OverviewTabs', () => {
     await secTab!.trigger('keydown', { key: 'Home' })
     expect(document.activeElement).toBe(actTab!.element)
     expect(actTab!.attributes('aria-selected')).toBe('true')
-
-    wrapper.unmount()
   })
 
   it('keeps disabled second tab focusable with aria-disabled and reason, without activating', async () => {
@@ -183,7 +171,5 @@ describe('OverviewTabs', () => {
     // Pressing ArrowLeft from the disabled tab returns to activity
     await secTab!.trigger('keydown', { key: 'ArrowLeft' })
     expect(document.activeElement).toBe(actTab!.element)
-
-    wrapper.unmount()
   })
 })

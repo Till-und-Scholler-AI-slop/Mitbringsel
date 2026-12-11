@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
+import { makeInvite } from '@/test/fixtures'
 import type { Invite } from '@/types/api'
 
 import OpenInviteRow from '../OpenInviteRow.vue'
@@ -16,13 +17,11 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const INVITE: Invite = {
+const INVITE = makeInvite({
   id: 'i1',
   createdAt: '2026-11-02T12:00:00Z',
   expiresAt: '2026-11-09T12:00:00Z',
-  createdBy: 'u-lena',
-  createdByName: 'Lena',
-}
+})
 
 function mountRow(
   props: {
