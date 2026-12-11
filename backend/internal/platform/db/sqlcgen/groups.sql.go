@@ -28,6 +28,39 @@ func (q *Queries) AddGroupMember(ctx context.Context, arg AddGroupMemberParams) 
 	return err
 }
 
+const countListsByGroup = `-- name: CountListsByGroup :many
+SELECT group_id, count(*) AS list_count
+FROM lists
+WHERE group_id = ANY($1::uuid[])
+GROUP BY group_id
+`
+
+type CountListsByGroupRow struct {
+	GroupID   uuid.UUID
+	ListCount int64
+}
+
+// Lists per group, archived ones included. Groups without lists are missing.
+func (q *Queries) CountListsByGroup(ctx context.Context, groupIds []uuid.UUID) ([]CountListsByGroupRow, error) {
+	rows, err := q.db.Query(ctx, countListsByGroup, groupIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountListsByGroupRow
+	for rows.Next() {
+		var i CountListsByGroupRow
+		if err := rows.Scan(&i.GroupID, &i.ListCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countOwnedGroups = `-- name: CountOwnedGroups :one
 SELECT count(*) FROM group_members
 WHERE user_id = $1 AND role = 'owner'
@@ -216,6 +249,50 @@ func (q *Queries) LockGroup(ctx context.Context, id uuid.UUID) (uuid.UUID, error
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const lockGroupsForUser = `-- name: LockGroupsForUser :many
+SELECT g.id, g.name, g.created_by, g.created_at, g.updated_at, m.role
+FROM groups g
+JOIN group_members m ON m.group_id = g.id
+WHERE m.user_id = $1
+ORDER BY g.id
+FOR UPDATE OF g
+`
+
+type LockGroupsForUserRow struct {
+	Group Group
+	Role  string
+}
+
+// The user's groups with their role, locked until the transaction ends.
+// Ordered by id so two transactions lock shared groups in the same order
+// (no deadlock). Membership changes and invite accepts on these groups wait.
+func (q *Queries) LockGroupsForUser(ctx context.Context, userID uuid.UUID) ([]LockGroupsForUserRow, error) {
+	rows, err := q.db.Query(ctx, lockGroupsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockGroupsForUserRow
+	for rows.Next() {
+		var i LockGroupsForUserRow
+		if err := rows.Scan(
+			&i.Group.ID,
+			&i.Group.Name,
+			&i.Group.CreatedBy,
+			&i.Group.CreatedAt,
+			&i.Group.UpdatedAt,
+			&i.Role,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const removeGroupMember = `-- name: RemoveGroupMember :execrows

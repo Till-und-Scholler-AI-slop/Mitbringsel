@@ -32,11 +32,52 @@ export interface paths {
         get: operations["getMe"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete the logged-in user's account
+         * @description Deletes the account for good, in one transaction. Every group the
+         *     user owns together with other members needs exactly one entry in
+         *     `successors`: that member becomes the owner, and the user leaves the
+         *     group. `deleteGroupIds` must name exactly the groups the user owns
+         *     alone; they are deleted with their lists, items and invites. In all
+         *     other groups the user just leaves. The user's sessions go with the
+         *     account, and the response clears the session cookie.
+         *
+         *     The request is checked against the current state (see
+         *     `GET /me/deletion-preview`). If it does not match any more, because
+         *     a successor left or someone joined a group in the meantime, nothing
+         *     is changed and the answer is `409 ACCOUNT_DELETION_OUTDATED`. A
+         *     request that contradicts itself (a group twice, the user as their own
+         *     successor, a group both handed over and deleted) is
+         *     `400 INVALID_REQUEST`.
+         */
+        delete: operations["deleteMe"];
         options?: never;
         head?: never;
         /** Update the logged-in user's preferences */
         patch: operations["updateMe"];
+        trace?: never;
+    };
+    "/me/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview what deleting the account would do
+         * @description Sorts the user's groups into those to hand over, those to delete and
+         *     those to leave, with the successor the server suggests. The frontend
+         *     shows this before deleting and sends the choice back with
+         *     `DELETE /me`.
+         */
+        get: operations["getAccountDeletionPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/auth/logout": {
@@ -670,6 +711,56 @@ export interface components {
         SetRoleRequest: {
             role: components["schemas"]["Role"];
         };
+        AccountDeletionPreview: {
+            /** @description Groups the user owns that have other members. Each needs a successor. */
+            transfers: components["schemas"]["DeletionTransfer"][];
+            /**
+             * @description Groups the user owns alone. They are deleted. Pending invites do
+             *     not count as members.
+             */
+            deletions: components["schemas"]["DeletionGroup"][];
+            /** @description Groups where the user is admin or member. The user just leaves them. */
+            leaves: components["schemas"]["DeletionLeave"][];
+        };
+        DeletionTransfer: {
+            /** Format: uuid */
+            groupId: string;
+            groupName: string;
+            /** @description All lists of the group, archived ones included. */
+            listCount: number;
+            /** @description Everyone except the user, ordered by joinedAt, then userId. */
+            members: components["schemas"]["GroupMember"][];
+            /**
+             * Format: uuid
+             * @description The admin who joined first, otherwise the member who joined first.
+             *     Always one of `members`.
+             */
+            suggestedSuccessorId: string;
+        };
+        DeletionGroup: {
+            /** Format: uuid */
+            groupId: string;
+            groupName: string;
+            /** @description All lists of the group, archived ones included. */
+            listCount: number;
+        };
+        DeletionLeave: {
+            /** Format: uuid */
+            groupId: string;
+            groupName: string;
+            role: components["schemas"]["Role"];
+        };
+        DeleteMeRequest: {
+            /** @description One entry for every group in `transfers` of the preview. */
+            successors: {
+                /** Format: uuid */
+                groupId: string;
+                /** Format: uuid */
+                userId: string;
+            }[];
+            /** @description Exactly the groups in `deletions` of the preview. */
+            deleteGroupIds: string[];
+        };
         /**
          * @description The owner created the group and is the only one. Admins help run
          *     it; members use it.
@@ -1002,7 +1093,7 @@ export interface components {
          * @description Machine-readable error; the frontend translates it.
          * @enum {string}
          */
-        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED";
+        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED";
         /** @description Client to server: keeps the connection alive. Sent every 25 seconds; the server disconnects after 60 seconds of silence. */
         PingMessage: {
             /**
@@ -1300,6 +1391,33 @@ export interface operations {
             500: components["responses"]["Error"];
         };
     };
+    deleteMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteMeRequest"];
+            };
+        };
+        responses: {
+            /** @description Account deleted; the response clears the session cookie. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
     updateMe: {
         parameters: {
             query?: never;
@@ -1325,6 +1443,28 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getAccountDeletionPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What deleting the account would do. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountDeletionPreview"];
+                };
+            };
+            401: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

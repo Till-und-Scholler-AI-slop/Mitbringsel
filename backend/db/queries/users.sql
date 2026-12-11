@@ -32,3 +32,16 @@ SET locale          = COALESCE(sqlc.narg(locale), locale),
     preferences_set = true
 WHERE id = sqlc.arg(id)
 RETURNING *;
+
+-- name: LockUser :one
+-- Serialises two deletions of the same account (two tabs). No row: the user
+-- is gone already.
+SELECT id FROM users
+WHERE id = $1
+FOR UPDATE;
+
+-- name: DeleteUser :execrows
+-- Sessions and memberships go with the user (ON DELETE CASCADE); authors in
+-- groups, invites, items and activity become NULL (ON DELETE SET NULL).
+DELETE FROM users
+WHERE id = $1;

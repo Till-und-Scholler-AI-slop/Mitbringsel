@@ -16,7 +16,9 @@ type Role string
 const (
 	// RoleOwner is the one person who created the group. Only the owner
 	// deletes the group and hands out the admin role. The owner cannot
-	// leave or change role; to give up the group, delete it.
+	// leave or change role; to give up the group, delete it. The only way
+	// the role moves to someone else is deleting the owner's account, which
+	// hands the group to a successor (package account).
 	RoleOwner Role = "owner"
 	// RoleAdmin helps the owner: rename the group, invite people and remove
 	// plain members.

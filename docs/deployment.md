@@ -182,6 +182,8 @@ rm -rf "$restore_dir"
 
 Auf einem ganz neuen Server (noch ohne `.env`) lässt sich `restic` direkt mit den Zugangsdaten aus dem Passwortmanager aufrufen: `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID` (= `BACKUP_S3_ACCESS_KEY_ID`), `AWS_SECRET_ACCESS_KEY` (= `BACKUP_S3_SECRET_ACCESS_KEY`) sowie `RESTIC_HOST=tuolino-prod` (oder `--host ''` bei `restore latest`, sonst findet `latest` unter einem anderen Hostnamen keinen Snapshot).
 
+Ein Restore stellt auch Konten wieder her, die seit dem Dump gelöscht wurden (Dumps sind bis zu 14 Tage alt). Nach einem Restore sind betroffene Konten deshalb bei Bedarf erneut zu löschen ([ADR 0012](adr/0012-kontoloeschung.md)).
+
 `--clean --if-exists` löscht vorher alle Objekte, die im Dump vorkommen, und legt sie neu an; Daten, die nach dem Dump geschrieben wurden, sind danach weg. Nach einem kompletten Verlust der Datenbank (`down -v` oder neuer Server) zuerst nur `db` starten (`docker compose up -d --wait db`), dann wie oben zurückspielen und erst danach alles starten. Das Backend wendet beim Start nur Migrationen an, die im Dump noch fehlen.
 
 **Optional: Zusätzliche Kopie auf den eigenen PC (Pull per `rsync`):**

@@ -98,40 +98,43 @@ func (e ActivityKind) Valid() bool {
 
 // Defines values for ErrorCode.
 const (
-	ErrorCodeCrossOrigin         ErrorCode = "CROSS_ORIGIN_REQUEST"
-	ErrorCodeDBUnavailable       ErrorCode = "DB_UNAVAILABLE"
-	ErrorCodeForbidden           ErrorCode = "FORBIDDEN"
-	ErrorCodeGroupNameInvalid    ErrorCode = "GROUP_NAME_INVALID"
-	ErrorCodeGroupNotFound       ErrorCode = "GROUP_NOT_FOUND"
-	ErrorCodeInternal            ErrorCode = "INTERNAL_ERROR"
-	ErrorCodeInvalidIdentity     ErrorCode = "INVALID_IDENTITY"
-	ErrorCodeInvalidRequest      ErrorCode = "INVALID_REQUEST"
-	ErrorCodeInvalidRole         ErrorCode = "INVALID_ROLE"
-	ErrorCodeInviteExpired       ErrorCode = "INVITE_EXPIRED"
-	ErrorCodeInviteNotFound      ErrorCode = "INVITE_NOT_FOUND"
-	ErrorCodeItemIDTaken         ErrorCode = "ITEM_ID_TAKEN"
-	ErrorCodeItemNameInvalid     ErrorCode = "ITEM_NAME_INVALID"
-	ErrorCodeItemNotFound        ErrorCode = "ITEM_NOT_FOUND"
-	ErrorCodeItemNoteInvalid     ErrorCode = "ITEM_NOTE_INVALID"
-	ErrorCodeItemQuantityInvalid ErrorCode = "ITEM_QUANTITY_INVALID"
-	ErrorCodeItemUnitInvalid     ErrorCode = "ITEM_UNIT_INVALID"
-	ErrorCodeListArchived        ErrorCode = "LIST_ARCHIVED"
-	ErrorCodeListIconInvalid     ErrorCode = "LIST_ICON_INVALID"
-	ErrorCodeListNameInvalid     ErrorCode = "LIST_NAME_INVALID"
-	ErrorCodeListNotFound        ErrorCode = "LIST_NOT_FOUND"
-	ErrorCodeMethodNotAllowed    ErrorCode = "METHOD_NOT_ALLOWED"
-	ErrorCodeNotFound            ErrorCode = "NOT_FOUND"
-	ErrorCodeOwnerImmutable      ErrorCode = "OWNER_IMMUTABLE"
-	ErrorCodeRateLimited         ErrorCode = "RATE_LIMITED"
-	ErrorCodeTooManyGroups       ErrorCode = "TOO_MANY_GROUPS"
-	ErrorCodeTooManyInvites      ErrorCode = "TOO_MANY_INVITES"
-	ErrorCodeTooManyLists        ErrorCode = "TOO_MANY_LISTS"
-	ErrorCodeUnauthenticated     ErrorCode = "UNAUTHENTICATED"
+	ErrorCodeAccountDeletionOutdated ErrorCode = "ACCOUNT_DELETION_OUTDATED"
+	ErrorCodeCrossOrigin             ErrorCode = "CROSS_ORIGIN_REQUEST"
+	ErrorCodeDBUnavailable           ErrorCode = "DB_UNAVAILABLE"
+	ErrorCodeForbidden               ErrorCode = "FORBIDDEN"
+	ErrorCodeGroupNameInvalid        ErrorCode = "GROUP_NAME_INVALID"
+	ErrorCodeGroupNotFound           ErrorCode = "GROUP_NOT_FOUND"
+	ErrorCodeInternal                ErrorCode = "INTERNAL_ERROR"
+	ErrorCodeInvalidIdentity         ErrorCode = "INVALID_IDENTITY"
+	ErrorCodeInvalidRequest          ErrorCode = "INVALID_REQUEST"
+	ErrorCodeInvalidRole             ErrorCode = "INVALID_ROLE"
+	ErrorCodeInviteExpired           ErrorCode = "INVITE_EXPIRED"
+	ErrorCodeInviteNotFound          ErrorCode = "INVITE_NOT_FOUND"
+	ErrorCodeItemIDTaken             ErrorCode = "ITEM_ID_TAKEN"
+	ErrorCodeItemNameInvalid         ErrorCode = "ITEM_NAME_INVALID"
+	ErrorCodeItemNotFound            ErrorCode = "ITEM_NOT_FOUND"
+	ErrorCodeItemNoteInvalid         ErrorCode = "ITEM_NOTE_INVALID"
+	ErrorCodeItemQuantityInvalid     ErrorCode = "ITEM_QUANTITY_INVALID"
+	ErrorCodeItemUnitInvalid         ErrorCode = "ITEM_UNIT_INVALID"
+	ErrorCodeListArchived            ErrorCode = "LIST_ARCHIVED"
+	ErrorCodeListIconInvalid         ErrorCode = "LIST_ICON_INVALID"
+	ErrorCodeListNameInvalid         ErrorCode = "LIST_NAME_INVALID"
+	ErrorCodeListNotFound            ErrorCode = "LIST_NOT_FOUND"
+	ErrorCodeMethodNotAllowed        ErrorCode = "METHOD_NOT_ALLOWED"
+	ErrorCodeNotFound                ErrorCode = "NOT_FOUND"
+	ErrorCodeOwnerImmutable          ErrorCode = "OWNER_IMMUTABLE"
+	ErrorCodeRateLimited             ErrorCode = "RATE_LIMITED"
+	ErrorCodeTooManyGroups           ErrorCode = "TOO_MANY_GROUPS"
+	ErrorCodeTooManyInvites          ErrorCode = "TOO_MANY_INVITES"
+	ErrorCodeTooManyLists            ErrorCode = "TOO_MANY_LISTS"
+	ErrorCodeUnauthenticated         ErrorCode = "UNAUTHENTICATED"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
 func (e ErrorCode) Valid() bool {
 	switch e {
+	case ErrorCodeAccountDeletionOutdated:
+		return true
 	case ErrorCodeCrossOrigin:
 		return true
 	case ErrorCodeDBUnavailable:
@@ -549,6 +552,19 @@ func (e Unit) Valid() bool {
 	}
 }
 
+// AccountDeletionPreview defines model for AccountDeletionPreview.
+type AccountDeletionPreview struct {
+	// Deletions Groups the user owns alone. They are deleted. Pending invites do
+	// not count as members.
+	Deletions []DeletionGroup `json:"deletions"`
+
+	// Leaves Groups where the user is admin or member. The user just leaves them.
+	Leaves []DeletionLeave `json:"leaves"`
+
+	// Transfers Groups the user owns that have other members. Each needs a successor.
+	Transfers []DeletionTransfer `json:"transfers"`
+}
+
 // ActivityChangedField defines model for ActivityChangedField.
 type ActivityChangedField string
 
@@ -652,12 +668,59 @@ type CreateItemRequest struct {
 	Unit *Unit `json:"unit,omitempty"`
 }
 
+// DeleteMeRequest defines model for DeleteMeRequest.
+type DeleteMeRequest struct {
+	// DeleteGroupIds Exactly the groups in `deletions` of the preview.
+	DeleteGroupIds []uuid.UUID `json:"deleteGroupIds"`
+
+	// Successors One entry for every group in `transfers` of the preview.
+	Successors []struct {
+		GroupID uuid.UUID `json:"groupId"`
+		UserID  uuid.UUID `json:"userId"`
+	} `json:"successors"`
+}
+
 // DeletedItem One deleted item, in an `itemsDeleted` event or the answer of `removeCheckedItems`.
 type DeletedItem struct {
 	ItemID uuid.UUID `json:"itemId"`
 
 	// ServerSeq The sequence number of the deletion.
 	ServerSeq int64 `json:"serverSeq"`
+}
+
+// DeletionGroup defines model for DeletionGroup.
+type DeletionGroup struct {
+	GroupID   uuid.UUID `json:"groupId"`
+	GroupName string    `json:"groupName"`
+
+	// ListCount All lists of the group, archived ones included.
+	ListCount int `json:"listCount"`
+}
+
+// DeletionLeave defines model for DeletionLeave.
+type DeletionLeave struct {
+	GroupID   uuid.UUID `json:"groupId"`
+	GroupName string    `json:"groupName"`
+
+	// Role The owner created the group and is the only one. Admins help run
+	// it; members use it.
+	Role Role `json:"role"`
+}
+
+// DeletionTransfer defines model for DeletionTransfer.
+type DeletionTransfer struct {
+	GroupID   uuid.UUID `json:"groupId"`
+	GroupName string    `json:"groupName"`
+
+	// ListCount All lists of the group, archived ones included.
+	ListCount int `json:"listCount"`
+
+	// Members Everyone except the user, ordered by joinedAt, then userId.
+	Members []GroupMember `json:"members"`
+
+	// SuggestedSuccessorID The admin who joined first, otherwise the member who joined first.
+	// Always one of `members`.
+	SuggestedSuccessorID uuid.UUID `json:"suggestedSuccessorId"`
 }
 
 // DevLoginRequest defines model for DevLoginRequest.
@@ -1240,6 +1303,9 @@ type CreateItemJSONRequestBody = CreateItemRequest
 
 // RemoveCheckedItemsJSONRequestBody defines body for RemoveCheckedItems for application/json ContentType.
 type RemoveCheckedItemsJSONRequestBody = RemoveCheckedItemsRequest
+
+// DeleteMeJSONRequestBody defines body for DeleteMe for application/json ContentType.
+type DeleteMeJSONRequestBody = DeleteMeRequest
 
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = UpdateMeRequest
