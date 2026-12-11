@@ -1,12 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 
 import { createAppI18n } from '@/i18n'
-import { useAuthStore } from '@/stores/auth'
-import { useListsStore } from '@/stores/lists'
-import { usePreferencesStore } from '@/stores/preferences'
 import { makeActivityEntry, makeList, makeUser } from '@/test/fixtures'
+import { createFakeStores, type StoreOverrides } from '@/test/stores'
 import type { ActivityEntry } from '@/types/api'
 
 import GroupCardActivity from '../GroupCardActivity.vue'
@@ -18,18 +15,24 @@ function entry(overrides: Partial<ActivityEntry> = {}): ActivityEntry {
   return makeActivityEntry({ createdAt: CREATED, ...overrides })
 }
 
-function mountRow(e: ActivityEntry, now: Date, locale: 'en' | 'de' = 'en') {
-  usePreferencesStore().setLocale(locale)
+function mountRow(
+  e: ActivityEntry,
+  now: Date,
+  locale: 'en' | 'de' = 'en',
+  overrides: StoreOverrides = {},
+) {
+  const { pinia } = createFakeStores({
+    overrides: {
+      auth: { user: makeUser({ locale }) },
+      preferences: { locale },
+      ...overrides,
+    },
+  })
   return mount(GroupCardActivity, {
     props: { entry: e, now },
-    global: { plugins: [createAppI18n([locale], locale)] },
+    global: { plugins: [pinia, createAppI18n([locale], locale)] },
   })
 }
-
-beforeEach(() => {
-  setActivePinia(createPinia())
-  useAuthStore().user = makeUser({ locale: 'en' })
-})
 
 describe('GroupCardActivity', () => {
   it('shows the sentence and the short relative time', () => {
@@ -99,11 +102,12 @@ describe('GroupCardActivity', () => {
   })
 
   it('fills the list slot of a moved item', () => {
-    vi.spyOn(useListsStore(), 'byId').mockReturnValue(
-      makeList({ name: 'Drogerie', icon: 'drugstore', createdAt: CREATED, updatedAt: CREATED }),
-    )
-
-    const wrapper = mountRow(entry({ kind: 'moved' }), at(1))
+    const wrapper = mountRow(entry({ kind: 'moved' }), at(1), 'en', {
+      lists: {
+        byId: () =>
+          makeList({ name: 'Drogerie', icon: 'drugstore', createdAt: CREATED, updatedAt: CREATED }),
+      },
+    })
 
     expect(wrapper.get('.sentence').text()).toBe('Mehmet moved Hafermilch to Drogerie')
   })

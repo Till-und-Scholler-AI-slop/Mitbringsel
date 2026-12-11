@@ -89,6 +89,8 @@ export interface StoreOverrides {
 export interface FakeStoresOptions {
   /** Signed-in user ID (or getter) passed to user-scoped stores; defaults to `'u1'`. */
   userId?: string | null | (() => string | null)
+  /** Browser languages passed to the preferences store; defaults to `['de']`. */
+  languages?: readonly string[] | (() => readonly string[])
   /** Automatically send outbox entries through `services.items`; defaults to `false`. */
   autoOutbox?: boolean
   /** Per-store Pinia stub overrides registered instead of the default fake-backed store. */
@@ -152,15 +154,35 @@ function createFakeLocalData(): MockedService<LocalData> {
   }
 }
 
+export interface FakePreferencesStorageInitial {
+  locale?: Locale | null
+  theme?: Theme | null
+  pending?: PendingPreferences | null
+}
+
 export interface FakePreferencesStorage extends PreferencesStorage {
+  readonly storedLocale: Locale | null
+  readonly storedTheme: Theme | null
+  readonly pending: PendingPreferences | null
   clear(): void
 }
 
-function createFakePreferencesStorage(): FakePreferencesStorage {
-  let locale: Locale | null = null
-  let theme: Theme | null = null
-  let pending: PendingPreferences | null = null
+export function createFakePreferencesStorage(
+  initial?: FakePreferencesStorageInitial,
+): FakePreferencesStorage {
+  let locale: Locale | null = initial?.locale ?? null
+  let theme: Theme | null = initial?.theme ?? null
+  let pending: PendingPreferences | null = initial?.pending ? { ...initial.pending } : null
   return {
+    get storedLocale() {
+      return locale
+    },
+    get storedTheme() {
+      return theme
+    },
+    get pending() {
+      return pending
+    },
     readLocale: () => locale,
     storeLocale: (value) => {
       locale = value
@@ -265,6 +287,9 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
   const preferencesStorage = createFakePreferencesStorage()
   const userIdOption = options.userId === undefined ? 'u1' : options.userId
   const currentUserId = typeof userIdOption === 'function' ? userIdOption : () => userIdOption
+  const languagesOption = options.languages ?? ['de']
+  const currentLanguages =
+    typeof languagesOption === 'function' ? languagesOption : () => languagesOption
   const overrides = options.overrides ?? {}
 
   function registerAll(targetPinia: Pinia): FakeStores {
@@ -299,7 +324,12 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
         defineActivityStore(services.activity, currentUserId, events)(targetPinia),
       ),
       preferences: registerOrOverride(targetPinia, 'preferences', overrides.preferences, () =>
-        definePreferencesStore(services.auth, preferencesStorage, events)(targetPinia),
+        definePreferencesStore(
+          services.auth,
+          preferencesStorage,
+          events,
+          currentLanguages,
+        )(targetPinia),
       ),
       recentChanges: registerOrOverride(targetPinia, 'recentChanges', overrides.recentChanges, () =>
         defineRecentChangesStore(currentUserId, events)(targetPinia),

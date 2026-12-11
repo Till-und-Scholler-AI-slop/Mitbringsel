@@ -95,33 +95,49 @@ export function definePreferencesStore(
       void flush()
     }
 
-    function handleError(err: unknown, snapshot: PendingPreferences) {
+    function removeSnapshotFromPending(snapshot: PendingPreferences) {
+      const current = storage.readPending()
+      if (current && current.userId === snapshot.userId) {
+        const remaining = diffPending(current, snapshot)
+        if (remaining) {
+          storage.writePending(remaining)
+        } else {
+          storage.clearPending()
+        }
+      }
+    }
+
+    function notifyRejected(code: string, userId: string) {
+      if (auth.status !== 'authenticated' || auth.user?.id !== userId) return
+      for (const listener of [...rejectionListeners]) {
+        listener({ code })
+      }
+    }
+
+    function handleError(err: unknown, snapshot: PendingPreferences): boolean {
       if (err instanceof ApiError && err.status !== undefined) {
         if (err.status === HTTP_STATUS_UNAUTHORIZED) {
           // Session expiry is handled centrally; keep pending for the next sign-in.
-          return
+          return false
         }
         if (err.status >= 400 && err.status < 500) {
-          const current = storage.readPending()
-          if (current && current.userId === snapshot.userId) {
-            storage.clearPending()
-          }
-          for (const listener of [...rejectionListeners]) {
-            listener({ code: err.code })
-          }
-          return
+          removeSnapshotFromPending(snapshot)
+          notifyRejected(err.code, snapshot.userId)
+          return true
         }
         if (err.status >= 500) {
           scheduleRetry()
-          return
+          return false
         }
       }
       // Network failure or unexpected error: keep pending and retry on the next socket `ready`.
+      return false
     }
 
     async function flush(): Promise<void> {
       if (sending) return
-      if (auth.status !== 'authenticated' || !auth.user) return
+      // Wait for the real /me; the reconcile watcher flushes then.
+      if (auth.status !== 'authenticated' || !auth.user || auth.fromCache) return
 
       const snapshot = storage.readPending()
       if (!snapshot || snapshot.userId !== auth.user.id) return
@@ -136,30 +152,22 @@ export function definePreferencesStore(
 
       clearRetryTimer()
       sending = true
-      let succeeded = false
+      let resend = false
       try {
         const me = await service.updateMe(body)
-        succeeded = true
+        resend = true
 
-        const current = storage.readPending()
-        if (current && current.userId === snapshot.userId) {
-          const remaining = diffPending(current, snapshot)
-          if (remaining) {
-            storage.writePending(remaining)
-          } else {
-            storage.clearPending()
-          }
-        }
+        removeSnapshotFromPending(snapshot)
         // Keep `sending` true while updating auth.user so the watcher below
         // cannot start a concurrent request; any remaining diff flushes next.
         await auth.applyProfile(me)
       } catch (err) {
-        handleError(err, snapshot)
+        resend = handleError(err, snapshot)
       } finally {
         sending = false
       }
 
-      if (succeeded && auth.status === 'authenticated' && auth.user) {
+      if (resend && auth.status === 'authenticated' && !auth.fromCache && auth.user) {
         const next = storage.readPending()
         if (next && next.userId === auth.user.id) {
           void flush()
