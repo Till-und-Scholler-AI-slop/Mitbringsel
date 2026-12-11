@@ -83,7 +83,7 @@ async function confirm() {
 <template>
   <SettingsCard class="danger" :title="t(`settings.danger.${kind}.title`)" danger>
     <p class="description">{{ t(`settings.danger.${kind}.description`) }}</p>
-    <BaseButton variant="danger" class="open" :disabled="!online" @click="ask">
+    <BaseButton variant="danger" size="lg" class="open" :disabled="!online" @click="ask">
       <BaseIcon :name="kind === 'delete' ? 'trash' : 'logOut'" />
       {{ t(`settings.danger.${kind}.open`) }}
     </BaseButton>
@@ -114,10 +114,5 @@ async function confirm() {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
   line-height: 1.3125rem;
-}
-
-.open {
-  min-height: 3.5rem;
-  font-size: 1.0625rem;
 }
 </style>

@@ -65,6 +65,10 @@
 
   /* Minimum touch target (docs/design.md: at least 44 x 44 px, design: 48). */
   --size-touch: 3rem;
+  /* Button sizes (sm: 44 px minimum touch target; lg: prominent CTAs). */
+  --size-button-sm: 2.75rem;
+  --size-button-lg: 3.5rem;
+  --font-size-button-lg: 1.0625rem;
   /* Width of the desktop sidebar; the toasts keep clear of it. */
   --size-sidebar: 18.875rem;
   /* Widest toast on the desktop. */

@@ -299,7 +299,6 @@ async function retry() {
 
 .action {
   width: 100%;
-  min-height: var(--size-touch);
 }
 
 .loading {
