@@ -115,6 +115,8 @@ withDefaults(
   color: var(--color-on-danger);
 }
 
+/* Ghost intentionally keeps narrower horizontal padding than md/lg pill buttons,
+   so size only scales height and font size (with sm narrowed further below). */
 .base-button--ghost {
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
