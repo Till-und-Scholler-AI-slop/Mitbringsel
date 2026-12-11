@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
@@ -14,6 +13,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useGroupsStore } from '@/stores/groups'
 import { useToastsStore } from '@/stores/toasts'
 import { makeActivityEntry, makeGroup, makeList, makeMember, makeUser } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { ActivityEntry, Group, List } from '@/types/api'
 
 import StartView from '../StartView.vue'
@@ -115,20 +115,7 @@ function activityEntry(groupId: string): ActivityEntry {
 }
 
 async function mountView() {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { template: '<p />' } },
-      { path: '/login', name: 'login', component: { template: '<p />' } },
-      { path: '/groups/:groupId', name: 'group', component: { template: '<p />' } },
-      {
-        path: '/groups/:groupId/settings',
-        name: 'group-settings',
-        component: { template: '<p />' },
-      },
-      { path: '/groups/:groupId/lists/:listId', name: 'list', component: { template: '<p />' } },
-    ],
-  })
+  const router = createTestRouter()
   await useAuthStore().load()
   const wrapper = mount(StartView, {
     global: { plugins: [createAppI18n(['en'], null), router] },

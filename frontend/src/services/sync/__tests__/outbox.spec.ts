@@ -11,10 +11,9 @@ import {
   type LockRunner,
   type Outbox,
   type OutboxChange,
-  type OutboxEntry,
   type OutboxOptions,
-  type OutboxStorage,
 } from '../outbox'
+import { createRamOutboxStorage, fakeLocks, type RamOutboxStorage } from './fakeOutbox'
 
 const ANNA = 'anna'
 const BEN = 'ben'
@@ -41,47 +40,6 @@ function removal(itemId: string): OutboxChange {
   return { kind: 'remove', itemId }
 }
 
-// The storage of one browser, shared by its tabs. Like localData, it
-// belongs to one user, answers nothing for another one and removes
-// everything when another user claims it.
-function fakeStorage() {
-  let owner = ANNA
-  let entries: OutboxEntry[] = []
-  let seq = 0
-  const storage: OutboxStorage = {
-    addOutbox: async (userId, change, queuedAt, hold) => {
-      if (userId !== owner) return null
-      entries.push(hold ? { seq: ++seq, change, queuedAt, hold } : { seq: ++seq, change, queuedAt })
-      return seq
-    },
-    readOutbox: async (userId) => (userId === owner ? [...entries] : null),
-    removeOutbox: async (userId, s) => {
-      if (userId === owner) entries = entries.filter((e) => e.seq !== s)
-    },
-  }
-  return {
-    storage,
-    changes: () => entries.map((e) => e.change),
-    claim(userId: string) {
-      if (userId !== owner) entries = []
-      owner = userId
-    },
-  }
-}
-
-// Like navigator.locks: one holder per name, the others wait in line.
-function fakeLocks(): LockRunner {
-  const tails = new Map<string, Promise<unknown>>()
-  return <T>(name: string, fn: () => Promise<T>) => {
-    const run = (tails.get(name) ?? Promise.resolve()).then(fn)
-    tails.set(
-      name,
-      run.catch(() => {}),
-    )
-    return run
-  }
-}
-
 // The items service: answers like the server unless a test says otherwise.
 // Its create takes any CreateItemRequest, but the outbox always sends one
 // with an ID, hence item.id! here and below.
@@ -101,14 +59,14 @@ function fakeItems() {
 const settle = () => vi.advanceTimersByTimeAsync(0)
 
 let items: ReturnType<typeof fakeItems>
-let store: ReturnType<typeof fakeStorage>
+let store: RamOutboxStorage
 let locks: LockRunner
 let user: string | null
 let outboxes: Outbox[]
 
 function open(overrides: Partial<OutboxOptions> = {}): Outbox {
   const outbox = createOutbox({
-    storage: store.storage,
+    storage: store,
     items,
     userId: () => user,
     locks,
@@ -123,7 +81,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: START })
   items = fakeItems()
   user = ANNA
-  store = fakeStorage()
+  store = createRamOutboxStorage(ANNA)
   locks = fakeLocks()
   outboxes = []
 })
@@ -630,7 +588,7 @@ describe('outbox', () => {
     })
 
     it('sends an abandoned hold from storage at once, as after a crash', async () => {
-      await store.storage.addOutbox(ANNA, removeChecked('a'), START, 'mitbringsel-outbox-hold-dead')
+      await store.addOutbox(ANNA, removeChecked('a'), START, 'mitbringsel-outbox-hold-dead')
       const outbox = openWithHolds()
 
       outbox.trigger()
@@ -784,7 +742,7 @@ describe('outbox', () => {
     it('keeps holds working in the same tab without navigator.locks', async () => {
       // Omit `locks` so createOutbox uses the browserLocks fallback (jsdom has no navigator.locks).
       const outbox = createOutbox({
-        storage: store.storage,
+        storage: store,
         items,
         userId: () => user,
         random: () => 1,

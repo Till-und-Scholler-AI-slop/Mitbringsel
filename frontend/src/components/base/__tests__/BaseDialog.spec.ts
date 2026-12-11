@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
 
-import { createAppI18n } from '@/i18n'
+import { mountDialog as mountWithDialog } from '@/test/helpers'
 
 import BaseDialog from '../BaseDialog.vue'
 
@@ -10,21 +9,17 @@ afterEach(() => {
 })
 
 function mountDialog(open: boolean) {
-  return mount(BaseDialog, {
+  return mountWithDialog(BaseDialog, {
     props: { open, title: 'Create household', 'onUpdate:open': vi.fn() },
     slots: { default: '<p class="content">Hello</p>' },
-    global: { plugins: [createAppI18n(['en'], null)] },
-    attachTo: document.body,
   })
 }
 
 describe('BaseDialog', () => {
   it('shows a subtitle below the title', () => {
-    const wrapper = mount(BaseDialog, {
-      props: { open: true, title: 'Mehmet', 'onUpdate:open': vi.fn() },
+    const wrapper = mountWithDialog(BaseDialog, {
+      props: { title: 'Mehmet', 'onUpdate:open': vi.fn() },
       slots: { subtitle: '<span class="chip">Admin</span>' },
-      global: { plugins: [createAppI18n(['en'], null)] },
-      attachTo: document.body,
     })
 
     expect(wrapper.get('.heading h2 + .chip').text()).toBe('Admin')

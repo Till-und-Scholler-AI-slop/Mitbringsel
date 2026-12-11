@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
-import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { ListsService } from '@/services/api/lists'
 import { makeList } from '@/test/fixtures'
+import { mountDialog as mountWithDialog, openDialog } from '@/test/helpers'
 import type { List } from '@/types/api'
 
 import ListNameDialog from '../ListNameDialog.vue'
@@ -31,20 +31,7 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
-async function mountDialog(list?: List) {
-  const wrapper = mount(ListNameDialog, {
-    props: {
-      groupId: 'g1',
-      list,
-      open: false,
-      'onUpdate:open': (value: boolean) => wrapper.setProps({ open: value }),
-    },
-    global: { plugins: [createAppI18n(['en'], null)] },
-    attachTo: document.body,
-  })
-  await wrapper.setProps({ open: true })
-  return wrapper
-}
+const mountDialog = (list?: List) => openDialog(ListNameDialog, { props: { groupId: 'g1', list } })
 
 const input = (wrapper: Awaited<ReturnType<typeof mountDialog>>) =>
   wrapper.get('input').element as HTMLInputElement
@@ -264,11 +251,7 @@ describe('ListNameDialog: edit', () => {
 
 describe('ListNameDialog: already open when mounted', () => {
   it('fills in the name of the list', () => {
-    const wrapper = mount(ListNameDialog, {
-      props: { groupId: 'g1', list: LIST, open: true },
-      global: { plugins: [createAppI18n(['en'], null)] },
-      attachTo: document.body,
-    })
+    const wrapper = mountWithDialog(ListNameDialog, { props: { groupId: 'g1', list: LIST } })
 
     expect(input(wrapper as never).value).toBe('Supermarkt')
   })

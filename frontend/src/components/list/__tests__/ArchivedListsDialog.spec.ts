@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { flushPromises } from '@vue/test-utils'
 
-import { createAppI18n } from '@/i18n'
 import { makeList } from '@/test/fixtures'
+import { createTestRouter, mountDialog as mountWithDialog } from '@/test/helpers'
 import type { List } from '@/types/api'
 
 import ArchivedListsDialog from '../ArchivedListsDialog.vue'
@@ -13,21 +12,15 @@ function list(id: string, name: string): List {
 }
 
 async function mountDialog(currentId = 'l1') {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: '/groups/:groupId/lists/:listId', name: 'list', component: {} }],
-  })
+  const router = createTestRouter()
   await router.push('/groups/g1/lists/l1')
-  const wrapper = mount(ArchivedListsDialog, {
+  const wrapper = mountWithDialog(ArchivedListsDialog, {
     props: {
-      open: true,
-      'onUpdate:open': (open: boolean) => wrapper.setProps({ open }),
       groupId: 'g1',
       lists: [list('l2', 'Grillparty'), list('l3', 'Umzug')],
       currentId,
     },
-    global: { plugins: [createAppI18n(['en'], null), router] },
-    attachTo: document.body,
+    router,
   })
   return { wrapper, router }
 }

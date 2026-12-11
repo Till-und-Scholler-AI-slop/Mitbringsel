@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { makeGroup, makeMember } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { Group } from '@/types/api'
 
 import HouseholdSwitcher from '../HouseholdSwitcher.vue'
@@ -23,19 +23,7 @@ const KAISER = group('g1', 'WG Kaiserstraße', 4)
 const FAMILY = group('g2', 'Familie', 1)
 
 async function mountSwitcher() {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { template: '<p />' } },
-      { path: '/groups/:groupId', name: 'group', component: { template: '<p />' } },
-      {
-        path: '/groups/:groupId/settings',
-        name: 'group-settings',
-        component: { template: '<p />' },
-      },
-      { path: '/groups/:groupId/lists/:listId', name: 'list', component: { template: '<p />' } },
-    ],
-  })
+  const router = createTestRouter()
   await router.push('/groups/g1/lists/l1')
   const wrapper = mount(HouseholdSwitcher, {
     props: { current: KAISER, groups: [KAISER, FAMILY] },

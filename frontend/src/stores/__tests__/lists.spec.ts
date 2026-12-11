@@ -7,6 +7,7 @@ import { ApiError } from '@/services/api/client'
 import type { ListsService } from '@/services/api/lists'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { makeList } from '@/test/fixtures'
+import { deferred } from '@/test/helpers'
 import type { List, ListIcon, ServerMessage } from '@/types/api'
 
 import { defineListsStore, type ListsLocal } from '../lists'
@@ -112,16 +113,6 @@ const later = (base: List, serverSeq: number, change: Partial<List> = {}): List 
 })
 
 /** A promise the test settles by hand, to look at the state in between. */
-function deferred<T>() {
-  let resolve: (value: T) => void = () => undefined
-  let reject: (err: unknown) => void = () => undefined
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
-
 const names = (lists: List[]) => lists.map((l) => l.name)
 
 beforeEach(() => {

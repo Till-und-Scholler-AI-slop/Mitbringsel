@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
-import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { GroupsService } from '@/services/api/groups'
 import { makeGroup, makeMember } from '@/test/fixtures'
+import { mountDialog as mountWithDialog } from '@/test/helpers'
 import type { GroupMember, Role } from '@/types/api'
 
 import MemberActionsDialog from '../MemberActionsDialog.vue'
@@ -38,17 +38,9 @@ beforeEach(() => {
 
 function mountDialog(viewer: Role, target: Role) {
   const group = makeGroup({ role: viewer, members: [member(target)] })
-  const wrapper = mount(MemberActionsDialog, {
-    props: {
-      group,
-      member: member(target),
-      open: true,
-      'onUpdate:open': (value: boolean) => wrapper.setProps({ open: value }),
-    },
-    global: { plugins: [createAppI18n(['en'], null)] },
-    attachTo: document.body,
+  return mountWithDialog(MemberActionsDialog, {
+    props: { group, member: member(target) },
   })
-  return wrapper
 }
 
 function actionTitles(wrapper: ReturnType<typeof mountDialog>) {

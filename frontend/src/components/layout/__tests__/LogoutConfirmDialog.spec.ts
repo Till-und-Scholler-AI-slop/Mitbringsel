@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
 
-import { createAppI18n } from '@/i18n'
+import { mountDialog as mountWithDialog } from '@/test/helpers'
 
 import LogoutConfirmDialog from '../LogoutConfirmDialog.vue'
 
@@ -12,17 +11,9 @@ afterEach(() => {
 function mountDialog(
   props: { pendingCount?: number; loading?: boolean; error?: string | null } = {},
 ) {
-  const wrapper = mount(LogoutConfirmDialog, {
-    props: {
-      open: true,
-      'onUpdate:open': (value: boolean) => wrapper.setProps({ open: value }),
-      pendingCount: 2,
-      ...props,
-    },
-    global: { plugins: [createAppI18n(['en'], null)] },
-    attachTo: document.body,
+  return mountWithDialog(LogoutConfirmDialog, {
+    props: { pendingCount: 2, ...props },
   })
-  return wrapper
 }
 
 describe('LogoutConfirmDialog', () => {

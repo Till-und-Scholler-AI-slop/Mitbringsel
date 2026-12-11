@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
@@ -10,6 +9,7 @@ import type { InvitesService } from '@/services/api/invites'
 import { redirectTo } from '@/services/navigation'
 import { useAuthStore, type AuthStatus } from '@/stores/auth'
 import { makeInvitePreview } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 
 import InviteView from '../InviteView.vue'
 
@@ -49,13 +49,10 @@ vi.mock('@/stores/groups', async (importOriginal) => {
 
 async function mountView(status: AuthStatus = 'authenticated') {
   useAuthStore().status = status
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { template: '<p />' } },
-      { path: '/invite/:token', name: 'invite', component: InviteView, props: true },
-    ],
-  })
+  const router = createTestRouter([
+    { path: '/', name: 'home', component: { template: '<p />' } },
+    { path: '/invite/:token', name: 'invite', component: InviteView, props: true },
+  ])
   await router.push('/invite/t1')
   await router.isReady()
   const wrapper = mount(InviteView, {

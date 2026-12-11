@@ -1,21 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 
+import { deferred } from '@/test/helpers'
 import type { ServerMessage } from '@/types/api'
 
 import { installPreload, type PreloadTarget } from '../preload'
 import { createFakeServerEvents } from './fakeServerEvents'
 
 const READY: ServerMessage = { type: 'ready' }
-
-/** A promise the test settles by hand, to look at the state in between. */
-function deferred<T>() {
-  let resolve: (value: T) => void = () => undefined
-  const promise = new Promise<T>((res) => {
-    resolve = res
-  })
-  return { promise, resolve }
-}
 
 /**
  * Stores with two households: g1 has the active lists l1 and l2, g2 has l3.

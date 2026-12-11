@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { LONG_PRESS_MS } from '@/composables/useLongPress'
 import { createAppI18n } from '@/i18n'
 import { makeList } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { List, ListIcon } from '@/types/api'
 
 import { STICKERS } from '@/components/base/stickers'
@@ -28,10 +28,7 @@ async function mountChips({
   archivedCount = 0,
   currentArchived = false,
 }: Options = {}) {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: '/groups/:groupId/lists/:listId', name: 'list', component: {} }],
-  })
+  const router = createTestRouter()
   await router.push('/groups/g1/lists/l1')
   const wrapper = mount(ListChips, {
     props: {

@@ -1,0 +1,91 @@
+import { vi } from 'vitest'
+import type { ComponentPublicInstance } from 'vue'
+import { mount, type ComponentMountingOptions, type VueWrapper } from '@vue/test-utils'
+import { createMemoryHistory, createRouter, type RouteRecordRaw, type Router } from 'vue-router'
+
+import { createAppI18n, type Locale } from '@/i18n'
+
+const STUB = { template: '<p />' }
+
+const DEFAULT_ROUTES: RouteRecordRaw[] = [
+  { path: '/', name: 'home', component: STUB },
+  { path: '/login', name: 'login', component: STUB },
+  { path: '/invite/:token', name: 'invite', component: STUB },
+  { path: '/groups/:groupId', name: 'group', component: STUB },
+  { path: '/groups/:groupId/settings', name: 'group-settings', component: STUB },
+  { path: '/groups/:groupId/lists/:listId', name: 'list', component: STUB },
+]
+
+/** Create an in-memory router with stub app routes (or custom routes) for unit tests. */
+export function createTestRouter(routes: RouteRecordRaw[] = DEFAULT_ROUTES): Router {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes,
+  })
+}
+
+export interface MountDialogOptions<T> {
+  props?: Record<string, unknown>
+  slots?: ComponentMountingOptions<T>['slots']
+  locale?: Locale
+  router?: Router
+}
+
+export type DialogWrapper = VueWrapper<
+  unknown,
+  ComponentPublicInstance<{ open?: boolean } & Record<string, unknown>>
+>
+
+/**
+ * Mount a dialog attached to `document.body` with i18n, optional router, and
+ * automatic `update:open` -> `setProps({ open })` wiring (defaulting `open: true`).
+ */
+export function mountDialog<T>(component: T, options: MountDialogOptions<T> = {}): DialogWrapper {
+  const { props = {}, slots, locale = 'en', router } = options
+  const plugins = router ? [createAppI18n([locale], null), router] : [createAppI18n([locale], null)]
+  const wrapper: DialogWrapper = mount(component, {
+    props: {
+      open: true,
+      'onUpdate:open': (value: boolean) => wrapper.setProps({ open: value }),
+      ...props,
+    },
+    slots,
+    global: { plugins },
+    attachTo: document.body,
+  } as unknown as ComponentMountingOptions<T>) as unknown as DialogWrapper
+  return wrapper
+}
+
+/**
+ * Mount a dialog closed (`open: false`) and then open it via `setProps({ open: true })`
+ * so `watch(open)` hooks run as they do in the app.
+ */
+export async function openDialog<T>(
+  component: T,
+  options: MountDialogOptions<T> = {},
+): Promise<DialogWrapper> {
+  const wrapper = mountDialog(component, {
+    ...options,
+    props: { ...options.props, open: false },
+  })
+  await wrapper.setProps({ open: true })
+  return wrapper
+}
+
+/** A promise settled manually by a test to inspect intermediate async states. */
+export function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+/** Stub `globalThis.fetch` with a factory returning a `Response` or `Promise<Response>`. */
+export function stubFetch(makeResponse: () => Response | Promise<Response>) {
+  const fn = vi.fn(() => Promise.resolve(makeResponse()))
+  vi.stubGlobal('fetch', fn)
+  return fn
+}

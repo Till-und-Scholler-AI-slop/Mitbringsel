@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
@@ -17,6 +16,7 @@ import { useListsStore } from '@/stores/lists'
 import { useToastsStore } from '@/stores/toasts'
 import { STICKERS } from '@/components/base/stickers'
 import { makeGroup, makeItem, makeList, makeMember, makeUser } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { Group, Item, List } from '@/types/api'
 
 import AppSidebar from '../AppSidebar.vue'
@@ -169,15 +169,7 @@ async function mountSidebar(
   props: { groupId?: string; listId?: string; pinnedListId?: string } = {},
   locale: 'en' | 'de' = 'en',
 ) {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component: { template: '<p />' } },
-      { path: '/login', name: 'login', component: { template: '<p />' } },
-      { path: '/groups/:groupId', name: 'group', component: { template: '<p />' } },
-      { path: '/groups/:groupId/lists/:listId', name: 'list', component: { template: '<p />' } },
-    ],
-  })
+  const router = createTestRouter()
   await router.push('/')
   const wrapper = mount(AppSidebar, {
     props,

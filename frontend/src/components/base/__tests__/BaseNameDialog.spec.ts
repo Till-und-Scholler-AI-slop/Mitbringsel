@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 
-import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
+import { mountDialog as mountWithDialog } from '@/test/helpers'
 
 import BaseNameDialog, { type NameProblem } from '../BaseNameDialog.vue'
 
@@ -27,7 +27,7 @@ function mountDialog(options?: {
   save?: (name: string) => Promise<void>
 }) {
   const save = options?.save ?? vi.fn<(name: string) => Promise<void>>().mockResolvedValue()
-  const wrapper = mount(BaseNameDialog, {
+  const wrapper = mountWithDialog(BaseNameDialog, {
     props: {
       open: options?.open ?? true,
       title: 'Dialog title',
@@ -43,11 +43,8 @@ function mountDialog(options?: {
       changed: options?.changed,
       validate,
       save,
-      'onUpdate:open': (value: boolean) => wrapper.setProps({ open: value }),
     },
     slots: { default: '<p class="extra">Extra field</p>' },
-    global: { plugins: [createAppI18n(['en'], null)] },
-    attachTo: document.body,
   })
   return { wrapper, save }
 }

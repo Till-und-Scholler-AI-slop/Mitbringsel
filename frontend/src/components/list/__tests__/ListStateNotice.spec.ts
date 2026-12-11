@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import type { ListsService } from '@/services/api/lists'
 import { useListsStore } from '@/stores/lists'
+import { createTestRouter } from '@/test/helpers'
 
 import ListStateNotice, { type ListNoticeState } from '../ListStateNotice.vue'
 
@@ -38,13 +38,7 @@ beforeEach(() => {
 })
 
 async function mountNotice(state: ListNoticeState) {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/groups/:groupId', name: 'group', component: {} },
-      { path: '/groups/:groupId/lists/:listId', name: 'list', component: {} },
-    ],
-  })
+  const router = createTestRouter()
   await router.push('/groups/g1/lists/l9')
   const wrapper = mount(ListStateNotice, {
     props: { state, groupId: 'g1' },

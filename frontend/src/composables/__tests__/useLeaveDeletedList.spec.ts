@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { computed, defineComponent, h } from 'vue'
-import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { RouterView } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import type { GroupsService } from '@/services/api/groups'
@@ -11,6 +11,7 @@ import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
 import { useToastsStore } from '@/stores/toasts'
 import { makeGroup, makeList } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { Group, List, ServerMessage } from '@/types/api'
 
 import { useLeaveDeletedList } from '../useLeaveDeletedList'
@@ -92,13 +93,10 @@ async function openList(locale: 'de' | 'en' = 'de') {
     },
   })
 
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/groups/:groupId', name: 'group', component: ListPage, props: true },
-      { path: '/groups/:groupId/lists/:listId', name: 'list', component: ListPage, props: true },
-    ],
-  })
+  const router = createTestRouter([
+    { path: '/groups/:groupId', name: 'group', component: ListPage, props: true },
+    { path: '/groups/:groupId/lists/:listId', name: 'list', component: ListPage, props: true },
+  ])
   await router.push('/groups/g1/lists/l1')
   mount(
     { render: () => h(RouterView) },

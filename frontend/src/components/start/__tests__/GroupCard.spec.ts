@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { STICKERS } from '@/components/base/stickers'
 import { makeActivityEntry, makeGroup, makeList, makeMember } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
 import type { ActivityEntry, Group, List, ListIcon } from '@/types/api'
 
 import GroupCard from '../GroupCard.vue'
@@ -38,10 +38,7 @@ function mountCard(
   lists: List[] = [],
   extra: { openCounts?: Record<string, number | null>; lastActivity?: ActivityEntry | null } = {},
 ) {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: '/groups/:groupId', name: 'group', component: {} }],
-  })
+  const router = createTestRouter()
   return mount(GroupCard, {
     props: { group: g, lists, openCounts: {}, lastActivity: null, now: NOW, ...extra },
     global: { plugins: [createPinia(), createAppI18n(['en'], null), router] },
