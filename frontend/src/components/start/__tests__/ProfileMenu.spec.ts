@@ -62,7 +62,7 @@ describe('ProfileMenu', () => {
     wrapper.unmount()
   })
 
-  it('links to /settings, closes the pop-up, and navigates on click', async () => {
+  it('links to /settings, closes the pop-up, focuses the toggle, and navigates on click', async () => {
     const { wrapper, router } = await mountMenu()
     await wrapper.get('.toggle').trigger('click')
 
@@ -74,6 +74,7 @@ describe('ProfileMenu', () => {
     await flushPromises()
 
     expect(wrapper.find('.panel').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('.toggle').element)
     expect(router.currentRoute.value.name).toBe('settings')
     wrapper.unmount()
   })

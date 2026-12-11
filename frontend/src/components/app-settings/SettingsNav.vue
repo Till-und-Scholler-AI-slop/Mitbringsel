@@ -4,13 +4,17 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 import { APP_VERSION } from '@/services/appVersion'
 
-import { SETTINGS_NAV_GROUPS } from './sections'
+import { DESKTOP_SETTINGS_QUERY, SETTINGS_NAV_GROUPS } from './sections'
 
 const { t } = useI18n()
 const route = useRoute()
 const idPrefix = useId()
+// On desktop, switching sections replaces the history entry so browser back
+// returns straight to the page behind the overlay.
+const isDesktop = useMediaQuery(DESKTOP_SETTINGS_QUERY)
 </script>
 
 <template>
@@ -23,6 +27,7 @@ const idPrefix = useId()
         <li v-for="section in group.sections" :key="section.id">
           <RouterLink
             :to="{ name: section.routeName }"
+            :replace="isDesktop"
             :aria-current="route.name === section.routeName ? 'page' : undefined"
             class="nav-link press-inset"
           >
