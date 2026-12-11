@@ -217,6 +217,19 @@ export function defineAuthStore(
       await local.clear()
     }
 
+    /**
+     * Replaces the current profile after a server write (e.g. PATCH /me) and
+     * updates the device cache. Ignored if nobody is signed in or another user
+     * took over while the request was in flight.
+     */
+    async function applyProfile(me: MeResponse): Promise<void> {
+      if (status.value !== 'authenticated' || user.value?.id !== me.id) {
+        return
+      }
+      user.value = me
+      await local.claim(me)
+    }
+
     // Lets the login page offer the dev login again after a logout, without
     // a page reload. null outside development.
     const devUserEmail = devUser?.email ?? null
@@ -229,6 +242,7 @@ export function defineAuthStore(
       fromCache,
       devUserEmail,
       load,
+      applyProfile,
       expireSession,
       logout,
     }

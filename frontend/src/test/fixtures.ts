@@ -21,7 +21,7 @@ export function makeUser(overrides: Partial<MeResponse> = {}): MeResponse {
     avatarUrl: null,
     locale: 'de',
     theme: 'system',
-    preferencesSet: false,
+    preferencesSet: true,
     ...overrides,
   }
 }

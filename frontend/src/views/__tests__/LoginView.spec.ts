@@ -54,6 +54,7 @@ async function mountLogin({
       loggedIn = true
       return Promise.resolve()
     }),
+    updateMe: vi.fn(() => Promise.reject(new ApiError('UNAUTHENTICATED', 401))),
     logout: vi.fn(() => Promise.resolve()),
   } satisfies AuthService
 

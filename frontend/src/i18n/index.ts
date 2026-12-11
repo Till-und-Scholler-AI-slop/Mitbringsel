@@ -57,6 +57,14 @@ export function detectLocale(languages: readonly string[]): Locale {
   return FALLBACK_LOCALE
 }
 
+/** The language the app starts with: the stored one, else the browser's, else German. */
+export function initialLocale(
+  languages: readonly string[] = navigator.languages,
+  storedLocale: Locale | null = readStoredLocale(),
+): Locale {
+  return storedLocale ?? detectLocale(languages)
+}
+
 /** Starts with the language picked earlier, else the browser's. */
 export function createAppI18n(
   languages: readonly string[] = navigator.languages,
@@ -64,7 +72,7 @@ export function createAppI18n(
 ) {
   return createI18n<[MessageSchema], Locale, false>({
     legacy: false,
-    locale: storedLocale ?? detectLocale(languages),
+    locale: initialLocale(languages, storedLocale),
     fallbackLocale: FALLBACK_LOCALE,
     messages: { de, en },
   })

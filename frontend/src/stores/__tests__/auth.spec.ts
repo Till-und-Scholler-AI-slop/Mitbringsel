@@ -32,6 +32,9 @@ function fakeService(loggedIn: string | null = null) {
     getMe: vi.fn(() =>
       current ? Promise.resolve(me(current)) : Promise.reject(new ApiError('UNAUTHENTICATED', 401)),
     ),
+    updateMe: vi.fn(() =>
+      current ? Promise.resolve(me(current)) : Promise.reject(new ApiError('UNAUTHENTICATED', 401)),
+    ),
     devLogin: vi.fn((request: DevLoginRequest) => {
       current = request.email
       return Promise.resolve()
@@ -552,5 +555,34 @@ describe('local profile', () => {
     // The profile must not land on the device again.
     expect(local.claim).not.toHaveBeenCalled()
     expect(local.stored).toBeNull()
+  })
+
+  it('applies a profile update for the signed-in user and persists it locally', async () => {
+    const { store, local } = setup(fakeService('anna@example.com'), null)
+    await store.load()
+    local.claim.mockClear()
+
+    const updated = { ...me('anna@example.com'), locale: 'en' as const, theme: 'dark' as const }
+    await store.applyProfile(updated)
+
+    expect(store.user).toEqual(updated)
+    expect(local.claim).toHaveBeenCalledWith(updated)
+  })
+
+  it('ignores applyProfile after logout or for another user', async () => {
+    const { store, local } = setup(fakeService('anna@example.com'), null)
+    await store.load()
+    local.claim.mockClear()
+
+    await store.applyProfile(me('ben@example.com', BEN_ID))
+    expect(store.user?.id).toBe(ANNA_ID)
+    expect(local.claim).not.toHaveBeenCalled()
+
+    await store.logout()
+    local.claim.mockClear()
+
+    await store.applyProfile({ ...me('anna@example.com'), locale: 'en' })
+    expect(store.user).toBeNull()
+    expect(local.claim).not.toHaveBeenCalled()
   })
 })

@@ -13,6 +13,9 @@ export type MeResponse = Schemas['Me']
 /** Body of PATCH /api/v1/me: only the preferences to change. */
 export type UpdateMeRequest = Schemas['UpdateMeRequest']
 
+/** Color scheme preference of a user. */
+export type Theme = Schemas['Theme']
+
 /** Body of POST /api/v1/auth/dev/login. */
 export type DevLoginRequest = Schemas['DevLoginRequest']
 

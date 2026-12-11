@@ -5,6 +5,7 @@ import { defineComponent, h } from 'vue'
 import { createAppI18n } from '@/i18n'
 import type { ItemChange } from '@/stores/items'
 import { makeItem, makeList } from '@/test/fixtures'
+import { createFakeStores } from '@/test/stores'
 import type { Item, List } from '@/types/api'
 
 import ItemFormCard from '../ItemFormCard.vue'
@@ -32,9 +33,13 @@ const ItemFormStub = defineComponent({
 })
 
 function mountCard(props: Record<string, unknown>, locale: 'de' | 'en' = 'de') {
+  const { pinia } = createFakeStores({ overrides: { preferences: { locale } } })
   return mount(ItemFormCard, {
     props: { list, ...props },
-    global: { plugins: [createAppI18n([locale], null)], stubs: { ItemForm: ItemFormStub } },
+    global: {
+      plugins: [pinia, createAppI18n([locale], null)],
+      stubs: { ItemForm: ItemFormStub },
+    },
   })
 }
 

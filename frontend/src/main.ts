@@ -8,13 +8,19 @@ import App from './App.vue'
 import { createAppI18n } from './i18n'
 import router from './router'
 import { installSessionExpiry } from './router/sessionExpiry'
+import { DEFAULT_THEME, readStoredTheme } from './services/preferences'
 import { installPreload } from './services/sync/preload'
 import { liveSocket } from './services/sync/socket'
+import { applyTheme } from './services/theme'
 import { useAuthStore } from './stores/auth'
 import { useGroupsStore } from './stores/groups'
 import { useItemsStore } from './stores/items'
 import { useListsStore } from './stores/lists'
+import { usePreferencesStore } from './stores/preferences'
 import { useSyncStore } from './stores/sync'
+
+// Apply the stored theme before mount to avoid a flash of the wrong color scheme.
+applyTheme(readStoredTheme() ?? DEFAULT_THEME)
 
 const app = createApp(App)
 
@@ -24,6 +30,9 @@ app.use(createAppI18n())
 
 // After app.use(createPinia()): stores can only be created once Pinia is active.
 installSessionExpiry(router, useAuthStore())
+
+// Reconcile language and theme with /me as soon as the user is known.
+usePreferencesStore()
 
 // The sync store opens and closes the live connection by itself as the user
 // signs in and out; creating it here is all it needs.

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
+import { createFakeStores } from '@/test/stores'
 
 import ItemMetaBox from '../ItemMetaBox.vue'
 
@@ -10,7 +11,11 @@ const NOW = new Date(2026, 11, 9, 9, 16)
 const at = (h: number, m: number, day = 9) => new Date(2026, 11, day, h, m).toISOString()
 
 function mountBox(props: InstanceType<typeof ItemMetaBox>['$props'], locale: 'de' | 'en' = 'de') {
-  return mount(ItemMetaBox, { props, global: { plugins: [createAppI18n([locale], null)] } })
+  const { pinia } = createFakeStores({ overrides: { preferences: { locale } } })
+  return mount(ItemMetaBox, {
+    props,
+    global: { plugins: [pinia, createAppI18n([locale], null)] },
+  })
 }
 
 describe('ItemMetaBox', () => {

@@ -166,6 +166,9 @@
   "language": {
     "label": "Sprache"
   },
+  "preferences": {
+    "saveFailed": "Deine Einstellung konnte nicht im Profil gespeichert werden."
+  },
   "errors": {
     "CROSS_ORIGIN_REQUEST": "Die Anfrage wurde aus Sicherheitsgründen abgelehnt.",
     "DB_UNAVAILABLE": "Die Datenbank ist gerade nicht erreichbar.",

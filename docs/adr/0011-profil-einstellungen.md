@@ -15,6 +15,7 @@ Sprache (`locale`) und Farbschema (`theme`) sollen geräteübergreifend im Nutze
   2. Es steht bereits eine lokale Änderung für denselben Nutzer aus: Der lokale Wert gilt und wird nachgesendet.
 - **Nachsenden und LWW:** Ausstehende Änderungen werden beim nächsten Socket-`ready` sowie bei `5xx` über einen einzelnen Retry-Timer (30 s) nachgesendet. Am Server gilt Last Write Wins ohne Live-Push an andere Geräte.
 - **Login-Seite nur lokal:** Änderungen vor dem Login schreiben nur den lokalen Wert und keine ausstehende Profil-Änderung; nach Anmeldung als bestehender Nutzer (`preferencesSet == true`) gewinnt dessen gespeichertes Profil.
+- **Mehrere Tabs und lokale Schlüssel:** Andere Tabs übernehmen Änderungen an `mitbringsel.locale` / `mitbringsel.theme` über das `storage`-Event ohne erneutes Senden. `mitbringsel.preferences.pending` gehört in `clearUserLocalKeys()`, während `mitbringsel.locale` und `mitbringsel.theme` als Geräte-Einstellungen erhalten bleiben.
 
 Verworfene Alternativen:
 

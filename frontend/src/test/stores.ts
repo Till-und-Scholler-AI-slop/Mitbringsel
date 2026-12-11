@@ -2,6 +2,7 @@ import { isRef, ref, type Ref } from 'vue'
 import { createPinia, defineStore, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import { vi, type Mock } from 'vitest'
 
+import type { Locale } from '@/i18n'
 import type { ActivityService } from '@/services/api/activity'
 import type { AuthService } from '@/services/api/auth'
 import type { GroupInvitesService } from '@/services/api/groupInvites'
@@ -9,6 +10,7 @@ import type { GroupsService } from '@/services/api/groups'
 import type { InvitesService } from '@/services/api/invites'
 import type { ItemsService } from '@/services/api/items'
 import type { ListsService } from '@/services/api/lists'
+import type { PendingPreferences, PreferencesStorage, Theme } from '@/services/preferences'
 import type { SignedInMarker } from '@/services/signedInMarker'
 import type { LocalData } from '@/services/storage/localData'
 import { createFakeOutbox, type FakeOutbox } from '@/services/sync/__tests__/fakeOutbox'
@@ -24,6 +26,7 @@ import { defineGroupsStore } from '@/stores/groups'
 import { defineInvitesStore } from '@/stores/invites'
 import { defineItemsStore } from '@/stores/items'
 import { defineListsStore } from '@/stores/lists'
+import { definePreferencesStore } from '@/stores/preferences'
 import { defineRecentChangesStore } from '@/stores/recentChanges'
 import type { SyncIndicator } from '@/stores/sync'
 
@@ -51,6 +54,7 @@ export type InvitesStore = ReturnType<ReturnType<typeof defineInvitesStore>>
 export type ListsStore = ReturnType<ReturnType<typeof defineListsStore>>
 export type ItemsStore = ReturnType<ReturnType<typeof defineItemsStore>>
 export type ActivityStore = ReturnType<ReturnType<typeof defineActivityStore>>
+export type PreferencesStore = ReturnType<ReturnType<typeof definePreferencesStore>>
 export type RecentChangesStore = ReturnType<ReturnType<typeof defineRecentChangesStore>>
 
 export interface FakeSyncStore {
@@ -78,12 +82,15 @@ export interface StoreOverrides {
   lists?: StoreStub<ListsStore>
   items?: StoreStub<ItemsStore>
   activity?: StoreStub<ActivityStore>
+  preferences?: StoreStub<PreferencesStore>
   recentChanges?: StoreStub<RecentChangesStore>
 }
 
 export interface FakeStoresOptions {
   /** Signed-in user ID (or getter) passed to user-scoped stores; defaults to `'u1'`. */
   userId?: string | null | (() => string | null)
+  /** Browser languages passed to the preferences store; defaults to `['de']`. */
+  languages?: readonly string[] | (() => readonly string[])
   /** Automatically send outbox entries through `services.items`; defaults to `false`. */
   autoOutbox?: boolean
   /** Per-store Pinia stub overrides registered instead of the default fake-backed store. */
@@ -99,6 +106,7 @@ export interface FakeStores {
   lists: ListsStore
   items: ItemsStore
   activity: ActivityStore
+  preferences: PreferencesStore
   recentChanges: RecentChangesStore
 }
 
@@ -146,10 +154,63 @@ function createFakeLocalData(): MockedService<LocalData> {
   }
 }
 
+export interface FakePreferencesStorageInitial {
+  locale?: Locale | null
+  theme?: Theme | null
+  pending?: PendingPreferences | null
+}
+
+export interface FakePreferencesStorage extends PreferencesStorage {
+  readonly storedLocale: Locale | null
+  readonly storedTheme: Theme | null
+  readonly pending: PendingPreferences | null
+  clear(): void
+}
+
+export function createFakePreferencesStorage(
+  initial?: FakePreferencesStorageInitial,
+): FakePreferencesStorage {
+  let locale: Locale | null = initial?.locale ?? null
+  let theme: Theme | null = initial?.theme ?? null
+  let pending: PendingPreferences | null = initial?.pending ? { ...initial.pending } : null
+  return {
+    get storedLocale() {
+      return locale
+    },
+    get storedTheme() {
+      return theme
+    },
+    get pending() {
+      return pending
+    },
+    readLocale: () => locale,
+    storeLocale: (value) => {
+      locale = value
+    },
+    readTheme: () => theme,
+    storeTheme: (value) => {
+      theme = value
+    },
+    readPending: () => (pending ? { ...pending } : null),
+    writePending: (value) => {
+      pending = { ...value }
+    },
+    clearPending: () => {
+      pending = null
+    },
+    clear: () => {
+      locale = null
+      theme = null
+      pending = null
+    },
+  }
+}
+
 function createFakeServices(): FakeServices {
   return {
     auth: {
       getMe: vi.fn<AuthService['getMe']>(),
+      updateMe: vi.fn<AuthService['updateMe']>(),
       devLogin: vi.fn<AuthService['devLogin']>(),
       logout: vi.fn<AuthService['logout']>(),
     },
@@ -223,8 +284,12 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
 
   const storage = createFakeLocalData()
   const marker = createFakeSignedInMarker()
+  const preferencesStorage = createFakePreferencesStorage()
   const userIdOption = options.userId === undefined ? 'u1' : options.userId
   const currentUserId = typeof userIdOption === 'function' ? userIdOption : () => userIdOption
+  const languagesOption = options.languages ?? ['de']
+  const currentLanguages =
+    typeof languagesOption === 'function' ? languagesOption : () => languagesOption
   const overrides = options.overrides ?? {}
 
   function registerAll(targetPinia: Pinia): FakeStores {
@@ -258,6 +323,14 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
       activity: registerOrOverride(targetPinia, 'activity', overrides.activity, () =>
         defineActivityStore(services.activity, currentUserId, events)(targetPinia),
       ),
+      preferences: registerOrOverride(targetPinia, 'preferences', overrides.preferences, () =>
+        definePreferencesStore(
+          services.auth,
+          preferencesStorage,
+          events,
+          currentLanguages,
+        )(targetPinia),
+      ),
       recentChanges: registerOrOverride(targetPinia, 'recentChanges', overrides.recentChanges, () =>
         defineRecentChangesStore(currentUserId, events)(targetPinia),
       ),
@@ -278,6 +351,7 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
     reset() {
       disposePinia(context.pinia)
       marker.clear()
+      preferencesStorage.clear()
       events.clear()
       outbox.clear()
       const nextPinia = createPinia()
