@@ -56,11 +56,11 @@ async function share() {
   <div class="box">
     <p class="link" :aria-label="t('settings.invites.link.label')">{{ shown }}</p>
     <div class="buttons">
-      <BaseButton class="button" @click="copy">
+      <BaseButton size="lg" class="button" @click="copy">
         <BaseIcon :name="copied ? 'check' : 'copy'" :size="20" />
         {{ copied ? t('settings.invites.link.copied') : t('settings.invites.link.copy') }}
       </BaseButton>
-      <BaseButton v-if="canShare" variant="secondary" class="button" @click="share">
+      <BaseButton v-if="canShare" variant="secondary" size="lg" class="button" @click="share">
         <BaseIcon name="share" :size="20" /> {{ t('settings.invites.link.share') }}
       </BaseButton>
     </div>
@@ -100,8 +100,6 @@ async function share() {
 
 .button {
   flex: 1;
-  min-height: 3.5rem;
-  font-size: 1.0625rem;
 }
 
 .problem {

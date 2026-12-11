@@ -152,7 +152,7 @@ watch(online, (isOnline) => {
               </ul>
               <div class="create-box">
                 <BaseButton
-                  class="create-button"
+                  size="lg"
                   aria-haspopup="dialog"
                   :disabled="!online"
                   @click="createOpen = true"
@@ -161,7 +161,7 @@ watch(online, (isOnline) => {
                 </BaseButton>
                 <BaseButton
                   variant="secondary"
-                  class="create-button"
+                  size="lg"
                   aria-haspopup="dialog"
                   :disabled="!online"
                   @click="joinOpen = true"
@@ -302,10 +302,6 @@ watch(online, (isOnline) => {
   padding: 0.875rem;
   border: var(--border-width-md) dashed var(--color-text-muted);
   border-radius: 1.375rem;
-}
-
-.create-button {
-  min-height: 3.25rem;
 }
 
 @media (min-width: 48rem) {

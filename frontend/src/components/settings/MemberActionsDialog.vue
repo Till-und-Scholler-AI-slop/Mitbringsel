@@ -105,6 +105,7 @@ async function run(action: MemberAction) {
         <div class="buttons">
           <BaseButton
             variant="secondary"
+            size="sm"
             class="back"
             :disabled="busy"
             @click="confirmingRemove = false"
@@ -113,6 +114,7 @@ async function run(action: MemberAction) {
           </BaseButton>
           <BaseButton
             variant="danger-solid"
+            size="sm"
             class="remove"
             :loading="busy"
             :disabled="!online"
@@ -239,14 +241,8 @@ async function run(action: MemberAction) {
   gap: 0.625rem;
 }
 
-/* The extra room goes 1 : 1.3 like in the design. Growing from the text
-   width (auto) and a smaller side padding keep a long label like
-   "Endgültig löschen" on one line on a phone. */
-.back,
-.remove {
-  padding-inline: var(--space-3);
-}
-
+/* The extra room goes 1 : 1.3 like in the design, growing from text width
+   so a long label like "Endgültig löschen" stays on one line on a phone. */
 .back {
   flex: 1 1 auto;
 }

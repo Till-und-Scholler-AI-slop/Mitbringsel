@@ -105,7 +105,7 @@ async function submit() {
         autofocus
       >
         <template #suffix>
-          <BaseButton variant="secondary" class="paste" @click="paste">
+          <BaseButton variant="secondary" size="sm" class="paste" @click="paste">
             <BaseIcon name="clipboard" /> {{ t('join.paste') }}
           </BaseButton>
         </template>
@@ -149,9 +149,8 @@ async function submit() {
 
 .paste {
   flex: none;
-  padding: 0 var(--space-3);
+  min-height: var(--size-touch);
   border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
 }
 
 .limit,

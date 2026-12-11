@@ -4,13 +4,44 @@ import { mount } from '@vue/test-utils'
 import BaseButton from '../BaseButton.vue'
 
 describe('BaseButton', () => {
-  it('is a plain primary button by default, so it never submits a form by accident', () => {
+  it('is a plain primary button in medium size by default, so it never submits a form by accident', () => {
     const wrapper = mount(BaseButton, { slots: { default: 'Save' } })
 
     const button = wrapper.get('button')
     expect(button.text()).toBe('Save')
     expect(button.attributes('type')).toBe('button')
     expect(button.classes()).toContain('base-button--primary')
+    expect(button.classes()).toContain('base-button--md')
+  })
+
+  it.each(['sm', 'md', 'lg'] as const)('applies the size %s', (size) => {
+    const wrapper = mount(BaseButton, { props: { size } })
+
+    expect(wrapper.get('button').classes()).toContain(`base-button--${size}`)
+  })
+
+  it.each([
+    ['sm', '16px'],
+    ['md', '18px'],
+    ['lg', '20px'],
+  ] as const)('scales the loading spinner for size %s', (size, expectedSize) => {
+    const wrapper = mount(BaseButton, { props: { size, loading: true } })
+
+    const style = wrapper.get('.spinner').attributes('style')
+    expect(style).toContain(`width: ${expectedSize}`)
+    expect(style).toContain(`height: ${expectedSize}`)
+  })
+
+  it('combines size and variant classes without dropping press feedback', () => {
+    const classes = mount(BaseButton, {
+      props: { variant: 'danger-solid', size: 'sm' },
+    })
+      .get('button')
+      .classes()
+
+    expect(classes).toContain('base-button--danger-solid')
+    expect(classes).toContain('base-button--sm')
+    expect(classes).toContain('press-inset')
   })
 
   it('emits clicks', async () => {

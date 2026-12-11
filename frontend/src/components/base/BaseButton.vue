@@ -4,8 +4,13 @@ import BaseSpinner from './BaseSpinner.vue'
 // danger: a dangerous action on a page (light red). danger-solid: the final
 // "yes, do it" in a confirmation dialog (filled red, flat).
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-solid' | 'ghost'
+export type ButtonSize = 'sm' | 'md' | 'lg'
 
-const SPINNER_SIZE = 18
+const SPINNER_SIZES: Record<ButtonSize, number> = {
+  sm: 16,
+  md: 18,
+  lg: 20,
+}
 
 // Sticker buttons sink onto their shadow, the flat danger-solid sinks into
 // the page (docs/conventions.md, press feedback).
@@ -22,22 +27,23 @@ const PRESS: Record<ButtonVariant, string | undefined> = {
 withDefaults(
   defineProps<{
     variant?: ButtonVariant
+    size?: ButtonSize
     type?: 'button' | 'submit' | 'reset'
     loading?: boolean
     disabled?: boolean
   }>(),
-  { variant: 'primary', type: 'button', loading: false, disabled: false },
+  { variant: 'primary', size: 'md', type: 'button', loading: false, disabled: false },
 )
 </script>
 
 <template>
   <button
     :type="type"
-    :class="['base-button', `base-button--${variant}`, PRESS[variant]]"
+    :class="['base-button', `base-button--${variant}`, `base-button--${size}`, PRESS[variant]]"
     :disabled="disabled || loading"
     :aria-busy="loading || undefined"
   >
-    <BaseSpinner v-if="loading" :size="SPINNER_SIZE" />
+    <BaseSpinner v-if="loading" :size="SPINNER_SIZES[size]" />
     <slot />
   </button>
 </template>
@@ -48,14 +54,29 @@ withDefaults(
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  min-height: var(--size-touch);
-  padding: 0 var(--space-5);
   border: var(--border-width-md) solid transparent;
   border-radius: var(--radius-full);
-  font-size: var(--font-size-md);
   font-weight: var(--font-weight-black);
   line-height: var(--line-height-tight);
   cursor: pointer;
+}
+
+.base-button--sm {
+  min-height: var(--size-button-sm);
+  padding: 0 var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.base-button--md {
+  min-height: var(--size-touch);
+  padding: 0 var(--space-5);
+  font-size: var(--font-size-md);
+}
+
+.base-button--lg {
+  min-height: var(--size-button-lg);
+  padding: 0 var(--space-6);
+  font-size: var(--font-size-button-lg);
 }
 
 .base-button:disabled {
@@ -102,5 +123,9 @@ withDefaults(
   font-weight: var(--font-weight-heavy);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.base-button--ghost.base-button--sm {
+  padding: 0 var(--space-2);
 }
 </style>

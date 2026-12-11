@@ -50,11 +50,18 @@ const blockedOffline = computed(() => props.requireOnline && !online.value)
       />
       <p v-if="error" class="problem" role="alert"><BaseIcon name="alert" /> {{ error }}</p>
       <div class="buttons">
-        <BaseButton variant="secondary" class="cancel" :disabled="loading" @click="open = false">
+        <BaseButton
+          variant="secondary"
+          size="sm"
+          class="cancel"
+          :disabled="loading"
+          @click="open = false"
+        >
           {{ cancelLabel }}
         </BaseButton>
         <BaseButton
           variant="danger-solid"
+          size="sm"
           class="confirm"
           :loading="loading"
           :disabled="blockedOffline"
@@ -121,14 +128,8 @@ const blockedOffline = computed(() => props.requireOnline && !online.value)
   gap: 0.625rem;
 }
 
-/* The extra room goes 1 : 1.3 like in the design. Growing from the text
-   width (auto) and a smaller side padding keep a long label like
-   "Endgültig löschen" on one line on a phone. */
-.cancel,
-.confirm {
-  padding-inline: var(--space-3);
-}
-
+/* The extra room goes 1 : 1.3 like in the design, growing from text width
+   so a long label like "Endgültig löschen" stays on one line on a phone. */
 .cancel {
   flex: 1 1 auto;
 }

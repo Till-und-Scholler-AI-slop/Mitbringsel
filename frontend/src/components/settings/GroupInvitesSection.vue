@@ -59,7 +59,7 @@ async function create() {
 
     <InviteLinkBox v-if="link" :link="link" :group-name="group.name" />
     <template v-else>
-      <BaseButton class="create" :loading="busy" :disabled="!online" @click="create">
+      <BaseButton class="create" size="lg" :loading="busy" :disabled="!online" @click="create">
         <BaseIcon name="plus" /> {{ t('settings.invites.create') }}
       </BaseButton>
       <BaseOfflineNotice v-if="!online" variant="inline" :text="t('offline.actionHint')" />
@@ -86,11 +86,6 @@ async function create() {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
   line-height: 1.3125rem;
-}
-
-.create {
-  min-height: 3.5rem;
-  font-size: 1.0625rem;
 }
 
 .problem {
