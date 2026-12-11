@@ -106,9 +106,9 @@ func (p *fakePublisher) GroupDeleted(_ context.Context, g, a uuid.UUID) {
 	p.events = append(p.events, fmt.Sprintf("deleted %s by %s", short(g), short(a)))
 }
 
-// newFixture has: WG (owner, with Ben and Cloé), Solo (owner alone) and
+// newFakeFixture has: WG (owner, with Ben and Cloé), Solo (owner alone) and
 // Gast (plain member).
-func newFixture() *fakeRepo {
+func newFakeFixture() *fakeRepo {
 	return &fakeRepo{
 		userExists: true,
 		memberships: []group.Membership{
@@ -129,7 +129,7 @@ func goodRequest() Request {
 }
 
 func TestServicePreview(t *testing.T) {
-	repo := newFixture()
+	repo := newFakeFixture()
 	got, err := NewService(repo, nil).Preview(context.Background(), userID)
 	if err != nil {
 		t.Fatalf("Preview() error = %v", err)
@@ -152,7 +152,7 @@ func TestServicePreview(t *testing.T) {
 
 func TestServiceDelete(t *testing.T) {
 	t.Run("success: order of writes and events", func(t *testing.T) {
-		repo, pub := newFixture(), &fakePublisher{}
+		repo, pub := newFakeFixture(), &fakePublisher{}
 		if err := NewService(repo, pub).Delete(context.Background(), userID, goodRequest()); err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
@@ -207,7 +207,7 @@ func TestServiceDelete(t *testing.T) {
 	}
 	for _, tt := range rejected {
 		t.Run(tt.name, func(t *testing.T) {
-			repo, pub := newFixture(), &fakePublisher{}
+			repo, pub := newFakeFixture(), &fakePublisher{}
 			err := NewService(repo, pub).Delete(context.Background(), userID, tt.req)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Delete() error = %v, want %v", err, tt.wantErr)
@@ -230,7 +230,7 @@ func TestServiceDelete(t *testing.T) {
 	}
 	for _, failOn := range failures {
 		t.Run("repository fails at: "+failOn, func(t *testing.T) {
-			repo, pub := newFixture(), &fakePublisher{}
+			repo, pub := newFakeFixture(), &fakePublisher{}
 			repo.failOn = failOn
 			err := NewService(repo, pub).Delete(context.Background(), userID, goodRequest())
 			if !errors.Is(err, errRepo) {
@@ -243,7 +243,7 @@ func TestServiceDelete(t *testing.T) {
 	}
 
 	t.Run("user is gone", func(t *testing.T) {
-		repo, pub := newFixture(), &fakePublisher{}
+		repo, pub := newFakeFixture(), &fakePublisher{}
 		repo.userExists = false
 		err := NewService(repo, pub).Delete(context.Background(), userID, goodRequest())
 		if !errors.Is(err, ErrNotFound) {
