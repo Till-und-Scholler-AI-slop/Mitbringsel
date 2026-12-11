@@ -39,6 +39,9 @@ func TestPostgresRepository(t *testing.T) {
 		if got.Theme != ThemeSystem {
 			t.Errorf("Theme = %q, want %q", got.Theme, ThemeSystem)
 		}
+		if got.PreferencesSet {
+			t.Error("PreferencesSet = true, want false")
+		}
 	})
 
 	t.Run("upsert updates profile but keeps id and settings", func(t *testing.T) {
@@ -159,6 +162,63 @@ func TestPostgresRepository(t *testing.T) {
 	t.Run("get unknown id", func(t *testing.T) {
 		if _, err := repo.Get(ctx, uuid.New()); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Get() error = %v, want %v", err, ErrNotFound)
+		}
+	})
+
+	t.Run("update preferences partial updates keep other field and set flag", func(t *testing.T) {
+		created, err := repo.UpsertByGoogleSub(ctx, testIdentity("prefs-partial"))
+		if err != nil {
+			t.Fatalf("UpsertByGoogleSub() error = %v", err)
+		}
+		if created.PreferencesSet {
+			t.Fatal("new user PreferencesSet = true, want false")
+		}
+
+		locale := LocaleEN
+		afterLocale, err := repo.UpdatePreferences(ctx, created.ID, PreferencesUpdate{Locale: &locale})
+		if err != nil {
+			t.Fatalf("first UpdatePreferences() error = %v", err)
+		}
+		if afterLocale.Locale != LocaleEN {
+			t.Errorf("Locale = %q, want %q", afterLocale.Locale, LocaleEN)
+		}
+		if afterLocale.Theme != ThemeSystem {
+			t.Errorf("Theme = %q, want %q", afterLocale.Theme, ThemeSystem)
+		}
+		if !afterLocale.PreferencesSet {
+			t.Error("PreferencesSet = false, want true")
+		}
+
+		theme := ThemeDark
+		afterTheme, err := repo.UpdatePreferences(ctx, created.ID, PreferencesUpdate{Theme: &theme})
+		if err != nil {
+			t.Fatalf("second UpdatePreferences() error = %v", err)
+		}
+		if afterTheme.Locale != LocaleEN {
+			t.Errorf("Locale = %q, want %q", afterTheme.Locale, LocaleEN)
+		}
+		if afterTheme.Theme != ThemeDark {
+			t.Errorf("Theme = %q, want %q", afterTheme.Theme, ThemeDark)
+		}
+		if !afterTheme.PreferencesSet {
+			t.Error("PreferencesSet = false, want true")
+		}
+
+		// A subsequent sign-in refresh must keep preferences and the saved flag.
+		afterSignIn, err := repo.UpsertByGoogleSub(ctx, testIdentity("prefs-partial"))
+		if err != nil {
+			t.Fatalf("second UpsertByGoogleSub() error = %v", err)
+		}
+		if afterSignIn.Locale != LocaleEN || afterSignIn.Theme != ThemeDark || !afterSignIn.PreferencesSet {
+			t.Errorf("after sign-in got locale=%q theme=%q set=%t, want en/dark/true",
+				afterSignIn.Locale, afterSignIn.Theme, afterSignIn.PreferencesSet)
+		}
+	})
+
+	t.Run("update preferences unknown id", func(t *testing.T) {
+		theme := ThemeLight
+		if _, err := repo.UpdatePreferences(ctx, uuid.New(), PreferencesUpdate{Theme: &theme}); !errors.Is(err, ErrNotFound) {
+			t.Errorf("UpdatePreferences() error = %v, want %v", err, ErrNotFound)
 		}
 	})
 }

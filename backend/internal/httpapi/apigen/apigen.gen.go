@@ -1049,7 +1049,10 @@ type Me struct {
 	Email       string    `json:"email"`
 	ID          uuid.UUID `json:"id"`
 	Locale      Locale    `json:"locale"`
-	Theme       Theme     `json:"theme"`
+
+	// PreferencesSet false until the user saved locale or theme once; until then `locale` and `theme` are only server defaults.
+	PreferencesSet bool  `json:"preferencesSet"`
+	Theme          Theme `json:"theme"`
 }
 
 // PingMessage Client to server: keeps the connection alive. Sent every 25 seconds; the server disconnects after 60 seconds of silence.
@@ -1150,6 +1153,12 @@ type UpdateItemRequest struct {
 	Unit     *Unit      `json:"unit,omitempty"`
 }
 
+// UpdateMeRequest At least one field. Fields left out stay unchanged.
+type UpdateMeRequest struct {
+	Locale *Locale `json:"locale,omitempty"`
+	Theme  *Theme  `json:"theme,omitempty"`
+}
+
 // GroupID defines model for GroupId.
 type GroupID = uuid.UUID
 
@@ -1231,3 +1240,6 @@ type CreateItemJSONRequestBody = CreateItemRequest
 
 // RemoveCheckedItemsJSONRequestBody defines body for RemoveCheckedItems for application/json ContentType.
 type RemoveCheckedItemsJSONRequestBody = RemoveCheckedItemsRequest
+
+// UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
+type UpdateMeJSONRequestBody = UpdateMeRequest

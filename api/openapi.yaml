@@ -56,6 +56,33 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateMe
+      summary: Update the logged-in user's preferences
+      tags: [auth]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMeRequest"
+      responses:
+        "200":
+          description: The updated user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
 
   /auth/logout:
     post:
@@ -1126,7 +1153,7 @@ components:
 
     Me:
       type: object
-      required: [id, email, displayName, avatarUrl, locale, theme]
+      required: [id, email, displayName, avatarUrl, locale, theme, preferencesSet]
       properties:
         id:
           type: string
@@ -1144,6 +1171,20 @@ components:
           type: string
           nullable: true
           description: null if the user has no avatar.
+        locale:
+          $ref: "#/components/schemas/Locale"
+        theme:
+          $ref: "#/components/schemas/Theme"
+        preferencesSet:
+          type: boolean
+          description: >-
+            false until the user saved locale or theme once; until then
+            `locale` and `theme` are only server defaults.
+
+    UpdateMeRequest:
+      type: object
+      description: At least one field. Fields left out stay unchanged.
+      properties:
         locale:
           $ref: "#/components/schemas/Locale"
         theme:

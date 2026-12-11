@@ -22,3 +22,13 @@ RETURNING *;
 -- name: GetUserByID :one
 SELECT * FROM users
 WHERE id = $1;
+
+-- name: UpdateUserPreferences :one
+-- Changes only the fields that are given (NULL keeps the stored value) and
+-- marks the preferences as saved by the user.
+UPDATE users
+SET locale          = COALESCE(sqlc.narg(locale), locale),
+    theme           = COALESCE(sqlc.narg(theme), theme),
+    preferences_set = true
+WHERE id = sqlc.arg(id)
+RETURNING *;

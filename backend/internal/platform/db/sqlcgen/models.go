@@ -86,12 +86,13 @@ type Session struct {
 }
 
 type User struct {
-	ID          uuid.UUID
-	GoogleSub   string
-	Email       string
-	DisplayName string
-	AvatarURL   *string
-	Locale      string
-	Theme       string
-	CreatedAt   time.Time
+	ID             uuid.UUID
+	GoogleSub      string
+	Email          string
+	DisplayName    string
+	AvatarURL      *string
+	Locale         string
+	Theme          string
+	CreatedAt      time.Time
+	PreferencesSet bool
 }

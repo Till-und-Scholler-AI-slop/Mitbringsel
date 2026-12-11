@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"tuolino/internal/httpapi/apigen"
 	"tuolino/internal/user"
 )
@@ -17,11 +19,12 @@ const mePath = "/api/v1/me"
 // in responses unnoticed.
 func newMeResponse(u user.User) apigen.Me {
 	resp := apigen.Me{
-		ID:          u.ID,
-		Email:       u.Email,
-		DisplayName: u.DisplayName,
-		Locale:      apigen.Locale(u.Locale),
-		Theme:       apigen.Theme(u.Theme),
+		ID:             u.ID,
+		Email:          u.Email,
+		DisplayName:    u.DisplayName,
+		Locale:         apigen.Locale(u.Locale),
+		Theme:          apigen.Theme(u.Theme),
+		PreferencesSet: u.PreferencesSet,
 	}
 	// A nil pointer is written as null, which the contract uses for "no
 	// avatar".
@@ -34,10 +37,8 @@ func newMeResponse(u user.User) apigen.Me {
 // meHandler returns the logged-in user. It must run behind requireUser.
 func meHandler(users UserGetter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := userIDFrom(r.Context())
+		userID, ok := meUserID(w, r)
 		if !ok {
-			slog.Error("me: no user in request context, route is missing requireUser")
-			writeError(w, http.StatusInternalServerError, apigen.ErrorCodeInternal)
 			return
 		}
 
@@ -57,4 +58,55 @@ func meHandler(users UserGetter) http.HandlerFunc {
 
 		writeJSON(w, http.StatusOK, newMeResponse(u))
 	}
+}
+
+// updateMeHandler saves the logged-in user's preferences. It must run behind
+// requireUser.
+func updateMeHandler(users UserPreferencesUpdater) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := meUserID(w, r)
+		if !ok {
+			return
+		}
+
+		var req apigen.UpdateMeRequest
+		if !decodeBody(w, r, &req) {
+			return
+		}
+
+		var upd user.PreferencesUpdate
+		if req.Locale != nil {
+			l := user.Locale(*req.Locale)
+			upd.Locale = &l
+		}
+		if req.Theme != nil {
+			t := user.Theme(*req.Theme)
+			upd.Theme = &t
+		}
+
+		u, err := users.UpdatePreferences(r.Context(), userID, upd)
+		switch {
+		case errors.Is(err, user.ErrInvalidPreferences):
+			writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+			return
+		case errors.Is(err, user.ErrNotFound):
+			writeError(w, http.StatusUnauthorized, apigen.ErrorCodeUnauthenticated)
+			return
+		case err != nil:
+			slog.Error("me: update preferences", "error", err)
+			writeError(w, http.StatusInternalServerError, apigen.ErrorCodeInternal)
+			return
+		}
+
+		writeJSON(w, http.StatusOK, newMeResponse(u))
+	}
+}
+
+func meUserID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	userID, ok := userIDFrom(r.Context())
+	if !ok {
+		slog.Error("me: no user in request context, route is missing requireUser")
+		writeError(w, http.StatusInternalServerError, apigen.ErrorCodeInternal)
+	}
+	return userID, ok
 }
