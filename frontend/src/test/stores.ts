@@ -1,5 +1,5 @@
 import { isRef, ref, type Ref } from 'vue'
-import { createPinia, defineStore, setActivePinia, type Pinia } from 'pinia'
+import { createPinia, defineStore, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import { vi, type Mock } from 'vitest'
 
 import type { ActivityService } from '@/services/api/activity'
@@ -26,7 +26,6 @@ import { defineItemsStore } from '@/stores/items'
 import { defineListsStore } from '@/stores/lists'
 import { defineRecentChangesStore } from '@/stores/recentChanges'
 import type { SyncIndicator } from '@/stores/sync'
-import type { DevLoginRequest } from '@/types/api'
 
 /** Maps every method of a service interface to a typed Vitest `Mock`. */
 export type MockedService<T> = {
@@ -67,37 +66,27 @@ type StoreExports<S> = {
 export type StoreStub<S> = {
   -readonly [K in keyof StoreExports<S>]?: StoreExports<S>[K] extends (...args: infer A) => infer R
     ? (...args: A) => R
-    : StoreExports<S>[K] | Ref<StoreExports<S>[K]>
+    : StoreExports<S>[K] | Readonly<Ref<StoreExports<S>[K]>>
 }
 
-export type StoreOverride<S> = StoreStub<S> | (() => Record<string, unknown>)
-
 export interface StoreOverrides {
-  auth?: StoreOverride<AuthStore>
-  sync?: StoreOverride<FakeSyncStore>
-  groups?: StoreOverride<GroupsStore>
-  groupInvites?: StoreOverride<GroupInvitesStore>
-  invites?: StoreOverride<InvitesStore>
-  lists?: StoreOverride<ListsStore>
-  items?: StoreOverride<ItemsStore>
-  activity?: StoreOverride<ActivityStore>
-  recentChanges?: StoreOverride<RecentChangesStore>
+  auth?: StoreStub<AuthStore>
+  sync?: StoreStub<FakeSyncStore>
+  groups?: StoreStub<GroupsStore>
+  groupInvites?: StoreStub<GroupInvitesStore>
+  invites?: StoreStub<InvitesStore>
+  lists?: StoreStub<ListsStore>
+  items?: StoreStub<ItemsStore>
+  activity?: StoreStub<ActivityStore>
+  recentChanges?: StoreStub<RecentChangesStore>
 }
 
 export interface FakeStoresOptions {
-  /** Existing Pinia instance to register stores on; defaults to a fresh `createPinia()`. */
-  pinia?: Pinia
   /** Signed-in user ID (or getter) passed to user-scoped stores; defaults to `'u1'`. */
   userId?: string | null | (() => string | null)
-  /** Development auto-login user passed to `defineAuthStore`; defaults to `null`. */
-  devUser?: DevLoginRequest | null
   /** Automatically send outbox entries through `services.items`; defaults to `false`. */
   autoOutbox?: boolean
-  /** Overrides for the default in-memory `LocalData` spy object. */
-  storage?: Partial<LocalData>
-  /** Custom `SignedInMarker` passed to `defineAuthStore`; defaults to an in-memory marker. */
-  marker?: SignedInMarker
-  /** Per-store Pinia setup/stub overrides registered instead of the default fake-backed store. */
+  /** Per-store Pinia stub overrides registered instead of the default fake-backed store. */
   overrides?: StoreOverrides
 }
 
@@ -121,12 +110,11 @@ export interface FakeStoresContext {
   outbox: FakeOutbox
   storage: MockedService<LocalData>
   marker: SignedInMarker
-  /** Replace the active Pinia with a fresh one and re-register all fake stores, keeping `services`. */
+  /** Dispose the active Pinia, reset `marker`, `events`, and `outbox`, and re-register all fake stores. */
   reset: () => void
 }
 
-/** Build an in-memory `SignedInMarker` that does not touch `localStorage`. */
-export function createFakeSignedInMarker(initiallySet = false): SignedInMarker {
+function createFakeSignedInMarker(initiallySet = false): SignedInMarker {
   let set = initiallySet
   return {
     isSet: () => set,
@@ -139,8 +127,7 @@ export function createFakeSignedInMarker(initiallySet = false): SignedInMarker {
   }
 }
 
-/** Build a `LocalData` spy whose reads resolve to `null` and writes succeed immediately. */
-export function createFakeLocalData(): MockedService<LocalData> {
+function createFakeLocalData(): MockedService<LocalData> {
   return {
     readMe: vi.fn<LocalData['readMe']>().mockResolvedValue(null),
     claim: vi.fn<LocalData['claim']>().mockResolvedValue(undefined),
@@ -204,12 +191,9 @@ function createFakeServices(): FakeServices {
   }
 }
 
-function registerOverride<S>(pinia: Pinia, id: string, override: StoreOverride<S>): S {
-  if (typeof override === 'function') {
-    return defineStore(id, override)(pinia) as unknown as S
-  }
+function registerStub<S>(pinia: Pinia, id: string, stub: StoreStub<S>): S {
   const setupObj: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(override)) {
+  for (const [key, value] of Object.entries(stub)) {
     setupObj[key] = typeof value === 'function' || isRef(value) ? value : ref(value)
   }
   return defineStore(id, () => setupObj)(pinia) as unknown as S
@@ -218,10 +202,10 @@ function registerOverride<S>(pinia: Pinia, id: string, override: StoreOverride<S
 function registerOrOverride<S>(
   pinia: Pinia,
   id: string,
-  override: StoreOverride<S> | undefined,
+  override: StoreStub<S> | undefined,
   createDefault: () => S,
 ): S {
-  return override ? registerOverride(pinia, id, override) : createDefault()
+  return override ? registerStub(pinia, id, override) : createDefault()
 }
 
 /**
@@ -238,8 +222,7 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
   }
 
   const storage = createFakeLocalData()
-  const effectiveStorage: LocalData = options.storage ? { ...storage, ...options.storage } : storage
-  const marker = options.marker ?? createFakeSignedInMarker()
+  const marker = createFakeSignedInMarker()
   const userIdOption = options.userId === undefined ? 'u1' : options.userId
   const currentUserId = typeof userIdOption === 'function' ? userIdOption : () => userIdOption
   const overrides = options.overrides ?? {}
@@ -247,13 +230,7 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
   function registerAll(targetPinia: Pinia): FakeStores {
     return {
       auth: registerOrOverride(targetPinia, 'auth', overrides.auth, () =>
-        defineAuthStore(
-          services.auth,
-          options.devUser ?? null,
-          marker,
-          effectiveStorage,
-          events,
-        )(targetPinia),
+        defineAuthStore(services.auth, null, marker, storage, events)(targetPinia),
       ),
       sync: registerOrOverride<FakeSyncStore>(targetPinia, 'sync', overrides.sync, () =>
         defineStore('sync', () => ({
@@ -262,13 +239,7 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
         }))(targetPinia),
       ),
       groups: registerOrOverride(targetPinia, 'groups', overrides.groups, () =>
-        defineGroupsStore(
-          services.groups,
-          currentUserId,
-          events,
-          undefined,
-          effectiveStorage,
-        )(targetPinia),
+        defineGroupsStore(services.groups, currentUserId, events, undefined, storage)(targetPinia),
       ),
       groupInvites: registerOrOverride(targetPinia, 'groupInvites', overrides.groupInvites, () =>
         defineGroupInvitesStore(services.groupInvites, currentUserId)(targetPinia),
@@ -277,16 +248,10 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
         defineInvitesStore(services.invites)(targetPinia),
       ),
       lists: registerOrOverride(targetPinia, 'lists', overrides.lists, () =>
-        defineListsStore(
-          services.lists,
-          currentUserId,
-          events,
-          undefined,
-          effectiveStorage,
-        )(targetPinia),
+        defineListsStore(services.lists, currentUserId, events, undefined, storage)(targetPinia),
       ),
       items: registerOrOverride(targetPinia, 'items', overrides.items, () =>
-        defineItemsStore(services.items, currentUserId, events, effectiveStorage, {
+        defineItemsStore(services.items, currentUserId, events, storage, {
           openOutbox: outbox.open,
         })(targetPinia),
       ),
@@ -299,7 +264,7 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
     }
   }
 
-  const initialPinia = options.pinia ?? createPinia()
+  const initialPinia = createPinia()
   setActivePinia(initialPinia)
 
   const context: FakeStoresContext = {
@@ -311,10 +276,12 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
     storage,
     marker,
     reset() {
-      const nextPinia = createPinia()
-      setActivePinia(nextPinia)
+      disposePinia(context.pinia)
+      marker.clear()
       events.clear()
       outbox.clear()
+      const nextPinia = createPinia()
+      setActivePinia(nextPinia)
       context.pinia = nextPinia
       Object.assign(context.stores, registerAll(nextPinia))
     },

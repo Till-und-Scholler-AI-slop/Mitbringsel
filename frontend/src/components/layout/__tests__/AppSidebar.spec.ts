@@ -13,12 +13,7 @@ import { useToastsStore } from '@/stores/toasts'
 import { STICKERS } from '@/components/base/stickers'
 import { makeGroup, makeItem, makeList, makeMember, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
-import {
-  createFakeStores,
-  type FakeServices,
-  type FakeStoresContext,
-  type FakeSyncStore,
-} from '@/test/stores'
+import { createFakeStores, type FakeServices, type FakeStoresContext } from '@/test/stores'
 import type { Group, Item, List } from '@/types/api'
 
 import AppSidebar from '../AppSidebar.vue'
@@ -28,7 +23,6 @@ let authService: FakeServices['auth']
 let groupsService: FakeServices['groups']
 let listsService: FakeServices['lists']
 let itemsService: FakeServices['items']
-let syncState: FakeSyncStore
 let outbox: FakeOutbox
 
 function group(id: string, name: string, memberCount: number): Group {
@@ -64,7 +58,6 @@ beforeEach(async () => {
   groupsService = fakeStores.services.groups
   listsService = fakeStores.services.lists
   itemsService = fakeStores.services.items
-  syncState = fakeStores.stores.sync
   outbox = fakeStores.outbox
   authService.getMe.mockResolvedValue(makeUser({ locale: 'en' }))
   authService.logout.mockResolvedValue()
@@ -368,7 +361,7 @@ describe('AppSidebar', () => {
   })
 
   it('names the open household in the pending sync hint, and stays neutral on the start page', async () => {
-    syncState.indicator = 'synced'
+    fakeStores.stores.sync.indicator = 'synced'
     outbox.fromOtherTab({ kind: 'remove', itemId: 'i1' })
     await flushPromises()
 
