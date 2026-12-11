@@ -199,7 +199,10 @@ export function definePreferencesStore(
       }
     }
 
-    // Reconcile only on real /me responses, never on an unconfirmed cached profile.
+    // Reconcile only on real GET /me answers, never on an unconfirmed cached
+    // profile or on our own PATCH /me response (applyProfile): a late response
+    // would overwrite a newer change made in another tab.
+    let reconciledLoads = -1
     watch(
       () => (auth.fromCache ? null : auth.user),
       (me) => {
@@ -207,6 +210,8 @@ export function definePreferencesStore(
           clearRetryTimer()
           return
         }
+        if (auth.meLoads === reconciledLoads) return
+        reconciledLoads = auth.meLoads
 
         let pending = storage.readPending()
         if (pending && pending.userId !== me.id) {
@@ -221,6 +226,9 @@ export function definePreferencesStore(
             theme: pending?.theme ?? theme.value,
           }
           storage.writePending(next)
+          // The sent values are the ones that count, also locally.
+          applyLocalLocale(next.locale!)
+          applyLocalTheme(next.theme!)
           void flush()
           return
         }
@@ -228,9 +236,13 @@ export function definePreferencesStore(
         if (pending) {
           if (pending.locale === undefined) {
             applyLocalLocale(me.locale)
+          } else {
+            applyLocalLocale(pending.locale)
           }
           if (pending.theme === undefined) {
             applyLocalTheme(me.theme)
+          } else {
+            applyLocalTheme(pending.theme)
           }
           void flush()
           return

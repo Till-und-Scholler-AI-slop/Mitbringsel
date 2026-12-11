@@ -50,6 +50,9 @@ export function defineAuthStore(
     // True while the user is the profile stored on this device and the
     // server has not confirmed it yet (started without a network).
     const fromCache = ref(false)
+    // Counts answers of GET /me. Unlike a profile from a server write
+    // (applyProfile), only these may overwrite local preferences.
+    const meLoads = ref(0)
 
     // Counts logouts and expired sessions. A check of /me that started
     // before one of them must not sign the user in again.
@@ -133,6 +136,7 @@ export function defineAuthStore(
           }
         }
         user.value = me
+        meLoads.value++
         fromCache.value = false
         if (me) {
           status.value = 'authenticated'
@@ -240,6 +244,7 @@ export function defineAuthStore(
       errorCode,
       sessionExpired,
       fromCache,
+      meLoads,
       devUserEmail,
       load,
       applyProfile,
