@@ -65,7 +65,7 @@ describe('useAsyncAction', () => {
 
     expect(ok).toBe(false)
     expect(errorCode.value).toBe('FORBIDDEN')
-    expect(errorMessage.value).toBeTruthy()
+    expect(errorMessage.value).toBe('You are not allowed to do this.')
   })
 
   it('returns false and records UNKNOWN for non-ApiError failures', async () => {
