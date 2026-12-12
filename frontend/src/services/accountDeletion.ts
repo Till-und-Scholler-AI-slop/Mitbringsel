@@ -19,6 +19,8 @@ export type PreviewChange =
   | { kind: 'soloJoined'; groupId: string; groupName: string }
   // Shared so far, now used alone: it is deleted.
   | { kind: 'becameSolo'; groupId: string; groupName: string }
+  // Was only left (someone else owned it), now the user owns it and picks a successor.
+  | { kind: 'becameOwner'; groupId: string; groupName: string }
   | { kind: 'groupAdded'; groupId: string; groupName: string }
   | { kind: 'groupRemoved'; groupName: string }
 
@@ -102,7 +104,9 @@ export function diffPreview(
       changes.push({ kind: 'groupAdded', groupId, groupName: now.name })
     } else if (was.kind === 'delete' && now.kind === 'transfer') {
       changes.push({ kind: 'soloJoined', groupId, groupName: now.name })
-    } else if (was.kind === 'transfer' && now.kind === 'delete') {
+    } else if (was.kind === 'leave' && now.kind === 'transfer') {
+      changes.push({ kind: 'becameOwner', groupId, groupName: now.name })
+    } else if ((was.kind === 'transfer' || was.kind === 'leave') && now.kind === 'delete') {
       changes.push({ kind: 'becameSolo', groupId, groupName: now.name })
     } else if (was.kind === 'transfer' && now.kind === 'transfer' && was.transfer && now.transfer) {
       const chosen = oldSelection[groupId] ?? was.transfer.suggestedSuccessorId

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseAvatar from '@/components/base/BaseAvatar.vue'
 import BaseButton from '@/components/base/BaseButton.vue'
 import MemberRoleChip from '@/components/settings/MemberRoleChip.vue'
+import IconBadge from './IconBadge.vue'
 import type { DeletionTransfer } from '@/types/api'
 
 const AVATAR_SIZE = 36
@@ -18,6 +19,14 @@ const selected = defineModel<string>({ required: true })
 const { t, d } = useI18n()
 const expanded = ref(false)
 const groupName = useId()
+const options = useTemplateRef<HTMLFieldSetElement>('options')
+
+// The "Change" button goes away on opening: the focus moves to the chosen radio.
+async function expand() {
+  expanded.value = true
+  await nextTick()
+  options.value?.querySelector<HTMLInputElement>('input:checked')?.focus()
+}
 
 const chosen = computed(
   () =>
@@ -43,11 +52,14 @@ function since(joinedAt: string): string {
 <template>
   <div :class="['card', { 'card--changed': changed }]">
     <div class="head">
-      <span :id="groupName" class="name">{{ transfer.groupName }}</span>
+      <IconBadge icon="home" tone="success" />
+      <span class="head-text">
+        <span :id="groupName" class="name">{{ transfer.groupName }}</span>
+        <span class="meta">{{ meta }}</span>
+      </span>
       <span v-if="changed" class="badge badge--changed">
         {{ t('accountDeletion.transfers.changed') }}
       </span>
-      <span class="meta">{{ meta }}</span>
     </div>
 
     <div v-if="!expanded && chosen" class="chosen">
@@ -59,12 +71,12 @@ function since(joinedAt: string): string {
           <MemberRoleChip :role="chosen.role" />
         </span>
       </div>
-      <BaseButton variant="secondary" size="sm" aria-haspopup="true" @click="expanded = true">
+      <BaseButton variant="secondary" size="sm" @click="expand">
         {{ t('accountDeletion.transfers.change') }}
       </BaseButton>
     </div>
 
-    <fieldset v-else class="options">
+    <fieldset v-else ref="options" class="options" :aria-describedby="groupName">
       <legend class="label">{{ t('accountDeletion.transfers.successorLabel') }}</legend>
       <label
         v-for="member in transfer.members"
@@ -77,7 +89,6 @@ function since(joinedAt: string): string {
           type="radio"
           :name="`successor-${transfer.groupId}`"
           :value="member.userId"
-          :aria-describedby="groupName"
         />
         <BaseAvatar :name="member.displayName" :src="member.avatarUrl" :size="AVATAR_SIZE" />
         <span class="who">
@@ -100,9 +111,10 @@ function since(joinedAt: string): string {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: 0.875rem;
+  padding: var(--space-3);
   border: var(--border-width-md) solid var(--color-divider);
   border-radius: var(--radius-lg);
+  background: var(--color-bg);
 }
 
 /* A change since the user looked: dark frame and an orange ring. */
@@ -115,9 +127,15 @@ function since(joinedAt: string): string {
 
 .head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.head-text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
 
 .name {
@@ -127,13 +145,13 @@ function since(joinedAt: string): string {
 }
 
 .meta {
-  flex-basis: 100%;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
 }
 
 .badge {
+  flex: none;
   padding: 1px var(--space-2);
   border: var(--border-width-sm) solid var(--color-border);
   border-radius: var(--radius-full);
@@ -152,6 +170,9 @@ function since(joinedAt: string): string {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) 0.625rem;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
 }
 
 .who {
@@ -207,14 +228,14 @@ function since(joinedAt: string): string {
   gap: var(--space-3);
   min-height: 3.25rem;
   padding: var(--space-2) var(--space-3);
-  border: var(--border-width-md) solid var(--color-divider);
+  border: var(--border-width-md) solid transparent;
   border-radius: var(--radius-md);
   cursor: pointer;
 }
 
 .option--selected {
   border-color: var(--color-border);
-  background: var(--color-bg);
+  background: var(--color-surface);
 }
 
 .option:has(.radio:focus-visible) {

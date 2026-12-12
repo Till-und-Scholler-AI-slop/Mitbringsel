@@ -55,6 +55,9 @@ export function useAccountDeletion(
   const selection = reactive<SuccessorSelection>({})
   const confirmText = ref('')
   const changes = ref<PreviewChange[]>([])
+  // True after a 409 until the dialog closes: the notice shows even if the
+  // comparison found nothing specific.
+  const outdated = ref(false)
   const changedGroupIds = ref<ReadonlySet<string>>(new Set())
   const pendingCount = ref(0)
   const sendFailed = ref(false)
@@ -127,6 +130,7 @@ export function useAccountDeletion(
     for (const groupId of Object.keys(selection)) delete selection[groupId]
     confirmText.value = ''
     changes.value = []
+    outdated.value = false
     changedGroupIds.value = new Set()
     pendingCount.value = 0
     sendFailed.value = false
@@ -168,6 +172,7 @@ export function useAccountDeletion(
         err.code === ERROR_CODE_OUTDATED
       ) {
         stale = { preview: current, selection: { ...selection } }
+        outdated.value = true
         changes.value = []
         changedGroupIds.value = new Set()
         confirmText.value = ''
@@ -193,6 +198,7 @@ export function useAccountDeletion(
     confirmed,
     canDelete,
     changes,
+    outdated,
     changedGroupIds,
     pendingCount,
     online,

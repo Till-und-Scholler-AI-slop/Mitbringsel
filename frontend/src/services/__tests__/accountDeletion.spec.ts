@@ -135,6 +135,24 @@ describe('diffPreview', () => {
     ])
   })
 
+  it('reports a group the user only left that they now own with others', () => {
+    const before = preview({ leaves: [{ groupId: 'g1', groupName: 'Familie', role: 'admin' }] })
+    const now = preview({ transfers: [transfer({ groupId: 'g1', groupName: 'Familie' })] })
+
+    expect(diffPreview(before, now, {})).toEqual([
+      { kind: 'becameOwner', groupId: 'g1', groupName: 'Familie' },
+    ])
+  })
+
+  it('reports a group the user only left that they now own alone', () => {
+    const before = preview({ leaves: [{ groupId: 'g1', groupName: 'Familie', role: 'admin' }] })
+    const now = preview({ deletions: [{ groupId: 'g1', groupName: 'Familie', listCount: 1 }] })
+
+    expect(diffPreview(before, now, {})).toEqual([
+      { kind: 'becameSolo', groupId: 'g1', groupName: 'Familie' },
+    ])
+  })
+
   it('reports added and removed groups', () => {
     const now = preview({
       transfers: [transfer()],
