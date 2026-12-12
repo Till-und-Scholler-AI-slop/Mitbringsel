@@ -277,6 +277,10 @@ describe('localData', () => {
       expect(await data.readItems(BEN, LIST)).toBeNull()
       expect(await data.readSuggestions(BEN, GROUP)).toBeNull()
       expect(await data.readOutbox(BEN)).toEqual([])
+
+      // Re-claiming as Anna confirms her suggestions were deleted, not just hidden by owner check.
+      await data.claim(me(ANNA))
+      expect(await data.readSuggestions(ANNA, GROUP)).toBeNull()
     })
 
     it('reads nothing for a user who is not the owner', async () => {

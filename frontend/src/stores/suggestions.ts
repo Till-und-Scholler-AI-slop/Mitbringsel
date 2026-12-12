@@ -44,19 +44,66 @@ export type SuggestionsLocal = Pick<
 >
 
 /**
+ * Builds the suggestion recorder hooks passed into `defineItemsStore`,
+ * resolving `listId` to `groupId` through the lists store. Shared between
+ * production wiring and `createFakeStores` so both behave identically.
+ */
+export function createSuggestionRecorder(
+  getLists: () => { byId?: (listId: string) => { groupId: string } | undefined },
+  getSuggestions: () => {
+    recordLocal?: (groupId: string, item: LocalSuggestionInput) => void
+    recordQuantityUpdate?: (groupId: string, item: LocalQuantityUpdateInput) => void
+  },
+) {
+  return {
+    recordCreate(listId: string, item: LocalSuggestionInput) {
+      const groupId = getLists().byId?.(listId)?.groupId
+      if (groupId) {
+        getSuggestions().recordLocal?.(groupId, item)
+      }
+    },
+    recordQuantityUpdate(listId: string, item: LocalQuantityUpdateInput) {
+      const groupId = getLists().byId?.(listId)?.groupId
+      if (groupId) {
+        getSuggestions().recordQuantityUpdate?.(groupId, item)
+      }
+    },
+  }
+}
+
+function laterTimestamp(incoming: string, existing: string): string {
+  const existingMs = Date.parse(existing)
+  const incomingMs = Date.parse(incoming)
+  return Number.isFinite(incomingMs) && (!Number.isFinite(existingMs) || incomingMs >= existingMs)
+    ? incoming
+    : existing
+}
+
+/**
  * Keeps each household's remembered item suggestions in memory and in
  * IndexedDB (`storage`), so autocomplete works immediately and offline.
  *
  * Preload (`services/sync/preload.ts`) refreshes all households on every
- * socket `ready`. Between reloads, new items are merged optimistically via
- * `recordLocal` (called on `items.create`) and incoming `itemChanged` events
- * for newly created items, mirroring the server's upsert rules:
+ * socket `ready`, and `ListView` triggers an initial `load` when idle so
+ * offline cold starts restore from IndexedDB. Between reloads, new items are
+ * merged optimistically via `recordLocal` (called on `items.create`) and
+ * incoming `itemChanged` events for newly created items, mirroring the
+ * server's upsert rules:
  * - A NULL quantity never overwrites a remembered quantity/unit.
  * - A unit without a quantity is stored as NULL.
  *
- * Forgetting a suggestion (`remove`) is an online action that rejects on API
- * errors so the caller can report them. The store resets on logout/user switch
- * and drops a group's cache on `forgetGroup` / `groupRemoved`.
+ * Eventual consistency on reconnect: if an offline-created item is still in
+ * the outbox when a reconnect `load()` answers, the server snapshot replaces
+ * the optimistic entry and the later `itemChanged` echo is skipped as already
+ * seen; the next `ready` reload brings the server entry back.
+ *
+ * Optimistically created entries carry a client-generated ID until the next
+ * server load (`isLocalOnly(id)` is true, `canForget(id)` is false). The UI
+ * hides the forget action for those entries because the server does not know
+ * the client ID. Forgetting a server-known suggestion (`remove`) is an online
+ * action that rejects on API errors so the caller can report them. The store
+ * resets on logout/user switch and drops a group's cache on `forgetGroup` /
+ * `groupRemoved`.
  */
 export function defineSuggestionsStore(
   service: SuggestionsService,
@@ -77,6 +124,9 @@ export function defineSuggestionsStore(
     // Item IDs already counted as creates in this session, preventing an
     // `itemChanged` echo of our own optimistic create from bumping useCount twice.
     const seenItemIds = new Set<string>()
+    // Client-generated suggestion IDs not yet replaced by a server load.
+    // Reactive so UI components can hide the forget action until synced.
+    const localOnlyIds = ref(new Set<string>())
 
     const persistQueue = createPersistQueue()
     // Groups whose suggestions were restored from IndexedDB or loaded from the
@@ -89,6 +139,7 @@ export function defineSuggestionsStore(
       appliedLoadStart.clear()
       removedAt.clear()
       seenItemIds.clear()
+      localOnlyIds.value.clear()
       holdsState.clear()
       persistQueue.clear()
     }
@@ -134,12 +185,40 @@ export function defineSuggestionsStore(
     }
 
     function mergeStored(entry: GroupSuggestions, stored: ItemSuggestion[]) {
-      const heldKeys = new Set(entry.suggestions.map((s) => suggestionHistoryKey(s.name)))
-      const missing = stored.filter(
-        (s) => !heldKeys.has(suggestionHistoryKey(s.name)) && !removedAt.has(s.id),
-      )
-      if (missing.length > 0) {
-        entry.suggestions = [...toRaw(entry.suggestions), ...missing]
+      const held = toRaw(entry.suggestions)
+      const heldIndexByKey = new Map<string, number>()
+      held.forEach((s, i) => heldIndexByKey.set(suggestionHistoryKey(s.name), i))
+
+      const mergedHeld = [...held]
+      const missing: ItemSuggestion[] = []
+      let changed = false
+
+      for (const s of stored) {
+        if (removedAt.has(s.id)) {
+          continue
+        }
+        const heldIdx = heldIndexByKey.get(suggestionHistoryKey(s.name))
+        if (heldIdx !== undefined) {
+          // Held entries before restore are pure local deltas; merge onto the
+          // cached server entry so its ID, count and quantity are preserved.
+          const local = mergedHeld[heldIdx]!
+          localOnlyIds.value.delete(local.id)
+          mergedHeld[heldIdx] = {
+            ...s,
+            name: local.name,
+            useCount: s.useCount + local.useCount,
+            quantity: local.quantity ?? s.quantity,
+            unit: local.quantity !== null ? local.unit : s.unit,
+            lastUsedAt: laterTimestamp(local.lastUsedAt, s.lastUsedAt),
+          }
+          changed = true
+        } else {
+          missing.push(s)
+        }
+      }
+
+      if (changed || missing.length > 0) {
+        entry.suggestions = [...mergedHeld, ...missing]
       }
     }
 
@@ -158,6 +237,23 @@ export function defineSuggestionsStore(
 
     function errorCodeOf(groupId: string): string | null {
       return byGroup.value[groupId]?.errorCode ?? null
+    }
+
+    /**
+     * True when the suggestion was created optimistically with a client-only
+     * ID that the server does not know yet. Cleared once a server load replaces
+     * the household's suggestions or IndexedDB restore merges onto a server ID.
+     */
+    function isLocalOnly(suggestionId: string): boolean {
+      return localOnlyIds.value.has(suggestionId)
+    }
+
+    /**
+     * True when the suggestion has a server-known ID and can be permanently
+     * forgotten via `remove()`. UI should hide the forget button when false.
+     */
+    function canForget(suggestionId: string): boolean {
+      return !localOnlyIds.value.has(suggestionId)
     }
 
     /**
@@ -182,6 +278,9 @@ export function defineSuggestionsStore(
         // Group may have been forgotten while the request was in flight.
         if (byGroup.value[groupId] !== entry) {
           return
+        }
+        for (const prev of toRaw(entry.suggestions)) {
+          localOnlyIds.value.delete(prev.id)
         }
         entry.suggestions = loaded.filter((s) => (removedAt.get(s.id) ?? 0) <= startedAt)
         holdsState.add(groupId)
@@ -226,32 +325,28 @@ export function defineSuggestionsStore(
 
       if (index !== -1) {
         const existing = list[index]!
-        const existingMs = Date.parse(existing.lastUsedAt)
-        const incomingMs = Date.parse(usedAt)
-        const lastUsedAt =
-          Number.isFinite(incomingMs) && (!Number.isFinite(existingMs) || incomingMs >= existingMs)
-            ? usedAt
-            : existing.lastUsedAt
         const updated: ItemSuggestion = {
           ...existing,
           name: displayName,
           quantity: incomingQuantity !== null ? incomingQuantity : existing.quantity,
           unit: incomingQuantity !== null ? incomingUnit : existing.unit,
           useCount: existing.useCount + 1,
-          lastUsedAt,
+          lastUsedAt: laterTimestamp(usedAt, existing.lastUsedAt),
         }
         const next = [...list]
         next[index] = updated
         entry.suggestions = next
       } else {
+        const id = uuidv7()
         const created: ItemSuggestion = {
-          id: uuidv7(),
+          id,
           name: displayName,
           quantity: incomingQuantity,
           unit: incomingUnit,
           useCount: 1,
           lastUsedAt: usedAt,
         }
+        localOnlyIds.value.add(id)
         entry.suggestions = [created, ...list]
       }
       persist(groupId)
@@ -293,6 +388,7 @@ export function defineSuggestionsStore(
     /**
      * Permanently forgets a suggestion on the server and removes it locally.
      * Online-only; rejects with ApiError on failure so the UI can notify the user.
+     * Only meaningful for server-known IDs (`canForget(id) === true`).
      */
     async function remove(groupId: string, suggestionId: string) {
       const started = generation
@@ -301,6 +397,7 @@ export function defineSuggestionsStore(
         return
       }
       removedAt.set(suggestionId, ++clock)
+      localOnlyIds.value.delete(suggestionId)
       const entry = byGroup.value[groupId]
       if (!entry) {
         return
@@ -315,6 +412,12 @@ export function defineSuggestionsStore(
     /** Drops a household's suggestions from memory and IndexedDB. */
     function forgetGroup(groupId: string) {
       holdsState.delete(groupId)
+      const entry = byGroup.value[groupId]
+      if (entry) {
+        for (const s of toRaw(entry.suggestions)) {
+          localOnlyIds.value.delete(s.id)
+        }
+      }
       const userId = currentUserId()
       if (userId) {
         persistQueue.schedule(groupId, () => storage.removeSuggestions(userId, groupId))
@@ -345,6 +448,8 @@ export function defineSuggestionsStore(
       suggestionsOf,
       statusOf,
       errorCodeOf,
+      isLocalOnly,
+      canForget,
       load,
       recordLocal,
       recordQuantityUpdate,

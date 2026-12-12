@@ -19,7 +19,7 @@ import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
-import { useSuggestionsStore } from '@/stores/suggestions'
+import { createSuggestionRecorder, useSuggestionsStore } from '@/stores/suggestions'
 import {
   claimNewestLoad,
   compareCreatedAt,
@@ -999,32 +999,56 @@ export function defineItemsStore(
      */
     async function create(listId: string, item: NewItem): Promise<void> {
       const id = newId()
-      suggestions?.recordCreate(listId, {
-        itemId: id,
-        name: item.name,
-        quantity: item.quantity ?? null,
-        unit: item.unit ?? null,
-      })
       await write({ kind: 'create', listId, item: { ...item, id, clock: hlc.next() } })
+      if (suggestions) {
+        try {
+          suggestions.recordCreate(listId, {
+            itemId: id,
+            name: item.name,
+            quantity: item.quantity ?? null,
+            unit: item.unit ?? null,
+          })
+        } catch (err) {
+          console.warn('Failed to record local suggestion on create:', err)
+        }
+      }
     }
 
     /** Changes name, quantity, unit or note; shows at once. */
     async function update(itemId: string, change: ItemChange): Promise<void> {
+      let quantityUpdate: {
+        listId: string
+        name: string
+        quantity: number
+        unit: Unit | null
+      } | null = null
       if (suggestions && (change.quantity !== undefined || change.unit !== undefined)) {
         const current = byId(itemId)
         if (current) {
           const nextQuantity = change.quantity !== undefined ? change.quantity : current.quantity
           const nextUnit = change.unit !== undefined ? change.unit : current.unit
           if (nextQuantity !== null) {
-            suggestions.recordQuantityUpdate(current.listId, {
-              name: current.name,
+            quantityUpdate = {
+              listId: current.listId,
+              name: change.name ?? current.name,
               quantity: nextQuantity,
               unit: nextUnit,
-            })
+            }
           }
         }
       }
       await write({ kind: 'update', itemId, change: { ...change, clock: hlc.next() } })
+      if (suggestions && quantityUpdate) {
+        try {
+          suggestions.recordQuantityUpdate(quantityUpdate.listId, {
+            name: quantityUpdate.name,
+            quantity: quantityUpdate.quantity,
+            unit: quantityUpdate.unit,
+          })
+        } catch (err) {
+          console.warn('Failed to update local suggestion quantity:', err)
+        }
+      }
     }
 
     /**
@@ -1238,18 +1262,8 @@ export const useItemsStore = defineItemsStore(
   liveSocket,
   localData,
   {},
-  {
-    recordCreate(listId, item) {
-      const groupId = useListsStore().byId(listId)?.groupId
-      if (groupId) {
-        useSuggestionsStore().recordLocal(groupId, item)
-      }
-    },
-    recordQuantityUpdate(listId, item) {
-      const groupId = useListsStore().byId(listId)?.groupId
-      if (groupId) {
-        useSuggestionsStore().recordQuantityUpdate(groupId, item)
-      }
-    },
-  },
+  createSuggestionRecorder(
+    () => useListsStore(),
+    () => useSuggestionsStore(),
+  ),
 )

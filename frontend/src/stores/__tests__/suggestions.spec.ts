@@ -44,6 +44,47 @@ describe('suggestions store', () => {
       expect(stores.suggestions.suggestionsOf(GROUP)).toEqual(cached)
     })
 
+    it('merges a local record made before restore with the cached entry without replacing its server ID', async () => {
+      const { stores, services, storage } = setup()
+      const cached = makeSuggestion({
+        id: 'srv',
+        name: 'Milch',
+        quantity: 2,
+        unit: 'l',
+        useCount: 12,
+        lastUsedAt: '2026-05-01T10:00:00Z',
+      })
+      storage.readSuggestions.mockResolvedValueOnce([cached])
+      services.suggestions.list.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
+
+      stores.suggestions.recordLocal(GROUP, {
+        name: 'Milch',
+        quantity: null,
+        lastUsedAt: '2026-06-01T10:00:00Z',
+      })
+      const localId = stores.suggestions.suggestionsOf(GROUP)[0]!.id
+      expect(stores.suggestions.isLocalOnly(localId)).toBe(true)
+
+      await stores.suggestions.load(GROUP)
+      await flushPromises()
+
+      const expected = [
+        {
+          id: 'srv',
+          name: 'Milch',
+          quantity: 2,
+          unit: 'l',
+          useCount: 13,
+          lastUsedAt: '2026-06-01T10:00:00Z',
+        },
+      ]
+      expect(stores.suggestions.suggestionsOf(GROUP)).toEqual(expected)
+      expect(stores.suggestions.isLocalOnly('srv')).toBe(false)
+      expect(stores.suggestions.canForget('srv')).toBe(true)
+      expect(stores.suggestions.isLocalOnly(localId)).toBe(false)
+      expect(storage.writeSuggestions).toHaveBeenCalledWith('u1', GROUP, expected)
+    })
+
     it('ignores an older load answer that resolves after a newer load', async () => {
       const { stores, services } = setup()
       const first = deferred<ItemSuggestion[]>()
@@ -149,40 +190,35 @@ describe('suggestions store', () => {
     it('records items.create optimistically without double-counting its itemChanged echo', async () => {
       const { stores, services, events } = setup()
       services.lists.list.mockResolvedValueOnce([makeList({ id: LIST, groupId: GROUP })])
+      services.items.list.mockResolvedValueOnce([])
       services.suggestions.list.mockResolvedValueOnce([])
       await stores.lists.load(GROUP)
+      await stores.items.load(LIST)
       await stores.suggestions.load(GROUP)
 
       await stores.items.create(LIST, { name: 'Eier', quantity: 6, unit: 'piece' })
 
-      const created = stores.items.itemsOf(LIST)
+      const createdId = stores.items.itemsOf(LIST)[0]?.id
+      expect(createdId).toBeDefined()
       expect(stores.suggestions.suggestionsOf(GROUP)).toMatchObject([
         { name: 'Eier', quantity: 6, unit: 'piece', useCount: 1 },
       ])
 
       // Simulate the server broadcasting the same created item back via WebSocket.
-      const createdId =
-        created[0]?.id ??
-        (stores.items.pendingCount > 0
-          ? (await stores.items.load(LIST), stores.items.itemsOf(LIST)[0]?.id)
-          : undefined)
-      // Emit itemChanged with the exact ID created in the outbox.
-      if (createdId) {
-        events.emit({
-          type: 'itemChanged',
-          payload: {
-            groupId: GROUP,
-            actorId: 'u1',
-            item: makeItem({
-              id: createdId,
-              listId: LIST,
-              name: 'Eier',
-              quantity: 6,
-              unit: 'piece',
-            }),
-          },
-        })
-      }
+      events.emit({
+        type: 'itemChanged',
+        payload: {
+          groupId: GROUP,
+          actorId: 'u1',
+          item: makeItem({
+            id: createdId!,
+            listId: LIST,
+            name: 'Eier',
+            quantity: 6,
+            unit: 'piece',
+          }),
+        },
+      })
 
       expect(stores.suggestions.suggestionsOf(GROUP)[0]?.useCount).toBe(1)
     })
@@ -262,6 +298,95 @@ describe('suggestions store', () => {
         unit: 'l',
         useCount: 5,
       })
+    })
+
+    it('updates the new name when an item is renamed and its quantity changed in one update', async () => {
+      const { stores, services } = setup()
+      const milkItem = makeItem({ id: 'i1', listId: LIST, name: 'Milch', quantity: 1, unit: 'l' })
+      services.lists.list.mockResolvedValueOnce([makeList({ id: LIST, groupId: GROUP })])
+      services.items.list.mockResolvedValueOnce([milkItem])
+      services.suggestions.list.mockResolvedValueOnce([
+        makeSuggestion({ id: 's1', name: 'Milch', quantity: 1, unit: 'l', useCount: 5 }),
+        makeSuggestion({ id: 's2', name: 'Hafermilch', quantity: 1, unit: 'l', useCount: 2 }),
+      ])
+      await stores.lists.load(GROUP)
+      await stores.items.load(LIST)
+      await stores.suggestions.load(GROUP)
+
+      await stores.items.update('i1', { name: 'Hafermilch', quantity: 3, unit: 'l' })
+
+      expect(stores.suggestions.suggestionsOf(GROUP)).toMatchObject([
+        { id: 's1', name: 'Milch', quantity: 1, unit: 'l', useCount: 5 },
+        { id: 's2', name: 'Hafermilch', quantity: 3, unit: 'l', useCount: 2 },
+      ])
+    })
+
+    it('marks optimistically created suggestions as local-only until the next server load', async () => {
+      const { stores, services } = setup()
+      const serverMilk = makeSuggestion({ id: 'srv-milk', name: 'Milch', useCount: 3 })
+      services.suggestions.list.mockResolvedValueOnce([serverMilk])
+      await stores.suggestions.load(GROUP)
+
+      expect(stores.suggestions.isLocalOnly('srv-milk')).toBe(false)
+      expect(stores.suggestions.canForget('srv-milk')).toBe(true)
+
+      // Creating a new suggestion locally marks its client ID as local-only.
+      stores.suggestions.recordLocal(GROUP, { name: 'Koriander' })
+      const localEntry = stores.suggestions
+        .suggestionsOf(GROUP)
+        .find((s) => s.name === 'Koriander')!
+      expect(stores.suggestions.isLocalOnly(localEntry.id)).toBe(true)
+      expect(stores.suggestions.canForget(localEntry.id)).toBe(false)
+
+      // Updating an existing server suggestion keeps its server ID forgettable.
+      stores.suggestions.recordLocal(GROUP, { name: 'Milch' })
+      expect(stores.suggestions.isLocalOnly('srv-milk')).toBe(false)
+      expect(stores.suggestions.canForget('srv-milk')).toBe(true)
+
+      // Once the server returns the canonical entry, local-only is cleared.
+      services.suggestions.list.mockResolvedValueOnce([
+        serverMilk,
+        makeSuggestion({ id: 'srv-koriander', name: 'Koriander', useCount: 1 }),
+      ])
+      await stores.suggestions.load(GROUP)
+
+      expect(stores.suggestions.isLocalOnly(localEntry.id)).toBe(false)
+      expect(stores.suggestions.isLocalOnly('srv-koriander')).toBe(false)
+      expect(stores.suggestions.canForget('srv-koriander')).toBe(true)
+    })
+
+    it('never blocks items.create or items.update if the suggestion hook throws', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const { stores, services } = createFakeStores({
+          userId: 'u1',
+          overrides: {
+            suggestions: {
+              recordLocal() {
+                throw new Error('boom create')
+              },
+              recordQuantityUpdate() {
+                throw new Error('boom update')
+              },
+            },
+          },
+        })
+        services.lists.list.mockResolvedValueOnce([makeList({ id: LIST, groupId: GROUP })])
+        services.items.list.mockResolvedValueOnce([
+          makeItem({ id: 'i1', listId: LIST, name: 'Milch', quantity: 1, unit: 'l' }),
+        ])
+        await stores.lists.load(GROUP)
+        await stores.items.load(LIST)
+
+        await expect(stores.items.create(LIST, { name: 'Eier' })).resolves.toBeUndefined()
+        expect(stores.items.itemsOf(LIST).some((i) => i.name === 'Eier')).toBe(true)
+
+        await expect(stores.items.update('i1', { quantity: 2, unit: 'l' })).resolves.toBeUndefined()
+        expect(stores.items.byId('i1')?.quantity).toBe(2)
+        expect(warn).toHaveBeenCalledTimes(2)
+      } finally {
+        warn.mockRestore()
+      }
     })
   })
 
@@ -357,9 +482,35 @@ describe('suggestions store', () => {
       expect(stores.suggestions.suggestionsOf(GROUP)).toEqual([])
     })
 
+    it('ignores a remove() response that finishes after a user switch', async () => {
+      const userId = ref<string | null>('u1')
+      const { stores, services, storage } = setup(() => userId.value)
+      const s1 = makeSuggestion({ id: 's1', name: 'Milch' })
+      services.suggestions.list.mockResolvedValueOnce([s1])
+      await stores.suggestions.load(GROUP)
+
+      const pendingRemove = deferred<void>()
+      services.suggestions.remove.mockReturnValueOnce(pendingRemove.promise)
+      const removePromise = stores.suggestions.remove(GROUP, 's1')
+
+      // Switch to u2 and load u2's own suggestion with the same ID before u1's delete finishes.
+      userId.value = 'u2'
+      await flushPromises()
+      storage.writeSuggestions.mockClear()
+      services.suggestions.list.mockResolvedValueOnce([s1])
+      await stores.suggestions.load(GROUP)
+      storage.writeSuggestions.mockClear()
+
+      pendingRemove.resolve(undefined)
+      await removePromise
+      await flushPromises()
+
+      expect(stores.suggestions.suggestionsOf(GROUP)).toEqual([s1])
+      expect(storage.writeSuggestions).not.toHaveBeenCalled()
+    })
+
     it('clears suggestions when groups store forgets a group', async () => {
       const { stores, services, storage } = setup()
-      const forgetSpy = vi.spyOn(stores.suggestions, 'forgetGroup')
       services.groups.list.mockResolvedValueOnce([
         {
           id: GROUP,
@@ -378,8 +529,8 @@ describe('suggestions store', () => {
       await stores.groups.remove(GROUP)
       await flushPromises()
 
-      expect(forgetSpy).toHaveBeenCalledWith(GROUP)
       expect(stores.suggestions.suggestionsOf(GROUP)).toEqual([])
+      expect(stores.suggestions.statusOf(GROUP)).toBe('idle')
       expect(storage.removeSuggestions).toHaveBeenCalledWith('u1', GROUP)
     })
   })

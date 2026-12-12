@@ -57,6 +57,13 @@ export interface ResolvedQuickAddSelection {
  * Canonical identity key of a suggestion name, mirroring PostgreSQL's
  * `item_history_key(name)`: trim, collapse whitespace, NFC, lowercase.
  * Keeps diacritics distinct so optimistic updates match backend keys.
+ *
+ * Limitation: JS `toLowerCase()` uses full Unicode case mapping while
+ * PostgreSQL's `lower(... COLLATE pg_c_utf8)` uses simple mapping, and
+ * `\s`/`trim()` may differ on exotic whitespace (e.g. NBSP, U+FEFF). This
+ * matches for German and standard Latin (`ß`, `ẞ`, umlauts); rare scripts
+ * (e.g. Turkish `İ`, Greek final `Σ`) may briefly show duplicates until the
+ * next server refresh.
  */
 export function suggestionHistoryKey(name: string): string {
   return name.trim().replace(/\s+/g, ' ').normalize('NFC').toLowerCase()
@@ -74,6 +81,25 @@ export function normalizeForSearch(text: string, locale = 'de'): string {
     .replace(/ß/g, 'ss')
     .normalize('NFD')
     .replace(COMBINING_MARKS_RE, '')
+}
+
+// Cache normalized suggestion names per immutable ItemSuggestion object and
+// locale so repeated keystrokes do not re-normalize up to 500 names each time.
+const normalizedNameCache = new WeakMap<ItemSuggestion, Map<string, string>>()
+
+function cachedNormalizedName(suggestion: ItemSuggestion, locale: string): string {
+  let byLocale = normalizedNameCache.get(suggestion)
+  const cached = byLocale?.get(locale)
+  if (cached !== undefined) {
+    return cached
+  }
+  const normalized = normalizeForSearch(suggestion.name, locale)
+  if (!byLocale) {
+    byLocale = new Map()
+    normalizedNameCache.set(suggestion, byLocale)
+  }
+  byLocale.set(locale, normalized)
+  return normalized
 }
 
 /**
@@ -157,7 +183,7 @@ export function matchSuggestions(
 
   const candidates: Candidate[] = []
   for (const suggestion of suggestions) {
-    const normalizedName = normalizeForSearch(suggestion.name, locale)
+    const normalizedName = cachedNormalizedName(suggestion, locale)
     const tier = classifyMatch(normalizedName, normalizedQuery)
     if (tier === null) {
       continue

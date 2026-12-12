@@ -18,6 +18,7 @@ import { listToOpen, rememberLastList } from '@/services/lastList'
 import { useGroupsStore } from '@/stores/groups'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
+import { useSuggestionsStore } from '@/stores/suggestions'
 import type { List } from '@/types/api'
 
 // ready: a list is open; otherwise ListStateNotice says why not.
@@ -31,6 +32,7 @@ const replacePage = usePageReplace()
 const groups = useGroupsStore()
 const lists = useListsStore()
 const items = useItemsStore()
+const suggestions = useSuggestionsStore()
 
 // The list dialogs; opened through their exposed functions.
 const dialogs = ref<InstanceType<typeof ListDialogs> | null>(null)
@@ -104,6 +106,7 @@ watch(
   ([groupId, listId]) => {
     if (groups.status === 'idle') groups.load()
     if (lists.statusOf(groupId) === 'idle') lists.load(groupId)
+    if (suggestions.statusOf(groupId) === 'idle') void suggestions.load(groupId)
     if (listId) items.load(listId)
   },
   { immediate: true },

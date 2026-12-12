@@ -88,6 +88,19 @@ describe('installPreload', () => {
     expect(target.reloadItems).toHaveBeenCalledWith(new Set(['l1', 'l2', 'l3']))
   })
 
+  it('calls reloadItems without waiting for loadSuggestions', async () => {
+    const target = fakeTarget()
+    const pendingSuggestions = deferred<void>()
+    target.loadSuggestions.mockReturnValue(pendingSuggestions.promise)
+    const { events } = setup(target)
+
+    events.emit(READY)
+    await flushPromises()
+
+    expect(target.loadSuggestions.mock.calls).toEqual([['g1'], ['g2']])
+    expect(target.reloadItems).toHaveBeenCalledWith(new Set(['l1', 'l2', 'l3']))
+  })
+
   it('reloads the lists of a household whose request failed one by one', async () => {
     const target = fakeTarget()
     target.loadGroupItems.mockImplementation((groupId) =>

@@ -29,7 +29,7 @@ import { defineItemsStore } from '@/stores/items'
 import { defineListsStore } from '@/stores/lists'
 import { definePreferencesStore } from '@/stores/preferences'
 import { defineRecentChangesStore } from '@/stores/recentChanges'
-import { defineSuggestionsStore } from '@/stores/suggestions'
+import { createSuggestionRecorder, defineSuggestionsStore } from '@/stores/suggestions'
 import type { SyncIndicator } from '@/stores/sync'
 
 /** Maps every method of a service interface to a typed Vitest `Mock`. */
@@ -340,20 +340,10 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
           events,
           storage,
           { openOutbox: outbox.open },
-          {
-            recordCreate(listId, item) {
-              const groupId = lists.byId?.(listId)?.groupId
-              if (groupId) {
-                suggestions.recordLocal?.(groupId, item)
-              }
-            },
-            recordQuantityUpdate(listId, item) {
-              const groupId = lists.byId?.(listId)?.groupId
-              if (groupId) {
-                suggestions.recordQuantityUpdate?.(groupId, item)
-              }
-            },
-          },
+          createSuggestionRecorder(
+            () => lists,
+            () => suggestions,
+          ),
         )(targetPinia),
       ),
       activity: registerOrOverride(targetPinia, 'activity', overrides.activity, () =>

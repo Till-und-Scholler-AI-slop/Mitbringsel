@@ -50,10 +50,10 @@ export function installPreload(events: ServerEvents, target: PreloadTarget): Uns
     }
     const covered = await Promise.all(
       target.groupIds().map(async (groupId) => {
+        void target.loadSuggestions(groupId)
         const [, listIds] = await Promise.all([
           target.loadLists(groupId),
           target.loadGroupItems(groupId),
-          target.loadSuggestions(groupId),
         ])
         return listIds ?? []
       }),

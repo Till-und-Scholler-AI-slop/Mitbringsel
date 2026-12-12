@@ -13,7 +13,8 @@ import type { FakeServerEvents } from '@/services/sync/__tests__/fakeServerEvent
 import { useGroupsStore } from '@/stores/groups'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
-import { makeGroup, makeItem, makeList, makeMember } from '@/test/fixtures'
+import { useSuggestionsStore } from '@/stores/suggestions'
+import { makeGroup, makeItem, makeList, makeMember, makeSuggestion } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
 import { createFakeStores, type FakeServices, type FakeStoresContext } from '@/test/stores'
 import type { Item, List, ServerMessage } from '@/types/api'
@@ -55,6 +56,7 @@ beforeEach(() => {
   groupsService.list.mockResolvedValue([GROUP])
   listsService.list.mockResolvedValue([list('l1', 'Supermarkt'), list('l2', 'Baumarkt')])
   itemsService.list.mockResolvedValue([])
+  fakeStores.services.suggestions.list.mockResolvedValue([])
 })
 
 // Mounted behind a real RouterView, so a new URL renders the view again
@@ -174,6 +176,16 @@ describe('ListView: loading', () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.get('.empty-state h2').text()).toBe('Nothing on the list yet')
+  })
+
+  it('restores cached suggestions from IndexedDB on an offline cold start', async () => {
+    const cached = [makeSuggestion({ id: 's1', name: 'Hafermilch', quantity: 2, unit: 'l' })]
+    fakeStores.storage.readSuggestions.mockResolvedValueOnce(cached)
+    fakeStores.services.suggestions.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+
+    await mountView()
+
+    expect(useSuggestionsStore().suggestionsOf('g1')).toEqual(cached)
   })
 })
 
