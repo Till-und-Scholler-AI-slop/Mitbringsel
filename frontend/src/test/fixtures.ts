@@ -6,6 +6,7 @@ import type {
   InviteCreated,
   InvitePreview,
   Item,
+  ItemSuggestion,
   List,
   MeResponse,
 } from '@/types/api'
@@ -139,6 +140,19 @@ export function makeActivityEntry(overrides: Partial<ActivityEntry> = {}): Activ
     listName: null,
     detail: null,
     createdAt: DEFAULT_TIMESTAMP,
+    ...overrides,
+  }
+}
+
+/** Build an `ItemSuggestion` fixture with sensible defaults for unit tests. */
+export function makeSuggestion(overrides: Partial<ItemSuggestion> = {}): ItemSuggestion {
+  return {
+    id: 's1',
+    name: 'Hafermilch',
+    quantity: 2,
+    unit: 'l',
+    useCount: 3,
+    lastUsedAt: DEFAULT_TIMESTAMP,
     ...overrides,
   }
 }

@@ -25,6 +25,7 @@ function fakeTarget() {
     loadGroupItems: vi.fn<PreloadTarget['loadGroupItems']>((groupId) =>
       Promise.resolve(covered[groupId] ?? []),
     ),
+    loadSuggestions: vi.fn<PreloadTarget['loadSuggestions']>(() => Promise.resolve()),
     reloadItems: vi.fn<PreloadTarget['reloadItems']>(),
   }
 }
@@ -43,7 +44,7 @@ describe('installPreload', () => {
     expect(target.loadGroups).not.toHaveBeenCalled()
   })
 
-  it('loads the lists and items of every household after ready', async () => {
+  it('loads the lists, items and suggestions of every household after ready', async () => {
     const { target, events } = setup()
 
     events.emit(READY)
@@ -52,6 +53,7 @@ describe('installPreload', () => {
     expect(target.loadGroups).toHaveBeenCalledTimes(1)
     expect(target.loadLists.mock.calls).toEqual([['g1'], ['g2']])
     expect(target.loadGroupItems.mock.calls).toEqual([['g1'], ['g2']])
+    expect(target.loadSuggestions.mock.calls).toEqual([['g1'], ['g2']])
   })
 
   it('takes the households only once they are loaded', async () => {
@@ -123,6 +125,7 @@ describe('installPreload', () => {
 
     expect(target.loadLists).not.toHaveBeenCalled()
     expect(target.loadGroupItems).not.toHaveBeenCalled()
+    expect(target.loadSuggestions).not.toHaveBeenCalled()
   })
 
   it('does not reload items for another user who signed in meanwhile', async () => {

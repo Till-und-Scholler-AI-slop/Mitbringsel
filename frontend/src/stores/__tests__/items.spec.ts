@@ -3336,6 +3336,7 @@ describe('items store: real outbox integration', () => {
       groupIds: () => ['g1'],
       loadLists: () => Promise.resolve(),
       loadGroupItems: (groupId) => store.loadGroup(groupId),
+      loadSuggestions: () => Promise.resolve(),
       reloadItems: (skip) => store.reloadLoaded(skip),
     })
 
@@ -3423,6 +3424,7 @@ describe('items store: real outbox integration', () => {
       groupIds: () => ['g1'],
       loadLists: () => Promise.resolve(),
       loadGroupItems: (groupId) => store.loadGroup(groupId),
+      loadSuggestions: () => Promise.resolve(),
       reloadItems: (skip) => store.reloadLoaded(skip),
     })
 

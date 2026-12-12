@@ -9,6 +9,7 @@ import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
+import { useSuggestionsStore } from '@/stores/suggestions'
 import { claimNewestLoad, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
 import type { Group, Role } from '@/types/api'
 
@@ -65,10 +66,11 @@ export function defineGroupsStore(
   currentUserId: () => string | null,
   events: ServerEvents = liveSocket,
   // What goes with a group that is gone: its lists (and through them the
-  // items) and its activity feed.
+  // items), its activity feed and its item suggestions.
   forgetLists: (groupId: string) => void = (groupId) => {
     useListsStore().forgetGroup(groupId)
     useActivityStore().forgetGroup(groupId)
+    useSuggestionsStore().forgetGroup(groupId)
   },
   storage: GroupsLocal = localData,
 ) {

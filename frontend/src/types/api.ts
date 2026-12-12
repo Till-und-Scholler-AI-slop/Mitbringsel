@@ -123,6 +123,12 @@ export type ActivityDetail = Schemas['ActivityDetail']
 /** Which item fields changed in a `changed` activity entry. */
 export type ActivityChangedField = Schemas['ActivityChangedField']
 
+/** One remembered item suggestion of a household (GET /api/v1/groups/{groupId}/suggestions). */
+export type ItemSuggestion = Schemas['ItemSuggestion']
+
+/** Response of GET /api/v1/groups/{groupId}/suggestions. */
+export type ItemSuggestionList = Schemas['ItemSuggestionList']
+
 /** Error body of every failed API call: the backend sends codes, not texts. */
 export type ApiErrorBody = Schemas['Error']
 
