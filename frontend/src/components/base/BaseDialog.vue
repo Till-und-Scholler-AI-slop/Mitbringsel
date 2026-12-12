@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, useId, useTemplateRef, watch } from 'vue'
+import { onBeforeUnmount, onMounted, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useDialogBackdrop } from '@/composables/useDialogBackdrop'
+import { useModalStack } from '@/composables/useModalStack'
 
 import BaseIconButton from './BaseIconButton.vue'
 
@@ -20,23 +21,30 @@ const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 const titleId = useId()
+const { register, unregister } = useModalStack()
 const { onPointerDown, onClick, onPointerCancel } = useDialogBackdrop(dialog, () => {
   if (!props.locked) dialog.value?.close()
 })
 
-// Makes the native element match `open`.
+// Makes the native element match `open`. Register only after showModal() so
+// the browser sets initial dialog focus before toasts teleport inside.
 function sync() {
   const element = dialog.value
   if (!element) return
   if (open.value && !element.open) {
     element.showModal()
+    register(element)
   } else if (!open.value && element.open) {
+    unregister(element)
     element.close()
   }
 }
 
 onMounted(sync)
 watch(open, sync, { flush: 'post' })
+onBeforeUnmount(() => {
+  if (dialog.value) unregister(dialog.value)
+})
 
 // Fires after close() and after Escape, so it is the one place that
 // reports the closing to the parent.
@@ -47,6 +55,7 @@ function onClose() {
     dialog.value?.showModal()
     return
   }
+  if (dialog.value) unregister(dialog.value)
   open.value = false
 }
 </script>

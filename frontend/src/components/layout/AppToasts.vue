@@ -8,7 +8,11 @@ import { TOAST_DURATION_MS, useToastsStore } from '@/stores/toasts'
 // or the focus in it pauses every toast (design "toast-stapel"). Only a
 // mouse counts as hovering: a finger that taps the text would pause the
 // toasts until the next tap elsewhere.
-defineProps<{ sidebar?: boolean; bottomBar?: boolean }>()
+const props = defineProps<{
+  sidebar?: boolean
+  bottomBar?: boolean
+  teleportTo?: HTMLElement | null
+}>()
 
 const toasts = useToastsStore()
 const stack = ref<HTMLElement | null>(null)
@@ -18,6 +22,18 @@ const focused = ref(false)
 watch(
   computed(() => hovered.value || focused.value),
   (hold) => (hold ? toasts.pause() : toasts.resume()),
+)
+
+// Moving the stack across top-layer containers skips pointerleave and can blur
+// a focused control, so clear hover and reconcile focus with the DOM.
+watch(
+  () => props.teleportTo,
+  () => {
+    hovered.value = false
+    const active = document.activeElement
+    focused.value = active instanceof Node && (stack.value?.contains(active) ?? false)
+  },
+  { flush: 'post' },
 )
 
 // With the last toast gone the pointer may still count as over the stack,
@@ -44,43 +60,46 @@ function onFocusOut(event: FocusEvent) {
 </script>
 
 <template>
-  <div
-    ref="stack"
-    class="toasts"
-    :class="{ 'toasts--sidebar': sidebar, 'toasts--bottom-bar': bottomBar }"
-    role="status"
-    aria-live="polite"
-    @pointerenter="onPointerEnter"
-    @pointerleave="hovered = false"
-    @focusin="focused = true"
-    @focusout="onFocusOut"
-  >
-    <TransitionGroup name="toast">
-      <BaseToast
-        v-for="toast in toasts.toasts"
-        :key="toast.id"
-        :kind="toast.kind"
-        :text="toast.text"
-        :detail="toast.detail"
-        :icon="toast.icon"
-        :action-label="toast.actionLabel"
-        :timed="toast.timed"
-        :duration-ms="TOAST_DURATION_MS"
-        :elapsed-ms="toasts.elapsedOf(toast.id)"
-        :paused="toasts.paused"
-        :focus-action="toast.focusAction"
-        @action="toasts.runAction(toast.id)"
-        @close="toasts.close(toast.id)"
-      />
-    </TransitionGroup>
-  </div>
+  <Teleport :to="teleportTo ?? 'body'" :disabled="!teleportTo">
+    <div
+      ref="stack"
+      class="toasts"
+      :class="{ 'toasts--sidebar': sidebar, 'toasts--bottom-bar': bottomBar }"
+      role="status"
+      aria-live="polite"
+      @pointerenter="onPointerEnter"
+      @pointerleave="hovered = false"
+      @focusin="focused = true"
+      @focusout="onFocusOut"
+    >
+      <TransitionGroup name="toast">
+        <BaseToast
+          v-for="toast in toasts.toasts"
+          :key="toast.id"
+          :kind="toast.kind"
+          :text="toast.text"
+          :detail="toast.detail"
+          :icon="toast.icon"
+          :action-label="toast.actionLabel"
+          :timed="toast.timed"
+          :duration-ms="TOAST_DURATION_MS"
+          :elapsed-ms="toasts.elapsedOf(toast.id)"
+          :paused="toasts.paused"
+          :focus-action="toast.focusAction && !teleportTo"
+          @action="toasts.runAction(toast.id)"
+          @close="toasts.close(toast.id)"
+        />
+      </TransitionGroup>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
 /* Phone: across the screen, above the safe area and above a bar the page
    keeps at the bottom (e.g. the quick-add bar of the list view). Above the
-   menus of the page (z-index 10); dialogs are in the top layer and cover it
-   anyway. */
+   menus of the page (z-index 10); when a modal dialog is open, AppToasts
+   teleports into the topmost <dialog> so it sits in the top layer above
+   the scrim and panel. */
 .toasts {
   --app-bottom-bar: 0px;
   --app-sidebar: 0px;

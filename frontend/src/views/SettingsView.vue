@@ -9,6 +9,7 @@ import SettingsNav from '@/components/app-settings/SettingsNav.vue'
 import { DESKTOP_SETTINGS_QUERY, sectionByRouteName } from '@/components/app-settings/sections'
 import { useDialogBackdrop } from '@/composables/useDialogBackdrop'
 import { useMediaQuery } from '@/composables/useMediaQuery'
+import { useModalStack } from '@/composables/useModalStack'
 import { backToSettingsIndex, closeSettings } from '@/router/settingsReturn'
 
 const { t } = useI18n()
@@ -17,6 +18,7 @@ const router = useRouter()
 const isDesktop = useMediaQuery(DESKTOP_SETTINGS_QUERY)
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 const titleId = useId()
+const { register, unregister } = useModalStack()
 
 let previousFocus: HTMLElement | null = null
 // True while this component closes the dialog itself (resize, unmount). The
@@ -48,6 +50,7 @@ function restoreFocus() {
 
 // Open the modal window whenever the desktop branch mounts (including resize
 // from phone to desktop) and close + restore focus if it leaves on resize.
+// Register after showModal() so initial focus settles before toasts teleport in.
 watch(
   dialog,
   (el, prev) => {
@@ -57,7 +60,9 @@ watch(
       if (!el.open) {
         el.showModal()
       }
+      register(el)
     } else if (prev) {
+      unregister(prev)
       if (prev.open) {
         closeByRoute(prev)
       }
@@ -70,6 +75,7 @@ watch(
 // The route unmounts SettingsView on close rather than the user closing the
 // dialog in place, so close first (un-inerting the background) and restore focus.
 onBeforeUnmount(() => {
+  if (dialog.value) unregister(dialog.value)
   if (dialog.value?.open) {
     closeByRoute(dialog.value)
   }
@@ -79,6 +85,9 @@ onBeforeUnmount(() => {
 // When resizing from phone to desktop while on /settings, replace the index
 // entry so /settings is not left behind as a dead end in browser history.
 watch(isDesktop, (desktop) => {
+  if (!desktop && dialog.value) {
+    unregister(dialog.value)
+  }
   if (desktop && route.name === 'settings') {
     void router.replace({ name: 'settings-general' })
   }
@@ -103,6 +112,7 @@ function onCancel(event: Event) {
 // after the dialog is gone (the browser queues it as a task).
 function onNativeClose(event: Event) {
   if (closingByRoute || event.target !== dialog.value) return
+  if (dialog.value) unregister(dialog.value)
   onClose()
 }
 

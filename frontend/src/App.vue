@@ -9,6 +9,7 @@ import AppToasts from '@/components/layout/AppToasts.vue'
 import { provideAppFrameLayout } from '@/composables/useAppFrameLayout'
 import { useItemRejections } from '@/composables/useItemRejections'
 import { useMediaQuery } from '@/composables/useMediaQuery'
+import { provideModalStack } from '@/composables/useModalStack'
 import { usePreferenceRejections } from '@/composables/usePreferenceRejections'
 import { isSettingsRoute, settingsBackground } from '@/router/settingsReturn'
 import { applyTheme } from '@/services/theme'
@@ -17,6 +18,7 @@ import { usePreferencesStore } from '@/stores/preferences'
 const { locale: i18nLocale } = useI18n({ useScope: 'global' })
 const preferences = usePreferencesStore()
 const { hasSidebar, hasBottomBar } = provideAppFrameLayout()
+const { topDialog } = provideModalStack()
 useItemRejections()
 usePreferenceRejections()
 
@@ -64,5 +66,9 @@ watchEffect(() => {
     </BackgroundScope>
   </RouterView>
   <RouterView v-if="background" />
-  <AppToasts :sidebar="hasSidebar" :bottom-bar="hasBottomBar" />
+  <AppToasts
+    :sidebar="hasSidebar && !topDialog"
+    :bottom-bar="hasBottomBar && !topDialog"
+    :teleport-to="topDialog"
+  />
 </template>

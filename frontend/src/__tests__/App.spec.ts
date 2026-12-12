@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, onMounted, onUnmounted } from 'vue'
+import { defineComponent, h, onMounted, onUnmounted, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
+import BaseDialog from '@/components/base/BaseDialog.vue'
 import SettingsSectionList from '@/components/app-settings/SettingsSectionList.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import { createAppI18n } from '@/i18n'
@@ -92,6 +93,22 @@ async function mountApp(initialPath: string) {
   return { wrapper, router, i18n }
 }
 
+const NestedDialogAccount = defineComponent({
+  components: { BaseDialog },
+  setup() {
+    const open = ref(false)
+    return { open }
+  },
+  template: `
+    <div>
+      <button type="button" data-test="open-nested" @click="open = true">Open nested</button>
+      <BaseDialog v-model:open="open" title="Nested dialog">
+        <p>Inner body</p>
+      </BaseDialog>
+    </div>
+  `,
+})
+
 function setupOverlayApp(isDesktop: boolean) {
   const media = stubMatchMedia(isDesktop)
   const homePage = createCounterPage('home-page')
@@ -116,7 +133,7 @@ function setupOverlayApp(isDesktop: boolean) {
           {
             path: 'account',
             name: 'settings-account',
-            component: { template: '<p data-test="account-body">account</p>' },
+            component: NestedDialogAccount,
           },
         ],
       },
@@ -478,5 +495,116 @@ describe('App settings overlay with a page that leaves by itself', () => {
     await wrapper.get('.close-btn').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l9')
+  })
+})
+
+describe('App toasts over modal dialogs', () => {
+  it('teleports toasts into the open desktop settings dialog without offsets and keeps settings open when closing a toast', async () => {
+    const { router, mountOverlayApp } = setupOverlayApp(true)
+    await router.push('/groups/g1/lists/l1')
+
+    const wrapper = mountOverlayApp()
+    await flushPromises()
+
+    await router.push('/settings/general')
+    await flushPromises()
+
+    const dialog = wrapper.get('dialog.window')
+    const closeSettingsBtn = wrapper.get('.close-btn').element as HTMLButtonElement
+    closeSettingsBtn.focus()
+    expect(document.activeElement).toBe(closeSettingsBtn)
+
+    // A rejected preference save triggers an error toast; also check focus stays inside the dialog.
+    fake.services.auth.getMe.mockResolvedValueOnce(makeUser({ locale: 'en', theme: 'system' }))
+    await fake.stores.auth.load()
+    await flushPromises()
+    fake.services.auth.updateMe.mockRejectedValueOnce(new ApiError('INVALID_REQUEST', 400))
+    fake.stores.preferences.setTheme('light')
+    await flushPromises()
+
+    const stack = wrapper.get('.toasts')
+    expect(dialog.element.contains(stack.element)).toBe(true)
+    expect(stack.classes()).not.toContain('toasts--sidebar')
+    expect(stack.classes()).not.toContain('toasts--bottom-bar')
+    expect(wrapper.get('.toast .text').text()).toBe(
+      'Your setting could not be saved to your profile.',
+    )
+
+    useToastsStore().show({
+      kind: 'success',
+      text: 'Action toast',
+      actionLabel: 'Undo',
+      focusAction: true,
+    })
+    await flushPromises()
+    expect(document.activeElement).toBe(closeSettingsBtn)
+
+    // Clicking a toast close button (pointerdown + click) only closes the toast, not settings.
+    const closeToastBtn = wrapper.findAll('.toasts .close')[0]!
+    await closeToastBtn.trigger('pointerdown')
+    await closeToastBtn.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('.toast')).toHaveLength(1)
+    expect(dialog.attributes('open')).toBeDefined()
+    expect(router.currentRoute.value.name).toBe('settings-general')
+  })
+
+  it('moves toasts into a nested BaseDialog and unwinds back to SettingsView and App on close', async () => {
+    const { router, mountOverlayApp } = setupOverlayApp(true)
+    await router.push('/groups/g1/lists/l1')
+
+    const wrapper = mountOverlayApp()
+    await flushPromises()
+
+    await router.push('/settings/account')
+    await flushPromises()
+
+    useToastsStore().show({ kind: 'info', text: 'Layer toast' })
+    await flushPromises()
+
+    const outer = wrapper.get('dialog.window').element
+    const stack = wrapper.get('.toasts').element
+    expect(stack.parentElement).toBe(outer)
+
+    await wrapper.get('[data-test="open-nested"]').trigger('click')
+    await flushPromises()
+
+    const inner = wrapper.get('dialog.dialog').element
+    expect(stack.parentElement).toBe(inner)
+    expect(wrapper.get('.toast .text').text()).toBe('Layer toast')
+
+    await wrapper.get('dialog.dialog .header button').trigger('click')
+    await flushPromises()
+    expect(stack.parentElement).toBe(outer)
+    expect(wrapper.get('.toast .text').text()).toBe('Layer toast')
+
+    await wrapper.get('.close-btn').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('dialog').exists()).toBe(false)
+    expect(wrapper.element.contains(stack)).toBe(true)
+    expect(wrapper.get('.toast .text').text()).toBe('Layer toast')
+  })
+
+  it('keeps toasts mounted when resizing from desktop settings to phone', async () => {
+    const { media, router, mountOverlayApp } = setupOverlayApp(true)
+    await router.push('/settings/general')
+
+    const wrapper = mountOverlayApp()
+    await flushPromises()
+
+    useToastsStore().show({ kind: 'info', text: 'Survives resize' })
+    await flushPromises()
+
+    const outer = wrapper.get('dialog.window').element
+    expect(outer.contains(wrapper.get('.toasts').element)).toBe(true)
+
+    media.change(false)
+    await flushPromises()
+
+    expect(wrapper.find('dialog.window').exists()).toBe(false)
+    expect(wrapper.find('.phone-shell').exists()).toBe(true)
+    expect(wrapper.find('.toasts').exists()).toBe(true)
+    expect(wrapper.get('.toast .text').text()).toBe('Survives resize')
   })
 })
