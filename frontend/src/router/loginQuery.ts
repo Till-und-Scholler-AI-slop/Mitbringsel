@@ -3,12 +3,13 @@ import type { LocationQuery, RouteLocationRaw } from 'vue-router'
 import { safeNextPath } from './nextPath'
 
 // How the backend and the app tell the login page why someone is there
-// (docs/auth.md): /login?error=<code>, /login?reason=session_expired and
+// (docs/auth.md): /login?error=<code>, /login?reason=session_expired|account_deleted and
 // /login?next=<path> for where to go after the sign-in.
 export const LOGIN_QUERY_ERROR = 'error'
 export const LOGIN_QUERY_REASON = 'reason'
 export const LOGIN_QUERY_NEXT = 'next'
 export const LOGIN_REASON_SESSION_EXPIRED = 'session_expired'
+export const LOGIN_REASON_ACCOUNT_DELETED = 'account_deleted'
 // The backend sends this when too many sign-ins came from one address.
 export const LOGIN_ERROR_RATE_LIMITED = 'rate_limited'
 

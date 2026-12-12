@@ -8,7 +8,7 @@ import { localSignedInMarker, type SignedInMarker } from '@/services/signedInMar
 import { localData, type LocalData } from '@/services/storage/localData'
 import { clearUserLocalKeys } from '@/services/storage/localKeys'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
-import type { DevLoginRequest, MeResponse } from '@/types/api'
+import type { DeleteMeRequest, DevLoginRequest, MeResponse } from '@/types/api'
 
 /**
  * unknown: not checked yet. anonymous: the server says nobody is logged in.
@@ -208,17 +208,32 @@ export function defineAuthStore(
      */
     async function logout() {
       await service.logout()
+      await signOutLocally()
+    }
+
+    // The local part of leaving: shared by logout and deleteAccount.
+    async function signOutLocally() {
       signOuts++
       user.value = null
       fromCache.value = false
       status.value = 'anonymous'
-      // Logged out on purpose: no "your session ran out" next time.
+      // Left on purpose: no "your session ran out" next time.
       sessionExpired.value = false
       marker.clear()
       // Before local.clear: household and list IDs must go even if
       // IndexedDB fails.
       clearUserLocalKeys()
       await local.clear()
+    }
+
+    /**
+     * Deletes the account on the server and, once that worked, cleans up
+     * like a logout (the server session is gone with the account). On
+     * failure nothing changes, so the dialog can show the error and retry.
+     */
+    async function deleteAccount(request: DeleteMeRequest) {
+      await service.deleteMe(request)
+      await signOutLocally()
     }
 
     /**
@@ -250,6 +265,7 @@ export function defineAuthStore(
       applyProfile,
       expireSession,
       logout,
+      deleteAccount,
     }
   })
 }

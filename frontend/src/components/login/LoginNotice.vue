@@ -4,16 +4,18 @@ import { computed } from 'vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import type { IconName } from '@/components/base/icons'
 
-export type LoginNoticeKind = 'error' | 'session' | 'offline'
+export type LoginNoticeKind = 'error' | 'session' | 'offline' | 'success'
 
 // A hint card above the sign-in button. The body text goes into the default
-// slot, buttons into the actions slot. Offline shows its title as a chip.
+// slot, buttons into the actions slot. Offline shows its title as a chip;
+// success is only a small pill with a check mark and the title.
 const props = defineProps<{ kind: LoginNoticeKind; title: string }>()
 
 const ICON: Record<LoginNoticeKind, IconName> = {
   error: 'alert',
   session: 'logOut',
   offline: 'cloudOff',
+  success: 'check',
 }
 
 // Errors interrupt the screen reader at once; the others wait their turn.
@@ -26,6 +28,10 @@ const role = computed(() => (props.kind === 'error' ? 'alert' : 'status'))
       <span class="chip"><BaseIcon :name="ICON.offline" />{{ title }}</span>
       <span class="body"><slot /></span>
     </template>
+    <span v-else-if="kind === 'success'" class="pill">
+      <span class="pill-icon"><BaseIcon :name="ICON.success" :size="14" :stroke-width="3" /></span>
+      {{ title }}
+    </span>
     <div v-else class="content">
       <span class="icon"><BaseIcon :name="ICON[kind]" /></span>
       <span class="text">
@@ -109,6 +115,36 @@ const role = computed(() => (props.kind === 'error' ? 'alert' : 'status'))
 
 .notice--session .body {
   color: var(--color-text-muted);
+}
+
+/* Success: no card, just a pill that says it is done. */
+.notice--success {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.5rem;
+  padding: 0 var(--space-4) 0 var(--space-2);
+  border: var(--border-width-sm) solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-heavy);
+}
+
+.pill-icon {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--radius-full);
+  background: var(--color-success);
+  color: var(--color-on-danger);
 }
 
 /* Offline: dashed frame like something missing, chip as in the sync indicator. */

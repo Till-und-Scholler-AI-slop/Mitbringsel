@@ -11,7 +11,7 @@ import { OVERVIEW_STORAGE_KEY } from '@/services/contextOverview'
 import { LOCALE_STORAGE_KEY } from '@/i18n'
 import { makeUser } from '@/test/fixtures'
 import { deferred } from '@/test/helpers'
-import type { DevLoginRequest, MeResponse } from '@/types/api'
+import type { DeleteMeRequest, DevLoginRequest, MeResponse } from '@/types/api'
 
 import { defineAuthStore, type LocalProfile } from '../auth'
 
@@ -40,6 +40,10 @@ function fakeService(loggedIn: string | null = null) {
       return Promise.resolve()
     }),
     logout: vi.fn(() => {
+      current = null
+      return Promise.resolve()
+    }),
+    deleteMe: vi.fn(() => {
       current = null
       return Promise.resolve()
     }),
@@ -586,5 +590,52 @@ describe('local profile', () => {
     await store.applyProfile({ ...me('anna@example.com'), locale: 'en' })
     expect(store.user).toBeNull()
     expect(local.claim).not.toHaveBeenCalled()
+  })
+})
+
+describe('deleteAccount', () => {
+  const request: DeleteMeRequest = { successors: [], deleteGroupIds: [] }
+
+  it('cleans up like a logout without reporting an expired session', async () => {
+    seedStorage()
+    const marker = fakeMarker()
+    const local = fakeLocal(me('anna@example.com'))
+    const service = fakeService('anna@example.com')
+    const store = defineAuthStore(service, null, marker, local)()
+    await store.load()
+    await flushPromises()
+
+    await store.deleteAccount(request)
+
+    expect(service.deleteMe).toHaveBeenCalledWith(request)
+    expect(store.status).toBe('anonymous')
+    expect(store.user).toBeNull()
+    expect(store.sessionExpired).toBe(false)
+    expect(marker.value).toBe(false)
+    expect(local.clear).toHaveBeenCalled()
+    expect(localStorage.getItem(LAST_LIST_STORAGE_KEY)).toBeNull()
+    expect(localStorage.getItem(OVERVIEW_STORAGE_KEY)).toBeNull()
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('de')
+  })
+
+  it('leaves everything in place when the server refuses', async () => {
+    seedStorage()
+    const marker = fakeMarker()
+    const local = fakeLocal(me('anna@example.com'))
+    const service = {
+      ...fakeService('anna@example.com'),
+      deleteMe: vi.fn(() => Promise.reject(new ApiError('ACCOUNT_DELETION_OUTDATED', 409))),
+    }
+    const store = defineAuthStore(service, null, marker, local)()
+    await store.load()
+    await flushPromises()
+
+    await expect(store.deleteAccount(request)).rejects.toThrow()
+
+    expect(store.status).toBe('authenticated')
+    expect(store.user?.email).toBe('anna@example.com')
+    expect(marker.value).toBe(true)
+    expect(local.clear).not.toHaveBeenCalled()
+    expect(localStorage.getItem(LAST_LIST_STORAGE_KEY)).not.toBeNull()
   })
 })

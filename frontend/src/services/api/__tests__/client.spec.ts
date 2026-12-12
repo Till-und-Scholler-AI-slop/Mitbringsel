@@ -5,6 +5,7 @@ import { stubFetch } from '@/test/helpers'
 import {
   ApiError,
   apiDelete,
+  apiDeleteJson,
   apiErrorCode,
   apiGet,
   apiPatchJson,
@@ -152,6 +153,17 @@ describe('apiPostJson, apiPatchJson, apiPut, apiPutJson, apiDelete', () => {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: '{"archived":true}',
+    })
+  })
+
+  it('apiDeleteJson sends the body with DELETE and resolves without a value', async () => {
+    stubFetch(() => Promise.resolve(new Response(null, { status: 204 })))
+
+    await expect(apiDeleteJson('/me', { deleteGroupIds: [] })).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledWith('/api/v1/me', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"deleteGroupIds":[]}',
     })
   })
 

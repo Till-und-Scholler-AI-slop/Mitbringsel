@@ -1,6 +1,6 @@
-import type { DevLoginRequest, MeResponse, UpdateMeRequest } from '@/types/api'
+import type { DeleteMeRequest, DevLoginRequest, MeResponse, UpdateMeRequest } from '@/types/api'
 
-import { apiGet, apiPatchJson, apiPost } from './client'
+import { apiDeleteJson, apiGet, apiPatchJson, apiPost } from './client'
 
 /** What the auth store needs from the backend; tests replace it with a fake. */
 export interface AuthService {
@@ -11,6 +11,8 @@ export interface AuthService {
   /** Only exists on a backend running with APP_ENV=development. */
   devLogin(request: DevLoginRequest): Promise<void>
   logout(): Promise<void>
+  /** Deletes the signed-in account; 409 ACCOUNT_DELETION_OUTDATED if the groups changed. */
+  deleteMe(body: DeleteMeRequest): Promise<void>
 }
 
 export const authService: AuthService = {
@@ -18,4 +20,5 @@ export const authService: AuthService = {
   updateMe: (body) => apiPatchJson<MeResponse>('/me', body),
   devLogin: (request) => apiPost('/auth/dev/login', request),
   logout: () => apiPost('/auth/logout'),
+  deleteMe: (body) => apiDeleteJson('/me', body),
 }

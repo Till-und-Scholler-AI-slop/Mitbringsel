@@ -153,7 +153,8 @@
     "offline": {
       "title": "Offline",
       "body": "Ohne Internet ist die Anmeldung gerade nicht möglich. Sobald du wieder online bist, kannst du dich anmelden."
-    }
+    },
+    "accountDeleted": "Dein Konto wurde gelöscht."
   },
   "logout": {
     "failed": "Abmelden hat nicht geklappt. Du bist weiterhin angemeldet.",
@@ -186,7 +187,7 @@
       },
       "account": {
         "title": "Konto",
-        "summary": "Profil",
+        "summary": "Profil, Konto löschen",
         "subtitle": "Dein Profil und dein Konto bei {app}."
       }
     },
@@ -210,7 +211,13 @@
         "googleHint": "Name und Bild kommen aus deinem Google-Konto und werden bei der nächsten Anmeldung aktualisiert."
       },
       "loading": "Profil wird geladen …",
-      "loadFailed": "Dein Profil konnte nicht geladen werden."
+      "loadFailed": "Dein Profil konnte nicht geladen werden.",
+      "danger": {
+        "title": "Konto löschen",
+        "description": "Löscht dein Konto endgültig. Du verlässt alle Haushalte.",
+        "open": "Konto löschen …",
+        "offline": "Konto löschen geht nur mit Internetverbindung."
+      }
     }
   },
   "errors": {
@@ -700,5 +707,66 @@
       "pending": "Sync-Status: {count} Änderung ausstehend | Sync-Status: {count} Änderungen ausstehend",
       "offlinePending": "Sync-Status: Offline, {count} Änderung ausstehend | Sync-Status: Offline, {count} Änderungen ausstehend"
     }
+  },
+  "accountDeletion": {
+    "title": "Konto löschen?",
+    "confirmWord": "löschen",
+    "confirmLabel": "Tippe „{word}“ ein, um zu bestätigen",
+    "confirmed": "Bestätigt",
+    "consequences": {
+      "title": "Das passiert beim Löschen",
+      "accountOnly": "Dein Konto und dein Profil werden gelöscht.",
+      "leaveAll": "Du verlässt alle Haushalte.",
+      "activity": "Deine Artikel, Häkchen und Aktivitäten bleiben für die anderen sichtbar, erscheinen aber als „Gelöschtes Konto“.",
+      "irreversible": "Das lässt sich nicht rückgängig machen. Meldest du dich später wieder mit Google an, entsteht ein neues, leeres Konto."
+    },
+    "transfers": {
+      "title": "Wer übernimmt deine Haushalte?",
+      "hint": "Hier bist du Gründer:in. Vorgeschlagen ist, wer am längsten Admin ist, sonst wer am längsten dabei ist.",
+      "members": "{n} Mitglied | {n} Mitglieder",
+      "lists": "{n} Liste | {n} Listen",
+      "meta": "{members} · {lists}",
+      "choose": "Wer übernimmt „{name}“?",
+      "successorLabel": "Übernimmt als Gründer:in",
+      "suggested": "Vorschlag",
+      "changed": "Geändert",
+      "change": "Ändern",
+      "memberSince": "dabei seit {date}"
+    },
+    "deletions": {
+      "title": "Wird gelöscht",
+      "body": "Nur du bist Mitglied. Wird gelöscht, samt {n} Liste und allen Artikeln. | Nur du bist Mitglied. Wird gelöscht, samt {n} Listen und allen Artikeln."
+    },
+    "leaves": {
+      "title": "Du verlässt"
+    },
+    "outbox": {
+      "title": "{n} Änderung ist noch nicht gesendet und geht verloren. | {n} Änderungen sind noch nicht gesendet und gehen verloren.",
+      "hint": "Willst du sie behalten, warte, bis „Alles synchron“ angezeigt wird."
+    },
+    "loading": {
+      "title": "Lade deine Haushalte …",
+      "hint": "Wir prüfen, wo du Gründer:in bist, damit niemand seine Listen verliert."
+    },
+    "loadFailed": {
+      "title": "Deine Haushalte konnten nicht geladen werden.",
+      "hint": "Ohne diesen Stand können wir nicht sicher löschen. Prüf deine Verbindung und versuch es noch einmal.",
+      "retry": "Nochmal"
+    },
+    "offline": "Konto löschen geht nur mit Internetverbindung. Sobald du wieder online bist, kannst du weitermachen.",
+    "changes": {
+      "title": "Inzwischen hat sich etwas geändert",
+      "successorLeft": "{former} ist nicht mehr Mitglied von „{group}“. Jetzt ist {suggested} vorgeschlagen.",
+      "soloJoined": "„{group}“ hat jetzt weitere Mitglieder. Wähle, wer den Haushalt übernimmt.",
+      "becameSolo": "In „{group}“ bist du jetzt allein. Der Haushalt wird gelöscht.",
+      "groupAdded": "Neu dabei: „{group}“.",
+      "groupRemoved": "„{group}“ ist nicht mehr dabei.",
+      "generic": "Deine Haushalte haben sich geändert.",
+      "confirmAgain": "Prüf die Auswahl und bestätige noch einmal."
+    },
+    "sendFailed": "Das Löschen hat nicht geklappt. Dein Konto und deine Daten sind unverändert. Versuch es noch einmal.",
+    "cancel": "Abbrechen",
+    "confirm": "Endgültig löschen",
+    "sending": "Wird gelöscht …"
   }
 }
