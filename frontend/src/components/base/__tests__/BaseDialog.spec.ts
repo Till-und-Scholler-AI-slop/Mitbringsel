@@ -78,8 +78,19 @@ describe('BaseDialog', () => {
     await wrapper.get('.panel').trigger('click')
     expect(wrapper.emitted('update:open')).toBeUndefined()
 
+    await wrapper.get('dialog').trigger('pointerdown')
     await wrapper.get('dialog').trigger('click')
     expect(wrapper.emitted('update:open')).toEqual([[false]])
+  })
+
+  it('stays open when dragging from the panel onto the dimmed area', async () => {
+    const wrapper = mountDialog(true)
+
+    await wrapper.get('.panel').trigger('pointerdown')
+    await wrapper.get('dialog').trigger('click')
+
+    expect(wrapper.emitted('update:open')).toBeUndefined()
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
   })
 
   describe('locked', () => {
@@ -93,6 +104,7 @@ describe('BaseDialog', () => {
       const wrapper = mountLocked()
 
       expect(wrapper.get('button[aria-label="Close"]').attributes('disabled')).toBeDefined()
+      await wrapper.get('dialog').trigger('pointerdown')
       await wrapper.get('dialog').trigger('click')
 
       expect(wrapper.emitted('update:open')).toBeUndefined()

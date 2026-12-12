@@ -15,9 +15,12 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  document.body.innerHTML = ''
 })
 
-function mountToasts(props: { sidebar?: boolean; bottomBar?: boolean } = {}) {
+function mountToasts(
+  props: { sidebar?: boolean; bottomBar?: boolean; teleportTo?: HTMLElement | null } = {},
+) {
   return mount(AppToasts, {
     props,
     global: { plugins: [createAppI18n(['en'], null)] },
@@ -133,5 +136,80 @@ describe('AppToasts', () => {
 
     await wrapper.setProps({ sidebar: false, bottomBar: false })
     expect(wrapper.get('.toasts').classes()).toEqual(['toasts'])
+  })
+
+  it('teleports into the target dialog when teleportTo is set and keeps buttons clickable', async () => {
+    const store = useToastsStore()
+    const ends: ToastEnd[] = []
+    const dialog = document.createElement('dialog')
+    dialog.setAttribute('open', '')
+    document.body.appendChild(dialog)
+
+    const wrapper = mountToasts()
+    store.show({ kind: 'success', text: 'Saved', actionLabel: 'Undo', onEnd: (r) => ends.push(r) })
+    store.show({ kind: 'error', text: 'Failed', onEnd: (r) => ends.push(r) })
+    await nextTick()
+
+    expect(wrapper.find('.toasts').exists()).toBe(true)
+    expect(dialog.querySelector('.toasts')).toBeNull()
+
+    await wrapper.setProps({ teleportTo: dialog })
+
+    const stack = dialog.querySelector('.toasts')
+    expect(stack).not.toBeNull()
+    expect(stack?.getAttribute('role')).toBe('status')
+    expect(stack?.getAttribute('aria-live')).toBe('polite')
+    expect(wrapper.find('.toasts').exists()).toBe(false)
+
+    ;(stack!.querySelector('.action') as HTMLButtonElement).click()
+    await nextTick()
+    ;(stack!.querySelector('button[aria-label="Close message"]') as HTMLButtonElement).click()
+    await nextTick()
+
+    expect(ends).toEqual(['action', 'closed'])
+    expect(store.toasts).toHaveLength(0)
+  })
+
+  it('does not focus the action button when teleportTo is set', async () => {
+    const store = useToastsStore()
+    const dialog = document.createElement('dialog')
+    const dialogButton = document.createElement('button')
+    dialog.setAttribute('open', '')
+    dialog.appendChild(dialogButton)
+    document.body.appendChild(dialog)
+    dialogButton.focus()
+
+    mountToasts({ teleportTo: dialog })
+    store.show({ kind: 'success', text: 'Removed', actionLabel: 'Undo', focusAction: true })
+    await nextTick()
+
+    const action = dialog.querySelector('.action') as HTMLButtonElement
+    expect(action).not.toBeNull()
+    expect(document.activeElement).toBe(dialogButton)
+  })
+
+  it('resets hovered pause state when teleportTo changes', async () => {
+    const store = useToastsStore()
+    const dialog = document.createElement('dialog')
+    dialog.setAttribute('open', '')
+    document.body.appendChild(dialog)
+
+    const wrapper = mountToasts()
+    store.show({ kind: 'info', text: 'A' })
+    await nextTick()
+
+    wrapper.get('.toasts').element.dispatchEvent(pointer('pointerenter', 'mouse'))
+    await nextTick()
+    expect(store.paused).toBe(true)
+
+    await wrapper.setProps({ teleportTo: dialog })
+    expect(store.paused).toBe(false)
+
+    dialog.querySelector('.toasts')!.dispatchEvent(pointer('pointerenter', 'mouse'))
+    await nextTick()
+    expect(store.paused).toBe(true)
+
+    await wrapper.setProps({ teleportTo: null })
+    expect(store.paused).toBe(false)
   })
 })

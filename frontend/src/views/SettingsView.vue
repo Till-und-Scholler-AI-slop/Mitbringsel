@@ -7,7 +7,9 @@ import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import SettingsNav from '@/components/app-settings/SettingsNav.vue'
 import { DESKTOP_SETTINGS_QUERY, sectionByRouteName } from '@/components/app-settings/sections'
+import { useDialogBackdrop } from '@/composables/useDialogBackdrop'
 import { useMediaQuery } from '@/composables/useMediaQuery'
+import { useModalStack } from '@/composables/useModalStack'
 import { backToSettingsIndex, closeSettings } from '@/router/settingsReturn'
 
 const { t } = useI18n()
@@ -16,12 +18,12 @@ const router = useRouter()
 const isDesktop = useMediaQuery(DESKTOP_SETTINGS_QUERY)
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 const titleId = useId()
+const { register, unregister } = useModalStack()
 
 let previousFocus: HTMLElement | null = null
 // True while this component closes the dialog itself (resize, unmount). The
 // browser then fires `close` too, and that must not navigate a second time.
 let closingByRoute = false
-let downOnBackdrop = false
 
 function closeByRoute(el: HTMLDialogElement) {
   closingByRoute = true
@@ -48,6 +50,7 @@ function restoreFocus() {
 
 // Open the modal window whenever the desktop branch mounts (including resize
 // from phone to desktop) and close + restore focus if it leaves on resize.
+// Register after showModal() so initial focus settles before toasts teleport in.
 watch(
   dialog,
   (el, prev) => {
@@ -57,7 +60,9 @@ watch(
       if (!el.open) {
         el.showModal()
       }
+      register(el)
     } else if (prev) {
+      unregister(prev)
       if (prev.open) {
         closeByRoute(prev)
       }
@@ -70,6 +75,7 @@ watch(
 // The route unmounts SettingsView on close rather than the user closing the
 // dialog in place, so close first (un-inerting the background) and restore focus.
 onBeforeUnmount(() => {
+  if (dialog.value) unregister(dialog.value)
   if (dialog.value?.open) {
     closeByRoute(dialog.value)
   }
@@ -79,6 +85,9 @@ onBeforeUnmount(() => {
 // When resizing from phone to desktop while on /settings, replace the index
 // entry so /settings is not left behind as a dead end in browser history.
 watch(isDesktop, (desktop) => {
+  if (!desktop && dialog.value) {
+    unregister(dialog.value)
+  }
   if (desktop && route.name === 'settings') {
     void router.replace({ name: 'settings-general' })
   }
@@ -103,20 +112,11 @@ function onCancel(event: Event) {
 // after the dialog is gone (the browser queues it as a task).
 function onNativeClose(event: Event) {
   if (closingByRoute || event.target !== dialog.value) return
+  if (dialog.value) unregister(dialog.value)
   onClose()
 }
 
-// A click that starts inside the window (selecting text in a field) and ends
-// on the dimmed area also targets the dialog. Only close if the press began there.
-function onPointerDown(event: PointerEvent) {
-  downOnBackdrop = event.target === dialog.value
-}
-
-function onBackdropClick() {
-  const startedOnBackdrop = downOnBackdrop
-  downOnBackdrop = false
-  if (startedOnBackdrop) onClose()
-}
+const { onPointerDown, onClick, onPointerCancel } = useDialogBackdrop(dialog, onClose)
 
 function onBack() {
   void backToSettingsIndex(router)
@@ -133,7 +133,8 @@ function onBack() {
     @cancel="onCancel"
     @close="onNativeClose"
     @pointerdown="onPointerDown"
-    @click.self="onBackdropClick"
+    @click="onClick"
+    @pointercancel="onPointerCancel"
   >
     <div class="frame">
       <SettingsNav />

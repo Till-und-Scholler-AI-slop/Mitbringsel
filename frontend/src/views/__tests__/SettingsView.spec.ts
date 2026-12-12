@@ -292,6 +292,7 @@ describe('SettingsView', () => {
     // Re-open nested dialog and close via its backdrop click.
     await wrapper.get('[data-test="open-nested"]').trigger('click')
     await flushPromises()
+    await inner.trigger('pointerdown')
     await inner.trigger('click')
     await flushPromises()
 
