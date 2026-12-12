@@ -194,11 +194,25 @@ export function defineItemsStore(
     // answers and must not put the old user's items back.
     let generation = 0
 
-    // IDs of items known to be deleted. Deleting wins over every edit, so a
-    // late state of such an item is dropped whatever its serverSeq. Reactive:
-    // an item that only a pending create shows disappears when its ID gets
-    // a tombstone, without any change to byList.
+    // IDs of items known to be deleted (explicit deletion or refused create).
+    // Deleting wins over every edit, so a late state of such an item is
+    // dropped whatever its serverSeq or list. Reactive: an item that only a
+    // pending create shows disappears when its ID gets a tombstone, without
+    // any change to byList.
     const tombstones = reactive(new Set<string>())
+
+    // Items last seen by takeServerItem() in a list that is not loaded. Keeps
+    // an older load/restore/event of the old list from bringing the item back.
+    // Mutually exclusive with byList, missingFrom and tombstones.
+    const seenElsewhere = new Map<string, { listId: string; serverSeq: number; seenAt: number }>()
+
+    // Items that vanished from a load answer of `listId` (inferred absence,
+    // not a confirmed deletion). Blocks late events/answers for the same list
+    // and older states everywhere, but yields to a higher serverSeq in another
+    // list (proving a move) or a fresh load with higher serverSeq. Reactive
+    // like tombstones so shown and isDeleted stay consistent. Mutually
+    // exclusive with byList, seenElsewhere and tombstones.
+    const missingFrom = reactive(new Map<string, { listId: string; serverSeq: number }>())
 
     // A logical clock instead of timestamps: it only counts, so it cannot go
     // backwards or tie. touchedAt says when an item last got a state from the
@@ -264,6 +278,8 @@ export function defineItemsStore(
       generation++
       byList.value = {}
       tombstones.clear()
+      seenElsewhere.clear()
+      missingFrom.clear()
       touchedAt.clear()
       appliedLoadStart.clear()
       forgottenAt.clear()
@@ -335,7 +351,16 @@ export function defineItemsStore(
     // answer of the server may still drop them.
     function mergeStored(entry: ListItems, saved: Item[]) {
       saved.forEach(observeItem)
-      const missing = saved.filter((item) => !locate(item.id) && !tombstones.has(item.id))
+      const missing = saved.filter((item) => {
+        if (locate(item.id) || tombstones.has(item.id) || missingFrom.has(item.id)) return false
+        // Stored in the list it was last seen in: it belongs here, and the load
+        // answer brings the newer state. A copy in another list is outdated.
+        const seen = seenElsewhere.get(item.id)
+        return !seen || seen.listId === item.listId
+      })
+      for (const item of missing) {
+        seenElsewhere.delete(item.id)
+      }
       if (missing.length > 0) {
         entry.items = [...toRaw(entry.items), ...missing].sort(compareCreatedAt)
       }
@@ -441,7 +466,9 @@ export function defineItemsStore(
       }
       for (const [itemId, change] of changes) {
         if (!change.created || onServer.has(itemId)) continue
-        const item = applyPending(undefined, change, { tombstoned: tombstones.has(itemId) })
+        const item = applyPending(undefined, change, {
+          tombstoned: tombstones.has(itemId) || missingFrom.has(itemId),
+        })
         if (item) place(item, null)
       }
 
@@ -486,13 +513,14 @@ export function defineItemsStore(
 
     /**
      * Whether the item is deleted or on its way to be: the server deleted
-     * it (tombstone), or a removal of this or another tab hides it (an undo
-     * toast, a pending remove, or a pending removeChecked while it is
-     * checked). False for an item that only left the loaded lists, e.g. moved
-     * to a list that is not loaded.
+     * it (tombstone), a load answer no longer listed it (missingFrom, until a
+     * newer state proves a move), or a removal of this or another tab hides
+     * it (an undo toast, a pending remove, or a pending removeChecked while
+     * it is checked). False for an item that only left the loaded lists, e.g.
+     * moved to a list that is not loaded (seenElsewhere).
      */
     function isDeleted(itemId: string): boolean {
-      if (tombstones.has(itemId) || hidden.value.has(itemId)) return true
+      if (tombstones.has(itemId) || missingFrom.has(itemId) || hidden.value.has(itemId)) return true
       const change = pending.value.get(itemId)
       if (!change) return false
       if (change.removed) return true
@@ -542,8 +570,22 @@ export function defineItemsStore(
       if (tombstones.has(item.id)) {
         return
       }
+      const missing = missingFrom.get(item.id)
+      if (missing) {
+        // Block late events/answers for the list where it vanished, and any
+        // state not newer than what was last seen there; a newer state in
+        // another list proves the item was moved, not deleted.
+        if (item.listId === missing.listId || item.serverSeq <= missing.serverSeq) {
+          return
+        }
+        missingFrom.delete(item.id)
+      }
       const found = locate(item.id)
       if (found && isOutdated(item, found.item, mode)) {
+        return
+      }
+      const seen = seenElsewhere.get(item.id)
+      if (seen && isOutdated(item, seen, mode)) {
         return
       }
       const moved = found !== undefined && found.listId !== item.listId
@@ -551,13 +593,18 @@ export function defineItemsStore(
         takeOut(found)
       }
       const entry = byList.value[item.listId]
-      // A list we do not show: nothing to update, and loading it later gets
-      // the current state anyway. Remember when this happened, so a load
-      // already in flight (e.g. loadGroup on reconnect) reloads it once more.
+      // A list we do not show: nothing to update in byList, and loading it
+      // later gets the current state anyway. Remember the target list and
+      // serverSeq so an older load/restore/event of the old list cannot bring
+      // the item back, and remember when this happened so a load already in
+      // flight reloads the target list once more.
       if (!entry) {
-        missedAt.set(item.listId, ++clock)
+        const at = ++clock
+        seenElsewhere.set(item.id, { listId: item.listId, serverSeq: item.serverSeq, seenAt: at })
+        missedAt.set(item.listId, at)
         return
       }
+      seenElsewhere.delete(item.id)
       touch(item.id)
       if (found && !moved) {
         entry.items[found.index] = item
@@ -571,6 +618,8 @@ export function defineItemsStore(
     // that holds it.
     function forget(itemId: string) {
       tombstones.add(itemId)
+      seenElsewhere.delete(itemId)
+      missingFrom.delete(itemId)
       const found = locate(itemId)
       if (found) {
         takeOut(found)
@@ -587,7 +636,7 @@ export function defineItemsStore(
       if (tombstones.has(itemId)) {
         return
       }
-      const held = locate(itemId)?.item
+      const held = locate(itemId)?.item ?? seenElsewhere.get(itemId)
       // Cannot happen with the server's numbering (a deletion has a greater
       // serverSeq than any change before it), but costs one line to be sure.
       if (held && serverSeq !== null && held.serverSeq >= serverSeq) {
@@ -617,6 +666,9 @@ export function defineItemsStore(
       answered: ReadonlySet<string> = new Set(),
     ) {
       loaded.forEach(observeItem)
+      // Capture before skipping outdated entries so an item present in this
+      // answer is not treated as absent in the seenElsewhere sweep below.
+      const loadedIds = new Set(loaded.map((s) => s.id))
       // The raw array: its items are the plain objects, not the reactive
       // proxies around them, which must not end up inside the new array.
       const held = new Map(toRaw(entry.items).map((item) => [item.id, item]))
@@ -625,6 +677,23 @@ export function defineItemsStore(
       for (const server of loaded) {
         if (tombstones.has(server.id)) {
           continue
+        }
+        const seen = seenElsewhere.get(server.id)
+        if (seen) {
+          if (
+            seen.serverSeq > server.serverSeq ||
+            (seen.listId !== listId && seen.serverSeq === server.serverSeq)
+          ) {
+            continue
+          }
+          seenElsewhere.delete(server.id)
+        }
+        const missing = missingFrom.get(server.id)
+        if (missing) {
+          if (server.serverSeq <= missing.serverSeq) {
+            continue
+          }
+          missingFrom.delete(server.id)
         }
         // Another list holds the item: a newer state there means this answer
         // is older than the move; an older one means we missed the move here.
@@ -641,15 +710,30 @@ export function defineItemsStore(
         merged.push(newerByServerSeq(mine, server))
       }
 
-      // What the answer does not list is gone on the server, unless it came
-      // to us after this load started: then the answer may predate it. An
-      // item that another list holds, or that the answer of the household
-      // lists elsewhere, was moved: it leaves without a tombstone.
+      // What the answer does not list is gone from this list on the server,
+      // unless it came to us after this load started: then the answer may
+      // predate it. An item that another list holds, that was seen in an
+      // unloaded list, or that the answer of the household lists elsewhere,
+      // was moved: it leaves without being marked missing.
       for (const [id, mine] of held) {
         if ((touchedAt.get(id) ?? 0) > startedAt) {
           merged.push(mine)
-        } else if (!answered.has(id) && !locate(id, listId)) {
-          tombstones.add(id)
+        } else if (!answered.has(id) && !locate(id, listId) && !seenElsewhere.has(id)) {
+          missingFrom.set(id, { listId, serverSeq: mine.serverSeq })
+        }
+      }
+
+      // Items last seen in this list while it was unloaded that are absent
+      // from a load started afterwards: transition to missingFrom.
+      for (const [id, seen] of seenElsewhere) {
+        if (
+          seen.listId === listId &&
+          seen.seenAt < startedAt &&
+          !loadedIds.has(id) &&
+          !answered.has(id)
+        ) {
+          seenElsewhere.delete(id)
+          missingFrom.set(id, { listId, serverSeq: seen.serverSeq })
         }
       }
 
@@ -892,7 +976,7 @@ export function defineItemsStore(
       }
       // The server never stored the item: a create of the same ID that
       // another tab still lists must not show it.
-      if (change.kind === 'create') tombstones.add(change.item.id)
+      if (change.kind === 'create') forget(change.item.id)
 
       const kind = rejectionKindOf(change)
       const name = change.kind === 'create' ? change.item.name : server?.name

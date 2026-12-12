@@ -1459,6 +1459,25 @@ describe('items store: rejections', () => {
     expect(rejections).toEqual([{ kind: 'create', name: 'Käse', code: ERROR_CODE_OUTBOX_EXPIRED }])
   })
 
+  it('removes an item already in byList at once when its create is rejected', async () => {
+    const { store, events, outbox } = setup(fakeService([item('i1', 'Milch')]))
+    const rejections: ItemRejection[] = []
+    store.onRejected((r) => rejections.push(r))
+    await store.load('l1')
+
+    await store.create('l1', { name: 'Käse' })
+    // Event arrived first and put the item into byList, then the outbox rejects the create.
+    events.emit(changed(item('new-1', 'Käse', 'l1')))
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Käse'])
+
+    outbox.reject(new ApiError(ERROR_CODE_OUTBOX_EXPIRED))
+    await flushPromises()
+
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
+    expect(store.isDeleted('new-1')).toBe(true)
+    expect(rejections).toEqual([{ kind: 'create', name: 'Käse', code: ERROR_CODE_OUTBOX_EXPIRED }])
+  })
+
   it('reports nothing when the item name is unknown', async () => {
     const { store, outbox } = setup(fakeService())
     const rejections: ItemRejection[] = []
@@ -3488,5 +3507,340 @@ describe('items store: moving an item', () => {
     outbox.fromOtherTab({ kind: 'update', itemId: 'i4', change: { checked: false } })
     await flushPromises()
     expect(store.isDeleted('i4')).toBe(false)
+  })
+
+  it('keeps an item moved to an unloaded list when loadGroup fails and the old list loads first', async () => {
+    const service = fakeService([item('i1', 'Milch')])
+    const { store, events } = setup(service)
+    await store.load('l1')
+
+    // Move event l1 -> l2 was missed; loadGroup fails, fallback loads l1 alone.
+    service.listGroup.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK, 0))
+    expect(await store.loadGroup('g1')).toBeNull()
+
+    service.list.mockResolvedValueOnce([])
+    await store.load('l1')
+    expect(store.itemsOf('l1')).toEqual([])
+
+    service.list.mockResolvedValueOnce([moved(2)])
+    await store.load('l2')
+    expect(names(store.itemsOf('l2'))).toEqual(['Milch'])
+    expect(store.isDeleted('i1')).toBe(false)
+
+    events.emit(changed(moved(3, { name: 'Hafermilch' })))
+    expect(names(store.itemsOf('l2'))).toEqual(['Hafermilch'])
+  })
+
+  it('keeps an item moved between loaded lists when loadGroup fails and reloadLoaded answers the old list first', async () => {
+    const { store, service } = await twoLists()
+
+    // Move event l1 -> l2 was missed; loadGroup fails, reloadLoaded reloads l1 and l2.
+    service.listGroup.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK, 0))
+    expect(await store.loadGroup('g1')).toBeNull()
+
+    const l1Answer = deferred<Item[]>()
+    const l2Answer = deferred<Item[]>()
+    service.list.mockImplementation((listId: string) =>
+      listId === 'l1' ? l1Answer.promise : l2Answer.promise,
+    )
+
+    store.reloadLoaded()
+    l1Answer.resolve([])
+    await flushPromises()
+
+    l2Answer.resolve([moved(2), { ...item('i2', 'Nägel', 'l2'), createdAt: CREATED_LATER }])
+    await flushPromises()
+
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(names(store.itemsOf('l2'))).toEqual(['Milch', 'Nägel'])
+    expect(store.isDeleted('i1')).toBe(false)
+  })
+
+  it('does not bring back an item moved to an unloaded list when an in-flight load of the old list resolves', async () => {
+    const movedToUnloaded = later(item('i1', 'Milch'), 2, { listId: 'l9' })
+    const service = fakeService([item('i1', 'Milch')])
+    const { store, events } = setup(service)
+    await store.load('l1')
+
+    const staleLoad = deferred<Item[]>()
+    service.list.mockReturnValueOnce(staleLoad.promise)
+    const loading = store.load('l1')
+
+    events.emit(changed(movedToUnloaded))
+    expect(store.itemsOf('l1')).toEqual([])
+
+    staleLoad.resolve([item('i1', 'Milch')])
+    await loading
+    expect(store.itemsOf('l1')).toEqual([])
+
+    // Next load of l1 returns [] and must not tombstone i1.
+    service.list.mockResolvedValueOnce([])
+    await store.load('l1')
+
+    service.list.mockResolvedValueOnce([movedToUnloaded])
+    await store.load('l9')
+    expect(names(store.itemsOf('l9'))).toEqual(['Milch'])
+    expect(store.isDeleted('i1')).toBe(false)
+  })
+
+  it('does not bring back an item moved to an unloaded list when restore of the old list resolves', async () => {
+    const movedToUnloaded = later(item('i1', 'Milch'), 2, { listId: 'l9' })
+    const readL1 = deferred<Item[] | null>()
+    const storage = fakeStorage({ l1: [item('i1', 'Milch')] })
+    storage.readItems.mockReturnValueOnce(readL1.promise)
+
+    const loadL1 = deferred<Item[]>()
+    const service = fakeService()
+    service.list.mockReturnValueOnce(loadL1.promise)
+    const { store, events } = setup(service, ANNA, storage)
+
+    const loading = store.load('l1')
+    events.emit(changed(movedToUnloaded))
+
+    readL1.resolve([item('i1', 'Milch')])
+    await flushPromises()
+    expect(store.itemsOf('l1')).toEqual([])
+
+    loadL1.resolve([])
+    await loading
+
+    service.list.mockResolvedValueOnce([movedToUnloaded])
+    await store.load('l9')
+    expect(names(store.itemsOf('l9'))).toEqual(['Milch'])
+    expect(store.isDeleted('i1')).toBe(false)
+  })
+
+  it('drops a late event for the old list after the item moved to an unloaded list', async () => {
+    const movedToUnloaded = later(item('i1', 'Milch'), 2, { listId: 'l9' })
+    const { store, events } = setup(fakeService([item('i1', 'Milch')]))
+    await store.load('l1')
+
+    events.emit(changed(movedToUnloaded))
+    events.emit(changed(item('i1', 'Milch')))
+
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(store.isDeleted('i1')).toBe(false)
+  })
+
+  it('accepts a newer event or answer in another list after the item vanished from a load', async () => {
+    const service = fakeService([item('i1', 'Milch')])
+    const { store, events, outbox } = setup(service)
+    await store.load('l1')
+
+    // Missed move l1 -> l2; load(l1) marks i1 as missingFrom l1.
+    service.list.mockResolvedValueOnce([])
+    await store.load('l1')
+    expect(store.isDeleted('i1')).toBe(true)
+
+    // Live event for unloaded target list l2 with higher serverSeq promotes to seenElsewhere.
+    events.emit(changed(moved(3, { name: 'Hafermilch' })))
+    expect(store.isDeleted('i1')).toBe(false)
+
+    service.list.mockResolvedValueOnce([moved(3, { name: 'Hafermilch' })])
+    await store.load('l2')
+    expect(names(store.itemsOf('l2'))).toEqual(['Hafermilch'])
+
+    // Also works when an own outbox answer arrives for a loaded target list after missingFrom.
+    await store.update('i1', { listId: 'l1', name: 'Sojamilch' })
+    service.list.mockResolvedValueOnce([])
+    await store.load('l2')
+    expect(store.isDeleted('i1')).toBe(true)
+
+    outbox.answer({ kind: 'update', item: later(item('i1', 'Sojamilch', 'l1'), 4) })
+    await flushPromises()
+    expect(store.isDeleted('i1')).toBe(false)
+    expect(names(store.itemsOf('l1'))).toEqual(['Sojamilch'])
+  })
+
+  it('recovers an item moved back to the original list on a fresh load with higher serverSeq', async () => {
+    const service = fakeService([item('i1', 'Milch')])
+    const { store } = setup(service)
+    await store.load('l1')
+
+    service.list.mockResolvedValueOnce([])
+    await store.load('l1')
+    expect(store.isDeleted('i1')).toBe(true)
+
+    // Item was moved l1 -> l2 -> l1 on the server (serverSeq: 3).
+    service.list.mockResolvedValueOnce([later(item('i1', 'Milch', 'l1'), 3)])
+    await store.load('l1')
+
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
+    expect(store.isDeleted('i1')).toBe(false)
+  })
+
+  it('lets explicit itemDeleted override both seenElsewhere and missingFrom with a hard tombstone', async () => {
+    const service = fakeService([item('i1', 'Milch'), item('i2', 'Brot')])
+    const { store, events } = setup(service)
+    await store.load('l1')
+
+    // i1 -> seenElsewhere (unloaded l9)
+    events.emit(changed(later(item('i1', 'Milch'), 2, { listId: 'l9' })))
+    // i2 -> missingFrom (vanished from l1 load)
+    service.list.mockResolvedValueOnce([])
+    await store.load('l1')
+    expect(store.isDeleted('i1')).toBe(false)
+    expect(store.isDeleted('i2')).toBe(true)
+
+    events.emit(deleted('l9', 'i1', 3))
+    events.emit(deleted('l1', 'i2', 3))
+    expect(store.isDeleted('i1')).toBe(true)
+    expect(store.isDeleted('i2')).toBe(true)
+
+    // Hard tombstones block even higher serverSeq in another list (event and load).
+    events.emit(changed(later(item('i1', 'Milch', 'l2'), 10)))
+    events.emit(changed(later(item('i2', 'Brot', 'l2'), 10)))
+    service.list.mockResolvedValueOnce([
+      later(item('i1', 'Milch', 'l2'), 10),
+      later(item('i2', 'Brot', 'l2'), 10),
+    ])
+    await store.load('l2')
+
+    expect(store.itemsOf('l2')).toEqual([])
+    expect(store.isDeleted('i1')).toBe(true)
+    expect(store.isDeleted('i2')).toBe(true)
+  })
+
+  it('drops a late event for the same list after the item vanished from a load', async () => {
+    const service = fakeService([item('i1', 'Milch')])
+    const { store, events } = setup(service)
+    await store.load('l1')
+
+    service.list.mockResolvedValueOnce([])
+    await store.load('l1')
+
+    events.emit(changed(later(item('i1', 'Hafermilch', 'l1'), 5)))
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(store.isDeleted('i1')).toBe(true)
+  })
+
+  it('does not revive an item in missingFrom from IndexedDB restore of another list', async () => {
+    const storage = fakeStorage({ l2: [later(item('i1', 'Milch', 'l2'), 2)] })
+    const service = fakeService([item('i1', 'Milch')])
+    const { store } = setup(service, ANNA, storage)
+    await store.load('l1')
+
+    service.list.mockResolvedValueOnce([])
+    await store.load('l1')
+    expect(store.isDeleted('i1')).toBe(true)
+
+    const loadL2 = deferred<Item[]>()
+    service.list.mockReturnValueOnce(loadL2.promise)
+    const loadingL2 = store.load('l2')
+    await flushPromises()
+
+    expect(store.itemsOf('l2')).toEqual([])
+    expect(store.isDeleted('i1')).toBe(true)
+    loadL2.resolve([])
+    await loadingL2
+  })
+
+  it('restores stored items of an unloaded list after a live event for that same list', async () => {
+    const storage = fakeStorage({ l9: [item('x1', 'Milch', 'l9')] })
+    const service = fakeService()
+    const { store, events } = setup(service, ANNA, storage)
+
+    events.emit(changed(later(item('x1', 'Hafermilch', 'l9'), 2)))
+    service.list.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK, 0))
+    await store.load('l9')
+    await flushPromises()
+
+    expect(names(store.itemsOf('l9'))).toEqual(['Milch'])
+  })
+
+  it('keeps an item moved to an unloaded list during loadGroup and reloads that list', async () => {
+    const service = fakeService([item('i1', 'Milch')])
+    const { store, events } = setup(service)
+    await store.load('l1')
+
+    const groupAnswer = deferred<GroupItemList>()
+    service.listGroup.mockReturnValueOnce(groupAnswer.promise)
+    const loadingGroup = store.loadGroup('g1')
+
+    // Move to unloaded l2 happens while loadGroup is in flight (seenAt > startedAt).
+    const movedItem = moved(2, { name: 'Hafermilch' })
+    events.emit(changed(movedItem))
+    expect(store.itemsOf('l1')).toEqual([])
+
+    const reloadL2 = deferred<Item[]>()
+    service.list.mockReturnValueOnce(reloadL2.promise)
+
+    // Stale loadGroup answer still lists i1 in l1 and nothing in l2.
+    groupAnswer.resolve({ listIds: ['l1', 'l2'], items: [item('i1', 'Milch', 'l1')] })
+    await loadingGroup
+
+    // Stale l1 entry was skipped, sweep skipped l2 because seenAt > startedAt, and l2 reload started.
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(store.isDeleted('i1')).toBe(false)
+    expect(service.list).toHaveBeenCalledWith('l2')
+
+    reloadL2.resolve([movedItem])
+    await flushPromises()
+
+    expect(names(store.itemsOf('l2'))).toEqual(['Hafermilch'])
+    expect(store.isDeleted('i1')).toBe(false)
+  })
+
+  it('skips seenElsewhere sweep in loadGroup when another list in the answer carries the item', async () => {
+    const service = fakeService()
+    const { store, events } = setup(service)
+
+    // Item was seen in unloaded l2 (seenAt < loadGroup startedAt), then moved to l3 (missed event).
+    events.emit(changed(later(item('i1', 'Milch', 'l2'), 2)))
+    service.listGroup.mockResolvedValueOnce({
+      listIds: ['l2', 'l3'],
+      items: [later(item('i1', 'Milch', 'l3'), 3)],
+    })
+
+    await store.loadGroup('g1')
+
+    expect(store.itemsOf('l2')).toEqual([])
+    expect(names(store.itemsOf('l3'))).toEqual(['Milch'])
+    expect(store.isDeleted('i1')).toBe(false)
+  })
+
+  it('transitions seenElsewhere to missingFrom when loading that list no longer contains the item', async () => {
+    const service = fakeService([item('i1', 'Milch')])
+    const { store, events } = setup(service)
+    await store.load('l1')
+
+    events.emit(changed(later(item('i1', 'Milch'), 2, { listId: 'l9' })))
+    expect(store.isDeleted('i1')).toBe(false)
+
+    // Item was deleted or moved away from l9 (event missed); l9 loads empty.
+    service.list.mockResolvedValueOnce([])
+    await store.load('l9')
+    expect(store.isDeleted('i1')).toBe(true)
+
+    // Late event for l9 is dropped.
+    events.emit(changed(later(item('i1', 'Milch', 'l9'), 5)))
+    expect(store.itemsOf('l9')).toEqual([])
+    expect(store.isDeleted('i1')).toBe(true)
+
+    // A newer state in another list still wins (proves another move).
+    service.list.mockResolvedValueOnce([moved(3)])
+    await store.load('l2')
+    expect(names(store.itemsOf('l2'))).toEqual(['Milch'])
+    expect(store.isDeleted('i1')).toBe(false)
+  })
+
+  it('clears seenElsewhere and missingFrom on user switch', async () => {
+    const service = fakeService([item('i1', 'Milch'), item('i2', 'Brot')])
+    const { store, user, events } = setup(service)
+    await store.load('l1')
+
+    // i1 -> seenElsewhere (seq 2 in l9), i2 -> missingFrom (seq 1 in l1)
+    events.emit(changed(later(item('i1', 'Milch'), 2, { listId: 'l9' })))
+    service.list.mockResolvedValueOnce([])
+    await store.load('l1')
+    expect(store.isDeleted('i2')).toBe(true)
+
+    user.value = BEN
+    await flushPromises()
+    expect(store.isDeleted('i2')).toBe(false)
+
+    service.list.mockResolvedValueOnce([item('i1', 'Milch'), item('i2', 'Brot')])
+    await store.load('l1')
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Brot'])
   })
 })
