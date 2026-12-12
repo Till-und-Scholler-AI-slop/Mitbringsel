@@ -108,6 +108,17 @@ describe('BaseDialog', () => {
       expect(event.defaultPrevented).toBe(true)
     })
 
+    it('opens again when the browser closes it anyway (second Escape)', async () => {
+      const wrapper = mountLocked()
+      const element = wrapper.get('dialog').element as HTMLDialogElement
+
+      element.close()
+      await wrapper.get('dialog').trigger('close')
+
+      expect(wrapper.emitted('update:open')).toBeUndefined()
+      expect(element.open).toBe(true)
+    })
+
     it('lets Escape through when not locked', () => {
       const wrapper = mountDialog(true)
       const event = new Event('cancel', { cancelable: true })

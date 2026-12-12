@@ -233,7 +233,13 @@ export function defineAuthStore(
      */
     async function deleteAccount(request: DeleteMeRequest) {
       await service.deleteMe(request)
-      await signOutLocally()
+      // The account is gone: a failed local cleanup must not look like a
+      // failed deletion. Leftover device data is cleared by the next claim.
+      try {
+        await signOutLocally()
+      } catch (err) {
+        console.warn('account deletion: local cleanup failed', err)
+      }
     }
 
     /**
