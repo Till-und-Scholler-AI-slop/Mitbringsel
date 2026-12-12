@@ -95,7 +95,7 @@ Immer ist genau eine Karte offen. Sie nimmt die restliche Höhe ein und scrollt 
 
 ## Name und Wortmarke
 
-Die App heißt **Tuolino**, Entwurf auf Seite „9 · Name“ im Design-Canvas. Das Logo (`BrandLogo`) sind zwei Preisschilder nach Variante „9b · Zitrone & Beere (umgedreht)“: vorne ein Zitronen-Schild (`#F4F06B`) mit Beeren-Schrift (`#C2185B`), dahinter schräg ein Beeren-Schild, beide mit Loch, Tinten-Rand und hartem Schatten. Der Punkt des „i“ ist in allen Größen ein heller Lila-Kreis (`#DCCBFF`). Die drei Farben stehen als `--color-logo-*` in `tokens.css`. Interne Namen (IndexedDB, `localStorage`-Keys, Web-Locks, Postgres, Container-Images, Domains, Repo) heißen weiter `mitbringsel`.
+Die App heißt **Tuolino**, Entwurf auf Seite „9 · Name“ im Design-Canvas. Das Logo (`BrandLogo`) sind zwei Preisschilder nach Variante „9b · Zitrone & Beere (umgedreht)“: vorne ein Zitronen-Schild (`#F4F06B`) mit Beeren-Schrift (`#C2185B`), dahinter schräg ein Beeren-Schild, beide mit Loch, Tinten-Rand und hartem Schatten. Der Punkt des „i“ ist in allen Größen ein heller Lila-Kreis (`#DCCBFF`). Die drei Farben stehen als `--color-logo-*` in `tokens.css`. Browser-interne Namen (IndexedDB `mitbringsel`, `localStorage`-Keys `mitbringsel.*`, Web Locks / `BroadcastChannel` `mitbringsel-outbox*`) bleiben **bewusst** unverändert, weil ein Umbenennen ohne Client-Migration gespeicherte Offline-Daten und ausstehende Outbox-Einträge verwerfen würde; auch künftige Browser-Keys nutzen aus Konsistenzgründen weiterhin das `mitbringsel.`-Präfix. Infra- und Deployment-Namen (Dev-/Staging-Postgres, Container-Images, Staging-Domain, Repo) folgen im separaten Infra-Issue (#277).
 
 ## App-Icons (PWA)
 

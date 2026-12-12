@@ -44,7 +44,7 @@ type Config struct {
 	LogLevel    slog.Level
 	DatabaseURL string
 	// PublicBaseURL is where browsers reach the app, e.g.
-	// "https://mitbringsel.tinowolter.com", without a trailing slash. Links
+	// "https://tuolino.de", without a trailing slash. Links
 	// that leave the server (the Google redirect URL) are built from it,
 	// never from the Host header, which a client can set to anything.
 	PublicBaseURL string

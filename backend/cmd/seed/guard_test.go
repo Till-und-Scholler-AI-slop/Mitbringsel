@@ -24,7 +24,7 @@ func TestCheckTarget(t *testing.T) {
 		{name: "empty env", env: "", url: "postgres://u:p@localhost:5432/db", wantErr: true},
 
 		{name: "remote hostname", env: config.EnvDevelopment, url: "postgres://u:p@db.example.com:5432/db", wantErr: true},
-		{name: "docker service name", env: config.EnvDevelopment, url: "postgres://u:p@mitbringsel-prod-db:5432/db", wantErr: true},
+		{name: "docker service name", env: config.EnvDevelopment, url: "postgres://u:p@tuolino-prod-db:5432/db", wantErr: true},
 		{name: "remote ip", env: config.EnvDevelopment, url: "postgres://u:p@10.0.0.5:5432/db", wantErr: true},
 		{name: "remote fallback host", env: config.EnvDevelopment, url: "postgres://u:p@localhost:5432,db.example.com:5432/db", wantErr: true},
 		{name: "host that only starts like localhost", env: config.EnvDevelopment, url: "postgres://u:p@localhost.example.com:5432/db", wantErr: true},
