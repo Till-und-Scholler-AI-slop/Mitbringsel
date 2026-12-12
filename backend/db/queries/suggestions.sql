@@ -1,15 +1,15 @@
 -- name: UpsertItemHistory :exec
 -- Records an item creation in the household's history. Normalization runs in
--- Postgres (NFC, collapsed whitespace, lowercase) so the backend needs no extra
--- Unicode dependency. A creation without a quantity keeps the previously
--- remembered quantity and unit.
+-- Postgres via item_history_key() so the backend needs no extra Unicode
+-- dependency. A creation without a quantity keeps the previously remembered
+-- quantity and unit (and stores NULL for unit on initial insert as well).
 INSERT INTO item_history (group_id, normalized_name, display_name, last_quantity, last_unit, use_count, last_used_at)
 VALUES (
     sqlc.arg(group_id),
-    lower(normalize(btrim(regexp_replace(sqlc.arg(display_name)::text, '\s+', ' ', 'g')), NFC)),
+    item_history_key(sqlc.arg(display_name)::text),
     sqlc.arg(display_name),
     sqlc.narg(last_quantity),
-    sqlc.narg(last_unit),
+    CASE WHEN sqlc.narg(last_quantity)::numeric IS NULL THEN NULL ELSE sqlc.narg(last_unit) END,
     1,
     sqlc.arg(last_used_at)
 )
@@ -22,13 +22,15 @@ SET display_name  = EXCLUDED.display_name,
 
 -- name: UpdateItemHistoryQuantity :exec
 -- Syncs the remembered quantity and unit when a user edits them on an existing
--- item, without incrementing use_count. Does nothing if the history entry was
--- forgotten.
+-- item, without incrementing use_count. Only updates when last_quantity is not
+-- NULL so clearing a quantity never erases the remembered one. Does nothing if
+-- the history entry was forgotten.
 UPDATE item_history
 SET last_quantity = sqlc.narg(last_quantity),
     last_unit     = sqlc.narg(last_unit)
 WHERE group_id = sqlc.arg(group_id)
-  AND normalized_name = lower(normalize(btrim(regexp_replace(sqlc.arg(display_name)::text, '\s+', ' ', 'g')), NFC));
+  AND normalized_name = item_history_key(sqlc.arg(display_name)::text)
+  AND sqlc.narg(last_quantity)::numeric IS NOT NULL;
 
 -- name: ListSuggestionsForGroup :many
 -- Most recently used first, capped at max_rows (500). Client-side ranking

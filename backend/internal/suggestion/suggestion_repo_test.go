@@ -88,6 +88,7 @@ func TestMigration00011Backfill(t *testing.T) {
 	t1 := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 5, 2, 10, 0, 0, 0, time.UTC)
 	t3 := time.Date(2026, 5, 3, 10, 0, 0, 0, time.UTC)
+	t4 := time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC)
 	deletedAt := t2.Add(time.Hour)
 
 	insertRaw := func(listID uuid.UUID, name string, qty *float64, unit *string, createdAt time.Time, del *time.Time) {
@@ -101,10 +102,13 @@ func TestMigration00011Backfill(t *testing.T) {
 		}
 	}
 
-	// Group 1: "Äpfel" in NFC (archived list), "a\u0308pfel" in NFD (tombstone), "  ÄPFEL  " (active list, newest).
+	// Group 1: "Äpfel" in NFC (archived list), "a\u0308pfel" in NFD (tombstone),
+	// "Äpfel" with 6 piece (active list), and newest "ÄPFEL" without quantity
+	// (active list) — display_name comes from t4, quantity/unit from t3.
 	insertRaw(archivedList.ID, "Äpfel", floatPtr(1), strPtr("kg"), t1, nil)
 	insertRaw(activeList.ID, "a\u0308pfel", floatPtr(2), strPtr("kg"), t2, &deletedAt)
-	insertRaw(activeList.ID, "  ÄPFEL  ", floatPtr(6), strPtr("piece"), t3, nil)
+	insertRaw(activeList.ID, "Äpfel", floatPtr(6), strPtr("piece"), t3, nil)
+	insertRaw(activeList.ID, "ÄPFEL", nil, nil, t4, nil)
 	// Group 1: tombstone-only item on archived list still gets backfilled.
 	insertRaw(archivedList.ID, "Grillkohle", floatPtr(3), strPtr("kg"), t2, &deletedAt)
 	// Group 2: separate household keeps its own entry.
@@ -123,9 +127,9 @@ func TestMigration00011Backfill(t *testing.T) {
 	if len(g1Suggs) != 2 {
 		t.Fatalf("len(g1Suggs) = %d, want 2; got %+v", len(g1Suggs), g1Suggs)
 	}
-	// Ordered by last_used_at DESC: ÄPFEL (t3) first, Grillkohle (t2) second.
-	if g1Suggs[0].UseCount != 3 || !g1Suggs[0].LastUsedAt.Equal(t3) || g1Suggs[0].Name != "  ÄPFEL  " {
-		t.Errorf("g1Suggs[0] = %+v, want useCount=3 lastUsedAt=%v name='  ÄPFEL  '", g1Suggs[0], t3)
+	// Ordered by last_used_at DESC: ÄPFEL (t4) first, Grillkohle (t2) second.
+	if g1Suggs[0].UseCount != 4 || !g1Suggs[0].LastUsedAt.Equal(t4) || g1Suggs[0].Name != "ÄPFEL" {
+		t.Errorf("g1Suggs[0] = %+v, want useCount=4 lastUsedAt=%v name='ÄPFEL'", g1Suggs[0], t4)
 	}
 	if g1Suggs[0].Quantity == nil || *g1Suggs[0].Quantity != 6 || g1Suggs[0].Unit == nil || *g1Suggs[0].Unit != "piece" {
 		t.Errorf("g1Suggs[0] qty/unit = (%v, %v), want (6, piece)", g1Suggs[0].Quantity, g1Suggs[0].Unit)
@@ -140,6 +144,11 @@ func TestMigration00011Backfill(t *testing.T) {
 	}
 	if len(g2Suggs) != 1 || g2Suggs[0].UseCount != 1 || g2Suggs[0].Quantity == nil || *g2Suggs[0].Quantity != 500 {
 		t.Errorf("g2Suggs = %+v, want 1 entry with qty 500", g2Suggs)
+	}
+
+	// Verify Down migration cleanly drops both table and helper function.
+	if _, err := provider.DownTo(ctx, 10); err != nil {
+		t.Fatalf("DownTo(10): %v", err)
 	}
 }
 
@@ -221,6 +230,34 @@ func TestPostgresRepository(t *testing.T) {
 		}
 		if got[1].UseCount != 2 || got[1].Quantity == nil || *got[1].Quantity != 3 || got[1].Unit == nil || *got[1].Unit != "pack" {
 			t.Errorf("after UpdateQuantityIn got[1] = %+v, want count=2 qty=3 unit=pack", got[1])
+		}
+
+		// UpdateQuantityIn with nil quantity leaves the remembered quantity/unit intact.
+		if err := suggestion.UpdateQuantityIn(ctx, queries, suggestion.QuantityUpdate{
+			GroupID: g1.ID, Name: "BIO HAFERMILCH", Quantity: nil, Unit: nil,
+		}); err != nil {
+			t.Fatalf("UpdateQuantityIn(nil): %v", err)
+		}
+		got, err = svc.ListForGroup(ctx, anna, g1.ID)
+		if err != nil {
+			t.Fatalf("ListForGroup after nil update: %v", err)
+		}
+		if got[1].Quantity == nil || *got[1].Quantity != 3 || got[1].Unit == nil || *got[1].Unit != "pack" {
+			t.Errorf("after nil UpdateQuantityIn got[1] = %+v, want qty=3 unit=pack unchanged", got[1])
+		}
+
+		// Initial insert with unit but NULL quantity stores NULL for unit as well.
+		if err := suggestion.RecordIn(ctx, queries, suggestion.Record{
+			GroupID: g2.ID, Name: "Wasser", Quantity: nil, Unit: strPtr("l"), UsedAt: t1,
+		}); err != nil {
+			t.Fatalf("RecordIn(nil qty, unit l): %v", err)
+		}
+		g2Got, err := svc.ListForGroup(ctx, anna, g2.ID)
+		if err != nil {
+			t.Fatalf("ListForGroup(g2): %v", err)
+		}
+		if len(g2Got) != 1 || g2Got[0].Quantity != nil || g2Got[0].Unit != nil {
+			t.Errorf("g2Got = %+v, want single entry with nil qty and nil unit", g2Got)
 		}
 
 		// Deleting from another group does not affect g1's suggestion.

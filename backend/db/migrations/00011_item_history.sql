@@ -1,5 +1,15 @@
 -- +goose Up
 
+-- Normalizes an item name into the household history lookup key: collapse
+-- whitespace, trim, Unicode NFC, and locale-independent Unicode lowercasing
+-- (pg_c_utf8, built into Postgres 17+). Used by the backfill and all queries
+-- so key computation stays identical everywhere.
+-- +goose StatementBegin
+CREATE FUNCTION item_history_key(name text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT
+    RETURN lower(normalize(btrim(regexp_replace(name, '\s+', ' ', 'g')), NFC) COLLATE pg_c_utf8);
+-- +goose StatementEnd
+
 -- Household item history for autocomplete suggestions (ADR 0013).
 -- Stored per household without user attribution so deleting an account never
 -- breaks shared suggestions; deleting a household removes its history via
@@ -26,11 +36,12 @@ CREATE INDEX item_history_group_last_used_idx
 
 -- One-time backfill from all existing items (including tombstones and archived
 -- lists). Each normalized name gets the total count, the latest created_at,
--- and the display name / quantity / unit of the newest item.
+-- the display name of the newest item, and the quantity/unit of the newest
+-- item that actually has a quantity (consistent with runtime: NULL never wins).
 WITH normalized AS (
     SELECT
         l.group_id,
-        lower(normalize(btrim(regexp_replace(i.name, '\s+', ' ', 'g')), NFC)) AS normalized_name,
+        item_history_key(i.name) AS normalized_name,
         i.name AS display_name,
         i.quantity,
         i.unit,
@@ -53,11 +64,19 @@ latest AS (
     SELECT DISTINCT ON (group_id, normalized_name)
         group_id,
         normalized_name,
-        display_name,
+        display_name
+    FROM normalized
+    WHERE normalized_name <> ''
+    ORDER BY group_id, normalized_name, created_at DESC, id DESC
+),
+latest_qty AS (
+    SELECT DISTINCT ON (group_id, normalized_name)
+        group_id,
+        normalized_name,
         quantity,
         unit
     FROM normalized
-    WHERE normalized_name <> ''
+    WHERE normalized_name <> '' AND quantity IS NOT NULL
     ORDER BY group_id, normalized_name, created_at DESC, id DESC
 )
 INSERT INTO item_history (group_id, normalized_name, display_name, last_quantity, last_unit, use_count, last_used_at)
@@ -65,15 +84,19 @@ SELECT
     a.group_id,
     a.normalized_name,
     l.display_name,
-    l.quantity,
-    l.unit,
+    q.quantity,
+    q.unit,
     a.use_count,
     a.last_used_at
 FROM aggregated a
 JOIN latest l
   ON l.group_id = a.group_id
- AND l.normalized_name = a.normalized_name;
+ AND l.normalized_name = a.normalized_name
+LEFT JOIN latest_qty q
+  ON q.group_id = a.group_id
+ AND q.normalized_name = a.normalized_name;
 
 -- +goose Down
 
 DROP TABLE item_history;
+DROP FUNCTION item_history_key(text);

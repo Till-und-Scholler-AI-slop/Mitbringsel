@@ -1968,6 +1968,22 @@ func TestService_History(t *testing.T) {
 		if upd2.Unit == nil || *upd2.Unit != "g" || upd2.Quantity == nil || *upd2.Quantity != 2.5 {
 			t.Errorf("second history update = %+v", upd2)
 		}
+
+		// Clearing quantity does not clear the remembered quantity in history.
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Quantity: Some[*float64](nil)}, f.clock(t, 6, "anna")); err != nil {
+			t.Fatalf("Update(clear qty) error = %v", err)
+		}
+		if len(f.repo.historyUpdates) != 2 {
+			t.Fatalf("len(historyUpdates) after clearing quantity = %d, want 2", len(f.repo.historyUpdates))
+		}
+
+		// Changing unit while quantity is nil does not touch history either.
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Unit: Some(&unit1)}, f.clock(t, 7, "anna")); err != nil {
+			t.Fatalf("Update(unit with nil qty) error = %v", err)
+		}
+		if len(f.repo.historyUpdates) != 2 {
+			t.Fatalf("len(historyUpdates) after unit edit with nil qty = %d, want 2", len(f.repo.historyUpdates))
+		}
 	})
 
 	t.Run("failure in RecordHistory or UpdateHistoryQuantity fails and publishes nothing", func(t *testing.T) {

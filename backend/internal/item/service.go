@@ -318,7 +318,7 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 		}
 		_, qtyWon := won[FieldQuantity]
 		_, unitWon := won[FieldUnit]
-		if qtyWon || unitWon {
+		if (qtyWon || unitWon) && result.Quantity != nil {
 			if err := tx.UpdateHistoryQuantity(ctx, suggestion.QuantityUpdate{
 				GroupID:  l.GroupID,
 				Name:     result.Name,

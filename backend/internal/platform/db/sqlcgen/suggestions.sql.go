@@ -86,7 +86,8 @@ UPDATE item_history
 SET last_quantity = $1,
     last_unit     = $2
 WHERE group_id = $3
-  AND normalized_name = lower(normalize(btrim(regexp_replace($4::text, '\s+', ' ', 'g')), NFC))
+  AND normalized_name = item_history_key($4::text)
+  AND $1::numeric IS NOT NULL
 `
 
 type UpdateItemHistoryQuantityParams struct {
@@ -97,8 +98,9 @@ type UpdateItemHistoryQuantityParams struct {
 }
 
 // Syncs the remembered quantity and unit when a user edits them on an existing
-// item, without incrementing use_count. Does nothing if the history entry was
-// forgotten.
+// item, without incrementing use_count. Only updates when last_quantity is not
+// NULL so clearing a quantity never erases the remembered one. Does nothing if
+// the history entry was forgotten.
 func (q *Queries) UpdateItemHistoryQuantity(ctx context.Context, arg UpdateItemHistoryQuantityParams) error {
 	_, err := q.db.Exec(ctx, updateItemHistoryQuantity,
 		arg.LastQuantity,
@@ -113,10 +115,10 @@ const upsertItemHistory = `-- name: UpsertItemHistory :exec
 INSERT INTO item_history (group_id, normalized_name, display_name, last_quantity, last_unit, use_count, last_used_at)
 VALUES (
     $1,
-    lower(normalize(btrim(regexp_replace($2::text, '\s+', ' ', 'g')), NFC)),
+    item_history_key($2::text),
     $2,
     $3,
-    $4,
+    CASE WHEN $3::numeric IS NULL THEN NULL ELSE $4 END,
     1,
     $5
 )
@@ -132,14 +134,14 @@ type UpsertItemHistoryParams struct {
 	GroupID      uuid.UUID
 	DisplayName  string
 	LastQuantity *float64
-	LastUnit     *string
+	LastUnit     interface{}
 	LastUsedAt   time.Time
 }
 
 // Records an item creation in the household's history. Normalization runs in
-// Postgres (NFC, collapsed whitespace, lowercase) so the backend needs no extra
-// Unicode dependency. A creation without a quantity keeps the previously
-// remembered quantity and unit.
+// Postgres via item_history_key() so the backend needs no extra Unicode
+// dependency. A creation without a quantity keeps the previously remembered
+// quantity and unit (and stores NULL for unit on initial insert as well).
 func (q *Queries) UpsertItemHistory(ctx context.Context, arg UpsertItemHistoryParams) error {
 	_, err := q.db.Exec(ctx, upsertItemHistory,
 		arg.GroupID,
