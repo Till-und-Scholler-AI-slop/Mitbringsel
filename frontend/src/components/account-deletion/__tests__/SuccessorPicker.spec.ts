@@ -27,6 +27,7 @@ function mountPicker(props: { modelValue?: string; changed?: boolean } = {}) {
   return mount(SuccessorPicker, {
     props: { transfer: TRANSFER, modelValue: 'jonas', ...props },
     global: { plugins: [createAppI18n(['en'], null)] },
+    attachTo: document.body,
   })
 }
 
@@ -63,6 +64,15 @@ describe('SuccessorPicker', () => {
     expect(wrapper.findAll('.badge').map((badge) => badge.text())).toEqual(['Suggested'])
     expect(wrapper.text()).toContain('member since Mar 2024')
     expect(wrapper.get('fieldset legend').text()).toBe('Takes over as founder')
+  })
+
+  it('moves the focus to the chosen person when the list opens', async () => {
+    const wrapper = mountPicker({ modelValue: 'sophie' })
+
+    await wrapper.get('button').trigger('click')
+
+    expect(document.activeElement).toBe(wrapper.get('input[type="radio"]:checked').element)
+    wrapper.unmount()
   })
 
   it('reports the person that was picked', async () => {

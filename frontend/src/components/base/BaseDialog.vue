@@ -37,8 +37,8 @@ watch(open, sync, { flush: 'post' })
 // reports the closing to the parent.
 function onClose() {
   // Chrome closes on a second Escape even if cancel was prevented (no user
-  // activation in between), so a locked dialog opens again.
-  if (props.locked) {
+  // activation in between), so a locked dialog opens again (unless the parent closed it).
+  if (props.locked && open.value) {
     dialog.value?.showModal()
     return
   }
