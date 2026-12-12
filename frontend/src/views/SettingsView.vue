@@ -7,6 +7,7 @@ import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import SettingsNav from '@/components/app-settings/SettingsNav.vue'
 import { DESKTOP_SETTINGS_QUERY, sectionByRouteName } from '@/components/app-settings/sections'
+import { useDialogBackdrop } from '@/composables/useDialogBackdrop'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { backToSettingsIndex, closeSettings } from '@/router/settingsReturn'
 
@@ -21,7 +22,6 @@ let previousFocus: HTMLElement | null = null
 // True while this component closes the dialog itself (resize, unmount). The
 // browser then fires `close` too, and that must not navigate a second time.
 let closingByRoute = false
-let downOnBackdrop = false
 
 function closeByRoute(el: HTMLDialogElement) {
   closingByRoute = true
@@ -106,17 +106,7 @@ function onNativeClose(event: Event) {
   onClose()
 }
 
-// A click that starts inside the window (selecting text in a field) and ends
-// on the dimmed area also targets the dialog. Only close if the press began there.
-function onPointerDown(event: PointerEvent) {
-  downOnBackdrop = event.target === dialog.value
-}
-
-function onBackdropClick() {
-  const startedOnBackdrop = downOnBackdrop
-  downOnBackdrop = false
-  if (startedOnBackdrop) onClose()
-}
+const { onPointerDown, onClick, onPointerCancel } = useDialogBackdrop(dialog, onClose)
 
 function onBack() {
   void backToSettingsIndex(router)
@@ -133,7 +123,8 @@ function onBack() {
     @cancel="onCancel"
     @close="onNativeClose"
     @pointerdown="onPointerDown"
-    @click.self="onBackdropClick"
+    @click="onClick"
+    @pointercancel="onPointerCancel"
   >
     <div class="frame">
       <SettingsNav />

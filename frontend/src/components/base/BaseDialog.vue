@@ -2,6 +2,8 @@
 import { onMounted, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { useDialogBackdrop } from '@/composables/useDialogBackdrop'
+
 import BaseIconButton from './BaseIconButton.vue'
 
 // Bottom sheet on the phone, centered dialog from 48rem on. It is a native
@@ -18,6 +20,9 @@ const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 const titleId = useId()
+const { onPointerDown, onClick, onPointerCancel } = useDialogBackdrop(dialog, () => {
+  if (!props.locked) dialog.value?.close()
+})
 
 // Makes the native element match `open`.
 function sync() {
@@ -56,7 +61,9 @@ function onClose() {
     :aria-labelledby="titleId"
     @close="onClose"
     @cancel="locked && $event.preventDefault()"
-    @click.self="!locked && dialog?.close()"
+    @pointerdown="onPointerDown"
+    @click="onClick"
+    @pointercancel="onPointerCancel"
   >
     <div class="panel">
       <span class="handle" aria-hidden="true" />
