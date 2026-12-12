@@ -56,6 +56,7 @@ async function mountLogin({
     }),
     updateMe: vi.fn(() => Promise.reject(new ApiError('UNAUTHENTICATED', 401))),
     logout: vi.fn(() => Promise.resolve()),
+    deleteMe: vi.fn(() => Promise.resolve()),
   } satisfies AuthService
 
   const pinia = createPinia()
@@ -197,5 +198,18 @@ describe('LoginView', () => {
     const { wrapper } = await mountLogin({ path: '/login?reason=session_expired' })
 
     expect(wrapper.get('[role="status"]').text()).toContain('You’ve been signed out.')
+  })
+
+  it('confirms a deleted account', async () => {
+    const { wrapper } = await mountLogin({ path: '/login?reason=account_deleted' })
+
+    expect(wrapper.get('[role="status"]').text()).toBe('Your account was deleted.')
+  })
+
+  it('shows an error before the deleted-account note', async () => {
+    const { wrapper } = await mountLogin({ path: '/login?reason=account_deleted&error=denied' })
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('Sign-in didn’t work')
+    expect(wrapper.text()).not.toContain('Your account was deleted.')
   })
 })

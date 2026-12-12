@@ -7,7 +7,9 @@ import BaseIconButton from './BaseIconButton.vue'
 // Bottom sheet on the phone, centered dialog from 48rem on. It is a native
 // <dialog>: the browser keeps the focus inside, makes everything behind it
 // inert and closes it on Escape.
-defineProps<{ title: string }>()
+// locked: a request is running and the dialog must stay (account deletion):
+// Escape and a click on the dimmed area do nothing, the close button is off.
+withDefaults(defineProps<{ title: string; locked?: boolean }>(), { locked: false })
 
 // The parent decides when it is open; every way of closing (close button,
 // Escape, click on the dimmed area) sets this back to false.
@@ -47,7 +49,8 @@ function onClose() {
     class="dialog"
     :aria-labelledby="titleId"
     @close="onClose"
-    @click.self="dialog?.close()"
+    @cancel="locked && $event.preventDefault()"
+    @click.self="!locked && dialog?.close()"
   >
     <div class="panel">
       <span class="handle" aria-hidden="true" />
@@ -57,7 +60,12 @@ function onClose() {
           <!-- e.g. the role chip under a member's name -->
           <slot name="subtitle" />
         </div>
-        <BaseIconButton icon="close" :label="t('common.close')" @click="dialog?.close()" />
+        <BaseIconButton
+          icon="close"
+          :label="t('common.close')"
+          :disabled="locked"
+          @click="dialog?.close()"
+        />
       </header>
       <slot />
     </div>

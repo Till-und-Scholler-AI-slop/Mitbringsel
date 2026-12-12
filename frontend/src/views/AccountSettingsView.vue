@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import AccountDangerSection from '@/components/account-deletion/AccountDangerSection.vue'
+import AccountDeletionDialog from '@/components/account-deletion/AccountDeletionDialog.vue'
 import BaseAvatar from '@/components/base/BaseAvatar.vue'
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -14,28 +17,34 @@ const AVATAR_SIZE = 64
 const { t } = useI18n()
 const auth = useAuthStore()
 const loadError = useErrorMessage(() => auth.errorCode)
+const deleteOpen = ref(false)
 </script>
 
 <template>
-  <SettingsSection v-if="auth.user" :title="t('appSettings.account.profile.title')">
-    <div class="profile-row">
-      <BaseAvatar
-        class="avatar"
-        :name="auth.user.displayName"
-        :src="auth.user.avatarUrl"
-        :size="AVATAR_SIZE"
-      />
-      <div class="identity">
-        <p class="name">{{ auth.user.displayName }}</p>
-        <p class="email">{{ auth.user.email }}</p>
+  <template v-if="auth.user">
+    <SettingsSection :title="t('appSettings.account.profile.title')">
+      <div class="profile-row">
+        <BaseAvatar
+          class="avatar"
+          :name="auth.user.displayName"
+          :src="auth.user.avatarUrl"
+          :size="AVATAR_SIZE"
+        />
+        <div class="identity">
+          <p class="name">{{ auth.user.displayName }}</p>
+          <p class="email">{{ auth.user.email }}</p>
+        </div>
       </div>
-    </div>
 
-    <p class="hint">
-      <BaseIcon class="hint-icon" name="infoCircle" :size="18" />
-      <span>{{ t('appSettings.account.profile.googleHint') }}</span>
-    </p>
-  </SettingsSection>
+      <p class="hint">
+        <BaseIcon class="hint-icon" name="infoCircle" :size="18" />
+        <span>{{ t('appSettings.account.profile.googleHint') }}</span>
+      </p>
+    </SettingsSection>
+
+    <AccountDangerSection @open="deleteOpen = true" />
+    <AccountDeletionDialog v-model:open="deleteOpen" />
+  </template>
 
   <p v-else-if="auth.status === 'loading'" class="loading" role="status">
     <BaseSpinner /> {{ t('appSettings.account.loading') }}

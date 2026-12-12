@@ -153,7 +153,8 @@
     "offline": {
       "title": "Offline",
       "body": "Signing in isn’t possible without internet. As soon as you’re back online, you can sign in."
-    }
+    },
+    "accountDeleted": "Your account was deleted."
   },
   "logout": {
     "failed": "Signing out didn’t work. You are still signed in.",
@@ -186,7 +187,7 @@
       },
       "account": {
         "title": "Account",
-        "summary": "Profile",
+        "summary": "Profile, delete account",
         "subtitle": "Your profile and account on {app}."
       }
     },
@@ -210,7 +211,13 @@
         "googleHint": "Your name and picture come from your Google account and update the next time you sign in."
       },
       "loading": "Loading profile …",
-      "loadFailed": "Your profile could not be loaded."
+      "loadFailed": "Your profile could not be loaded.",
+      "danger": {
+        "title": "Delete account",
+        "description": "Deletes your account for good. You leave all households.",
+        "open": "Delete account …",
+        "offline": "Deleting your account only works with an internet connection."
+      }
     }
   },
   "errors": {
@@ -700,5 +707,66 @@
       "pending": "Sync status: {count} pending change | Sync status: {count} pending changes",
       "offlinePending": "Sync status: Offline, {count} pending change | Sync status: Offline, {count} pending changes"
     }
+  },
+  "accountDeletion": {
+    "title": "Delete account?",
+    "confirmWord": "delete",
+    "confirmLabel": "Type “{word}” to confirm",
+    "confirmed": "Confirmed",
+    "consequences": {
+      "title": "What happens when you delete",
+      "accountOnly": "Your account and your profile are deleted.",
+      "leaveAll": "You leave all households.",
+      "activity": "Your items, check marks and activity stay visible to the others, but appear as “Deleted account”.",
+      "irreversible": "This cannot be undone. If you sign in with Google again later, you get a new, empty account."
+    },
+    "transfers": {
+      "title": "Who takes over your households?",
+      "hint": "You are the founder here. The suggestion is whoever has been admin the longest, otherwise whoever has been a member the longest.",
+      "members": "{n} member | {n} members",
+      "lists": "{n} list | {n} lists",
+      "meta": "{members} · {lists}",
+      "choose": "Who takes over “{name}”?",
+      "successorLabel": "Takes over as founder",
+      "suggested": "Suggested",
+      "changed": "Changed",
+      "change": "Change",
+      "memberSince": "member since {date}"
+    },
+    "deletions": {
+      "title": "Will be deleted",
+      "body": "Only you are a member. Will be deleted, with {n} list and all items. | Only you are a member. Will be deleted, with {n} lists and all items."
+    },
+    "leaves": {
+      "title": "You leave"
+    },
+    "outbox": {
+      "title": "{n} change has not been sent yet and will be lost. | {n} changes have not been sent yet and will be lost.",
+      "hint": "If you want to keep them, wait until “All synced” is shown."
+    },
+    "loading": {
+      "title": "Loading your households …",
+      "hint": "We check where you are the founder so nobody loses their lists."
+    },
+    "loadFailed": {
+      "title": "Your households could not be loaded.",
+      "hint": "Without this we cannot delete safely. Check your connection and try again.",
+      "retry": "Retry"
+    },
+    "offline": "Deleting your account only works with an internet connection. Once you are back online, you can continue.",
+    "changes": {
+      "title": "Something has changed in the meantime",
+      "successorLeft": "{former} is no longer a member of “{group}”. {suggested} is suggested now.",
+      "soloJoined": "“{group}” has other members now. Choose who takes over the household.",
+      "becameSolo": "You are alone in “{group}” now. The household will be deleted.",
+      "groupAdded": "New: “{group}”.",
+      "groupRemoved": "“{group}” is no longer there.",
+      "generic": "Your households have changed.",
+      "confirmAgain": "Check the selection and confirm again."
+    },
+    "sendFailed": "Deleting did not work. Your account and your data are unchanged. Please try again.",
+    "cancel": "Cancel",
+    "confirm": "Delete for good",
+    "sending": "Deleting …"
   }
 }

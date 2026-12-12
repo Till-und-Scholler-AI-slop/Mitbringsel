@@ -81,4 +81,40 @@ describe('BaseDialog', () => {
     await wrapper.get('dialog').trigger('click')
     expect(wrapper.emitted('update:open')).toEqual([[false]])
   })
+
+  describe('locked', () => {
+    function mountLocked() {
+      return mountWithDialog(BaseDialog, {
+        props: { open: true, locked: true, title: 'Busy', 'onUpdate:open': vi.fn() },
+      })
+    }
+
+    it('disables the close button and ignores the dimmed area', async () => {
+      const wrapper = mountLocked()
+
+      expect(wrapper.get('button[aria-label="Close"]').attributes('disabled')).toBeDefined()
+      await wrapper.get('dialog').trigger('click')
+
+      expect(wrapper.emitted('update:open')).toBeUndefined()
+      expect(wrapper.get('dialog').attributes('open')).toBeDefined()
+    })
+
+    it('keeps the dialog open on Escape', async () => {
+      const wrapper = mountLocked()
+      const event = new Event('cancel', { cancelable: true })
+
+      wrapper.get('dialog').element.dispatchEvent(event)
+
+      expect(event.defaultPrevented).toBe(true)
+    })
+
+    it('lets Escape through when not locked', () => {
+      const wrapper = mountDialog(true)
+      const event = new Event('cancel', { cancelable: true })
+
+      wrapper.get('dialog').element.dispatchEvent(event)
+
+      expect(event.defaultPrevented).toBe(false)
+    })
+  })
 })

@@ -143,3 +143,8 @@ export async function apiPutJson<T>(path: string, body: unknown): Promise<T> {
 export async function apiDelete(path: string): Promise<void> {
   await request(path, jsonInit('DELETE'))
 }
+
+/** DELETEs with `body` as JSON. Resolves without a value (204 No Content). */
+export async function apiDeleteJson(path: string, body: unknown): Promise<void> {
+  await request(path, jsonInit('DELETE', body))
+}

@@ -57,7 +57,7 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | `BaseInput` / `BaseTextarea` | Label, Fehlermeldung, `v-model` |
 | `BaseSelect` | Auswahl, z.B. für Einheiten |
 | `BaseCheckbox` | Abhaken von Artikeln |
-| `BaseModal` / `BaseBottomSheet` | Dialoge; Bottom Sheet auf dem Smartphone |
+| `BaseModal` / `BaseBottomSheet` | Dialoge; Bottom Sheet auf dem Smartphone. `BaseDialog` hat die Prop `locked`: Während eine Anfrage läuft (Konto löschen) schließen weder Escape noch Klick auf den Hintergrund, und der Schließen-Button ist gesperrt |
 | `BaseToast` | Hinweise, z.B. bei abgelehnten Änderungen; gezeigt über `useToastsStore`, gestapelt in `AppToasts` |
 | `BaseAvatar` | Profilbild mit Initialen-Fallback |
 | `BaseSticker` | Listen-Icon als ausgeschnittener Sticker (Daten in `stickers.ts`), immer `aria-hidden` |

@@ -16,6 +16,7 @@ import {
   LOGIN_ERROR_RATE_LIMITED,
   LOGIN_QUERY_ERROR,
   LOGIN_QUERY_REASON,
+  LOGIN_REASON_ACCOUNT_DELETED,
   LOGIN_REASON_SESSION_EXPIRED,
   loginNext,
 } from '@/router/loginQuery'
@@ -23,7 +24,8 @@ import { googleLoginUrl } from '@/services/googleLogin'
 import { redirectTo } from '@/services/navigation'
 import { useAuthStore } from '@/stores/auth'
 
-type Notice = 'offline' | 'serverError' | 'rateLimited' | 'loginFailed' | 'sessionExpired'
+type Notice =
+  'offline' | 'serverError' | 'rateLimited' | 'loginFailed' | 'accountDeleted' | 'sessionExpired'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -44,6 +46,7 @@ const notice = computed<Notice | null>(() => {
   if (auth.status === 'error') return 'serverError'
   if (route.query[LOGIN_QUERY_ERROR] === LOGIN_ERROR_RATE_LIMITED) return 'rateLimited'
   if (route.query[LOGIN_QUERY_ERROR] !== undefined) return 'loginFailed'
+  if (route.query[LOGIN_QUERY_REASON] === LOGIN_REASON_ACCOUNT_DELETED) return 'accountDeleted'
   if (route.query[LOGIN_QUERY_REASON] === LOGIN_REASON_SESSION_EXPIRED) return 'sessionExpired'
   return null
 })
@@ -112,6 +115,11 @@ onBeforeUnmount(() => window.removeEventListener('pageshow', onPageShow))
         </BaseButton>
       </template>
     </LoginNotice>
+    <LoginNotice
+      v-else-if="notice === 'accountDeleted'"
+      kind="success"
+      :title="t('login.accountDeleted')"
+    />
     <LoginNotice
       v-else-if="notice === 'sessionExpired'"
       kind="session"

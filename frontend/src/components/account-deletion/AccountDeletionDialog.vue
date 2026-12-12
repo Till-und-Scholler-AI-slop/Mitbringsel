@@ -1,0 +1,316 @@
+<script setup lang="ts">
+import { watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import DeletionConsequences from '@/components/account-deletion/DeletionConsequences.vue'
+import DeletionGroupSummary from '@/components/account-deletion/DeletionGroupSummary.vue'
+import SuccessorPicker from '@/components/account-deletion/SuccessorPicker.vue'
+import BaseButton from '@/components/base/BaseButton.vue'
+import BaseDialog from '@/components/base/BaseDialog.vue'
+import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseInput from '@/components/base/BaseInput.vue'
+import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
+import BaseSpinner from '@/components/base/BaseSpinner.vue'
+import { useAccountDeletion } from '@/composables/useAccountDeletion'
+import type { PreviewChange } from '@/services/accountDeletion'
+
+// Deleting the own account. Opens over the settings, loads what happens to
+// each household and asks for a typed confirmation. All state and steps are
+// in useAccountDeletion; this component only shows them.
+const open = defineModel<boolean>('open', { required: true })
+
+const { t } = useI18n()
+const d = useAccountDeletion()
+
+watch(open, (isOpen) => {
+  if (isOpen) d.open()
+  else d.close()
+})
+
+function changeText(change: PreviewChange): string {
+  switch (change.kind) {
+    case 'successorLeft':
+      return t('accountDeletion.changes.successorLeft', {
+        former: change.formerName,
+        group: change.groupName,
+        suggested: change.suggestedName,
+      })
+    case 'soloJoined':
+      return t('accountDeletion.changes.soloJoined', { group: change.groupName })
+    case 'becameSolo':
+      return t('accountDeletion.changes.becameSolo', { group: change.groupName })
+    case 'groupAdded':
+      return t('accountDeletion.changes.groupAdded', { group: change.groupName })
+    case 'groupRemoved':
+      return t('accountDeletion.changes.groupRemoved', { group: change.groupName })
+  }
+}
+
+// What the dialog shows besides the buttons.
+const showsContent = () => d.preview.value !== null && d.phase.value !== 'loading'
+</script>
+
+<template>
+  <BaseDialog
+    v-model:open="open"
+    :title="t('accountDeletion.title')"
+    :locked="d.phase.value === 'sending'"
+  >
+    <form class="body" @submit.prevent="d.submit()">
+      <p v-if="d.phase.value === 'loading'" class="loading" role="status">
+        <BaseSpinner />
+        <span class="loading-text">
+          <strong>{{ t('accountDeletion.loading.title') }}</strong>
+          <span>{{ t('accountDeletion.loading.hint') }}</span>
+        </span>
+      </p>
+
+      <BaseOfflineNotice
+        v-else-if="d.phase.value === 'loadError' && !d.online.value"
+        variant="inline"
+        :text="t('accountDeletion.offline')"
+      />
+
+      <div v-else-if="d.phase.value === 'loadError'" class="load-failed" role="alert">
+        <p class="load-failed-title">{{ t('accountDeletion.loadFailed.title') }}</p>
+        <p class="load-failed-hint">{{ t('accountDeletion.loadFailed.hint') }}</p>
+        <BaseButton variant="secondary" size="sm" @click="d.load()">
+          <BaseIcon name="retry" /> {{ t('accountDeletion.loadFailed.retry') }}
+        </BaseButton>
+      </div>
+
+      <template v-if="showsContent() && d.preview.value">
+        <div
+          v-if="d.changes.value.length > 0 || d.changedGroupIds.value.size > 0"
+          class="changed"
+          role="status"
+        >
+          <strong>{{ t('accountDeletion.changes.title') }}</strong>
+          <p v-for="(change, index) in d.changes.value" :key="index">{{ changeText(change) }}</p>
+          <p>{{ t('accountDeletion.changes.confirmAgain') }}</p>
+        </div>
+
+        <DeletionConsequences
+          :has-households="
+            d.preview.value.transfers.length +
+              d.preview.value.deletions.length +
+              d.preview.value.leaves.length >
+            0
+          "
+        />
+
+        <section
+          v-if="d.preview.value.transfers.length > 0"
+          class="transfers"
+          aria-labelledby="transfers-title"
+        >
+          <h3 id="transfers-title" class="title">{{ t('accountDeletion.transfers.title') }}</h3>
+          <p class="hint">{{ t('accountDeletion.transfers.hint') }}</p>
+          <SuccessorPicker
+            v-for="transfer in d.preview.value.transfers"
+            :key="transfer.groupId"
+            :model-value="d.selection[transfer.groupId] ?? transfer.suggestedSuccessorId"
+            @update:model-value="d.selection[transfer.groupId] = $event"
+            :transfer="transfer"
+            :changed="d.changedGroupIds.value.has(transfer.groupId)"
+          />
+        </section>
+
+        <DeletionGroupSummary
+          :deletions="d.preview.value.deletions"
+          :leaves="d.preview.value.leaves"
+        />
+
+        <p v-if="d.pendingCount.value > 0" class="outbox">
+          <BaseIcon name="clock" :size="20" />
+          <span>
+            <strong>{{ t('accountDeletion.outbox.title', d.pendingCount.value) }}</strong>
+            {{ t('accountDeletion.outbox.hint') }}
+          </span>
+        </p>
+
+        <BaseInput
+          v-model="d.confirmText.value"
+          :class="{ 'confirm--ok': d.confirmed.value }"
+          :label="t('accountDeletion.confirmLabel', { word: t('accountDeletion.confirmWord') })"
+          :hint="d.confirmed.value ? t('accountDeletion.confirmed') : undefined"
+          :disabled="d.phase.value === 'sending'"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+        />
+      </template>
+
+      <BaseOfflineNotice
+        v-if="!d.online.value && d.phase.value !== 'loadError'"
+        variant="inline"
+        :text="t('accountDeletion.offline')"
+      />
+      <p v-if="d.sendError.value" class="problem" role="alert">
+        <BaseIcon name="alert" /> {{ d.sendError.value }}
+      </p>
+
+      <div class="buttons">
+        <BaseButton
+          variant="secondary"
+          size="sm"
+          class="cancel"
+          :disabled="d.phase.value === 'sending'"
+          @click="open = false"
+        >
+          {{ t('accountDeletion.cancel') }}
+        </BaseButton>
+        <BaseButton
+          type="submit"
+          variant="danger-solid"
+          size="sm"
+          class="confirm"
+          :loading="d.phase.value === 'sending'"
+          :disabled="!d.canDelete.value"
+        >
+          {{
+            d.phase.value === 'sending'
+              ? t('accountDeletion.sending')
+              : t('accountDeletion.confirm')
+          }}
+        </BaseButton>
+      </div>
+    </form>
+  </BaseDialog>
+</template>
+
+<style scoped>
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.loading {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border: var(--border-width-md) dashed var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.loading-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-muted);
+}
+
+.loading-text strong {
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+}
+
+.load-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: var(--border-width-md) solid var(--color-danger);
+  border-radius: var(--radius-lg);
+  background: var(--color-danger-surface);
+}
+
+.load-failed p {
+  margin: 0;
+}
+
+.load-failed-title {
+  color: var(--color-danger-text);
+  font-weight: var(--font-weight-black);
+}
+
+.load-failed-hint {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.changed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding: 0.875rem var(--space-4);
+  border: var(--border-width-md) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-accent-sun);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.3125rem;
+}
+
+.changed p {
+  margin: 0;
+}
+
+.transfers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-black);
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.3125rem;
+}
+
+.outbox {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) 0.875rem;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.3125rem;
+}
+
+/* The field turns green once the word is right. */
+.body :deep(.confirm--ok) {
+  border-color: var(--color-success);
+}
+
+.problem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-danger-text);
+  font-weight: var(--font-weight-bold);
+}
+
+.buttons {
+  display: flex;
+  gap: 0.625rem;
+}
+
+/* The extra room goes 1 : 1.3, like in ConfirmDialog. */
+.cancel {
+  flex: 1 1 auto;
+}
+
+.confirm {
+  flex: 1.3 1 auto;
+}
+</style>

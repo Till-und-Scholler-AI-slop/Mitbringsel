@@ -71,6 +71,7 @@ function setup(options: SetupOptions = {}) {
     }),
     devLogin: vi.fn(() => Promise.resolve()),
     logout: vi.fn(() => Promise.resolve()),
+    deleteMe: vi.fn(() => Promise.resolve()),
   } satisfies AuthService
 
   const auth = defineAuthStore(authService, null, undefined, local, events)(pinia)
