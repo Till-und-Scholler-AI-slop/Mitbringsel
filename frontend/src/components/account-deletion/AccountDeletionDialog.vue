@@ -34,10 +34,17 @@ const problem = useTemplateRef<HTMLElement>('problem')
 
 // Sending turns every control off and the focus is lost. When the answer is
 // back, the focus goes to what explains it: the error or the notice of changes.
+let wasSending = false
 watch(
   () => d.phase.value,
-  async (phase, before) => {
-    if (before !== 'sending' || phase === 'sending') return
+  async (phase) => {
+    if (phase === 'sending') {
+      wasSending = true
+      return
+    }
+    // A 409 passes through "loading" on its way back to "ready".
+    if (!wasSending || phase === 'loading') return
+    wasSending = false
     await nextTick()
     const target = d.sendError.value ? problem.value : changedBox.value
     target?.focus()
