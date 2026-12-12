@@ -64,7 +64,11 @@ function onFocusOut(event: FocusEvent) {
     <div
       ref="stack"
       class="toasts"
-      :class="{ 'toasts--sidebar': sidebar, 'toasts--bottom-bar': bottomBar }"
+      :class="{
+        'toasts--sidebar': sidebar,
+        'toasts--bottom-bar': bottomBar,
+        'toasts--modal': Boolean(teleportTo),
+      }"
       role="status"
       aria-live="polite"
       @pointerenter="onPointerEnter"
@@ -97,12 +101,13 @@ function onFocusOut(event: FocusEvent) {
 <style scoped>
 /* Phone: across the screen, above the safe area and above a bar the page
    keeps at the bottom (e.g. the quick-add bar of the list view). Above the
-   menus of the page (z-index 10); when a modal dialog is open, AppToasts
-   teleports into the topmost <dialog> so it sits in the top layer above
-   the scrim and panel. */
+   menus of the page (z-index 10); when a modal dialog (bottom sheet) is open,
+   AppToasts teleports into the topmost <dialog> in the top layer and moves to
+   the top of the viewport so the sheet's action buttons stay unobstructed. */
 .toasts {
   --app-bottom-bar: 0px;
   --app-sidebar: 0px;
+  --toast-slide-dir: 1;
   position: fixed;
   left: var(--space-3);
   right: var(--space-3);
@@ -117,10 +122,20 @@ function onFocusOut(event: FocusEvent) {
   --app-bottom-bar: var(--size-quick-add-bar);
 }
 
+.toasts--modal {
+  --toast-slide-dir: -1;
+  top: calc(var(--space-3) + env(safe-area-inset-top));
+  bottom: auto;
+}
+
 /* Desktop: centered at the bottom of the content, right of the sidebar when
-   AppFrame shows one, or centered across the screen otherwise. */
+   AppFrame shows one, or centered across the screen otherwise. Reset
+   .toasts--modal explicitly so desktop dialogs stay bottom-centered. */
 @media (min-width: 48rem) {
-  .toasts {
+  .toasts,
+  .toasts--modal {
+    --toast-slide-dir: 1;
+    top: auto;
     left: var(--app-sidebar);
     right: 0;
     bottom: var(--space-6);
@@ -148,12 +163,12 @@ function onFocusOut(event: FocusEvent) {
 
 .toast-enter-from {
   opacity: 0;
-  transform: translateY(var(--space-4)) scale(0.98);
+  transform: translateY(calc(var(--toast-slide-dir) * var(--space-4))) scale(0.98);
 }
 
 .toast-leave-to {
   opacity: 0;
-  transform: translateY(var(--space-2));
+  transform: translateY(calc(var(--toast-slide-dir) * var(--space-2)));
 }
 
 /* Only fading, nothing moves. */

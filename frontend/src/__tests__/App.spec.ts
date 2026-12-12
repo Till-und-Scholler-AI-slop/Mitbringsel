@@ -566,23 +566,27 @@ describe('App toasts over modal dialogs', () => {
     const outer = wrapper.get('dialog.window').element
     const stack = wrapper.get('.toasts').element
     expect(stack.parentElement).toBe(outer)
+    expect(stack.classList.contains('toasts--modal')).toBe(true)
 
     await wrapper.get('[data-test="open-nested"]').trigger('click')
     await flushPromises()
 
     const inner = wrapper.get('dialog.dialog').element
     expect(stack.parentElement).toBe(inner)
+    expect(stack.classList.contains('toasts--modal')).toBe(true)
     expect(wrapper.get('.toast .text').text()).toBe('Layer toast')
 
     await wrapper.get('dialog.dialog .header button').trigger('click')
     await flushPromises()
     expect(stack.parentElement).toBe(outer)
+    expect(stack.classList.contains('toasts--modal')).toBe(true)
     expect(wrapper.get('.toast .text').text()).toBe('Layer toast')
 
     await wrapper.get('.close-btn').trigger('click')
     await flushPromises()
     expect(wrapper.find('dialog').exists()).toBe(false)
     expect(wrapper.element.contains(stack)).toBe(true)
+    expect(stack.classList.contains('toasts--modal')).toBe(false)
     expect(wrapper.get('.toast .text').text()).toBe('Layer toast')
   })
 
@@ -605,6 +609,97 @@ describe('App toasts over modal dialogs', () => {
     expect(wrapper.find('dialog.window').exists()).toBe(false)
     expect(wrapper.find('.phone-shell').exists()).toBe(true)
     expect(wrapper.find('.toasts').exists()).toBe(true)
+    expect(wrapper.get('.toasts').classes()).not.toContain('toasts--modal')
     expect(wrapper.get('.toast .text').text()).toBe('Survives resize')
+  })
+
+  it('teleports toasts with toasts--modal into a phone BaseDialog and restores layout classes on close', async () => {
+    const { router, mountOverlayApp } = setupOverlayApp(false)
+    await router.push('/settings/account')
+
+    const wrapper = mountOverlayApp()
+    await flushPromises()
+
+    useToastsStore().show({ kind: 'info', text: 'Phone toast' })
+    await flushPromises()
+
+    const stack = wrapper.get('.toasts').element
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(stack.classList.contains('toasts--modal')).toBe(false)
+
+    await wrapper.get('[data-test="open-nested"]').trigger('click')
+    await flushPromises()
+
+    const sheet = wrapper.get('dialog.dialog').element
+    expect(stack.parentElement).toBe(sheet)
+    expect(stack.classList.contains('toasts--modal')).toBe(true)
+    expect(stack.classList.contains('toasts--sidebar')).toBe(false)
+    expect(stack.classList.contains('toasts--bottom-bar')).toBe(false)
+    expect(wrapper.get('.toast .text').text()).toBe('Phone toast')
+
+    await wrapper.get('dialog.dialog .header button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(wrapper.element.contains(stack)).toBe(true)
+    expect(stack.classList.contains('toasts--modal')).toBe(false)
+    expect(wrapper.get('.toast .text').text()).toBe('Phone toast')
+  })
+
+  it('drops toasts--bottom-bar and adds toasts--modal while a phone BaseDialog is open over AppFrame', async () => {
+    stubMatchMedia(false)
+    const ListWithDialog = defineComponent({
+      components: { AppFrame, BaseDialog },
+      setup() {
+        const open = ref(false)
+        return { open }
+      },
+      template: `
+        <AppFrame bottom-bar>
+          <button type="button" data-test="open-sheet" @click="open = true">Open sheet</button>
+          <BaseDialog v-model:open="open" title="Edit item">
+            <p>Item form</p>
+          </BaseDialog>
+        </AppFrame>
+      `,
+    })
+
+    const router = createTestRouter([
+      { path: '/groups/:groupId/lists/:listId', name: 'list', component: ListWithDialog },
+    ])
+    await router.push('/groups/g1/lists/l1')
+    await router.isReady()
+
+    const wrapper = mount(App, {
+      global: {
+        plugins: [fake.pinia, createAppI18n(['en'], null), router],
+        stubs: { AppSidebar: true, CreateGroupDialog: true },
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    useToastsStore().show({ kind: 'success', text: 'Cleared done items', actionLabel: 'Undo' })
+    await flushPromises()
+
+    const stack = wrapper.get('.toasts').element
+    expect(stack.classList.contains('toasts--bottom-bar')).toBe(true)
+    expect(stack.classList.contains('toasts--modal')).toBe(false)
+
+    await wrapper.get('[data-test="open-sheet"]').trigger('click')
+    await flushPromises()
+
+    const sheet = wrapper.get('dialog.dialog').element
+    expect(stack.parentElement).toBe(sheet)
+    expect(stack.classList.contains('toasts--modal')).toBe(true)
+    expect(stack.classList.contains('toasts--sidebar')).toBe(false)
+    expect(stack.classList.contains('toasts--bottom-bar')).toBe(false)
+
+    await wrapper.get('dialog.dialog .header button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.element.contains(stack)).toBe(true)
+    expect(stack.classList.contains('toasts--modal')).toBe(false)
+    expect(stack.classList.contains('toasts--bottom-bar')).toBe(true)
   })
 })
