@@ -75,7 +75,7 @@ async function confirm() {
       await groups.leave(props.group.id)
     }
     confirmOpen.value = false
-    await router.push({ name: 'home' })
+    await router.replace({ name: 'home' })
   })
 }
 </script>

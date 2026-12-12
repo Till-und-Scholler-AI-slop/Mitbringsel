@@ -301,9 +301,16 @@ describe('SettingsView', () => {
     expect(router.currentRoute.value.name).toBe('settings-account')
   })
 
-  it('goes home on close when opened directly', async () => {
+  it('goes home on close when opened directly without leaving a history entry to return to', async () => {
     stubMatchMedia(true)
-    const router = createSettingsRouter()
+    window.history.replaceState(null, '', '/settings/account')
+    const router = createSettingsRouter(
+      (() => {
+        const history = createWebHistory()
+        histories.push(history)
+        return history
+      })(),
+    )
     await router.push('/settings/account')
 
     const wrapper = mountSettings(router)
@@ -312,14 +319,41 @@ describe('SettingsView', () => {
     expect(wrapper.get('h1').text()).toBe('Account')
     expect(wrapper.get('.desktop-sub').text()).toBe('Your profile and account on Tuolino.')
 
+    const lengthBefore = window.history.length
     await wrapper.get('.close-btn').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('home')
+    expect(window.history.length).toBe(lengthBefore)
+    expect(window.history.state.back).toBeNull()
+  })
+
+  it('closes the desktop dialog via history back so browser back does not reopen settings', async () => {
+    stubMatchMedia(true)
+    const router = createWebSettingsRouter()
+    await router.push('/')
+    await router.push('/groups/g1/lists/l1')
+    await router.push('/settings/general')
+
+    const wrapper = mountSettings(router)
+    await flushPromises()
+
+    const lengthBefore = window.history.length
+    await wrapper.get('.close-btn').trigger('click')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    })
+    expect(window.history.length).toBe(lengthBefore)
+
+    window.history.back()
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
   })
 
   it('renders the phone layout and navigates back and close without adding history entries', async () => {
     stubMatchMedia(false)
     const router = createWebSettingsRouter()
+    await router.push('/')
     await router.push('/groups/g1/lists/l1')
     await router.push('/settings')
 
@@ -356,6 +390,11 @@ describe('SettingsView', () => {
       expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
     })
     expect(window.history.length).toBe(lengthBeforeClose)
+
+    window.history.back()
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
   })
 
   it('replaces /settings with /settings/general when resizing from phone to desktop', async () => {
