@@ -6,8 +6,8 @@ const TOKEN = 'Kx9f2mQ7vLp3Zt8RnW4cYb6HdJs1Ua5EoN0gXiT7wBq'
 
 describe('extractInviteToken', () => {
   it.each([
-    `https://mitbringsel.tinowolter.com/invite/${TOKEN}`,
-    `mitbringsel.tinowolter.com/invite/${TOKEN}`,
+    `https://tuolino.de/invite/${TOKEN}`,
+    `tuolino.de/invite/${TOKEN}`,
     `/invite/${TOKEN}`,
     `  https://example.com/invite/${TOKEN}\n`,
     `https://example.com/invite/${TOKEN}/`,
@@ -20,7 +20,7 @@ describe('extractInviteToken', () => {
   it.each([
     '',
     'hallo',
-    'https://mitbringsel.tinowolter.com/rezepte/hallo',
+    'https://tuolino.de/rezepte/hallo',
     'https://example.com/invite/',
     'https://example.com/invite/abc',
     `https://example.com/invites/${TOKEN}`,
@@ -32,9 +32,7 @@ describe('extractInviteToken', () => {
 
 describe('buildInviteLink', () => {
   it('puts the token behind /invite/ on the given origin', () => {
-    expect(buildInviteLink('https://mitbringsel.tinowolter.com', TOKEN)).toBe(
-      `https://mitbringsel.tinowolter.com/invite/${TOKEN}`,
-    )
+    expect(buildInviteLink('https://tuolino.de', TOKEN)).toBe(`https://tuolino.de/invite/${TOKEN}`)
   })
 
   it('is what extractInviteToken reads back', () => {

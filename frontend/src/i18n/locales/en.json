@@ -69,7 +69,7 @@
     "title": "Join with an invite link",
     "intro": "Someone from the household sends you a link. Tap it in the message or paste it here.",
     "linkLabel": "Invite link",
-    "placeholder": "mitbringsel.tinowolter.com/invite/…",
+    "placeholder": "tuolino.de/invite/…",
     "paste": "Paste",
     "submit": "Open invite",
     "wait": "Wait {seconds} s",

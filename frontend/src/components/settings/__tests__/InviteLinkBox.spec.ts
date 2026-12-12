@@ -5,7 +5,7 @@ import { createAppI18n } from '@/i18n'
 
 import InviteLinkBox from '../InviteLinkBox.vue'
 
-const LINK = 'https://mitbringsel.tinowolter.com/invite/Kx9f2mQ7vLp3Zt8RnW4cYb6HdJs1Ua5EoN0gXiT7wBq'
+const LINK = 'https://tuolino.de/invite/Kx9f2mQ7vLp3Zt8RnW4cYb6HdJs1Ua5EoN0gXiT7wBq'
 
 const writeText = vi.fn<(text: string) => Promise<void>>()
 const share = vi.fn<(data: ShareData) => Promise<void>>()

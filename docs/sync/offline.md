@@ -2,7 +2,7 @@
 
 Teil der Sync-Dokumentation. Grundprinzipien, Konfliktauflösung (LWW pro Feld) und die Abläufe stehen in [Live-Sync](../sync.md).
 
-- **Speicher auf dem Gerät** ([ADR 0006](../adr/0006-offline-phase-6.md)): Gruppen-, Listen- und Artikel-Store bekommen `localData` als Factory-Parameter (`storage`).
+- **Speicher auf dem Gerät** ([ADR 0006](../adr/0006-offline-phase-6.md)): Gruppen-, Listen- und Artikel-Store bekommen `localData` als Factory-Parameter (`storage`). Die IndexedDB-Datenbank (`mitbringsel`) sowie die Web Locks und der `BroadcastChannel` der Outbox (`mitbringsel-outbox`, `mitbringsel-outbox-hold-<UUIDv7>`) behalten bewusst den alten Projektnamen, damit gespeicherter Offline-Stand und ausstehende Outbox-Einträge nicht ohne Client-Migration verworfen werden.
   - **Lesen:** Das erste Laden (Status `idle`) liest den gespeicherten Stand parallel zur Anfrage. Er füllt nur, was der Store nicht hat: Was seit dem Start vom Server kam (Antwort, Ereignis), ist neuer und bleibt; was seitdem gelöscht oder verlassen wurde, kommt nicht zurück. Ist die Antwort des Servers schon eingemischt, wird der gespeicherte Stand verworfen.
   - **Status:** Der gespeicherte Stand setzt nie `ready`, damit ein alter oder leerer Stand nicht „Keine Listen“ oder „nicht gefunden“ auslöst. Scheitert die Anfrage, wartet der Store auf den gespeicherten Stand und meldet erst dann `error`; die Views zeigen dann die gespeicherten Daten statt der Fehlerbox.
   - **Server-Antwort:** Sie wird wie bisher eingemischt. Was sie nicht mehr enthält, gilt als gelöscht oder verlassen, auch wenn es nur aus dem Speicher kam.

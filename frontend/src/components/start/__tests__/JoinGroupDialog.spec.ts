@@ -9,7 +9,7 @@ import { createFakeStores, type FakeServices } from '@/test/stores'
 import JoinGroupDialog from '../JoinGroupDialog.vue'
 
 const TOKEN = 'Kx9f2mQ7vLp3Zt8RnW4cYb6HdJs1Ua5EoN0gXiT7wBq'
-const LINK = `https://mitbringsel.tinowolter.com/invite/${TOKEN}`
+const LINK = `https://tuolino.de/invite/${TOKEN}`
 
 const PREVIEW = makeInvitePreview({
   memberCount: 1,
@@ -63,7 +63,7 @@ describe('JoinGroupDialog', () => {
   it('explains a text that is no invite link, without asking the server', async () => {
     const { wrapper } = await mountDialog()
 
-    await submit(wrapper, 'https://mitbringsel.tinowolter.com/rezepte/hallo')
+    await submit(wrapper, 'https://tuolino.de/rezepte/hallo')
 
     expect(wrapper.get('[role="alert"]').text()).toContain('not a Tuolino invite link')
     expect(service.preview).not.toHaveBeenCalled()
