@@ -82,13 +82,13 @@ export interface PendingRemoval {
   /** The hidden items as they were when hidden, oldest first. */
   items: Item[]
   /**
-   * Finishes the removal. Both actions go through the outbox: the items stay
-   * hidden as a pending change, and a refusal of the server reaches
+   * Releases the hold on the outbox entries so they can be sent. The items
+   * stay hidden as a pending change, and a refusal of the server reaches
    * onRejected(), not the caller. Never throws. Only the first call of
    * commit() or undo() counts.
    */
   commit(): Promise<void>
-  /** Shows the items again without sending anything. */
+  /** Takes the held entries out of the outbox unsent and shows the items again. */
   undo(): void
 }
 
@@ -137,13 +137,12 @@ interface ListItems {
  * state of it.
  *
  * Removing waits the other way round so "undo" never has to bring items back
- * on the server (deleting wins, docs/adr/0004-lww-pro-feld.md):
- * - Removing checked items puts held entries into the outbox at once, so
- *   closing or crashing the tab during the undo toast still lets them go
- *   out. The pending overlay hides them while they are checked; commit()
- *   releases the hold, undo() takes them out unsent.
- * - Removing one item hides it locally and puts it into the outbox only on
- *   commit().
+ * on the server (deleting wins, docs/adr/0004-lww-pro-feld.md): both
+ * startRemovingChecked() and startRemovingItem() put held entries into the
+ * outbox at once, so closing or crashing the tab during the undo toast still
+ * lets them go out. The pending overlay hides the items (for removeChecked
+ * only while checked); commit() releases the hold, undo() takes them out
+ * unsent.
  *
  * An item ID is in at most one list of the store: the state with the
  * greatest serverSeq, in the list of its own listId. Moving an item (an
@@ -232,11 +231,6 @@ export function defineItemsStore(
     // older snapshot, so it triggers one follow-up load(listId).
     const missedAt = new Map<string, number>()
 
-    // Items of a pending single-item removal while its undo toast runs. Read
-    // by the readers, so reactive. They stay hidden whatever happens to them
-    // meanwhile, as deleting wins.
-    const hidden = ref(new Set<string>())
-
     // Writes to the local storage, coalesced (see persistQueue).
     const persistQueue = createPersistQueue()
     // Lists whose items the store holds as the device or the server knows
@@ -284,7 +278,6 @@ export function defineItemsStore(
       appliedLoadStart.clear()
       forgottenAt.clear()
       missedAt.clear()
-      hidden.value = new Set()
       holdsState.clear()
       persistQueue.clear()
       stored.value = []
@@ -377,14 +370,7 @@ export function defineItemsStore(
     // the entries read from it, so pendingCount does not count it twice while
     // enqueue() and refresh() overlap.
     function matchesEntry(queued: LocalChange, entry: OutboxEntry): boolean {
-      if (queued.hold !== undefined) {
-        return (
-          entry.hold === queued.hold &&
-          queued.change.kind === 'removeChecked' &&
-          entry.change.kind === 'removeChecked' &&
-          queued.change.itemIds[0] === entry.change.itemIds[0]
-        )
-      }
+      if (queued.hold !== entry.hold) return false
       const a = queued.change
       const b = entry.change
       if (a.kind !== b.kind) return false
@@ -396,7 +382,9 @@ export function defineItemsStore(
         case 'remove':
           return b.kind === 'remove' && a.itemId === b.itemId
         case 'removeChecked':
-          return false
+          return (
+            b.kind === 'removeChecked' && queued.hold !== undefined && a.itemIds[0] === b.itemIds[0]
+          )
       }
     }
 
@@ -422,7 +410,7 @@ export function defineItemsStore(
 
     /**
      * Number of outbox entries still waiting to reach the server (including
-     * held "remove checked" entries and changes from other tabs).
+     * held removal entries and changes from other tabs).
      */
     const pendingCount = computed(() => activeStored.value.length + unstoredLocal.value.length)
 
@@ -482,7 +470,7 @@ export function defineItemsStore(
 
     /** All items of the list, oldest first, without those being removed. */
     function itemsOf(listId: string): Item[] {
-      return (shown.value.perList[listId] ?? []).filter((item) => !hidden.value.has(item.id))
+      return shown.value.perList[listId] ?? []
     }
 
     /** The items of the list that are not checked yet, oldest first. */
@@ -520,7 +508,7 @@ export function defineItemsStore(
      * moved to a list that is not loaded (seenElsewhere).
      */
     function isDeleted(itemId: string): boolean {
-      if (tombstones.has(itemId) || missingFrom.has(itemId) || hidden.value.has(itemId)) return true
+      if (tombstones.has(itemId) || missingFrom.has(itemId)) return true
       const change = pending.value.get(itemId)
       if (!change) return false
       if (change.removed) return true
@@ -1020,31 +1008,11 @@ export function defineItemsStore(
       }
     }
 
-    /**
-     * Enqueues held removal entries for the checked items of the list so they
-     * disappear at once, and returns how to finish: commit() releases the
-     * hold, undo() takes the entries out unsent. Null if the list has no
-     * checked items. The IDs are taken now, so an item someone checks
-     * meanwhile is not removed with them.
-     */
-    function startRemovingChecked(listId: string): PendingRemoval | null {
+    function startHeldRemoval(items: Item[], changes: OutboxChange[]): PendingRemoval | null {
       const box = outbox
-      const items = checkedItems(listId).map((item) => ({ ...toRaw(item) }))
-      if (items.length === 0 || !box) {
+      if (items.length === 0 || changes.length === 0 || !box) {
         return null
       }
-      const ids = items.map((item) => item.id)
-      // One entry per block, as the server takes only so many IDs. All blocks
-      // share one hold so undo cancels them together and a refusal reports once.
-      const changes: OutboxChange[] = []
-      for (let start = 0; start < ids.length; start += MAX_REMOVE_CHECKED) {
-        changes.push({
-          kind: 'removeChecked',
-          listId,
-          itemIds: ids.slice(start, start + MAX_REMOVE_CHECKED),
-        })
-      }
-
       const started = generation
       const current = () => started === generation
       const queuedAt = Date.now()
@@ -1090,46 +1058,44 @@ export function defineItemsStore(
     }
 
     /**
-     * Hides one item at once, checked or not, and returns how to finish. Null
-     * if the store does not show the item (anymore). commit() puts the
-     * removal into the outbox, where it keeps the item hidden until the
-     * server deleted it; a tab closed before commit() loses the removal.
+     * Enqueues held removal entries for the checked items of the list so they
+     * disappear at once, and returns how to finish: commit() releases the
+     * hold, undo() takes the entries out unsent. Null if the list has no
+     * checked items. The IDs are taken now, so an item someone checks
+     * meanwhile is not removed with them.
+     */
+    function startRemovingChecked(listId: string): PendingRemoval | null {
+      const items = checkedItems(listId).map((item) => ({ ...toRaw(item) }))
+      if (items.length === 0) {
+        return null
+      }
+      const ids = items.map((item) => item.id)
+      // One entry per block, as the server takes only so many IDs. All blocks
+      // share one hold so undo cancels them together and a refusal reports once.
+      const changes: OutboxChange[] = []
+      for (let start = 0; start < ids.length; start += MAX_REMOVE_CHECKED) {
+        changes.push({
+          kind: 'removeChecked',
+          listId,
+          itemIds: ids.slice(start, start + MAX_REMOVE_CHECKED),
+        })
+      }
+      return startHeldRemoval(items, changes)
+    }
+
+    /**
+     * Enqueues a held removal entry for one item, checked or not, so it
+     * disappears at once, and returns how to finish: commit() releases the
+     * hold, undo() takes the entry out unsent. Null if the store does not
+     * show the item (anymore).
      */
     function startRemovingItem(itemId: string): PendingRemoval | null {
       const item = byId(itemId)
-      if (!item || hidden.value.has(item.id)) {
+      if (!item) {
         return null
       }
       const snapshot = { ...toRaw(item) }
-      const started = generation
-      const current = () => started === generation
-      hidden.value.add(itemId)
-      let done = false
-
-      function show() {
-        // After a reset the set belongs to the next user.
-        if (!current()) return
-        hidden.value.delete(itemId)
-      }
-
-      async function commit() {
-        if (done) return
-        done = true
-        try {
-          // Not for the next user, whose outbox this would be.
-          if (current()) await write({ kind: 'remove', itemId })
-        } finally {
-          show()
-        }
-      }
-
-      function undo() {
-        if (done) return
-        done = true
-        show()
-      }
-
-      return { items: [snapshot], commit, undo }
+      return startHeldRemoval([snapshot], [{ kind: 'remove', itemId }])
     }
 
     /**

@@ -19,7 +19,7 @@ export function useOpenCounts() {
   const lists = useListsStore()
   const items = useItemsStore()
 
-  /** Open items in a list (hidden items being removed are already excluded), or null while unknown. */
+  /** Open items in a list (pending removals are already excluded), or null while unknown. */
   function openInList(listId: string): number | null {
     if (items.statusOf(listId) !== 'ready' && items.itemsOf(listId).length === 0) {
       return null
