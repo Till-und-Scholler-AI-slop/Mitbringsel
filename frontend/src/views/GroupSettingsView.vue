@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRouter, type RouteLocationRaw } from 'vue-router'
 
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseEmptyState from '@/components/base/BaseEmptyState.vue'
@@ -18,6 +18,7 @@ import SyncStatus from '@/components/layout/SyncStatus.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useLeaveRemovedGroup } from '@/composables/useLeaveRemovedGroup'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { backOrReplace } from '@/router/historyNav'
 import { canManage, memberActions, sortMembers } from '@/services/groupRoles'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupsStore } from '@/stores/groups'
@@ -72,12 +73,26 @@ watch(online, (isOnline) => {
 
 useLeaveRemovedGroup(() => props.groupId)
 
+function groupBackTarget(): RouteLocationRaw {
+  const back = router.options.history.state?.back
+  if (typeof back === 'string' && back.startsWith('/')) {
+    const resolved = router.resolve(back)
+    if (
+      (resolved.name === 'group' || resolved.name === 'list') &&
+      resolved.params.groupId === props.groupId
+    ) {
+      return back
+    }
+  }
+  return { name: 'group', params: { groupId: props.groupId } }
+}
+
 function goHome() {
-  return router.push({ name: 'home' })
+  return backOrReplace(router, { name: 'home' })
 }
 
 function goBack() {
-  return router.push({ name: 'group', params: { groupId: props.groupId } })
+  return backOrReplace(router, groupBackTarget())
 }
 </script>
 

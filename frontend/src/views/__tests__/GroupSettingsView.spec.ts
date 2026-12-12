@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createWebHistory, type Router, type RouterHistory } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
@@ -14,6 +15,13 @@ import GroupSettingsView from '../GroupSettingsView.vue'
 let service: FakeServices['groups']
 let invitesService: FakeServices['groupInvites']
 let listsService: FakeServices['lists']
+const histories: RouterHistory[] = []
+
+function createWebTestRouter() {
+  const history = createWebHistory()
+  histories.push(history)
+  return createTestRouter(undefined, history)
+}
 
 function member(userId: string, displayName: string, role: Role): GroupMember {
   return makeMember({ userId, displayName, role })
@@ -30,6 +38,7 @@ function group(role: Role, others: GroupMember[] = [], name = 'WG Kaiserstraße'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  window.history.replaceState(null, '', '/')
   const { services } = createFakeStores({ userId: 'user-1' })
   service = services.groups
   invitesService = services.groupInvites
@@ -44,8 +53,7 @@ beforeEach(() => {
   })
 })
 
-async function mountView(groupId = 'g1') {
-  const router = createTestRouter()
+async function mountView(groupId = 'g1', router: Router = createTestRouter()) {
   await router.push(`/groups/${groupId}/settings`)
   const wrapper = mount(GroupSettingsView, {
     props: { groupId },
@@ -243,6 +251,97 @@ describe('GroupSettingsView', () => {
     expect(router.currentRoute.value.params.groupId).toBe('g1')
   })
 
+  it('returns to the origin list via history back so browser back does not reopen settings', async () => {
+    service.list.mockResolvedValue([group('owner')])
+    const router = createWebTestRouter()
+    await router.push('/')
+    await router.push('/groups/g1/lists/l1')
+    const { wrapper } = await mountView('g1', router)
+
+    const backSpy = vi.spyOn(router, 'back')
+    const lengthBefore = window.history.length
+    await wrapper.get('button[aria-label="Back to the household"]').trigger('click')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    })
+
+    expect(backSpy).toHaveBeenCalledTimes(1)
+    expect(window.history.length).toBe(lengthBefore)
+
+    window.history.back()
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
+  })
+
+  it('replaces with the household on direct entry so browser back cannot return to settings', async () => {
+    service.list.mockResolvedValue([group('owner')])
+    window.history.replaceState(null, '', '/groups/g1/settings')
+    const router = createWebTestRouter()
+    const { wrapper } = await mountView('g1', router)
+
+    const replaceSpy = vi.spyOn(router, 'replace')
+    const lengthBefore = window.history.length
+    await wrapper.get('button[aria-label="Back to the household"]').trigger('click')
+    await flushPromises()
+
+    expect(replaceSpy).toHaveBeenCalledWith({ name: 'group', params: { groupId: 'g1' } })
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1')
+    expect(window.history.length).toBe(lengthBefore)
+    expect(window.history.state.back).toBeNull()
+  })
+
+  it('replaces with the household when opened from outside the household', async () => {
+    service.list.mockResolvedValue([group('owner')])
+    const router = createWebTestRouter()
+    await router.push('/')
+    const { wrapper } = await mountView('g1', router)
+
+    const lengthBefore = window.history.length
+    await wrapper.get('button[aria-label="Back to the household"]').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1')
+    expect(window.history.length).toBe(lengthBefore)
+
+    window.history.back()
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
+  })
+
+  it('returns to home via back or replace from the missing-household fallback', async () => {
+    service.list.mockResolvedValue([group('owner')])
+    window.history.replaceState(null, '', '/groups/other/settings')
+    const directRouter = createWebTestRouter()
+    const direct = await mountView('other', directRouter)
+
+    const directLength = window.history.length
+    await direct.wrapper.get('main button').trigger('click')
+    await flushPromises()
+    expect(directRouter.currentRoute.value.name).toBe('home')
+    expect(window.history.length).toBe(directLength)
+    expect(window.history.state.back).toBeNull()
+
+    window.history.replaceState(null, '', '/')
+    const fromHomeRouter = createWebTestRouter()
+    await fromHomeRouter.push('/groups/g1/lists/l1')
+    await fromHomeRouter.push('/')
+    const fromHome = await mountView('other', fromHomeRouter)
+
+    const fromHomeLength = window.history.length
+    await fromHome.wrapper.get('main button').trigger('click')
+    await vi.waitFor(() => {
+      expect(fromHomeRouter.currentRoute.value.name).toBe('home')
+    })
+    expect(window.history.length).toBe(fromHomeLength)
+
+    window.history.back()
+    await vi.waitFor(() => {
+      expect(fromHomeRouter.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    })
+  })
+
   it('goes to the start page when the household disappears', async () => {
     service.list.mockResolvedValue([group('member')])
     const { router } = await mountView()
@@ -315,5 +414,8 @@ describe('GroupSettingsView', () => {
 })
 
 afterEach(() => {
+  while (histories.length > 0) {
+    histories.pop()?.destroy()
+  }
   vi.restoreAllMocks()
 })
