@@ -351,13 +351,16 @@ export function defineItemsStore(
     // answer of the server may still drop them.
     function mergeStored(entry: ListItems, saved: Item[]) {
       saved.forEach(observeItem)
-      const missing = saved.filter(
-        (item) =>
-          !locate(item.id) &&
-          !tombstones.has(item.id) &&
-          !seenElsewhere.has(item.id) &&
-          !missingFrom.has(item.id),
-      )
+      const missing = saved.filter((item) => {
+        if (locate(item.id) || tombstones.has(item.id) || missingFrom.has(item.id)) return false
+        // Stored in the list it was last seen in: it belongs here, and the load
+        // answer brings the newer state. A copy in another list is outdated.
+        const seen = seenElsewhere.get(item.id)
+        return !seen || seen.listId === item.listId
+      })
+      for (const item of missing) {
+        seenElsewhere.delete(item.id)
+      }
       if (missing.length > 0) {
         entry.items = [...toRaw(entry.items), ...missing].sort(compareCreatedAt)
       }
