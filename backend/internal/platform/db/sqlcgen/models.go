@@ -66,6 +66,17 @@ type Item struct {
 	UpdatedAt   time.Time
 }
 
+type ItemHistory struct {
+	ID             uuid.UUID
+	GroupID        uuid.UUID
+	NormalizedName string
+	DisplayName    string
+	LastQuantity   *float64
+	LastUnit       *string
+	UseCount       int32
+	LastUsedAt     time.Time
+}
+
 type List struct {
 	ID         uuid.UUID
 	GroupID    uuid.UUID

@@ -14,6 +14,7 @@ import (
 
 	"tuolino/internal/activity"
 	"tuolino/internal/list"
+	"tuolino/internal/suggestion"
 )
 
 var errRepo = errors.New("repository failure")
@@ -28,11 +29,17 @@ type fakeRepo struct {
 	failCommit bool
 	// failActivity makes RecordActivity return errRepo.
 	failActivity bool
-	seq          int64
+	// failHistory makes RecordHistory and UpdateHistoryQuantity return errRepo.
+	failHistory bool
+	seq         int64
 	// cutoff is the one of the last DeleteTombstones.
 	cutoff time.Time
 	// activities collects the entries written via RecordActivity.
 	activities []activity.NewEntry
+	// historyRecords collects the entries written via RecordHistory.
+	historyRecords []suggestion.Record
+	// historyUpdates collects the updates written via UpdateHistoryQuantity.
+	historyUpdates []suggestion.QuantityUpdate
 }
 
 func newFakeRepo() *fakeRepo {
@@ -214,6 +221,22 @@ func (r *fakeRepo) RecordActivity(_ context.Context, entry activity.NewEntry) (a
 		Detail:         entry.Detail,
 		CreatedAt:      entry.CreatedAt,
 	}, nil
+}
+
+func (r *fakeRepo) RecordHistory(_ context.Context, rec suggestion.Record) error {
+	if r.fail || r.failHistory {
+		return errRepo
+	}
+	r.historyRecords = append(r.historyRecords, rec)
+	return nil
+}
+
+func (r *fakeRepo) UpdateHistoryQuantity(_ context.Context, upd suggestion.QuantityUpdate) error {
+	if r.fail || r.failHistory {
+		return errRepo
+	}
+	r.historyUpdates = append(r.historyUpdates, upd)
+	return nil
 }
 
 // fakeGroupID is the group every fake list belongs to.
@@ -1825,6 +1848,166 @@ func TestService_CreateAfterMove(t *testing.T) {
 					t.Errorf("error = %v, want %v", err, ErrIDTaken)
 				}
 			})
+		}
+	})
+}
+
+func TestService_History(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("Create records history and retries do not double-count", func(t *testing.T) {
+		f := newMoveFixture()
+		qty := 2.0
+		unit := UnitLiter
+		id := uuid.New()
+
+		_, err := f.svc.Create(ctx, f.member, f.listID, NewItem{
+			ID:       id,
+			Name:     "  Hafermilch  ",
+			Quantity: &qty,
+			Unit:     &unit,
+		}, f.clock(t, 0, "anna"))
+		if err != nil {
+			t.Fatalf("first Create() error = %v", err)
+		}
+		if len(f.repo.historyRecords) != 1 {
+			t.Fatalf("len(historyRecords) = %d, want 1", len(f.repo.historyRecords))
+		}
+		rec := f.repo.historyRecords[0]
+		if rec.GroupID != fakeGroupID || rec.Name != "Hafermilch" || rec.Quantity == nil || *rec.Quantity != 2 || rec.Unit == nil || *rec.Unit != "l" || !rec.UsedAt.Equal(f.svc.now()) {
+			t.Errorf("history record = %+v", rec)
+		}
+
+		// Retry with the same ID returns the existing item without writing history again.
+		_, err = f.svc.Create(ctx, f.member, f.listID, NewItem{
+			ID:       id,
+			Name:     "Hafermilch",
+			Quantity: &qty,
+			Unit:     &unit,
+		}, f.clock(t, 1, "anna"))
+		if err != nil {
+			t.Fatalf("retry Create() error = %v", err)
+		}
+		if len(f.repo.historyRecords) != 1 {
+			t.Errorf("len(historyRecords) after retry = %d, want 1", len(f.repo.historyRecords))
+		}
+	})
+
+	t.Run("Create with nil quantity records nil quantity and unit", func(t *testing.T) {
+		f := newMoveFixture()
+		_, err := f.svc.Create(ctx, f.member, f.listID, NewItem{
+			ID:   uuid.New(),
+			Name: "Brot",
+		}, f.clock(t, 0, "anna"))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		if len(f.repo.historyRecords) != 1 {
+			t.Fatalf("len(historyRecords) = %d, want 1", len(f.repo.historyRecords))
+		}
+		rec := f.repo.historyRecords[0]
+		if rec.Quantity != nil || rec.Unit != nil {
+			t.Errorf("history record quantity/unit = (%v, %v), want (nil, nil)", rec.Quantity, rec.Unit)
+		}
+	})
+
+	t.Run("Update syncs history quantity only when quantity or unit wins", func(t *testing.T) {
+		f := newMoveFixture()
+		qty1 := 1.0
+		unit1 := UnitKilogram
+		it, err := f.svc.Create(ctx, f.member, f.listID, NewItem{
+			ID:       uuid.New(),
+			Name:     "Mehl",
+			Quantity: &qty1,
+			Unit:     &unit1,
+		}, f.clock(t, 2, "anna"))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+
+		// Editing only the note does not touch history quantity.
+		note := "Typ 405"
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Note: Some(&note)}, f.clock(t, 3, "anna")); err != nil {
+			t.Fatalf("Update(note) error = %v", err)
+		}
+		if len(f.repo.historyUpdates) != 0 {
+			t.Fatalf("len(historyUpdates) after note edit = %d, want 0", len(f.repo.historyUpdates))
+		}
+
+		// Stale quantity edit loses LWW merge and does not touch history.
+		staleQty := 5.0
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Quantity: Some(&staleQty)}, f.clock(t, 1, "ben")); err != nil {
+			t.Fatalf("Update(stale qty) error = %v", err)
+		}
+		if len(f.repo.historyUpdates) != 0 {
+			t.Fatalf("len(historyUpdates) after stale qty edit = %d, want 0", len(f.repo.historyUpdates))
+		}
+
+		// Winning quantity edit syncs history with post-merge name, quantity and unit.
+		qty2 := 2.5
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Quantity: Some(&qty2)}, f.clock(t, 4, "anna")); err != nil {
+			t.Fatalf("Update(qty) error = %v", err)
+		}
+		if len(f.repo.historyUpdates) != 1 {
+			t.Fatalf("len(historyUpdates) = %d, want 1", len(f.repo.historyUpdates))
+		}
+		upd := f.repo.historyUpdates[0]
+		if upd.GroupID != fakeGroupID || upd.Name != "Mehl" || upd.Quantity == nil || *upd.Quantity != 2.5 || upd.Unit == nil || *upd.Unit != "kg" {
+			t.Errorf("history update = %+v", upd)
+		}
+
+		// Winning unit edit also syncs history.
+		unit2 := UnitGram
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Unit: Some(&unit2)}, f.clock(t, 5, "anna")); err != nil {
+			t.Fatalf("Update(unit) error = %v", err)
+		}
+		if len(f.repo.historyUpdates) != 2 {
+			t.Fatalf("len(historyUpdates) = %d, want 2", len(f.repo.historyUpdates))
+		}
+		upd2 := f.repo.historyUpdates[1]
+		if upd2.Unit == nil || *upd2.Unit != "g" || upd2.Quantity == nil || *upd2.Quantity != 2.5 {
+			t.Errorf("second history update = %+v", upd2)
+		}
+
+		// Clearing quantity does not clear the remembered quantity in history.
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Quantity: Some[*float64](nil)}, f.clock(t, 6, "anna")); err != nil {
+			t.Fatalf("Update(clear qty) error = %v", err)
+		}
+		if len(f.repo.historyUpdates) != 2 {
+			t.Fatalf("len(historyUpdates) after clearing quantity = %d, want 2", len(f.repo.historyUpdates))
+		}
+
+		// Changing unit while quantity is nil does not touch history either.
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Unit: Some(&unit1)}, f.clock(t, 7, "anna")); err != nil {
+			t.Fatalf("Update(unit with nil qty) error = %v", err)
+		}
+		if len(f.repo.historyUpdates) != 2 {
+			t.Fatalf("len(historyUpdates) after unit edit with nil qty = %d, want 2", len(f.repo.historyUpdates))
+		}
+	})
+
+	t.Run("failure in RecordHistory or UpdateHistoryQuantity fails and publishes nothing", func(t *testing.T) {
+		f := newMoveFixture()
+		f.repo.failHistory = true
+		_, err := f.svc.Create(ctx, f.member, f.listID, NewItem{ID: uuid.New(), Name: "Butter"}, f.clock(t, 0, "anna"))
+		if !errors.Is(err, errRepo) {
+			t.Fatalf("Create() error = %v, want %v", err, errRepo)
+		}
+		if len(f.pub.events) != 0 {
+			t.Errorf("published %+v on failed Create, want nothing", f.pub.events)
+		}
+
+		f.repo.failHistory = false
+		it := f.createItem(t)
+		f.pub.reset()
+		f.repo.failHistory = true
+		qty := 3.0
+		_, err = f.svc.Update(ctx, f.member, it.ID, Change{Quantity: Some(&qty)}, f.clock(t, 1, "anna"))
+		if !errors.Is(err, errRepo) {
+			t.Fatalf("Update() error = %v, want %v", err, errRepo)
+		}
+		if len(f.pub.events) != 0 {
+			t.Errorf("published %+v on failed Update, want nothing", f.pub.events)
 		}
 	})
 }

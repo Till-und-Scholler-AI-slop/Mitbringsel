@@ -1010,6 +1010,23 @@ type ItemList struct {
 	Items []Item `json:"items"`
 }
 
+// ItemSuggestion defines model for ItemSuggestion.
+type ItemSuggestion struct {
+	ID uuid.UUID `json:"id"`
+
+	// LastUsedAt Server time when this item was last added to a list.
+	LastUsedAt time.Time `json:"lastUsedAt"`
+	Name       string    `json:"name"`
+	Quantity   *float64  `json:"quantity"`
+	Unit       *Unit     `json:"unit"`
+	UseCount   int       `json:"useCount"`
+}
+
+// ItemSuggestionList defines model for ItemSuggestionList.
+type ItemSuggestionList struct {
+	Suggestions []ItemSuggestion `json:"suggestions"`
+}
+
 // ItemsDeletedMessage Server to client: several items of one list were deleted at once, e.g. all checked items.
 type ItemsDeletedMessage struct {
 	// Payload Every item carries its own `serverSeq`; the client removes each one as for `itemDeleted`.
@@ -1233,6 +1250,9 @@ type ItemID = uuid.UUID
 
 // ListID defines model for ListId.
 type ListID = uuid.UUID
+
+// SuggestionID defines model for SuggestionId.
+type SuggestionID = uuid.UUID
 
 // UserID defines model for UserId.
 type UserID = uuid.UUID

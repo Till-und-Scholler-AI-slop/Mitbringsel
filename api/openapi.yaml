@@ -718,6 +718,62 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
 
+  /groups/{groupId}/suggestions:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listGroupSuggestions
+      summary: List autocomplete suggestions of a group
+      description: |
+        Item history of the household for autocomplete, capped at 500 most
+        recently used entries. Visible to all members. A group the user is
+        not a member of looks like a group that does not exist
+        (`GROUP_NOT_FOUND`).
+      tags: [suggestions]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The household's item suggestions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemSuggestionList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+
+  /groups/{groupId}/suggestions/{suggestionId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/SuggestionId"
+    delete:
+      operationId: deleteGroupSuggestion
+      summary: Forget an autocomplete suggestion
+      description: |
+        Every member may remove a suggestion from the household's history.
+        Idempotent: deleting an unknown or already deleted suggestion answers
+        204. A group the user is not a member of answers `GROUP_NOT_FOUND`.
+      tags: [suggestions]
+      security:
+        - sessionCookie: []
+      responses:
+        "204":
+          description: The suggestion is removed.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+
   /lists/{listId}:
     parameters:
       - $ref: "#/components/parameters/ListId"
@@ -1172,6 +1228,16 @@ components:
           path: github.com/google/uuid
     ItemId:
       name: itemId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        x-go-type: uuid.UUID
+        x-go-type-import:
+          path: github.com/google/uuid
+    SuggestionId:
+      name: suggestionId
       in: path
       required: true
       schema:
@@ -1821,6 +1887,51 @@ components:
           type: string
           nullable: true
           description: Pass as `before` to load older entries; null on the last page.
+
+    ItemSuggestionList:
+      type: object
+      required: [suggestions]
+      properties:
+        suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItemSuggestion"
+
+    ItemSuggestion:
+      type: object
+      required:
+        - id
+        - name
+        - quantity
+        - unit
+        - useCount
+        - lastUsedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        quantity:
+          type: number
+          format: double
+          nullable: true
+        unit:
+          allOf:
+            - $ref: "#/components/schemas/Unit"
+          nullable: true
+        useCount:
+          type: integer
+          minimum: 1
+        lastUsedAt:
+          type: string
+          format: date-time
+          description: Server time when this item was last added to a list.
 
     ActivityEntry:
       type: object

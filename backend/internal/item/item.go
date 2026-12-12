@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"tuolino/internal/activity"
+	"tuolino/internal/suggestion"
 )
 
 const (
@@ -261,4 +262,10 @@ type Repository interface {
 	// Called inside InTx so item state and activity commit or roll back
 	// together.
 	RecordActivity(ctx context.Context, entry activity.NewEntry) (activity.Entry, error)
+	// RecordHistory upserts the item into the household's autocomplete history.
+	// Called inside InTx on Create so item state and history commit together.
+	RecordHistory(ctx context.Context, rec suggestion.Record) error
+	// UpdateHistoryQuantity updates the remembered quantity and unit in the
+	// household's autocomplete history when either field wins an Update merge.
+	UpdateHistoryQuantity(ctx context.Context, upd suggestion.QuantityUpdate) error
 }

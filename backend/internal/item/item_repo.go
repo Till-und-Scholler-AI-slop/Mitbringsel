@@ -14,6 +14,7 @@ import (
 
 	"tuolino/internal/activity"
 	"tuolino/internal/platform/db/sqlcgen"
+	"tuolino/internal/suggestion"
 )
 
 const (
@@ -174,6 +175,14 @@ func (r *PostgresRepository) DeleteTombstones(ctx context.Context, cutoff time.T
 
 func (r *PostgresRepository) RecordActivity(ctx context.Context, entry activity.NewEntry) (activity.Entry, error) {
 	return activity.CreateIn(ctx, r.q, entry)
+}
+
+func (r *PostgresRepository) RecordHistory(ctx context.Context, rec suggestion.Record) error {
+	return suggestion.RecordIn(ctx, r.q, rec)
+}
+
+func (r *PostgresRepository) UpdateHistoryQuantity(ctx context.Context, upd suggestion.QuantityUpdate) error {
+	return suggestion.UpdateQuantityIn(ctx, r.q, upd)
 }
 
 func fromRow(row sqlcgen.Item) (Item, error) {
