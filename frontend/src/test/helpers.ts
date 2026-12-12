@@ -1,7 +1,13 @@
 import { vi } from 'vitest'
 import type { ComponentPublicInstance } from 'vue'
 import { mount, type ComponentMountingOptions, type VueWrapper } from '@vue/test-utils'
-import { createMemoryHistory, createRouter, type RouteRecordRaw, type Router } from 'vue-router'
+import {
+  createMemoryHistory,
+  createRouter,
+  type RouteRecordRaw,
+  type Router,
+  type RouterHistory,
+} from 'vue-router'
 
 import { createAppI18n, type Locale } from '@/i18n'
 
@@ -29,10 +35,13 @@ const DEFAULT_ROUTES: RouteRecordRaw[] = [
   },
 ]
 
-/** Create an in-memory router with stub app routes (or custom routes) for unit tests. */
-export function createTestRouter(routes: RouteRecordRaw[] = DEFAULT_ROUTES): Router {
+/** Create a router with stub app routes (or custom routes) for unit tests. */
+export function createTestRouter(
+  routes: RouteRecordRaw[] = DEFAULT_ROUTES,
+  history: RouterHistory = createMemoryHistory(),
+): Router {
   return createRouter({
-    history: createMemoryHistory(),
+    history,
     routes,
   })
 }
@@ -101,4 +110,30 @@ export function stubFetch(makeResponse: () => Response | Promise<Response>) {
   const fn = vi.fn(() => Promise.resolve(makeResponse()))
   vi.stubGlobal('fetch', fn)
   return fn
+}
+
+/**
+ * Stub `window.matchMedia` with one switchable query list. `change` flips it
+ * and notifies the registered listeners like a resize would. Undo with
+ * `vi.unstubAllGlobals()`.
+ */
+export function stubMatchMedia(matches: boolean) {
+  const listeners = new Set<(event: MediaQueryListEvent) => void>()
+  const media = {
+    matches,
+    addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) =>
+      listeners.add(listener),
+    removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) =>
+      listeners.delete(listener),
+  }
+  const matchMedia = vi.fn(() => media)
+  vi.stubGlobal('matchMedia', matchMedia)
+  return {
+    matchMedia,
+    listeners,
+    change(now: boolean) {
+      media.matches = now
+      for (const listener of listeners) listener({ matches: now } as MediaQueryListEvent)
+    },
+  }
 }

@@ -31,6 +31,13 @@ function close() {
   open.value = false
 }
 
+// Move focus back to the toggle before the panel link unmounts, so the desktop
+// settings dialog remembers the toggle as its return target on close.
+function openSettings() {
+  close()
+  toggle.value?.focus()
+}
+
 // A disclosure, not role="menu": a menu promises arrow-key navigation,
 // which two entries do not need.
 function onEscape() {
@@ -94,7 +101,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
         </div>
       </div>
 
-      <RouterLink :to="{ name: 'settings' }" class="menu-row press-inset" @click="close">
+      <RouterLink :to="{ name: 'settings' }" class="menu-row press-inset" @click="openSettings">
         <span class="menu-icon menu-icon--settings" aria-hidden="true">
           <BaseIcon name="settings" :size="19" />
         </span>

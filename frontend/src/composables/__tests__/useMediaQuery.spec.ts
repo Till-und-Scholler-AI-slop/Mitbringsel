@@ -1,29 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
 
-import { useMediaQuery } from '../useMediaQuery'
+import { stubMatchMedia } from '@/test/helpers'
 
-// A MediaQueryList that the test can switch.
-function stubMatchMedia(matches: boolean) {
-  const listeners = new Set<(event: MediaQueryListEvent) => void>()
-  const media = {
-    matches,
-    addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) =>
-      listeners.add(listener),
-    removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) =>
-      listeners.delete(listener),
-  }
-  const matchMedia = vi.fn(() => media)
-  vi.stubGlobal('matchMedia', matchMedia)
-  return {
-    matchMedia,
-    listeners,
-    change(now: boolean) {
-      media.matches = now
-      for (const listener of listeners) listener({ matches: now } as MediaQueryListEvent)
-    },
-  }
-}
+import { useMediaQuery } from '../useMediaQuery'
 
 afterEach(() => {
   vi.unstubAllGlobals()
