@@ -618,6 +618,23 @@ describe('deleteAccount', () => {
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('de')
   })
 
+  it('still succeeds when the local cleanup fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const local = {
+      ...fakeLocal(me('anna@example.com')),
+      clear: vi.fn(() => Promise.reject(new Error('idb'))),
+    }
+    const store = defineAuthStore(fakeService('anna@example.com'), null, fakeMarker(), local)()
+    await store.load()
+    await flushPromises()
+
+    await expect(store.deleteAccount(request)).resolves.toBeUndefined()
+
+    expect(store.status).toBe('anonymous')
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
   it('leaves everything in place when the server refuses', async () => {
     seedStorage()
     const marker = fakeMarker()

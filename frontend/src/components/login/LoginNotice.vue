@@ -29,7 +29,7 @@ const role = computed(() => (props.kind === 'error' ? 'alert' : 'status'))
       <span class="body"><slot /></span>
     </template>
     <span v-else-if="kind === 'success'" class="pill">
-      <span class="pill-icon"><BaseIcon :name="ICON.success" :size="14" :stroke-width="3" /></span>
+      <span class="pill-icon"><BaseIcon :name="ICON.success" :size="17" :stroke-width="3" /></span>
       {{ title }}
     </span>
     <div v-else class="content">
@@ -128,9 +128,9 @@ const role = computed(() => (props.kind === 'error' ? 'alert' : 'status'))
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 2.5rem;
-  padding: 0 var(--space-4) 0 var(--space-2);
-  border: var(--border-width-sm) solid var(--color-border);
+  min-height: 2.75rem;
+  padding: 0.3125rem var(--space-4) 0.3125rem 0.3125rem;
+  border: var(--border-width-md) solid var(--color-border);
   border-radius: var(--radius-full);
   background: var(--color-surface);
   font-size: var(--font-size-sm);
@@ -140,11 +140,11 @@ const role = computed(() => (props.kind === 'error' ? 'alert' : 'status'))
 .pill-icon {
   display: grid;
   place-items: center;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.875rem;
+  height: 1.875rem;
   border-radius: var(--radius-full);
   background: var(--color-success);
-  color: var(--color-on-danger);
+  color: var(--color-on-success);
 }
 
 /* Offline: dashed frame like something missing, chip as in the sync indicator. */

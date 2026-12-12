@@ -9,7 +9,7 @@ import BaseIconButton from './BaseIconButton.vue'
 // inert and closes it on Escape.
 // locked: a request is running and the dialog must stay (account deletion):
 // Escape and a click on the dimmed area do nothing, the close button is off.
-withDefaults(defineProps<{ title: string; locked?: boolean }>(), { locked: false })
+const props = withDefaults(defineProps<{ title: string; locked?: boolean }>(), { locked: false })
 
 // The parent decides when it is open; every way of closing (close button,
 // Escape, click on the dimmed area) sets this back to false.
@@ -36,6 +36,12 @@ watch(open, sync, { flush: 'post' })
 // Fires after close() and after Escape, so it is the one place that
 // reports the closing to the parent.
 function onClose() {
+  // Chrome closes on a second Escape even if cancel was prevented (no user
+  // activation in between), so a locked dialog opens again.
+  if (props.locked) {
+    dialog.value?.showModal()
+    return
+  }
   open.value = false
 }
 </script>

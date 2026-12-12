@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { nextTick, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import DeletionConsequences from '@/components/account-deletion/DeletionConsequences.vue'
 import DeletionGroupSummary from '@/components/account-deletion/DeletionGroupSummary.vue'
+import IconBadge from '@/components/account-deletion/IconBadge.vue'
 import SuccessorPicker from '@/components/account-deletion/SuccessorPicker.vue'
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseDialog from '@/components/base/BaseDialog.vue'
@@ -27,6 +28,29 @@ watch(open, (isOpen) => {
   else d.close()
 })
 
+const transfersId = useId()
+const changedBox = useTemplateRef<HTMLElement>('changedBox')
+const problem = useTemplateRef<HTMLElement>('problem')
+
+// Sending turns every control off and the focus is lost. When the answer is
+// back, the focus goes to what explains it: the error or the notice of changes.
+let wasSending = false
+watch(
+  () => d.phase.value,
+  async (phase) => {
+    if (phase === 'sending') {
+      wasSending = true
+      return
+    }
+    // A 409 passes through "loading" on its way back to "ready".
+    if (!wasSending || phase === 'loading') return
+    wasSending = false
+    await nextTick()
+    const target = d.sendError.value ? problem.value : changedBox.value
+    target?.focus()
+  },
+)
+
 function changeText(change: PreviewChange): string {
   switch (change.kind) {
     case 'successorLeft':
@@ -39,6 +63,8 @@ function changeText(change: PreviewChange): string {
       return t('accountDeletion.changes.soloJoined', { group: change.groupName })
     case 'becameSolo':
       return t('accountDeletion.changes.becameSolo', { group: change.groupName })
+    case 'becameOwner':
+      return t('accountDeletion.changes.becameOwner', { group: change.groupName })
     case 'groupAdded':
       return t('accountDeletion.changes.groupAdded', { group: change.groupName })
     case 'groupRemoved':
@@ -80,14 +106,14 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
       </div>
 
       <template v-if="showsContent() && d.preview.value">
-        <div
-          v-if="d.changes.value.length > 0 || d.changedGroupIds.value.size > 0"
-          class="changed"
-          role="status"
-        >
-          <strong>{{ t('accountDeletion.changes.title') }}</strong>
-          <p v-for="(change, index) in d.changes.value" :key="index">{{ changeText(change) }}</p>
-          <p>{{ t('accountDeletion.changes.confirmAgain') }}</p>
+        <div v-if="d.outdated.value" ref="changedBox" class="changed" role="status" tabindex="-1">
+          <IconBadge icon="sync" tone="sun" />
+          <div class="changed-text">
+            <strong>{{ t('accountDeletion.changes.title') }}</strong>
+            <p v-for="(change, index) in d.changes.value" :key="index">{{ changeText(change) }}</p>
+            <p v-if="d.changes.value.length === 0">{{ t('accountDeletion.changes.generic') }}</p>
+            <p>{{ t('accountDeletion.changes.confirmAgain') }}</p>
+          </div>
         </div>
 
         <DeletionConsequences
@@ -102,9 +128,9 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
         <section
           v-if="d.preview.value.transfers.length > 0"
           class="transfers"
-          aria-labelledby="transfers-title"
+          :aria-labelledby="transfersId"
         >
-          <h3 id="transfers-title" class="title">{{ t('accountDeletion.transfers.title') }}</h3>
+          <h3 :id="transfersId" class="title">{{ t('accountDeletion.transfers.title') }}</h3>
           <p class="hint">{{ t('accountDeletion.transfers.hint') }}</p>
           <SuccessorPicker
             v-for="transfer in d.preview.value.transfers"
@@ -121,15 +147,16 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
           :leaves="d.preview.value.leaves"
         />
 
-        <p v-if="d.pendingCount.value > 0" class="outbox">
-          <BaseIcon name="clock" :size="20" />
-          <span>
+        <p v-if="d.pendingCount.value > 0" class="outbox" role="status">
+          <IconBadge icon="clock" tone="sun" />
+          <span class="outbox-text">
             <strong>{{ t('accountDeletion.outbox.title', d.pendingCount.value) }}</strong>
-            {{ t('accountDeletion.outbox.hint') }}
+            <span>{{ t('accountDeletion.outbox.hint') }}</span>
           </span>
         </p>
 
         <BaseInput
+          class="confirm-field"
           v-model="d.confirmText.value"
           :class="{ 'confirm--ok': d.confirmed.value }"
           :label="t('accountDeletion.confirmLabel', { word: t('accountDeletion.confirmWord') })"
@@ -146,7 +173,7 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
         variant="inline"
         :text="t('accountDeletion.offline')"
       />
-      <p v-if="d.sendError.value" class="problem" role="alert">
+      <p v-if="d.sendError.value" ref="problem" class="problem" role="alert" tabindex="-1">
         <BaseIcon name="alert" /> {{ d.sendError.value }}
       </p>
 
@@ -238,19 +265,35 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
 .changed {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1-5);
-  padding: 0.875rem var(--space-4);
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 0.875rem;
   border: var(--border-width-md) solid var(--color-border);
   border-radius: var(--radius-lg);
-  background: var(--color-accent-sun);
-  color: var(--color-on-accent);
+  background: var(--color-bg);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
   line-height: 1.3125rem;
 }
 
+.changed-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.changed strong {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-black);
+  line-height: 1.3125rem;
+}
+
 .changed p {
   margin: 0;
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
 }
 
 .transfers {
@@ -279,16 +322,44 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
   gap: var(--space-3);
   margin: 0;
   padding: var(--space-3) 0.875rem;
-  border-radius: var(--radius-md);
-  background: var(--color-bg);
+  border: var(--border-width-md) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
   font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-medium);
   line-height: 1.3125rem;
 }
 
+.outbox-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.outbox-text strong {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-black);
+}
+
+.outbox-text span {
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+}
+
+/* A fine line above the confirmation, like in the design. */
+.confirm-field {
+  padding-top: var(--space-4);
+  border-top: var(--border-width-sm) solid var(--color-divider);
+}
+
 /* The field turns green once the word is right. */
-.body :deep(.confirm--ok) {
+.confirm--ok :deep(.input) {
   border-color: var(--color-success);
+}
+
+.confirm--ok :deep(.message) {
+  color: var(--color-success);
+  font-weight: var(--font-weight-bold);
 }
 
 .problem {

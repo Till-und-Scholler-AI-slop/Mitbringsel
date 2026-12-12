@@ -78,6 +78,13 @@ onBeforeUnmount(() => window.removeEventListener('pageshow', onPageShow))
 
 <template>
   <LoginLayout>
+    <!-- Above the heading: it says what just happened, before "Sign in". -->
+    <LoginNotice
+      v-if="notice === 'accountDeleted'"
+      kind="success"
+      :title="t('login.accountDeleted')"
+    />
+
     <div class="intro">
       <h1>{{ t('login.title') }}</h1>
       <!-- On the desktop the slogan sits in the brand header instead. -->
@@ -115,11 +122,6 @@ onBeforeUnmount(() => window.removeEventListener('pageshow', onPageShow))
         </BaseButton>
       </template>
     </LoginNotice>
-    <LoginNotice
-      v-else-if="notice === 'accountDeleted'"
-      kind="success"
-      :title="t('login.accountDeleted')"
-    />
     <LoginNotice
       v-else-if="notice === 'sessionExpired'"
       kind="session"

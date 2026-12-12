@@ -206,6 +206,52 @@ describe('AccountDeletionDialog', () => {
     expect(confirmButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
+  it('still shows the notice when the comparison finds nothing specific', async () => {
+    const { wrapper } = await openDialog()
+    await wrapper.get('input[type="text"]').setValue('delete')
+    authService.deleteMe.mockRejectedValueOnce(new ApiError('ACCOUNT_DELETION_OUTDATED', 409))
+    getPreview.mockResolvedValue({ ...SHARED })
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('.changed').text()).toContain('Your households have changed.')
+    expect((wrapper.get('input[type="text"]').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('explains that the user now owns a household they only left', async () => {
+    getPreview.mockResolvedValue({
+      transfers: [],
+      deletions: [],
+      leaves: [{ groupId: 'g1', groupName: 'Familie', role: 'admin' }],
+    })
+    const { wrapper } = await openDialog()
+    await wrapper.get('input[type="text"]').setValue('delete')
+    authService.deleteMe.mockRejectedValueOnce(new ApiError('ACCOUNT_DELETION_OUTDATED', 409))
+    getPreview.mockResolvedValue({
+      transfers: [{ ...SHARED.transfers[0]!, groupId: 'g1', groupName: 'Familie' }],
+      deletions: [],
+      leaves: [],
+    })
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('.changed').text()).toContain('You are the founder of “Familie” now.')
+    expect(wrapper.get('.card--changed').text()).toContain('Familie')
+  })
+
+  it('moves the focus to the error when deleting fails', async () => {
+    const { wrapper } = await openDialog()
+    await wrapper.get('input[type="text"]').setValue('delete')
+    authService.deleteMe.mockRejectedValue(new ApiError('INTERNAL_ERROR', 500))
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(wrapper.get('.problem').element)
+  })
+
   it('keeps everything and shows the problem when deleting fails', async () => {
     const { wrapper, router } = await openDialog()
     await wrapper.get('input[type="text"]').setValue('delete')
