@@ -71,6 +71,7 @@ function toggle(item: Item) {
     <QuickAddBar
       class="add-bar"
       :list-id="list.id"
+      :group-id="list.groupId"
       :opens-dialog="!columnMode"
       :pressed="columnMode ? formExpanded && editingId === null : undefined"
       @details="openNew"

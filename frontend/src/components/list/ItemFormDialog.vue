@@ -18,6 +18,7 @@ import type { Item, List, Unit } from '@/types/api'
 const props = withDefaults(
   defineProps<{
     listId: string
+    groupId?: string
     listName: string
     initialName?: string
     initialQuantity?: number
@@ -26,7 +27,7 @@ const props = withDefaults(
     creatorName?: string | null
     moveTargets?: List[]
   }>(),
-  { moveTargets: () => [] },
+  { groupId: undefined, moveTargets: () => [] },
 )
 // fromKeyboard: Delete was pressed with Enter or Space (see DoneSection).
 const emit = defineEmits<{
@@ -55,6 +56,7 @@ function onMove(listId: string) {
       ref="form"
       :open="open"
       :list-id="listId"
+      :group-id="groupId"
       :list-name="listName"
       :initial-name="initialName"
       :initial-quantity="initialQuantity"

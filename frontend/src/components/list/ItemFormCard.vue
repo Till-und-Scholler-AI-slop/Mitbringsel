@@ -122,6 +122,7 @@ defineExpose({ focusName })
     <ItemForm
       ref="form"
       :list-id="list.id"
+      :group-id="list.groupId"
       :list-name="list.name"
       :initial-name="initialName"
       :initial-quantity="initialQuantity"

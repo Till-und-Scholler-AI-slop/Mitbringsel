@@ -6,10 +6,13 @@ import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseInput from '@/components/base/BaseInput.vue'
 import BaseTextarea from '@/components/base/BaseTextarea.vue'
+import ItemSuggestions from '@/components/list/ItemSuggestions.vue'
 import QuantityStepper from '@/components/list/QuantityStepper.vue'
 import UnitPicker from '@/components/list/UnitPicker.vue'
 import { useItemForm } from '@/composables/useItemForm'
-import type { Item, Unit } from '@/types/api'
+import { useItemSuggestions } from '@/composables/useItemSuggestions'
+import { QUANTITY_DECIMALS } from '@/services/itemForm'
+import type { Item, ItemSuggestion, Unit } from '@/types/api'
 
 // Form fields and actions for adding or editing an item (shared by the modal
 // dialog and the card in the context column). Without `item` it adds a new
@@ -24,6 +27,7 @@ import type { Item, Unit } from '@/types/api'
 const props = withDefaults(
   defineProps<{
     listId: string
+    groupId?: string
     listName: string
     initialName?: string
     initialQuantity?: number
@@ -35,7 +39,7 @@ const props = withDefaults(
     stayAfterAdd?: boolean
     autofocus?: boolean
   }>(),
-  { open: true, hideMeta: false, stayAfterAdd: false, autofocus: true },
+  { groupId: undefined, open: true, hideMeta: false, stayAfterAdd: false, autofocus: true },
 )
 // fromKeyboard: Delete was pressed with Enter or Space (see DoneSection).
 const emit = defineEmits<{
@@ -45,7 +49,7 @@ const emit = defineEmits<{
   dirty: [dirty: boolean]
 }>()
 
-const { t } = useI18n()
+const { t, n } = useI18n()
 
 const {
   name,
@@ -70,6 +74,25 @@ const {
 })
 
 watch(dirty, (now) => emit('dirty', now))
+
+const suggestions = useItemSuggestions({
+  groupId: () => props.groupId,
+  listId: () => props.listId,
+  query: () => name.value,
+  enabled: () => !props.item,
+  onSelect: applySuggestion,
+})
+
+function applySuggestion(suggestion: ItemSuggestion) {
+  name.value = suggestion.name
+  if (quantity.value.trim() === '' && suggestion.quantity !== null) {
+    quantity.value = n(suggestion.quantity, {
+      maximumFractionDigits: QUANTITY_DECIMALS,
+      useGrouping: false,
+    })
+    unit.value = suggestion.unit
+  }
+}
 
 const meta = computed(() => {
   if (!props.item) return t('list.itemForm.newIn', { list: props.listName })
@@ -107,15 +130,37 @@ defineExpose({ focusName, editChanges })
 <template>
   <form ref="form" class="form" novalidate @submit.prevent="onSubmit">
     <p v-if="!hideMeta" class="meta">{{ meta }}</p>
-    <BaseInput
-      v-model="name"
-      :label="t('list.itemForm.name')"
-      :aside="t('list.itemForm.required')"
-      :error="nameError"
-      autocomplete="off"
-      aria-required="true"
-      :autofocus="autofocus"
-    />
+    <div class="name-field">
+      <BaseInput
+        v-model="name"
+        :label="t('list.itemForm.name')"
+        :aside="t('list.itemForm.required')"
+        :error="nameError"
+        autocomplete="off"
+        aria-required="true"
+        :autofocus="autofocus"
+        v-bind="suggestions.inputAttrs.value"
+        @focus="suggestions.onFocus"
+        @blur="suggestions.onBlur"
+        @keydown="suggestions.onKeydown"
+      />
+      <ItemSuggestions
+        v-if="suggestions.isOpen.value"
+        :suggestions="suggestions.results.value"
+        :active-index="suggestions.activeIndex.value"
+        :listbox-id="suggestions.listboxId"
+        :option-id="suggestions.optionId"
+        placement="below"
+        :show-quantity="quantity.trim() === ''"
+        :can-forget="suggestions.canForget"
+        :forgetting-ids="suggestions.forgettingIds.value"
+        @select="suggestions.select"
+        @forget="suggestions.forget"
+      />
+      <span class="sr-only" aria-live="polite" aria-atomic="true">{{
+        suggestions.liveMessage.value
+      }}</span>
+    </div>
     <QuantityStepper
       v-model="quantity"
       :label="t('list.itemForm.quantity')"
@@ -155,6 +200,10 @@ defineExpose({ focusName, editChanges })
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.name-field {
+  position: relative;
 }
 
 /* Where the item goes, as a pill under the title. */

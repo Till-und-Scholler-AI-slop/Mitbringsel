@@ -71,6 +71,7 @@ function setOverviewCard(instance: unknown) {
     <ItemFormDialog
       :open="newItemOpen"
       :list-id="list.id"
+      :group-id="list.groupId"
       :list-name="list.name"
       :initial-name="newItemName"
       :initial-quantity="newItemQuantity"
@@ -81,6 +82,7 @@ function setOverviewCard(instance: unknown) {
       v-if="editing"
       :open="true"
       :list-id="list.id"
+      :group-id="list.groupId"
       :list-name="list.name"
       :item="editing"
       :creator-name="creatorOf(editing)"
