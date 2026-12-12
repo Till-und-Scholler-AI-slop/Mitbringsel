@@ -13,6 +13,7 @@ import (
 
 	"tuolino/internal/activity"
 	"tuolino/internal/list"
+	"tuolino/internal/suggestion"
 )
 
 // ListAccess is the door to the lists: it returns a list, or the lists of a
@@ -140,7 +141,16 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 			ItemName:  &itemName,
 			CreatedAt: now,
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.RecordHistory(ctx, suggestion.Record{
+			GroupID:  l.GroupID,
+			Name:     created.Name,
+			Quantity: created.Quantity,
+			Unit:     unitToText(created.Unit),
+			UsedAt:   now,
+		})
 	})
 	if errors.Is(err, ErrIDTaken) {
 		existing, getErr := s.repo.Get(ctx, n.ID)
@@ -305,6 +315,18 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 				return err
 			}
 			recorded = append(recorded, e)
+		}
+		_, qtyWon := won[FieldQuantity]
+		_, unitWon := won[FieldUnit]
+		if qtyWon || unitWon {
+			if err := tx.UpdateHistoryQuantity(ctx, suggestion.QuantityUpdate{
+				GroupID:  l.GroupID,
+				Name:     result.Name,
+				Quantity: result.Quantity,
+				Unit:     unitToText(result.Unit),
+			}); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

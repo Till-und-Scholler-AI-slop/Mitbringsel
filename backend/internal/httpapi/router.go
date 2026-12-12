@@ -53,16 +53,17 @@ type UserService interface {
 // make it easy to swap two arguments of the same type.
 type Deps struct {
 	// Env selects the session cookie and whether the dev login exists.
-	Env        config.Env
-	DB         Pinger
-	Sessions   SessionManager
-	Users      UserService
-	Accounts   AccountService
-	Groups     GroupService
-	Invites    InviteService
-	Lists      ListService
-	Items      ItemService
-	Activities ActivityService
+	Env         config.Env
+	DB          Pinger
+	Sessions    SessionManager
+	Users       UserService
+	Accounts    AccountService
+	Groups      GroupService
+	Invites     InviteService
+	Lists       ListService
+	Items       ItemService
+	Activities  ActivityService
+	Suggestions SuggestionService
 	// ItemClock stamps the item changes that arrive over REST.
 	ItemClock ItemClock
 	// Hub holds the live connections of /api/v1/ws.
@@ -140,6 +141,8 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 	r.handle(http.MethodPut, listArchivedPath, protect(setListArchivedHandler(deps.Lists)))
 	r.handle(http.MethodGet, groupItemsPath, protect(groupItemsHandler(deps.Items)))
 	r.handle(http.MethodGet, groupActivityPath, protect(listGroupActivityHandler(deps.Activities)))
+	r.handle(http.MethodGet, groupSuggestionsPath, protect(listGroupSuggestionsHandler(deps.Suggestions)))
+	r.handle(http.MethodDelete, groupSuggestionPath, protect(deleteGroupSuggestionHandler(deps.Suggestions)))
 	r.handle(http.MethodGet, listItemsPath, protect(listItemsHandler(deps.Items)))
 	r.handle(http.MethodPost, listItemsPath, protect(createItemHandler(deps.Items, deps.ItemClock)))
 	r.handle(http.MethodPost, removeCheckedPath, protect(removeCheckedItemsHandler(deps.Items)))

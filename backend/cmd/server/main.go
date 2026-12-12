@@ -27,6 +27,7 @@ import (
 	"tuolino/internal/platform/db"
 	"tuolino/internal/platform/db/sqlcgen"
 	"tuolino/internal/realtime"
+	"tuolino/internal/suggestion"
 	"tuolino/internal/user"
 )
 
@@ -104,6 +105,7 @@ func run() error {
 	// to the broadcaster.
 	items := item.NewService(item.NewPostgresRepository(pool), lists, broadcaster)
 	activities := activity.NewService(activity.NewPostgresRepository(queries), groupRepo)
+	suggestions := suggestion.NewService(suggestion.NewPostgresRepository(queries), groupRepo)
 	itemClock, err := newItemClock()
 	if err != nil {
 		return err
@@ -134,6 +136,7 @@ func run() error {
 			Lists:         lists,
 			Items:         items,
 			Activities:    activities,
+			Suggestions:   suggestions,
 			ItemClock:     itemClock,
 			Hub:           hub,
 			WSHandlers:    &wsHandlers,

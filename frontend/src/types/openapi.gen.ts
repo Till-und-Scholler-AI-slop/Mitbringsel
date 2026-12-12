@@ -417,6 +417,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/groups/{groupId}/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List autocomplete suggestions of a group
+         * @description Item history of the household for autocomplete, capped at 500 most
+         *     recently used entries. Visible to all members. A group the user is
+         *     not a member of looks like a group that does not exist
+         *     (`GROUP_NOT_FOUND`).
+         */
+        get: operations["listGroupSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/suggestions/{suggestionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupId"];
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Forget an autocomplete suggestion
+         * @description Every member may remove a suggestion from the household's history.
+         *     Idempotent: deleting an unknown or already deleted suggestion answers
+         *     204. A group the user is not a member of answers `GROUP_NOT_FOUND`.
+         */
+        delete: operations["deleteGroupSuggestion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/lists/{listId}": {
         parameters: {
             query?: never;
@@ -967,6 +1017,23 @@ export interface components {
             /** @description Pass as `before` to load older entries; null on the last page. */
             nextCursor: string | null;
         };
+        ItemSuggestionList: {
+            suggestions: components["schemas"]["ItemSuggestion"][];
+        };
+        ItemSuggestion: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: double */
+            quantity: number | null;
+            unit: components["schemas"]["Unit"] | null;
+            useCount: number;
+            /**
+             * Format: date-time
+             * @description Server time when this item was last added to a list.
+             */
+            lastUsedAt: string;
+        };
         ActivityEntry: {
             /** Format: uuid */
             id: string;
@@ -1339,6 +1406,7 @@ export interface components {
         UserId: string;
         ListId: string;
         ItemId: string;
+        SuggestionId: string;
         /** @description The secret from the invite link. */
         InviteToken: string;
     };
@@ -1968,6 +2036,57 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ActivityList"];
                 };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listGroupSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The household's item suggestions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemSuggestionList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteGroupSuggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupId"];
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestion is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
