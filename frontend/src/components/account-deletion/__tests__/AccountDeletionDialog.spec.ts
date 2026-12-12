@@ -216,6 +216,7 @@ describe('AccountDeletionDialog', () => {
     await flushPromises()
 
     expect(wrapper.get('.changed').text()).toContain('Your households have changed.')
+    expect(document.activeElement).toBe(wrapper.get('.changed').element)
     expect((wrapper.get('input[type="text"]').element as HTMLInputElement).value).toBe('')
   })
 
@@ -250,6 +251,16 @@ describe('AccountDeletionDialog', () => {
     await flushPromises()
 
     expect(document.activeElement).toBe(wrapper.get('.problem').element)
+  })
+
+  it('styles the confirm field on a wrapper once the word is right', async () => {
+    const { wrapper } = await openDialog()
+    expect(wrapper.get('.confirm-field').classes()).not.toContain('confirm--ok')
+
+    await wrapper.get('input[type="text"]').setValue('delete')
+
+    expect(wrapper.get('.confirm-field').classes()).toContain('confirm--ok')
+    expect(wrapper.get('.confirm-field').text()).toContain('Confirmed')
   })
 
   it('keeps everything and shows the problem when deleting fails', async () => {
