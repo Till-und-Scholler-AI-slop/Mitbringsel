@@ -212,4 +212,21 @@ describe('AppToasts', () => {
     await wrapper.setProps({ teleportTo: null })
     expect(store.paused).toBe(false)
   })
+
+  it('adds toasts--modal only while teleportTo is set', async () => {
+    const dialog = document.createElement('dialog')
+    dialog.setAttribute('open', '')
+    document.body.appendChild(dialog)
+
+    const wrapper = mountToasts()
+    expect(wrapper.get('.toasts').classes()).not.toContain('toasts--modal')
+
+    await wrapper.setProps({ teleportTo: dialog })
+    const teleported = dialog.querySelector('.toasts')
+    expect(teleported).not.toBeNull()
+    expect(teleported!.classList.contains('toasts--modal')).toBe(true)
+
+    await wrapper.setProps({ teleportTo: null })
+    expect(wrapper.get('.toasts').classes()).not.toContain('toasts--modal')
+  })
 })
