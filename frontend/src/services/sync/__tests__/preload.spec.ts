@@ -25,6 +25,7 @@ function fakeTarget() {
     loadGroupItems: vi.fn<PreloadTarget['loadGroupItems']>((groupId) =>
       Promise.resolve(covered[groupId] ?? []),
     ),
+    loadSuggestions: vi.fn<PreloadTarget['loadSuggestions']>(() => Promise.resolve()),
     reloadItems: vi.fn<PreloadTarget['reloadItems']>(),
   }
 }
@@ -43,7 +44,7 @@ describe('installPreload', () => {
     expect(target.loadGroups).not.toHaveBeenCalled()
   })
 
-  it('loads the lists and items of every household after ready', async () => {
+  it('loads the lists, items and suggestions of every household after ready', async () => {
     const { target, events } = setup()
 
     events.emit(READY)
@@ -52,6 +53,7 @@ describe('installPreload', () => {
     expect(target.loadGroups).toHaveBeenCalledTimes(1)
     expect(target.loadLists.mock.calls).toEqual([['g1'], ['g2']])
     expect(target.loadGroupItems.mock.calls).toEqual([['g1'], ['g2']])
+    expect(target.loadSuggestions.mock.calls).toEqual([['g1'], ['g2']])
   })
 
   it('takes the households only once they are loaded', async () => {
@@ -83,6 +85,19 @@ describe('installPreload', () => {
 
     g2.resolve(['l3'])
     await flushPromises()
+    expect(target.reloadItems).toHaveBeenCalledWith(new Set(['l1', 'l2', 'l3']))
+  })
+
+  it('calls reloadItems without waiting for loadSuggestions', async () => {
+    const target = fakeTarget()
+    const pendingSuggestions = deferred<void>()
+    target.loadSuggestions.mockReturnValue(pendingSuggestions.promise)
+    const { events } = setup(target)
+
+    events.emit(READY)
+    await flushPromises()
+
+    expect(target.loadSuggestions.mock.calls).toEqual([['g1'], ['g2']])
     expect(target.reloadItems).toHaveBeenCalledWith(new Set(['l1', 'l2', 'l3']))
   })
 
@@ -123,6 +138,7 @@ describe('installPreload', () => {
 
     expect(target.loadLists).not.toHaveBeenCalled()
     expect(target.loadGroupItems).not.toHaveBeenCalled()
+    expect(target.loadSuggestions).not.toHaveBeenCalled()
   })
 
   it('does not reload items for another user who signed in meanwhile', async () => {

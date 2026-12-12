@@ -10,6 +10,7 @@ import type { GroupsService } from '@/services/api/groups'
 import type { InvitesService } from '@/services/api/invites'
 import type { ItemsService } from '@/services/api/items'
 import type { ListsService } from '@/services/api/lists'
+import type { SuggestionsService } from '@/services/api/suggestions'
 import type { PendingPreferences, PreferencesStorage, Theme } from '@/services/preferences'
 import type { SignedInMarker } from '@/services/signedInMarker'
 import type { LocalData } from '@/services/storage/localData'
@@ -28,6 +29,7 @@ import { defineItemsStore } from '@/stores/items'
 import { defineListsStore } from '@/stores/lists'
 import { definePreferencesStore } from '@/stores/preferences'
 import { defineRecentChangesStore } from '@/stores/recentChanges'
+import { createSuggestionRecorder, defineSuggestionsStore } from '@/stores/suggestions'
 import type { SyncIndicator } from '@/stores/sync'
 
 /** Maps every method of a service interface to a typed Vitest `Mock`. */
@@ -45,6 +47,7 @@ export interface FakeServices {
   lists: MockedService<ListsService>
   items: MockedService<ItemsService>
   activity: MockedService<ActivityService>
+  suggestions: MockedService<SuggestionsService>
 }
 
 export type AuthStore = ReturnType<ReturnType<typeof defineAuthStore>>
@@ -56,6 +59,7 @@ export type ItemsStore = ReturnType<ReturnType<typeof defineItemsStore>>
 export type ActivityStore = ReturnType<ReturnType<typeof defineActivityStore>>
 export type PreferencesStore = ReturnType<ReturnType<typeof definePreferencesStore>>
 export type RecentChangesStore = ReturnType<ReturnType<typeof defineRecentChangesStore>>
+export type SuggestionsStore = ReturnType<ReturnType<typeof defineSuggestionsStore>>
 
 export interface FakeSyncStore {
   status: SocketStatus
@@ -84,6 +88,7 @@ export interface StoreOverrides {
   activity?: StoreStub<ActivityStore>
   preferences?: StoreStub<PreferencesStore>
   recentChanges?: StoreStub<RecentChangesStore>
+  suggestions?: StoreStub<SuggestionsStore>
 }
 
 export interface FakeStoresOptions {
@@ -108,6 +113,7 @@ export interface FakeStores {
   activity: ActivityStore
   preferences: PreferencesStore
   recentChanges: RecentChangesStore
+  suggestions: SuggestionsStore
 }
 
 export interface FakeStoresContext {
@@ -147,6 +153,9 @@ function createFakeLocalData(): MockedService<LocalData> {
     readItems: vi.fn<LocalData['readItems']>().mockResolvedValue(null),
     writeItems: vi.fn<LocalData['writeItems']>().mockResolvedValue(undefined),
     removeItems: vi.fn<LocalData['removeItems']>().mockResolvedValue(undefined),
+    readSuggestions: vi.fn<LocalData['readSuggestions']>().mockResolvedValue(null),
+    writeSuggestions: vi.fn<LocalData['writeSuggestions']>().mockResolvedValue(undefined),
+    removeSuggestions: vi.fn<LocalData['removeSuggestions']>().mockResolvedValue(undefined),
     addOutbox: vi.fn<LocalData['addOutbox']>().mockResolvedValue(null),
     readOutbox: vi.fn<LocalData['readOutbox']>().mockResolvedValue(null),
     removeOutbox: vi.fn<LocalData['removeOutbox']>().mockResolvedValue(undefined),
@@ -250,6 +259,10 @@ function createFakeServices(): FakeServices {
     activity: {
       list: vi.fn<ActivityService['list']>(),
     },
+    suggestions: {
+      list: vi.fn<SuggestionsService['list']>(),
+      remove: vi.fn<SuggestionsService['remove']>(),
+    },
   }
 }
 
@@ -294,6 +307,12 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
   const overrides = options.overrides ?? {}
 
   function registerAll(targetPinia: Pinia): FakeStores {
+    const lists = registerOrOverride(targetPinia, 'lists', overrides.lists, () =>
+      defineListsStore(services.lists, currentUserId, events, undefined, storage)(targetPinia),
+    )
+    const suggestions = registerOrOverride(targetPinia, 'suggestions', overrides.suggestions, () =>
+      defineSuggestionsStore(services.suggestions, currentUserId, events, storage)(targetPinia),
+    )
     return {
       auth: registerOrOverride(targetPinia, 'auth', overrides.auth, () =>
         defineAuthStore(services.auth, null, marker, storage, events)(targetPinia),
@@ -313,13 +332,19 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
       invites: registerOrOverride(targetPinia, 'invites', overrides.invites, () =>
         defineInvitesStore(services.invites)(targetPinia),
       ),
-      lists: registerOrOverride(targetPinia, 'lists', overrides.lists, () =>
-        defineListsStore(services.lists, currentUserId, events, undefined, storage)(targetPinia),
-      ),
+      lists,
       items: registerOrOverride(targetPinia, 'items', overrides.items, () =>
-        defineItemsStore(services.items, currentUserId, events, storage, {
-          openOutbox: outbox.open,
-        })(targetPinia),
+        defineItemsStore(
+          services.items,
+          currentUserId,
+          events,
+          storage,
+          { openOutbox: outbox.open },
+          createSuggestionRecorder(
+            () => lists,
+            () => suggestions,
+          ),
+        )(targetPinia),
       ),
       activity: registerOrOverride(targetPinia, 'activity', overrides.activity, () =>
         defineActivityStore(services.activity, currentUserId, events)(targetPinia),
@@ -335,6 +360,7 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
       recentChanges: registerOrOverride(targetPinia, 'recentChanges', overrides.recentChanges, () =>
         defineRecentChangesStore(currentUserId, events)(targetPinia),
       ),
+      suggestions,
     }
   }
 

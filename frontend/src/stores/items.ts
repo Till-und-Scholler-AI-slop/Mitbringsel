@@ -18,6 +18,8 @@ import { applyPending, foldPending, type QueuedChange } from '@/services/sync/pe
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
+import { useListsStore } from '@/stores/lists'
+import { createSuggestionRecorder, useSuggestionsStore } from '@/stores/suggestions'
 import {
   claimNewestLoad,
   compareCreatedAt,
@@ -27,7 +29,7 @@ import {
   unsubscribeOnDispose,
   type LoadStatus,
 } from '@/stores/storeHelpers'
-import type { CreateItemRequest, GroupItemList, Item, UpdateItemRequest } from '@/types/api'
+import type { CreateItemRequest, GroupItemList, Item, Unit, UpdateItemRequest } from '@/types/api'
 
 // The error code of the API for an item that does not exist (anymore).
 const ITEM_NOT_FOUND = 'ITEM_NOT_FOUND'
@@ -94,6 +96,21 @@ export interface PendingRemoval {
 
 /** The part of the local storage the items store uses. */
 export type ItemsLocal = Pick<LocalData, 'readItems' | 'writeItems' | 'removeItems'>
+
+/**
+ * Optional hooks invoked on optimistic item creates and quantity/unit edits so
+ * the suggestions store stays up to date without coupling unit tests to it.
+ */
+export interface ItemsSuggestionRecorder {
+  recordCreate(
+    listId: string,
+    item: { itemId: string; name: string; quantity?: number | null; unit?: Unit | null },
+  ): void
+  recordQuantityUpdate(
+    listId: string,
+    item: { name: string; quantity: number | null; unit?: Unit | null },
+  ): void
+}
 
 /** The items of one list and how loading them went. */
 interface ListItems {
@@ -171,6 +188,7 @@ export function defineItemsStore(
   events: ServerEvents = liveSocket,
   storage: ItemsLocal = localData,
   offline: Partial<ItemsOffline> = {},
+  suggestions?: ItemsSuggestionRecorder,
 ) {
   const openOutbox =
     offline.openOutbox ??
@@ -980,12 +998,57 @@ export function defineItemsStore(
      * it.
      */
     async function create(listId: string, item: NewItem): Promise<void> {
-      await write({ kind: 'create', listId, item: { ...item, id: newId(), clock: hlc.next() } })
+      const id = newId()
+      await write({ kind: 'create', listId, item: { ...item, id, clock: hlc.next() } })
+      if (suggestions) {
+        try {
+          suggestions.recordCreate(listId, {
+            itemId: id,
+            name: item.name,
+            quantity: item.quantity ?? null,
+            unit: item.unit ?? null,
+          })
+        } catch (err) {
+          console.warn('Failed to record local suggestion on create:', err)
+        }
+      }
     }
 
     /** Changes name, quantity, unit or note; shows at once. */
     async function update(itemId: string, change: ItemChange): Promise<void> {
+      let quantityUpdate: {
+        listId: string
+        name: string
+        quantity: number
+        unit: Unit | null
+      } | null = null
+      if (suggestions && (change.quantity !== undefined || change.unit !== undefined)) {
+        const current = byId(itemId)
+        if (current) {
+          const nextQuantity = change.quantity !== undefined ? change.quantity : current.quantity
+          const nextUnit = change.unit !== undefined ? change.unit : current.unit
+          if (nextQuantity !== null) {
+            quantityUpdate = {
+              listId: current.listId,
+              name: change.name ?? current.name,
+              quantity: nextQuantity,
+              unit: nextUnit,
+            }
+          }
+        }
+      }
       await write({ kind: 'update', itemId, change: { ...change, clock: hlc.next() } })
+      if (suggestions && quantityUpdate) {
+        try {
+          suggestions.recordQuantityUpdate(quantityUpdate.listId, {
+            name: quantityUpdate.name,
+            quantity: quantityUpdate.quantity,
+            unit: quantityUpdate.unit,
+          })
+        } catch (err) {
+          console.warn('Failed to update local suggestion quantity:', err)
+        }
+      }
     }
 
     /**
@@ -1193,4 +1256,14 @@ export function defineItemsStore(
   })
 }
 
-export const useItemsStore = defineItemsStore(itemsService, () => useAuthStore().user?.id ?? null)
+export const useItemsStore = defineItemsStore(
+  itemsService,
+  () => useAuthStore().user?.id ?? null,
+  liveSocket,
+  localData,
+  {},
+  createSuggestionRecorder(
+    () => useListsStore(),
+    () => useSuggestionsStore(),
+  ),
+)

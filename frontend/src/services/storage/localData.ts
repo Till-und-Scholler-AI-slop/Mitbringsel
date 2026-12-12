@@ -1,7 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPObjectStore } from 'idb'
 
 import type { OutboxChange, OutboxEntry } from '@/services/sync/outbox'
-import type { Group, Item, List, MeResponse } from '@/types/api'
+import type { Group, Item, ItemSuggestion, List, MeResponse } from '@/types/api'
 
 /**
  * Keeps the data of the signed-in user in IndexedDB, so the app can start
@@ -45,6 +45,10 @@ export interface LocalData {
   writeItems(userId: string, listId: string, items: Item[]): Promise<void>
   removeItems(userId: string, listId: string): Promise<void>
 
+  readSuggestions(userId: string, groupId: string): Promise<ItemSuggestion[] | null>
+  writeSuggestions(userId: string, groupId: string, suggestions: ItemSuggestion[]): Promise<void>
+  removeSuggestions(userId: string, groupId: string): Promise<void>
+
   // Appends a change to the outbox and answers its sequence number, which
   // orders it after every change added before. null if it was not stored
   // (no IndexedDB, not the owner).
@@ -64,7 +68,8 @@ export interface LocalData {
 
 export const LOCAL_DATA_DB_NAME = 'mitbringsel'
 // 2: added the outbox store.
-export const LOCAL_DATA_DB_VERSION = 2
+// 3: added the suggestions store.
+export const LOCAL_DATA_DB_VERSION = 3
 const ME_KEY = 'me'
 // The single key of the groups store: the user has one list of households.
 const GROUPS_KEY = 'all'
@@ -79,6 +84,7 @@ interface Schema extends DBSchema {
   // By a sequence number IndexedDB counts up (autoIncrement), so the keys
   // keep the order in which the changes were added.
   outbox: { key: number; value: StoredChange }
+  suggestions: { key: string; value: ItemSuggestion[] } // by group ID
 }
 
 // An item as stored on the device: older app versions lacked updatedBy and
@@ -101,8 +107,8 @@ function normalizeItem(item: StoredItem): Item {
 // An outbox entry as stored; its seq is the key.
 type StoredChange = Omit<OutboxEntry, 'seq'>
 
-type DataStore = 'groups' | 'lists' | 'items' | 'outbox'
-const DATA_STORES: DataStore[] = ['groups', 'lists', 'items', 'outbox']
+type DataStore = 'groups' | 'lists' | 'items' | 'outbox' | 'suggestions'
+const DATA_STORES: DataStore[] = ['groups', 'lists', 'items', 'outbox', 'suggestions']
 
 type DB = IDBPDatabase<Schema>
 type OutboxStore<Mode extends 'readonly' | 'readwrite'> = IDBPObjectStore<
@@ -142,6 +148,9 @@ export function createLocalData(name = LOCAL_DATA_DB_NAME): LocalData {
         }
         if (oldVersion < 2) {
           database.createObjectStore('outbox', { autoIncrement: true })
+        }
+        if (oldVersion < 3) {
+          database.createObjectStore('suggestions')
         }
       },
       // Another tab wants a newer version (a new app version): close this
@@ -290,6 +299,11 @@ export function createLocalData(name = LOCAL_DATA_DB_NAME): LocalData {
     },
     writeItems: (userId, listId, items) => write('items', userId, listId, items),
     removeItems: (userId, listId) => write('items', userId, listId, undefined),
+
+    readSuggestions: (userId, groupId) => read('suggestions', userId, groupId),
+    writeSuggestions: (userId, groupId, suggestions) =>
+      write('suggestions', userId, groupId, suggestions),
+    removeSuggestions: (userId, groupId) => write('suggestions', userId, groupId, undefined),
 
     // Sequence numbers follow the call order of addOutbox: db() is cached,
     // and onOutbox opens the transaction without any extra await before it,

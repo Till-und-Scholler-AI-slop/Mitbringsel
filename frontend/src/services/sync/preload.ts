@@ -15,6 +15,8 @@ export interface PreloadTarget {
   loadLists(groupId: string): Promise<void>
   /** Loads the items of every active list of a household; the lists it covered, or null. */
   loadGroupItems(groupId: string): Promise<string[] | null>
+  /** Loads the remembered item suggestions of a household (never throws). */
+  loadSuggestions(groupId: string): Promise<void>
   /** Loads again every list whose items were loaded, except those in `skip`. */
   reloadItems(skip: ReadonlySet<string>): void
 }
@@ -48,6 +50,7 @@ export function installPreload(events: ServerEvents, target: PreloadTarget): Uns
     }
     const covered = await Promise.all(
       target.groupIds().map(async (groupId) => {
+        void target.loadSuggestions(groupId)
         const [, listIds] = await Promise.all([
           target.loadLists(groupId),
           target.loadGroupItems(groupId),

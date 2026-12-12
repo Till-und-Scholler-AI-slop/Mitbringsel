@@ -5,8 +5,15 @@ import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 
-import { makeGroup, makeItem, makeList, makeMember, makeUser } from '@/test/fixtures'
-import type { Group, Item, List, MeResponse } from '@/types/api'
+import {
+  makeGroup,
+  makeItem,
+  makeList,
+  makeMember,
+  makeSuggestion,
+  makeUser,
+} from '@/test/fixtures'
+import type { Group, Item, ItemSuggestion, List, MeResponse } from '@/types/api'
 
 import type { OutboxChange } from '@/services/sync/outbox'
 
@@ -50,6 +57,16 @@ function item(name: string): Item {
   })
 }
 
+function suggestion(name: string): ItemSuggestion {
+  return makeSuggestion({
+    id: '0190a8c4-0000-7000-8000-0000000000d1',
+    name,
+    quantity: 2,
+    unit: 'l',
+    useCount: 4,
+  })
+}
+
 let data: LocalData
 
 beforeEach(() => {
@@ -73,6 +90,7 @@ async function fillForAnna() {
   await data.writeGroups(ANNA, [group('Home')])
   await data.writeLists(ANNA, GROUP, [list('Weekly')])
   await data.writeItems(ANNA, LIST, [item('Milk')])
+  await data.writeSuggestions(ANNA, GROUP, [suggestion('Milk')])
   await data.addOutbox(ANNA, removal('a'), 1000)
 }
 
@@ -82,6 +100,7 @@ describe('localData', () => {
     expect(await data.readGroups(ANNA)).toBeNull()
     expect(await data.readLists(ANNA, GROUP)).toBeNull()
     expect(await data.readItems(ANNA, LIST)).toBeNull()
+    expect(await data.readSuggestions(ANNA, GROUP)).toBeNull()
     expect(await data.readOutbox(ANNA)).toBeNull()
   })
 
@@ -92,6 +111,7 @@ describe('localData', () => {
     expect(await data.readGroups(ANNA)).toEqual([group('Home')])
     expect(await data.readLists(ANNA, GROUP)).toEqual([list('Weekly')])
     expect(await data.readItems(ANNA, LIST)).toEqual([item('Milk')])
+    expect(await data.readSuggestions(ANNA, GROUP)).toEqual([suggestion('Milk')])
     expect(await data.readOutbox(ANNA)).toEqual([
       { seq: expect.any(Number), change: removal('a'), queuedAt: 1000 },
     ])
@@ -181,13 +201,15 @@ describe('localData', () => {
     expect((await data.readItems(ANNA, LIST))?.map((i) => i.name)).toEqual(['Bread', 'Eggs'])
   })
 
-  it('removes the lists of a household and the items of a list', async () => {
+  it('removes the lists of a household, the items of a list, and suggestions of a household', async () => {
     await fillForAnna()
     await data.removeLists(ANNA, GROUP)
     await data.removeItems(ANNA, LIST)
+    await data.removeSuggestions(ANNA, GROUP)
 
     expect(await data.readLists(ANNA, GROUP)).toBeNull()
     expect(await data.readItems(ANNA, LIST)).toBeNull()
+    expect(await data.readSuggestions(ANNA, GROUP)).toBeNull()
     expect(await data.readGroups(ANNA)).toEqual([group('Home')])
   })
 
@@ -253,7 +275,12 @@ describe('localData', () => {
       expect(await data.readGroups(BEN)).toBeNull()
       expect(await data.readLists(BEN, GROUP)).toBeNull()
       expect(await data.readItems(BEN, LIST)).toBeNull()
+      expect(await data.readSuggestions(BEN, GROUP)).toBeNull()
       expect(await data.readOutbox(BEN)).toEqual([])
+
+      // Re-claiming as Anna confirms her suggestions were deleted, not just hidden by owner check.
+      await data.claim(me(ANNA))
+      expect(await data.readSuggestions(ANNA, GROUP)).toBeNull()
     })
 
     it('reads nothing for a user who is not the owner', async () => {
@@ -262,6 +289,7 @@ describe('localData', () => {
       expect(await data.readGroups(BEN)).toBeNull()
       expect(await data.readLists(BEN, GROUP)).toBeNull()
       expect(await data.readItems(BEN, LIST)).toBeNull()
+      expect(await data.readSuggestions(BEN, GROUP)).toBeNull()
     })
 
     it('writes nothing for a user who is not the owner', async () => {
@@ -295,6 +323,7 @@ describe('localData', () => {
     expect(await data.readGroups(ANNA)).toBeNull()
     expect(await data.readLists(ANNA, GROUP)).toBeNull()
     expect(await data.readItems(ANNA, LIST)).toBeNull()
+    expect(await data.readSuggestions(ANNA, GROUP)).toBeNull()
     expect(await data.readOutbox(ANNA)).toEqual([])
   })
 
@@ -374,6 +403,36 @@ describe('localData', () => {
     expect(await data.readOutbox(ANNA)).toEqual([])
     await data.addOutbox(ANNA, removal('a'), 1000)
     expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a')])
+  })
+
+  it('upgrades a database of version 2 to version 3 and keeps its data', async () => {
+    const old = indexedDB.open('mitbringsel', 2)
+    old.onupgradeneeded = () => {
+      for (const store of ['meta', 'groups', 'lists', 'items']) old.result.createObjectStore(store)
+      old.result.createObjectStore('outbox', { autoIncrement: true })
+      const tx = old.transaction!
+      tx.objectStore('meta').put(me(ANNA), 'me')
+      tx.objectStore('groups').put([group('Home')], 'all')
+      tx.objectStore('lists').put([list('Weekly')], GROUP)
+      tx.objectStore('items').put([item('Milk')], LIST)
+      tx.objectStore('outbox').add({ change: removal('a'), queuedAt: 1000 })
+    }
+    await new Promise<void>((resolve, reject) => {
+      old.onsuccess = () => {
+        old.result.close()
+        resolve()
+      }
+      old.onerror = () => reject(old.error)
+    })
+
+    expect(await data.readGroups(ANNA)).toEqual([group('Home')])
+    expect(await data.readLists(ANNA, GROUP)).toEqual([list('Weekly')])
+    expect(await data.readItems(ANNA, LIST)).toEqual([item('Milk')])
+    expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a')])
+    expect(await data.readSuggestions(ANNA, GROUP)).toBeNull()
+
+    await data.writeSuggestions(ANNA, GROUP, [suggestion('Milk')])
+    expect(await data.readSuggestions(ANNA, GROUP)).toEqual([suggestion('Milk')])
   })
 
   it('closes its connection when a newer version waits, and opens again', async () => {

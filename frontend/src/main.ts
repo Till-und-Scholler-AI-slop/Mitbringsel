@@ -17,6 +17,7 @@ import { useGroupsStore } from './stores/groups'
 import { useItemsStore } from './stores/items'
 import { useListsStore } from './stores/lists'
 import { usePreferencesStore } from './stores/preferences'
+import { useSuggestionsStore } from './stores/suggestions'
 import { useSyncStore } from './stores/sync'
 
 // Apply the stored theme before mount to avoid a flash of the wrong color scheme.
@@ -44,12 +45,14 @@ const auth = useAuthStore()
 const groups = useGroupsStore()
 const lists = useListsStore()
 const items = useItemsStore()
+const suggestions = useSuggestionsStore()
 installPreload(liveSocket, {
   userId: () => auth.user?.id ?? null,
   loadGroups: () => groups.load(),
   groupIds: () => groups.groups.map((group) => group.id),
   loadLists: (groupId) => lists.load(groupId),
   loadGroupItems: (groupId) => items.loadGroup(groupId),
+  loadSuggestions: (groupId) => suggestions.load(groupId),
   reloadItems: (skip) => items.reloadLoaded(skip),
 })
 
