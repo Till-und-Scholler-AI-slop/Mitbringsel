@@ -85,6 +85,7 @@ const formatQuantity = useQuantityText()
         type="button"
         class="forget press-inset"
         tabindex="-1"
+        aria-hidden="true"
         :disabled="forgettingIds?.has(entry.suggestion.id)"
         :aria-label="t('list.suggestions.forget', { name: entry.suggestion.name })"
         :title="t('list.suggestions.forgetTitle')"

@@ -221,5 +221,56 @@ describe('ItemForm', () => {
       )
       expect(parentEsc).toHaveBeenCalledOnce()
     })
+
+    it('keeps the popover closed on focus when opened with a prefilled name until the user types or presses ArrowDown', async () => {
+      await seedSuggestions()
+      const wrapper = mountForm({ initialName: 'haf' })
+      const nameInput = wrapper.get('input')
+
+      await nameInput.trigger('focus')
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+
+      // Typing opens the popover.
+      await nameInput.setValue('hafe')
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
+
+      // Dismissing and pressing ArrowDown reopens with the first option active.
+      nameInput.element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+      await flushPromises()
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+
+      await nameInput.trigger('keydown', { key: 'ArrowDown' })
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
+      expect(wrapper.get('[role="option"]').attributes('aria-selected')).toBe('true')
+    })
+
+    it('fills fields on ArrowDown + Enter without submitting the form', async () => {
+      await seedSuggestions()
+      const wrapper = mountForm()
+      const nameInput = wrapper.get('input')
+
+      await nameInput.trigger('focus')
+      await nameInput.setValue('haf')
+      await nameInput.trigger('keydown', { key: 'ArrowDown' })
+
+      const enterEvent = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      })
+      nameInput.element.dispatchEvent(enterEvent)
+      await flushPromises()
+
+      expect(enterEvent.defaultPrevented).toBe(true)
+      expect(itemsService.create).not.toHaveBeenCalled()
+      expect((nameInput.element as HTMLInputElement).value).toBe('Hafermilch')
+      expect((wrapper.get('input[inputmode="decimal"]').element as HTMLInputElement).value).toBe(
+        '1,5',
+      )
+      expect(wrapper.get('.unit--on').text()).toBe('l')
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+    })
   })
 })

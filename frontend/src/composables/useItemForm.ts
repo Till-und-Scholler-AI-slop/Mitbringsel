@@ -58,28 +58,23 @@ export function useItemForm(options: UseItemFormOptions) {
   // keeps their value (last writer wins per field, docs/adr/0004).
   let opened: Fields = { name: '', quantity: '', unit: DEFAULT_UNIT, note: '' }
 
+  function formatQuantityInput(value: number): string {
+    return n(value, { maximumFractionDigits: QUANTITY_DECIMALS, useGrouping: false })
+  }
+
   function fieldsOf(item: Item | undefined): Fields {
     if (!item) {
       const initialQuantity = options.initialQuantity?.()
       return {
         name: options.initialName?.() ?? '',
-        quantity:
-          initialQuantity === undefined
-            ? ''
-            : n(initialQuantity, {
-                maximumFractionDigits: QUANTITY_DECIMALS,
-                useGrouping: false,
-              }),
+        quantity: initialQuantity === undefined ? '' : formatQuantityInput(initialQuantity),
         unit: options.initialUnit?.() ?? (initialQuantity === undefined ? DEFAULT_UNIT : null),
         note: '',
       }
     }
     return {
       name: item.name,
-      quantity:
-        item.quantity === null
-          ? ''
-          : n(item.quantity, { maximumFractionDigits: QUANTITY_DECIMALS, useGrouping: false }),
+      quantity: item.quantity === null ? '' : formatQuantityInput(item.quantity),
       unit: item.unit ?? DEFAULT_UNIT,
       note: item.note ?? '',
     }
@@ -107,6 +102,19 @@ export function useItemForm(options: UseItemFormOptions) {
   /** Empties the form for the next new item (the form stays open after adding). */
   function clear() {
     fill({ name: '', quantity: '', unit: DEFAULT_UNIT, note: '' })
+  }
+
+  /** Fills name and (when quantity is still empty) quantity/unit from a remembered suggestion. */
+  function applySuggestion(suggestion: {
+    name: string
+    quantity: number | null
+    unit: Unit | null
+  }) {
+    name.value = suggestion.name
+    if (quantity.value.trim() === '' && suggestion.quantity !== null) {
+      quantity.value = formatQuantityInput(suggestion.quantity)
+      unit.value = suggestion.unit
+    }
   }
 
   const nameProblem = computed(() => validateItemName(name.value))
@@ -225,5 +233,6 @@ export function useItemForm(options: UseItemFormOptions) {
     submit,
     editChanges,
     clear,
+    applySuggestion,
   }
 }

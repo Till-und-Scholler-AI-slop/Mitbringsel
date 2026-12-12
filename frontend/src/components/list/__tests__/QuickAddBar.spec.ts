@@ -363,8 +363,14 @@ describe('QuickAddBar', () => {
       expect(input.attributes('aria-activedescendant')).toBeUndefined()
       expect(wrapper.findAll('[role="option"]')).toHaveLength(3)
 
-      // Enter with no active option submits the exact typed text, not the first suggestion.
-      await input.trigger('keydown', { key: 'Enter' })
+      // Enter with no active option must not be prevented so the form submits the exact typed text.
+      const enterEvent = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      })
+      input.element.dispatchEvent(enterEvent)
+      expect(enterEvent.defaultPrevented).toBe(false)
       await wrapper.get('form').trigger('submit')
       await flushPromises()
 
@@ -527,6 +533,165 @@ describe('QuickAddBar', () => {
       vi.advanceTimersByTime(450)
       await flushPromises()
       expect(live().text()).toBe('3 Vorschläge')
+    })
+
+    it('ignores Arrow and Enter keys during IME composition', async () => {
+      await seedSuggestions()
+      const wrapper = mountBar('de')
+      const input = wrapper.get('input')
+
+      await input.trigger('focus')
+      await input.setValue('m')
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
+
+      // 1) Native isComposing flag on the KeyboardEvent.
+      const composingDown = new KeyboardEvent('keydown', {
+        key: 'ArrowDown',
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      input.element.dispatchEvent(composingDown)
+      expect(composingDown.defaultPrevented).toBe(false)
+      expect(input.attributes('aria-activedescendant')).toBeUndefined()
+
+      // 2) compositionstart / compositionend lifecycle (e.g. older Safari).
+      await input.trigger('keydown', { key: 'ArrowDown' })
+      expect(input.attributes('aria-activedescendant')).toBeDefined()
+
+      await input.trigger('compositionstart')
+      const composingEnter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      })
+      input.element.dispatchEvent(composingEnter)
+      await flushPromises()
+      expect(composingEnter.defaultPrevented).toBe(false)
+      expect(itemsService.create).not.toHaveBeenCalled()
+
+      await input.trigger('compositionend')
+      const normalEnter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      })
+      input.element.dispatchEvent(normalEnter)
+      await flushPromises()
+      expect(normalEnter.defaultPrevented).toBe(true)
+      expect(itemsService.create).toHaveBeenCalledOnce()
+    })
+
+    it('forgets the active suggestion via Shift+Delete when online and server-known', async () => {
+      await seedSuggestions([
+        makeSuggestion({
+          id: 's-server',
+          name: 'Mehl',
+          quantity: 500,
+          unit: 'g',
+          useCount: 5,
+          lastUsedAt: new Date().toISOString(),
+        }),
+      ])
+      ctx.stores.suggestions.recordLocal('g1', { name: 'Meersalz' })
+      ctx.services.suggestions.remove.mockResolvedValue(undefined)
+
+      const wrapper = mountBar('de')
+      const input = wrapper.get('input')
+
+      await input.trigger('focus')
+      await input.setValue('me')
+
+      // Shift+Delete with no active option does nothing.
+      const idleDel = new KeyboardEvent('keydown', {
+        key: 'Delete',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      input.element.dispatchEvent(idleDel)
+      expect(idleDel.defaultPrevented).toBe(false)
+      expect(ctx.services.suggestions.remove).not.toHaveBeenCalled()
+
+      // Highlight the server-known suggestion ("Mehl", first) and press Shift+Delete while offline.
+      await input.trigger('keydown', { key: 'ArrowDown' })
+      expect(wrapper.findAll('[role="option"]')[0]!.get('.name').text()).toBe('Mehl')
+      setOnline(false)
+      await flushPromises()
+      const offlineDel = new KeyboardEvent('keydown', {
+        key: 'Delete',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      input.element.dispatchEvent(offlineDel)
+      expect(offlineDel.defaultPrevented).toBe(false)
+      expect(ctx.services.suggestions.remove).not.toHaveBeenCalled()
+
+      // Back online: Shift+Delete on the local-only suggestion ("Meersalz", second) does nothing.
+      setOnline(true)
+      await flushPromises()
+      await input.trigger('keydown', { key: 'ArrowDown' })
+      expect(wrapper.findAll('[role="option"]')[1]!.get('.name').text()).toBe('Meersalz')
+      const localDel = new KeyboardEvent('keydown', {
+        key: 'Delete',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      input.element.dispatchEvent(localDel)
+      expect(localDel.defaultPrevented).toBe(false)
+      expect(ctx.services.suggestions.remove).not.toHaveBeenCalled()
+
+      // Back on "Mehl": Shift+Delete removes the active server suggestion.
+      await input.trigger('keydown', { key: 'ArrowUp' })
+      const onlineDel = new KeyboardEvent('keydown', {
+        key: 'Delete',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      input.element.dispatchEvent(onlineDel)
+      await flushPromises()
+
+      expect(onlineDel.defaultPrevented).toBe(true)
+      expect(ctx.services.suggestions.remove).toHaveBeenCalledWith('g1', 's-server')
+      expect(wrapper.findAll('[role="option"]')).toHaveLength(1)
+      expect(wrapper.get('[role="option"] .name').text()).toBe('Meersalz')
+    })
+
+    it('keeps the active option tied to suggestion id when results reorder', async () => {
+      await seedSuggestions()
+      const wrapper = mountBar('de')
+      const input = wrapper.get('input')
+
+      await input.trigger('focus')
+      await input.setValue('m')
+
+      // Order is Mehl (0), Milch (1), Hafermilch (2). Highlight Milch (index 1).
+      await input.trigger('keydown', { key: 'ArrowDown' })
+      await input.trigger('keydown', { key: 'ArrowDown' })
+      expect(wrapper.findAll('[role="option"]')[1]!.get('.name').text()).toBe('Milch')
+      expect(wrapper.findAll('[role="option"]')[1]!.attributes('aria-selected')).toBe('true')
+
+      // Now "Mehl" appears on the open list and moves to the bottom; Milch becomes index 0.
+      ctx.services.items.list.mockResolvedValue([item('i1', 'Mehl')])
+      await ctx.stores.items.load('l1')
+      await flushPromises()
+
+      const reordered = wrapper.findAll('[role="option"]')
+      expect(reordered[0]!.get('.name').text()).toBe('Milch')
+      expect(reordered[0]!.attributes('aria-selected')).toBe('true')
+      expect(reordered[1]!.attributes('aria-selected')).toBe('false')
+      expect(input.attributes('aria-activedescendant')).toBe(reordered[0]!.attributes('id'))
+
+      // Pressing Enter still picks Milch, not whatever moved into index 1.
+      await input.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(itemsService.create).toHaveBeenCalledWith(
+        'l1',
+        expect.objectContaining({ name: 'Milch', quantity: 1, unit: 'l' }),
+      )
     })
   })
 })

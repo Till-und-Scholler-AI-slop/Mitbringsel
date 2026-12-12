@@ -11,8 +11,7 @@ import QuantityStepper from '@/components/list/QuantityStepper.vue'
 import UnitPicker from '@/components/list/UnitPicker.vue'
 import { useItemForm } from '@/composables/useItemForm'
 import { useItemSuggestions } from '@/composables/useItemSuggestions'
-import { QUANTITY_DECIMALS } from '@/services/itemForm'
-import type { Item, ItemSuggestion, Unit } from '@/types/api'
+import type { Item, Unit } from '@/types/api'
 
 // Form fields and actions for adding or editing an item (shared by the modal
 // dialog and the card in the context column). Without `item` it adds a new
@@ -49,7 +48,7 @@ const emit = defineEmits<{
   dirty: [dirty: boolean]
 }>()
 
-const { t, n } = useI18n()
+const { t } = useI18n()
 
 const {
   name,
@@ -64,6 +63,7 @@ const {
   submit,
   editChanges,
   clear,
+  applySuggestion,
 } = useItemForm({
   open: () => props.open,
   listId: () => props.listId,
@@ -82,17 +82,6 @@ const suggestions = useItemSuggestions({
   enabled: () => !props.item,
   onSelect: applySuggestion,
 })
-
-function applySuggestion(suggestion: ItemSuggestion) {
-  name.value = suggestion.name
-  if (quantity.value.trim() === '' && suggestion.quantity !== null) {
-    quantity.value = n(suggestion.quantity, {
-      maximumFractionDigits: QUANTITY_DECIMALS,
-      useGrouping: false,
-    })
-    unit.value = suggestion.unit
-  }
-}
 
 const meta = computed(() => {
   if (!props.item) return t('list.itemForm.newIn', { list: props.listName })
@@ -142,6 +131,9 @@ defineExpose({ focusName, editChanges })
         v-bind="suggestions.inputAttrs.value"
         @focus="suggestions.onFocus"
         @blur="suggestions.onBlur"
+        @input="suggestions.onInput"
+        @compositionstart="suggestions.onCompositionStart"
+        @compositionend="suggestions.onCompositionEnd"
         @keydown="suggestions.onKeydown"
       />
       <ItemSuggestions

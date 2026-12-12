@@ -92,6 +92,8 @@ describe('ItemSuggestions', () => {
 
     const forgetButtons = wrapper.findAll('button.forget')
     expect(forgetButtons).toHaveLength(1)
+    expect(forgetButtons[0]!.attributes('aria-hidden')).toBe('true')
+    expect(forgetButtons[0]!.attributes('tabindex')).toBe('-1')
     expect(forgetButtons[0]!.attributes('aria-label')).toBe('Vorschlag „Hafermilch“ entfernen')
     // Must be a sibling of role="option", not nested inside it.
     expect(rows[0]!.get('[role="option"]').find('button.forget').exists()).toBe(false)

@@ -42,13 +42,15 @@ export function useItemSuggestions(options: UseItemSuggestionsOptions) {
 
   const listboxId = useId()
   const focused = ref(false)
-  const dismissed = ref(false)
-  const activeIndex = ref(-1)
+  // Stays dismissed until the user actually types (or presses ArrowDown) so
+  // opening a form with a prefilled name does not cover quantity/unit fields.
+  const dismissed = ref(true)
+  const composing = ref(false)
+  const activeId = ref<string | null>(null)
   const liveMessage = ref('')
   const forgettingIds = ref(new Set<string>())
 
   let announceTimer: ReturnType<typeof setTimeout> | undefined
-  let suppressNextQueryReset = false
 
   function clearAnnounceTimer() {
     if (announceTimer !== undefined) {
@@ -73,33 +75,32 @@ export function useItemSuggestions(options: UseItemSuggestionsOptions) {
 
   const isOpen = computed(() => focused.value && !dismissed.value && results.value.length > 0)
 
+  const activeIndex = computed(() =>
+    activeId.value === null
+      ? -1
+      : results.value.findIndex((entry) => entry.suggestion.id === activeId.value),
+  )
+
   function optionId(index: number): string {
     return `${listboxId}-option-${index}`
   }
 
   const activeOptionId = computed(() =>
-    isOpen.value && activeIndex.value >= 0 && activeIndex.value < results.value.length
-      ? optionId(activeIndex.value)
-      : undefined,
+    isOpen.value && activeIndex.value >= 0 ? optionId(activeIndex.value) : undefined,
   )
 
   watch(options.query, () => {
-    activeIndex.value = -1
-    if (suppressNextQueryReset) {
-      suppressNextQueryReset = false
-      return
-    }
-    dismissed.value = false
+    activeId.value = null
   })
 
   watch([options.groupId, options.listId, enabled], () => {
-    activeIndex.value = -1
-    dismissed.value = false
+    activeId.value = null
+    dismissed.value = true
   })
 
-  watch(results, (next) => {
-    if (activeIndex.value >= next.length) {
-      activeIndex.value = -1
+  watch(results, () => {
+    if (activeId.value !== null && activeIndex.value === -1) {
+      activeId.value = null
     }
   })
 
@@ -122,48 +123,78 @@ export function useItemSuggestions(options: UseItemSuggestionsOptions) {
 
   function onFocus() {
     focused.value = true
-    dismissed.value = false
   }
 
   function onBlur() {
     focused.value = false
-    activeIndex.value = -1
+    dismissed.value = true
+    composing.value = false
+    activeId.value = null
+  }
+
+  function onInput() {
+    dismissed.value = false
+  }
+
+  function onCompositionStart() {
+    composing.value = true
+  }
+
+  function onCompositionEnd() {
+    composing.value = false
   }
 
   function close() {
     dismissed.value = true
-    activeIndex.value = -1
+    activeId.value = null
     clearAnnounceTimer()
     liveMessage.value = ''
   }
 
   function select(suggestion: ItemSuggestion) {
-    const beforeQuery = options.query()
     close()
     options.onSelect(suggestion)
-    if (options.query() !== beforeQuery) {
-      suppressNextQueryReset = true
-    }
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (!isOpen.value) return
+    // Let the browser/IME handle navigation and confirmation while composing.
+    if (event.isComposing || event.keyCode === 229 || composing.value) return
+
     const count = results.value.length
     if (count === 0) return
 
+    if (!isOpen.value) {
+      if (event.key === 'ArrowDown' && focused.value) {
+        event.preventDefault()
+        dismissed.value = false
+        activeId.value = results.value[0]!.suggestion.id
+      }
+      return
+    }
+
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      activeIndex.value = activeIndex.value < count - 1 ? activeIndex.value + 1 : 0
+      const next = activeIndex.value < count - 1 ? activeIndex.value + 1 : 0
+      activeId.value = results.value[next]!.suggestion.id
       return
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault()
-      activeIndex.value = activeIndex.value > 0 ? activeIndex.value - 1 : count - 1
+      const next = activeIndex.value > 0 ? activeIndex.value - 1 : count - 1
+      activeId.value = results.value[next]!.suggestion.id
       return
     }
-    if (event.key === 'Enter' && activeIndex.value >= 0 && activeIndex.value < count) {
+    if (event.key === 'Enter' && activeIndex.value >= 0) {
       event.preventDefault()
       select(results.value[activeIndex.value]!.suggestion)
+      return
+    }
+    if (event.key === 'Delete' && event.shiftKey && activeIndex.value >= 0) {
+      const current = results.value[activeIndex.value]
+      if (current && canForget(current.suggestion)) {
+        event.preventDefault()
+        void forget(current.suggestion)
+      }
       return
     }
     if (event.key === 'Escape') {
@@ -217,7 +248,7 @@ export function useItemSuggestions(options: UseItemSuggestionsOptions) {
     listboxId,
     results,
     isOpen,
-    activeIndex: readonly(activeIndex),
+    activeIndex,
     activeOptionId,
     liveMessage: readonly(liveMessage),
     forgettingIds: readonly(forgettingIds),
@@ -225,6 +256,9 @@ export function useItemSuggestions(options: UseItemSuggestionsOptions) {
     optionId,
     onFocus,
     onBlur,
+    onInput,
+    onCompositionStart,
+    onCompositionEnd,
     onKeydown,
     select,
     forget,

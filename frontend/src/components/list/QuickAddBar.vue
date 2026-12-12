@@ -204,6 +204,9 @@ function add() {
             v-bind="suggestions.inputAttrs.value"
             @focus="suggestions.onFocus"
             @blur="suggestions.onBlur"
+            @input="suggestions.onInput"
+            @compositionstart="suggestions.onCompositionStart"
+            @compositionend="suggestions.onCompositionEnd"
             @keydown="suggestions.onKeydown"
           />
           <span v-if="!compact" class="hint" aria-hidden="true">{{
