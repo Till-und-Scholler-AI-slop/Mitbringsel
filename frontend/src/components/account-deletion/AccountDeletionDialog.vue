@@ -155,17 +155,18 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
           </span>
         </p>
 
-        <BaseInput
-          class="confirm-field"
-          v-model="d.confirmText.value"
-          :class="{ 'confirm--ok': d.confirmed.value }"
-          :label="t('accountDeletion.confirmLabel', { word: t('accountDeletion.confirmWord') })"
-          :hint="d.confirmed.value ? t('accountDeletion.confirmed') : undefined"
-          :disabled="d.phase.value === 'sending'"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-        />
+        <!-- A wrapper: BaseInput passes classes to its inner <input>. -->
+        <div :class="['confirm-field', { 'confirm--ok': d.confirmed.value }]">
+          <BaseInput
+            v-model="d.confirmText.value"
+            :label="t('accountDeletion.confirmLabel', { word: t('accountDeletion.confirmWord') })"
+            :hint="d.confirmed.value ? t('accountDeletion.confirmed') : undefined"
+            :disabled="d.phase.value === 'sending'"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+          />
+        </div>
       </template>
 
       <BaseOfflineNotice
@@ -264,7 +265,6 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
 
 .changed {
   display: flex;
-  flex-direction: column;
   flex-direction: row;
   align-items: flex-start;
   gap: var(--space-3);

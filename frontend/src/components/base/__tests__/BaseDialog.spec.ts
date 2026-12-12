@@ -119,6 +119,14 @@ describe('BaseDialog', () => {
       expect(element.open).toBe(true)
     })
 
+    it('does not reopen when the parent closes it', async () => {
+      const wrapper = mountLocked()
+
+      await wrapper.setProps({ open: false })
+
+      expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    })
+
     it('lets Escape through when not locked', () => {
       const wrapper = mountDialog(true)
       const event = new Event('cancel', { cancelable: true })
