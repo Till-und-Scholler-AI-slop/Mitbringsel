@@ -199,6 +199,19 @@ describe('useRemoveItems: one item', () => {
     expect(items.itemsOf('l1')).toEqual([])
   })
 
+  it('brings the item back on undo and sends nothing', async () => {
+    const { removeItem, items, toasts } = setup()
+    await loadList(item('i1', 'Milch', false))
+
+    removeItem('i1')
+    toasts.runAction(toasts.toasts[0]!.id)
+    vi.advanceTimersByTime(TOAST_DURATION_MS)
+    await flushPromises()
+
+    expect(names(items.itemsOf('l1'))).toEqual(['Milch'])
+    expect(itemsService.remove).not.toHaveBeenCalled()
+  })
+
   it('brings the item back when the server refuses', async () => {
     itemsService.remove.mockRejectedValueOnce(new ApiError('FORBIDDEN', 403))
     const { removeItem, items, toasts } = setup()

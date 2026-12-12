@@ -2241,7 +2241,7 @@ describe('items store: removing checked items', () => {
 describe('items store: removing one item', () => {
   const shopping = () => [item('i1', 'Milch'), item('i2', 'Brot', 'l1', true)]
 
-  it('hides the item at once, open or checked, and enqueues nothing yet', async () => {
+  it('hides the item at once, open or checked, and enqueues a held removal', async () => {
     const { store, outbox } = setup(fakeService(shopping()))
     await store.load('l1')
 
@@ -2250,7 +2250,20 @@ describe('items store: removing one item', () => {
 
     expect(names(first?.items ?? [])).toEqual(['Milch'])
     expect(store.itemsOf('l1')).toEqual([])
-    expect(outbox.changes()).toEqual([])
+    expect(store.byId('i1')).toBeUndefined()
+    expect(store.byId('i2')).toBeUndefined()
+
+    const entries = outbox.entries()
+    expect(entries).toHaveLength(2)
+    expect(entries.map((e) => e.change)).toEqual([
+      { kind: 'remove', itemId: 'i1' },
+      { kind: 'remove', itemId: 'i2' },
+    ])
+    for (const entry of entries) {
+      expect(entry.hold).toEqual(expect.any(String))
+      expect(outbox.released(entry.hold!)).toBe(false)
+    }
+    expect(() => outbox.answer({ kind: 'remove' })).toThrow(/still held/)
   })
 
   it('answers null for an item it does not show', async () => {
@@ -2262,12 +2275,16 @@ describe('items store: removing one item', () => {
     expect(store.startRemovingItem('unknown')).toBeNull()
   })
 
-  it('enqueues remove on commit, keeps hidden and tombstones on answer', async () => {
+  it('releases on commit, keeps hidden and tombstones on answer', async () => {
     const { store, events, outbox } = setup(fakeService(shopping()))
     await store.load('l1')
 
-    await store.startRemovingItem('i1')?.commit()
+    const removal = store.startRemovingItem('i1')
+    const [entry] = outbox.entries()
+    expect(() => outbox.answer({ kind: 'remove' })).toThrow(/still held/)
 
+    await removal?.commit()
+    expect(outbox.released(entry!.hold!)).toBe(true)
     expect(outbox.changes()).toEqual([{ kind: 'remove', itemId: 'i1' }])
     expect(names(store.itemsOf('l1'))).toEqual(['Brot'])
     expect(store.byId('i1')).toBeUndefined()
@@ -2289,26 +2306,179 @@ describe('items store: removing one item', () => {
     expect(store.checkedItems('l1').map((i) => i.id)).toEqual(['i2'])
   })
 
-  it('shows the item again on undo and enqueues nothing', async () => {
+  it('keeps the item hidden while the list loads again', async () => {
+    const { store } = setup(fakeService(shopping()))
+    await store.load('l1')
+
+    store.startRemovingItem('i1')
+    await store.load('l1')
+
+    expect(names(store.itemsOf('l1'))).toEqual(['Brot'])
+  })
+
+  it('shows the item again at once on undo without flicker and empties the outbox', async () => {
+    const fake = createFakeOutbox()
+    const staleRead = deferred<OutboxEntry[]>()
+    let reads = 0
+    const user = ref<string | null>(ANNA)
+    const store = defineItemsStore(
+      fakeService(shopping()),
+      () => user.value,
+      createFakeServerEvents(),
+      fakeStorage(),
+      {
+        openOutbox(options) {
+          const box = fake.open(options)
+          return {
+            ...box,
+            entries() {
+              reads++
+              if (reads === 2) return staleRead.promise
+              return box.entries()
+            },
+          }
+        },
+        clock: createClock('tab', () => NOW),
+      },
+    )()
+
+    await store.load('l1')
+    const removal = store.startRemovingItem('i1')
+    const [heldEntry] = fake.entries()
+    expect(heldEntry).toBeDefined()
+
+    removal?.undo()
+    expect(names(store.openItems('l1'))).toEqual(['Milch'])
+
+    staleRead.resolve([heldEntry!])
+    await flushPromises()
+    expect(names(store.openItems('l1'))).toEqual(['Milch'])
+    expect(fake.entries()).toEqual([])
+
+    await removal?.commit()
+    expect(fake.entries()).toEqual([])
+    expect(fake.released(heldEntry!.hold!)).toBe(false)
+  })
+
+  it('counts only the first call of commit or undo', async () => {
     const { store, outbox } = setup(fakeService(shopping()))
     await store.load('l1')
 
-    store.startRemovingItem('i1')?.undo()
+    const removal = store.startRemovingItem('i1')
+    const [entry] = outbox.entries()
+    await Promise.all([removal?.commit(), removal?.commit()])
+    removal?.undo()
 
-    expect(names(store.openItems('l1'))).toEqual(['Milch'])
-    expect(outbox.changes()).toEqual([])
+    expect(outbox.released(entry!.hold!)).toBe(true)
+    expect(outbox.entries()).toHaveLength(1)
+    expect(names(store.itemsOf('l1'))).toEqual(['Brot'])
   })
 
-  it('does not enqueue when the user changed before commit', async () => {
-    const { store, user, outbox } = setup(fakeService(shopping()))
-    await store.load('l1')
+  it('hides the item in another tab sharing the outbox and marks held removals as deleted', async () => {
+    const shared = createFakeOutbox()
+    const service = fakeService(shopping())
+    const piniaA = createPinia()
+    const piniaB = createPinia()
+    const tabA = defineItemsStore(service, () => ANNA, createFakeServerEvents(), fakeStorage(), {
+      openOutbox: shared.open,
+    })(piniaA)
+    const tabB = defineItemsStore(service, () => ANNA, createFakeServerEvents(), fakeStorage(), {
+      openOutbox: shared.open,
+    })(piniaB)
+    try {
+      await tabA.load('l1')
+      await tabB.load('l1')
 
-    const removal = store.startRemovingItem('i1')
+      tabA.startRemovingItem('i1')
+      await flushPromises()
+
+      expect(names(tabB.itemsOf('l1'))).toEqual(['Brot'])
+      expect(tabB.byId('i1')).toBeUndefined()
+      expect(tabB.isDeleted('i1')).toBe(true)
+
+      shared.fromOtherTab({ kind: 'remove', itemId: 'i2' }, NOW, 'other-hold')
+      await flushPromises()
+      expect(tabB.isDeleted('i2')).toBe(true)
+    } finally {
+      tabA.$dispose()
+      tabB.$dispose()
+    }
+  })
+
+  it('releases the hold on user switch and keeps local changes out of the next user', async () => {
+    const fake = createFakeOutbox()
+    const storedGate = deferred<void>()
+    let holdId = ''
+    const user = ref<string | null>(ANNA)
+    const store = defineItemsStore(
+      fakeService(shopping()),
+      () => user.value,
+      createFakeServerEvents(),
+      fakeStorage(),
+      {
+        openOutbox(options) {
+          const box = fake.open(options)
+          return {
+            ...box,
+            enqueueHeld(changes) {
+              const held = box.enqueueHeld(changes)
+              holdId = held.holdId
+              return { ...held, stored: storedGate.promise }
+            },
+          }
+        },
+      },
+    )()
+
+    await store.load('l1')
+    store.startRemovingItem('i1')
+    expect(fake.released(holdId)).toBe(false)
+
     user.value = BEN
     await flushPromises()
-    await removal?.commit()
+    expect(fake.released(holdId)).toBe(true)
 
-    expect(outbox.changes()).toEqual([])
+    await store.load('l1')
+    storedGate.resolve()
+    await flushPromises()
+
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Brot'])
+  })
+
+  it('allows removing the same item again right after undo', async () => {
+    const { store, outbox } = setup(fakeService(shopping()))
+    await store.load('l1')
+
+    const first = store.startRemovingItem('i1')
+    first?.undo()
+
+    const second = store.startRemovingItem('i1')
+    expect(second).not.toBeNull()
+    expect(store.byId('i1')).toBeUndefined()
+
+    await second?.commit()
+    outbox.answer({ kind: 'remove' })
+    await flushPromises()
+
+    expect(names(store.itemsOf('l1'))).toEqual(['Brot'])
+  })
+
+  it('handles removing an offline-created item with undo and commit', async () => {
+    const { store, outbox } = setup(fakeService(shopping()))
+    await store.load('l1')
+    await store.create('l1', { name: 'Käse' })
+
+    const first = store.startRemovingItem('new-1')
+    expect(store.byId('new-1')).toBeUndefined()
+
+    first?.undo()
+    expect(store.byId('new-1')?.name).toBe('Käse')
+
+    const second = store.startRemovingItem('new-1')
+    await second?.commit()
+
+    expect(outbox.changes().map((c) => c.kind)).toEqual(['create', 'remove'])
+    expect(store.byId('new-1')).toBeUndefined()
   })
 
   it('shows the item again and notifies listeners if the server refuses', async () => {
@@ -2892,6 +3062,40 @@ describe('items store: real outbox integration', () => {
     }
   })
 
+  it('sends a held single removal from a new tab after the first tab closes without commit', async () => {
+    const service = fakeService([item('i1', 'Milch'), item('i2', 'Brot')])
+    const outboxStorage = createRamOutboxStorage()
+    const locks = fakeLocks()
+    const makeStore = () =>
+      defineItemsStore(service, () => ANNA, createFakeServerEvents(), fakeStorage(), {
+        openOutbox: (options) =>
+          createOutbox({ ...options, storage: outboxStorage, items: service, locks }),
+        clock: createClock('tab', () => NOW),
+      })(createPinia())
+
+    const tabA = makeStore()
+    let tabB: ReturnType<typeof makeStore> | null = null
+    try {
+      await tabA.load('l1')
+      tabA.startRemovingItem('i1')
+      await vi.waitFor(async () => expect(await outboxStorage.readOutbox(ANNA)).toHaveLength(1))
+      await flushPromises()
+      expect(service.remove).not.toHaveBeenCalled()
+
+      // Closing the tab releases the hold lock without sending from tab A.
+      tabA.$dispose()
+      await flushPromises()
+      expect(service.remove).not.toHaveBeenCalled()
+
+      tabB = makeStore()
+      await vi.waitFor(() => expect(service.remove).toHaveBeenCalledWith('i1'))
+      expect(await outboxStorage.readOutbox(ANNA)).toEqual([])
+    } finally {
+      tabA.$dispose()
+      tabB?.$dispose()
+    }
+  })
+
   it('sends nothing on undo through the real outbox, even with a second sender', async () => {
     const service = fakeService([item('i1', 'Milch'), item('i2', 'Brot', 'l1', true)])
     const outboxStorage = createRamOutboxStorage()
@@ -2926,6 +3130,100 @@ describe('items store: real outbox integration', () => {
     } finally {
       store.$dispose()
       otherTab.stop()
+    }
+  })
+
+  it('sends nothing on undo of a single removal through the real outbox, even with a second sender', async () => {
+    const service = fakeService([item('i1', 'Milch'), item('i2', 'Brot')])
+    const outboxStorage = createRamOutboxStorage()
+    const locks = fakeLocks()
+    const store = defineItemsStore(service, () => ANNA, createFakeServerEvents(), fakeStorage(), {
+      openOutbox: (options) =>
+        createOutbox({ ...options, storage: outboxStorage, items: service, locks }),
+      clock: createClock('tab', () => NOW),
+    })(createPinia())
+    const otherTab = createOutbox({
+      storage: outboxStorage,
+      items: service,
+      userId: () => ANNA,
+      locks,
+    })
+
+    try {
+      await store.load('l1')
+      const removal = store.startRemovingItem('i1')
+      await vi.waitFor(async () => expect(await outboxStorage.readOutbox(ANNA)).toHaveLength(1))
+      otherTab.trigger()
+      await flushPromises()
+      expect(service.remove).not.toHaveBeenCalled()
+
+      removal?.undo()
+      await vi.waitFor(async () => expect(await outboxStorage.readOutbox(ANNA)).toEqual([]))
+      otherTab.trigger()
+      await flushPromises()
+
+      expect(service.remove).not.toHaveBeenCalled()
+      expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot'])
+    } finally {
+      store.$dispose()
+      otherTab.stop()
+    }
+  })
+
+  it('sends a pending create and update before a held single removal through the real outbox', async () => {
+    const service = fakeService([item('i1', 'Milch')])
+    const calls: string[] = []
+    const createAnswer = deferred<Item>()
+    const updateAnswer = deferred<Item>()
+    service.create.mockImplementationOnce(() => {
+      calls.push('create')
+      return createAnswer.promise
+    })
+    service.update.mockImplementationOnce(() => {
+      calls.push('update')
+      return updateAnswer.promise
+    })
+    service.remove.mockImplementationOnce(() => {
+      calls.push('remove')
+      return Promise.resolve()
+    })
+    const outboxStorage = createRamOutboxStorage()
+    const locks = fakeLocks()
+    const store = defineItemsStore(service, () => ANNA, createFakeServerEvents(), fakeStorage(), {
+      openOutbox: (options) =>
+        createOutbox({ ...options, storage: outboxStorage, items: service, locks }),
+      clock: createClock('tab', () => NOW),
+      newId: () => 'new-1',
+    })()
+
+    try {
+      await store.load('l1')
+      await store.create('l1', { name: 'Käse' })
+      await store.update('new-1', { quantity: 2 })
+      const removal = store.startRemovingItem('new-1')
+      expect(store.byId('new-1')).toBeUndefined()
+
+      await removal?.commit()
+      await flushPromises()
+      expect(calls).toEqual(['create'])
+
+      createAnswer.resolve({ ...item('new-1', 'Käse'), createdAt: CREATED_LATER, serverSeq: 2 })
+      await vi.waitFor(() => expect(calls).toEqual(['create', 'update']))
+
+      updateAnswer.resolve({
+        ...item('new-1', 'Käse'),
+        quantity: 2,
+        createdAt: CREATED_LATER,
+        serverSeq: 3,
+      })
+      await vi.waitFor(() => expect(calls).toEqual(['create', 'update', 'remove']))
+      await flushPromises()
+
+      expect(service.remove).toHaveBeenCalledWith('new-1')
+      expect(store.byId('new-1')).toBeUndefined()
+      expect(await outboxStorage.readOutbox(ANNA)).toEqual([])
+    } finally {
+      store.$dispose()
     }
   })
 
@@ -3266,6 +3564,56 @@ describe('items store: pendingCount and isPending', () => {
     outbox.answer({ kind: 'removeChecked', deleted: [{ itemId: 'i2', serverSeq: 3 }] })
     await flushPromises()
     expect(store.pendingCount).toBe(0)
+  })
+
+  it('counts held single removals once until undo or server answer', async () => {
+    const fake = createFakeOutbox()
+    const storedGate = deferred<void>()
+    const store = defineItemsStore(
+      fakeService([item('i1', 'Milch')]),
+      () => ANNA,
+      createFakeServerEvents(),
+      fakeStorage(),
+      {
+        openOutbox(options) {
+          const box = fake.open(options)
+          return {
+            ...box,
+            enqueueHeld(changes) {
+              const held = box.enqueueHeld(changes)
+              return { ...held, stored: storedGate.promise }
+            },
+          }
+        },
+      },
+    )()
+    await store.load('l1')
+
+    const removal = store.startRemovingItem('i1')
+    // Both local and stored contain the held entry while storing is pending: counted once.
+    expect(store.pendingCount).toBe(1)
+    expect(store.isPending('i1')).toBe(true)
+    await flushPromises()
+    expect(store.pendingCount).toBe(1)
+
+    storedGate.resolve()
+    await flushPromises()
+    expect(store.pendingCount).toBe(1)
+
+    removal?.undo()
+    expect(store.pendingCount).toBe(0)
+    expect(store.isPending('i1')).toBe(false)
+    await flushPromises()
+    expect(store.pendingCount).toBe(0)
+
+    const second = store.startRemovingItem('i1')
+    await second?.commit()
+    expect(store.pendingCount).toBe(1)
+
+    fake.answer({ kind: 'remove' })
+    await flushPromises()
+    expect(store.pendingCount).toBe(0)
+    expect(store.isPending('i1')).toBe(false)
   })
 
   it('clears pendingCount and isPending when signing out or switching users', async () => {
