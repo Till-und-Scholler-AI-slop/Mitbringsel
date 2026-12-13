@@ -350,7 +350,14 @@
       "forget": "Remove suggestion “{name}”",
       "forgetTitle": "Forget suggestion",
       "forgetFailed": "The suggestion could not be removed.",
-      "resultsStatus": "1 suggestion | {count} suggestions"
+      "resultsStatus": "1 suggestion | {count} suggestions",
+      "keys": {
+        "select": "select",
+        "apply": "apply",
+        "close": "close",
+        "enter": "Enter ↵",
+        "esc": "Esc"
+      }
     },
     "context": {
       "collapse": "Collapse",

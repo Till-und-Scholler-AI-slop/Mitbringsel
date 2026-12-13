@@ -5,9 +5,12 @@ import type { ItemSuggestion } from '@/types/api'
 
 import {
   deriveQuickAddQuery,
+  matchRange,
   matchSuggestions,
   normalizeForSearch,
+  normalizeWithMap,
   resolveQuickAddSelection,
+  splitHighlight,
   suggestionHistoryKey,
   suggestionScore,
 } from '../suggestions'
@@ -162,7 +165,7 @@ describe('matchSuggestions', () => {
       openItemNames: ['  milch  '],
     })
 
-    expect(results).toEqual([
+    expect(results.map(({ suggestion, onList }) => ({ suggestion, onList }))).toEqual([
       { suggestion: list[1], onList: false },
       { suggestion: list[2], onList: false },
       { suggestion: list[0], onList: true },
@@ -291,5 +294,84 @@ describe('deriveQuickAddQuery and resolveQuickAddSelection', () => {
       quantity: null,
       unit: null,
     })
+  })
+})
+
+describe('normalizeWithMap', () => {
+  it.each([
+    'Äpfel',
+    'Crème fraîche',
+    'Süßkartoffel',
+    'GROẞES BROT',
+    '  Joghurt   griechische\tArt  ',
+    'Ka\u0308se',
+    '🍎 Apfel',
+    'Straße',
+    'Hafermilch Barista, ungesüßt',
+    'Œufs',
+    '',
+    '   ',
+  ])('produces the same text as normalizeForSearch for %j', (name) => {
+    expect(normalizeWithMap(name).text).toBe(normalizeForSearch(name))
+  })
+
+  it('maps every normalized unit back to its original code point', () => {
+    const map = normalizeWithMap(' Straße')
+    expect(map.text).toBe('strasse')
+    // "ß" (index 5 in the original) emits "ss".
+    expect(map.starts.slice(4, 6)).toEqual([5, 5])
+    expect(map.ends.slice(4, 6)).toEqual([6, 6])
+    expect(map.starts[0]).toBe(1)
+  })
+})
+
+describe('match ranges', () => {
+  function rangeFor(name: string, query: string) {
+    return matchSuggestions([sug('s1', name)], query, { now: NOW })[0]?.match
+  }
+
+  it.each([
+    ['prefix', 'Milch', 'mi', { start: 0, end: 2 }],
+    ['umlaut folded', 'Käse', 'kase', { start: 0, end: 4 }],
+    ['umlaut in query', 'Käse', 'KÄSE', { start: 0, end: 4 }],
+    ['ß as ss, whole', 'Straße', 'strasse', { start: 0, end: 6 }],
+    ['partly matched ß, whole', 'Straße', 'stras', { start: 0, end: 5 }],
+    ['decomposed umlaut incl. mark', 'Ka\u0308se', 'ka', { start: 0, end: 3 }],
+    ['word start', 'Joghurt griechische Art', 'gr', { start: 8, end: 10 }],
+    ['substring', 'Parmesan', 'me', { start: 3, end: 5 }],
+    ['leading whitespace', '  Milch', 'mi', { start: 2, end: 4 }],
+    ['collapsed whitespace', 'Joghurt   griechisch', 'griech', { start: 10, end: 16 }],
+    ['emoji before the hit', '🍎 Apfel', 'apf', { start: 3, end: 6 }],
+  ])('%s: %s / %s', (_label, name, query, expected) => {
+    expect(rangeFor(name, query)).toEqual(expected)
+  })
+
+  it('omits the range when per-code-point folding differs (Greek final sigma)', () => {
+    const results = matchSuggestions([sug('s1', 'ΟΔΟΣ')], 'οδ', { now: NOW })
+    expect(results).toHaveLength(1)
+    expect(results[0]!.match).toBeUndefined()
+  })
+
+  it('rejects ranges outside the normalized name', () => {
+    expect(matchRange('Milch', 4, 3)).toBeUndefined()
+    expect(matchRange('Milch', 0, 0)).toBeUndefined()
+  })
+})
+
+describe('splitHighlight', () => {
+  it.each([
+    ['Milch', { start: 0, end: 2 }, { before: '', hit: 'Mi', after: 'lch' }],
+    ['Parmesan', { start: 3, end: 5 }, { before: 'Par', hit: 'me', after: 'san' }],
+    ['Brot', { start: 0, end: 4 }, { before: '', hit: 'Brot', after: '' }],
+  ])('splits %s', (name, match, expected) => {
+    expect(splitHighlight(name, match)).toEqual(expected)
+  })
+
+  it.each([
+    ['no match', undefined],
+    ['empty range', { start: 2, end: 2 }],
+    ['out of bounds', { start: 0, end: 9 }],
+  ])('returns null for %s', (_label, match) => {
+    expect(splitHighlight('Milch', match)).toBeNull()
   })
 })

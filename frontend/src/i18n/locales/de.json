@@ -350,7 +350,14 @@
       "forget": "Vorschlag „{name}“ entfernen",
       "forgetTitle": "Vorschlag vergessen",
       "forgetFailed": "Der Vorschlag konnte nicht entfernt werden.",
-      "resultsStatus": "1 Vorschlag | {count} Vorschläge"
+      "resultsStatus": "1 Vorschlag | {count} Vorschläge",
+      "keys": {
+        "select": "auswählen",
+        "apply": "übernehmen",
+        "close": "schließen",
+        "enter": "Enter ↵",
+        "esc": "Esc"
+      }
     },
     "context": {
       "collapse": "Einklappen",

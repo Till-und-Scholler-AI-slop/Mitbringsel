@@ -1,18 +1,18 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import { useQuantityText } from '@/composables/useQuantityText'
+import ItemSuggestionRow from '@/components/list/ItemSuggestionRow.vue'
 import type { RankedSuggestion } from '@/services/suggestions'
 import type { ItemSuggestion } from '@/types/api'
 
 // Autocomplete popover for household item suggestions in the "Markt bunt"
-// menu style. Follows the WAI-ARIA combobox listbox pattern:
-// - Each row places the forget button as a sibling next to `role="option"`
-//   (never nested inside it) so screen readers announce valid options.
-// - `@mousedown.prevent` keeps focus in the text input so clicking an option
-//   or forgetting an entry does not blur and close the popover first.
-withDefaults(
+// menu style. Follows the WAI-ARIA combobox listbox pattern; the rows live
+// in ItemSuggestionRow. `@mousedown.prevent` on the root keeps focus in the
+// text input for clicks on padding, divider and footer too, so the popover
+// does not blur and close first.
+const props = withDefaults(
   defineProps<{
     suggestions: readonly RankedSuggestion[]
     activeIndex: number
@@ -21,6 +21,8 @@ withDefaults(
     placement?: 'above' | 'below'
     /** When false, the parent controls positioning (e.g. phone overlay stack). */
     floating?: boolean
+    /** Smaller rows and radii, no key-hint footer (context column). */
+    compact?: boolean
     /** Hide remembered quantities when the user typed their own quantity. */
     showQuantity?: boolean
     canForget?: (suggestion: ItemSuggestion) => boolean
@@ -29,6 +31,7 @@ withDefaults(
   {
     placement: 'below',
     floating: true,
+    compact: false,
     showQuantity: true,
     canForget: () => false,
     forgettingIds: undefined,
@@ -41,79 +44,87 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const formatQuantity = useQuantityText()
+
+// On-list entries are sorted to the back; the first one gets a divider.
+const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => entry.onList))
 </script>
 
 <template>
-  <ul
-    :id="listboxId"
-    role="listbox"
-    :aria-label="t('list.suggestions.label')"
+  <div
     :class="[
       'suggestions',
       {
+        'suggestions--compact': compact,
         'suggestions--floating': floating,
         'suggestions--above': floating && placement === 'above',
         'suggestions--below': floating && placement === 'below',
       },
     ]"
+    @mousedown.prevent
   >
-    <li
-      v-for="(entry, index) in suggestions"
-      :key="entry.suggestion.id"
-      role="presentation"
-      :class="['row', { 'row--active': index === activeIndex, 'row--on-list': entry.onList }]"
-    >
-      <div
-        :id="optionId(index)"
-        role="option"
-        :aria-selected="index === activeIndex"
-        class="option"
-        @mousedown.prevent
-        @click="emit('select', entry.suggestion)"
-      >
-        <span class="main">
-          <span class="name">{{ entry.suggestion.name }}</span>
-          <span v-if="entry.onList" class="on-list">{{ t('list.suggestions.onList') }}</span>
-        </span>
-        <span v-if="showQuantity && formatQuantity(entry.suggestion)" class="qty">
-          {{ formatQuantity(entry.suggestion) }}
-        </span>
-      </div>
-      <button
-        v-if="canForget(entry.suggestion)"
-        type="button"
-        class="forget press-inset"
-        tabindex="-1"
-        aria-hidden="true"
-        :disabled="forgettingIds?.has(entry.suggestion.id)"
-        :aria-label="t('list.suggestions.forget', { name: entry.suggestion.name })"
-        :title="t('list.suggestions.forgetTitle')"
-        @mousedown.prevent
-        @click.stop="emit('forget', entry.suggestion)"
-      >
-        <BaseIcon name="close" :size="16" :stroke-width="2.75" />
-      </button>
-    </li>
-  </ul>
+    <ul :id="listboxId" role="listbox" :aria-label="t('list.suggestions.label')" class="listbox">
+      <ItemSuggestionRow
+        v-for="(entry, index) in suggestions"
+        :key="entry.suggestion.id"
+        :entry="entry"
+        :option-id="optionId(index)"
+        :active="index === activeIndex"
+        :first-on-list="index === firstOnListIndex"
+        :show-quantity="showQuantity"
+        :can-forget="canForget(entry.suggestion)"
+        :forgetting="forgettingIds?.has(entry.suggestion.id) ?? false"
+        @select="emit('select', entry.suggestion)"
+        @forget="emit('forget', entry.suggestion)"
+      />
+    </ul>
+    <!-- Keyboard hints only make sense with a keyboard (desktop widths). -->
+    <div v-if="!compact" class="keys" aria-hidden="true">
+      <span class="key-group">
+        <kbd><BaseIcon name="arrowUp" :size="13" :stroke-width="3" /></kbd>
+        <kbd><BaseIcon name="arrowDown" :size="13" :stroke-width="3" /></kbd>
+        {{ t('list.suggestions.keys.select') }}
+      </span>
+      <span class="key-group">
+        <kbd>{{ t('list.suggestions.keys.enter') }}</kbd>
+        {{ t('list.suggestions.keys.apply') }}
+      </span>
+      <span class="key-group">
+        <kbd>{{ t('list.suggestions.keys.esc') }}</kbd>
+        {{ t('list.suggestions.keys.close') }}
+      </span>
+    </div>
+  </div>
 </template>
 
 <style scoped>
 .suggestions {
+  /* Row sizes, read by ItemSuggestionRow. */
+  --suggestion-row-height: 48px;
+  --suggestion-row-radius: var(--radius-menu-item);
+  --suggestion-name-size: 1.0625rem;
+  --suggestion-name-line: 1.375rem;
+  --suggestion-forget-size: 44px;
+
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
   max-height: min(18rem, 40dvh);
-  margin: 0;
   padding: var(--space-1-5);
-  overflow-y: auto;
-  list-style: none;
   border: var(--border-width-md) solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-menu);
   background: var(--color-surface);
   color: var(--color-text);
   box-shadow: var(--shadow-menu);
+}
+
+.suggestions--compact {
+  --suggestion-row-height: 44px;
+  --suggestion-row-radius: var(--radius-menu-item-compact);
+  --suggestion-name-size: 1rem;
+  --suggestion-name-line: 1.3125rem;
+  --suggestion-forget-size: 40px;
+
+  border-radius: var(--radius-menu-compact);
 }
 
 .suggestions--floating {
@@ -131,111 +142,61 @@ const formatQuantity = useQuantityText()
   bottom: calc(100% + var(--space-2));
 }
 
-.row {
+/* The list scrolls, the footer stays visible. */
+.listbox {
   display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  border-radius: var(--radius-md);
-}
-
-.row--active {
-  background: var(--color-row-selected-bg);
-  box-shadow: inset 0 0 0 var(--border-width-sm) var(--color-primary);
-}
-
-@media (hover: hover) {
-  .row:hover {
-    background: var(--color-bg);
-  }
-
-  .row--active:hover {
-    background: var(--color-row-selected-bg);
-  }
-}
-
-.option {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: var(--size-touch);
-  padding: var(--space-1-5) var(--space-3);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-
-.main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-}
-
-.name {
-  min-width: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-bold);
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-
-.row--on-list .name {
-  color: var(--color-text-muted);
-}
-
-.on-list {
-  flex: none;
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-full);
-  background: var(--color-muted-bg);
-  color: var(--color-done-text);
-  font-size: 0.75rem;
-  font-weight: var(--font-weight-bold);
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.qty {
-  flex: none;
-  padding: 2px 10px;
-  border: var(--border-width-sm) solid var(--color-qty-border);
-  border-radius: var(--radius-full);
-  background: var(--color-qty-bg);
-  color: var(--color-qty-text);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-heavy);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.forget {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: var(--size-button-sm);
-  height: var(--size-button-sm);
-  margin-right: var(--space-1);
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin: 0;
   padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
+  overflow-y: auto;
+  list-style: none;
 }
 
-.forget:disabled {
-  opacity: 0.4;
-  cursor: default;
+.keys {
+  display: none;
 }
 
-@media (hover: hover) {
-  .forget:not(:disabled):hover {
-    background: var(--color-danger-surface-hover);
-    color: var(--color-danger-text);
+@media (min-width: 48rem) {
+  .suggestions {
+    max-height: min(26rem, 60dvh);
   }
+
+  .keys {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1-5) 10px;
+    margin: var(--space-1-5) var(--space-1) 2px;
+    padding: 10px 10px var(--space-1);
+    border-top: 1.5px solid var(--color-divider);
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    line-height: 1.0625rem;
+    font-weight: var(--font-weight-semibold);
+  }
+}
+
+.key-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+kbd {
+  display: inline-flex;
+  align-items: center;
+  min-height: 21px;
+  box-sizing: border-box;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.0625rem;
+  font-weight: var(--font-weight-heavy);
 }
 </style>

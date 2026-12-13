@@ -13,6 +13,7 @@ export const RECENCY_DECAY_DAYS = 60
 const MS_PER_DAY = 86_400_000
 const COMBINING_MARKS_RE = /[\u0300-\u036f]/g
 const WORD_CHAR_RE = /[\p{L}\p{N}]/u
+const WHITESPACE_RE = /\s/
 
 /** Match priority tier (lower is better). */
 const enum MatchTier {
@@ -25,6 +26,31 @@ export interface RankedSuggestion {
   suggestion: ItemSuggestion
   /** True if an open item with the same normalized name is already on the active list. */
   onList: boolean
+  /**
+   * The part of `suggestion.name` that decided the ranking, as UTF-16
+   * indices (end exclusive). Absent if it cannot be mapped back safely.
+   */
+  match?: MatchRange
+}
+
+/** A range in the original text: UTF-16 indices, `end` exclusive. */
+export interface MatchRange {
+  start: number
+  end: number
+}
+
+/** Normalized text with, per normalized UTF-16 unit, its range in the original. */
+export interface NormalizedWithMap {
+  text: string
+  starts: number[]
+  ends: number[]
+}
+
+/** A name split around its highlighted match. */
+export interface HighlightParts {
+  before: string
+  hit: string
+  after: string
 }
 
 export interface MatchSuggestionsOptions {
@@ -117,22 +143,132 @@ export function suggestionScore(
   return suggestion.useCount / (1 + daysSinceLastUse / RECENCY_DECAY_DAYS)
 }
 
-function classifyMatch(normalizedName: string, normalizedQuery: string): MatchTier | null {
-  if (normalizedName.startsWith(normalizedQuery)) {
-    return MatchTier.Prefix
+/**
+ * Normalizes one non-whitespace code point exactly like `normalizeForSearch`
+ * does inside a string. Context-dependent case mappings (Greek final sigma)
+ * can differ; callers compare the joined result with `normalizeForSearch`.
+ */
+function normalizeCodePoint(codePoint: string, locale: string): string {
+  return codePoint
+    .toLocaleLowerCase(locale)
+    .replace(/ß/g, 'ss')
+    .normalize('NFD')
+    .replace(COMBINING_MARKS_RE, '')
+}
+
+/**
+ * Like `normalizeForSearch`, but also records for every normalized UTF-16
+ * unit the range of the original code point it came from. Used to map a
+ * match in the normalized name back onto the name the user sees.
+ */
+export function normalizeWithMap(text: string, locale = 'de'): NormalizedWithMap {
+  let out = ''
+  const starts: number[] = []
+  const ends: number[] = []
+  // A whitespace run becomes one space, emitted only once a later
+  // non-whitespace code point follows (trims leading and trailing runs).
+  let pendingSpace: MatchRange | null = null
+  let offset = 0
+
+  for (const codePoint of text) {
+    const start = offset
+    const end = offset + codePoint.length
+    offset = end
+
+    if (WHITESPACE_RE.test(codePoint)) {
+      if (out !== '' && pendingSpace === null) {
+        pendingSpace = { start, end }
+      }
+      continue
+    }
+    if (pendingSpace !== null) {
+      out += ' '
+      starts.push(pendingSpace.start)
+      ends.push(pendingSpace.end)
+      pendingSpace = null
+    }
+    const normalized = normalizeCodePoint(codePoint, locale)
+    for (let i = 0; i < normalized.length; i++) {
+      starts.push(start)
+      ends.push(end)
+    }
+    out += normalized
   }
-  let idx = normalizedName.indexOf(normalizedQuery)
-  if (idx === -1) {
+
+  return { text: out, starts, ends }
+}
+
+/**
+ * Maps a match at `normalizedIndex` (length `normalizedLength`) in
+ * `normalizeForSearch(name)` back onto `name`. Following code points that
+ * normalize to nothing (combining marks of decomposed input) are included;
+ * a partly matched `ß` is included whole. Returns `undefined` if the
+ * per-code-point normalization does not reproduce `normalizedName`
+ * (`normalizeForSearch(name)`, passed in when the caller has it cached).
+ */
+export function matchRange(
+  name: string,
+  normalizedIndex: number,
+  normalizedLength: number,
+  locale = 'de',
+  normalizedName = normalizeForSearch(name, locale),
+): MatchRange | undefined {
+  const map = normalizeWithMap(name, locale)
+  if (map.text !== normalizedName) {
+    return undefined
+  }
+  const last = normalizedIndex + normalizedLength - 1
+  if (normalizedIndex < 0 || normalizedLength <= 0 || last >= map.text.length) {
+    return undefined
+  }
+  const start = map.starts[normalizedIndex]!
+  let end = map.ends[last]!
+
+  // Extend over code points that emit nothing, e.g. U+0308 after "a".
+  for (const codePoint of name.slice(end)) {
+    if (WHITESPACE_RE.test(codePoint) || normalizeCodePoint(codePoint, locale) !== '') {
+      break
+    }
+    end += codePoint.length
+  }
+  return { start, end }
+}
+
+/** Splits `name` around `match`, or returns null if there is nothing to highlight. */
+export function splitHighlight(name: string, match?: MatchRange): HighlightParts | null {
+  if (!match || match.start < 0 || match.end > name.length || match.start >= match.end) {
     return null
   }
+  return {
+    before: name.slice(0, match.start),
+    hit: name.slice(match.start, match.end),
+    after: name.slice(match.end),
+  }
+}
+
+interface MatchResult {
+  tier: MatchTier
+  /** Index in the normalized name of the occurrence that decided the tier. */
+  index: number
+}
+
+function classifyMatch(normalizedName: string, normalizedQuery: string): MatchResult | null {
+  if (normalizedName.startsWith(normalizedQuery)) {
+    return { tier: MatchTier.Prefix, index: 0 }
+  }
+  const first = normalizedName.indexOf(normalizedQuery)
+  if (first === -1) {
+    return null
+  }
+  let idx = first
   while (idx !== -1) {
     const prev = normalizedName[idx - 1]
     if (prev !== undefined && !WORD_CHAR_RE.test(prev)) {
-      return MatchTier.WordStart
+      return { tier: MatchTier.WordStart, index: idx }
     }
     idx = normalizedName.indexOf(normalizedQuery, idx + 1)
   }
-  return MatchTier.Substring
+  return { tier: MatchTier.Substring, index: first }
 }
 
 /**
@@ -177,6 +313,7 @@ export function matchSuggestions(
     suggestion: ItemSuggestion
     onList: boolean
     tier: MatchTier
+    matchIndex: number
     score: number
     lastUsedMs: number
   }
@@ -184,15 +321,16 @@ export function matchSuggestions(
   const candidates: Candidate[] = []
   for (const suggestion of suggestions) {
     const normalizedName = cachedNormalizedName(suggestion, locale)
-    const tier = classifyMatch(normalizedName, normalizedQuery)
-    if (tier === null) {
+    const matched = classifyMatch(normalizedName, normalizedQuery)
+    if (matched === null) {
       continue
     }
     const lastUsedMs = Date.parse(suggestion.lastUsedAt)
     candidates.push({
       suggestion,
       onList: openKeys.has(suggestionHistoryKey(suggestion.name)),
-      tier,
+      tier: matched.tier,
+      matchIndex: matched.index,
       score: suggestionScore(suggestion, now),
       lastUsedMs: Number.isFinite(lastUsedMs) ? lastUsedMs : 0,
     })
@@ -214,7 +352,17 @@ export function matchSuggestions(
     return a.suggestion.name.localeCompare(b.suggestion.name, locale)
   })
 
-  return candidates.slice(0, limit).map(({ suggestion, onList }) => ({ suggestion, onList }))
+  // Map the match back onto the original name only for the shown results.
+  return candidates.slice(0, limit).map(({ suggestion, onList, matchIndex }) => {
+    const match = matchRange(
+      suggestion.name,
+      matchIndex,
+      normalizedQuery.length,
+      locale,
+      cachedNormalizedName(suggestion, locale),
+    )
+    return match ? { suggestion, onList, match } : { suggestion, onList }
+  })
 }
 
 /**

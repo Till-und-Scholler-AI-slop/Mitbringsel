@@ -236,6 +236,7 @@ function add() {
           :listbox-id="suggestions.listboxId"
           :option-id="suggestions.optionId"
           :floating="false"
+          :compact="compact"
           :show-quantity="quickAddQuery.typedQuantity === undefined"
           :can-forget="suggestions.canForget"
           :forgetting-ids="suggestions.forgettingIds.value"
@@ -360,7 +361,7 @@ input::placeholder {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(100% + 10px);
+  bottom: calc(100% + var(--space-2));
   z-index: 5;
   display: flex;
   flex-direction: column;
