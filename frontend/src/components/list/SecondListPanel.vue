@@ -52,6 +52,7 @@ defineExpose({ focusAdd })
       ref="quickAdd"
       compact
       :list-id="pinnedList.id"
+      :group-id="pinnedList.groupId"
       :label="t('list.context.second.add', { list: pinnedList.name })"
     />
 

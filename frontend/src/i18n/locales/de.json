@@ -344,6 +344,14 @@
       "detectedStatus": "Erkannt: {quantity} {name}",
       "keptAsNameStatus": "Wird als Name „{raw}“ übernommen"
     },
+    "suggestions": {
+      "label": "Vorschläge aus früheren Einkäufen",
+      "onList": "Auf der Liste",
+      "forget": "Vorschlag „{name}“ entfernen",
+      "forgetTitle": "Vorschlag vergessen",
+      "forgetFailed": "Der Vorschlag konnte nicht entfernt werden.",
+      "resultsStatus": "1 Vorschlag | {count} Vorschläge"
+    },
     "context": {
       "collapse": "Einklappen",
       "overview": {

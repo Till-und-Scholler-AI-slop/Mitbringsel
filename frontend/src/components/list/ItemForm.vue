@@ -6,9 +6,11 @@ import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseInput from '@/components/base/BaseInput.vue'
 import BaseTextarea from '@/components/base/BaseTextarea.vue'
+import ItemSuggestions from '@/components/list/ItemSuggestions.vue'
 import QuantityStepper from '@/components/list/QuantityStepper.vue'
 import UnitPicker from '@/components/list/UnitPicker.vue'
 import { useItemForm } from '@/composables/useItemForm'
+import { useItemSuggestions } from '@/composables/useItemSuggestions'
 import type { Item, Unit } from '@/types/api'
 
 // Form fields and actions for adding or editing an item (shared by the modal
@@ -24,6 +26,7 @@ import type { Item, Unit } from '@/types/api'
 const props = withDefaults(
   defineProps<{
     listId: string
+    groupId?: string
     listName: string
     initialName?: string
     initialQuantity?: number
@@ -35,7 +38,7 @@ const props = withDefaults(
     stayAfterAdd?: boolean
     autofocus?: boolean
   }>(),
-  { open: true, hideMeta: false, stayAfterAdd: false, autofocus: true },
+  { groupId: undefined, open: true, hideMeta: false, stayAfterAdd: false, autofocus: true },
 )
 // fromKeyboard: Delete was pressed with Enter or Space (see DoneSection).
 const emit = defineEmits<{
@@ -60,6 +63,7 @@ const {
   submit,
   editChanges,
   clear,
+  applySuggestion,
 } = useItemForm({
   open: () => props.open,
   listId: () => props.listId,
@@ -70,6 +74,14 @@ const {
 })
 
 watch(dirty, (now) => emit('dirty', now))
+
+const suggestions = useItemSuggestions({
+  groupId: () => props.groupId,
+  listId: () => props.listId,
+  query: () => name.value,
+  enabled: () => !props.item,
+  onSelect: applySuggestion,
+})
 
 const meta = computed(() => {
   if (!props.item) return t('list.itemForm.newIn', { list: props.listName })
@@ -107,15 +119,40 @@ defineExpose({ focusName, editChanges })
 <template>
   <form ref="form" class="form" novalidate @submit.prevent="onSubmit">
     <p v-if="!hideMeta" class="meta">{{ meta }}</p>
-    <BaseInput
-      v-model="name"
-      :label="t('list.itemForm.name')"
-      :aside="t('list.itemForm.required')"
-      :error="nameError"
-      autocomplete="off"
-      aria-required="true"
-      :autofocus="autofocus"
-    />
+    <div class="name-field">
+      <BaseInput
+        v-model="name"
+        :label="t('list.itemForm.name')"
+        :aside="t('list.itemForm.required')"
+        :error="nameError"
+        autocomplete="off"
+        aria-required="true"
+        :autofocus="autofocus"
+        v-bind="suggestions.inputAttrs.value"
+        @focus="suggestions.onFocus"
+        @blur="suggestions.onBlur"
+        @input="suggestions.onInput"
+        @compositionstart="suggestions.onCompositionStart"
+        @compositionend="suggestions.onCompositionEnd"
+        @keydown="suggestions.onKeydown"
+      />
+      <ItemSuggestions
+        v-if="suggestions.isOpen.value"
+        :suggestions="suggestions.results.value"
+        :active-index="suggestions.activeIndex.value"
+        :listbox-id="suggestions.listboxId"
+        :option-id="suggestions.optionId"
+        placement="below"
+        :show-quantity="quantity.trim() === ''"
+        :can-forget="suggestions.canForget"
+        :forgetting-ids="suggestions.forgettingIds.value"
+        @select="suggestions.select"
+        @forget="suggestions.forget"
+      />
+      <span class="sr-only" aria-live="polite" aria-atomic="true">{{
+        suggestions.liveMessage.value
+      }}</span>
+    </div>
     <QuantityStepper
       v-model="quantity"
       :label="t('list.itemForm.quantity')"
@@ -155,6 +192,10 @@ defineExpose({ focusName, editChanges })
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.name-field {
+  position: relative;
 }
 
 /* Where the item goes, as a pill under the title. */

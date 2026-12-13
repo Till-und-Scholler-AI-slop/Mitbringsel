@@ -3,11 +3,14 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import ItemSuggestions from '@/components/list/ItemSuggestions.vue'
+import { useItemSuggestions } from '@/composables/useItemSuggestions'
 import { useQuantityText } from '@/composables/useQuantityText'
 import { ITEM_NAME_MAX_LENGTH } from '@/services/itemForm'
 import { decimalSeparatorFor, parseQuickAdd } from '@/services/quickAdd'
+import { deriveQuickAddQuery, resolveQuickAddSelection } from '@/services/suggestions'
 import { useItemsStore } from '@/stores/items'
-import type { Unit } from '@/types/api'
+import type { ItemSuggestion, Unit } from '@/types/api'
 
 const DETECTED_ANNOUNCE_DELAY_MS = 500
 
@@ -26,12 +29,13 @@ const DETECTED_ANNOUNCE_DELAY_MS = 500
 const props = withDefaults(
   defineProps<{
     listId: string
+    groupId?: string
     opensDialog?: boolean
     pressed?: boolean
     compact?: boolean
     label?: string
   }>(),
-  { opensDialog: true, pressed: undefined, compact: false, label: undefined },
+  { groupId: undefined, opensDialog: true, pressed: undefined, compact: false, label: undefined },
 )
 const emit = defineEmits<{ details: [name: string, quantity?: number, unit?: Unit] }>()
 
@@ -60,6 +64,16 @@ watch([name, () => props.listId], () => {
 
 const decimalSeparator = computed(() => decimalSeparatorFor(locale.value))
 const parsed = computed(() => parseQuickAdd(name.value, decimalSeparator.value))
+const quickAddQuery = computed(() =>
+  deriveQuickAddQuery(name.value, decimalSeparator.value, keptAsName.value),
+)
+
+const suggestions = useItemSuggestions({
+  groupId: () => props.groupId,
+  listId: () => props.listId,
+  query: () => quickAddQuery.value.query,
+  onSelect: selectSuggestion,
+})
 
 const preview = computed(() => {
   if (keptAsName.value) return null
@@ -104,6 +118,7 @@ watch(
 // is on its way; the item shows at once.
 function openDetails() {
   clearAnnounceTimer()
+  suggestions.close()
   const recognized = preview.value
   const raw = name.value.trim()
   name.value = ''
@@ -131,10 +146,28 @@ function keepAsName() {
   focus()
 }
 
+function selectSuggestion(suggestion: ItemSuggestion) {
+  clearAnnounceTimer()
+  const resolved = resolveQuickAddSelection(suggestion, quickAddQuery.value)
+  name.value = ''
+  keptAsName.value = false
+  if (resolved.quantity !== null) {
+    void items.create(props.listId, {
+      name: resolved.name,
+      quantity: resolved.quantity,
+      unit: resolved.unit,
+    })
+  } else {
+    void items.create(props.listId, { name: resolved.name })
+  }
+  focus()
+}
+
 function add() {
   const trimmed = name.value.trim()
   if (!trimmed) return
   clearAnnounceTimer()
+  suggestions.close()
   const recognized = preview.value
   name.value = ''
   keptAsName.value = false
@@ -168,6 +201,13 @@ function add() {
             :maxlength="ITEM_NAME_MAX_LENGTH"
             enterkeyhint="done"
             autocomplete="off"
+            v-bind="suggestions.inputAttrs.value"
+            @focus="suggestions.onFocus"
+            @blur="suggestions.onBlur"
+            @input="suggestions.onInput"
+            @compositionstart="suggestions.onCompositionStart"
+            @compositionend="suggestions.onCompositionEnd"
+            @keydown="suggestions.onKeydown"
           />
           <span v-if="!compact" class="hint" aria-hidden="true">{{
             t('list.quickAdd.enterHint')
@@ -187,25 +227,45 @@ function add() {
         </button>
       </div>
 
-      <div v-if="preview" class="preview-row">
-        <button
-          type="button"
-          class="preview press-inset"
-          :aria-label="t('list.quickAdd.keepAsNameLabel', { raw: name.trim() })"
-          @click="keepAsName"
-        >
-          <span class="preview-qty">{{ preview.quantityText }}</span>
-          <span class="preview-name">{{ preview.name }}</span>
-          <span class="preview-sep" aria-hidden="true">·</span>
-          <span class="preview-action">
-            {{ t('list.quickAdd.keepAsName') }}
-            <BaseIcon name="close" :size="14" :stroke-width="2.75" />
-          </span>
-        </button>
+      <div v-if="preview || suggestions.isOpen.value" class="attachments">
+        <ItemSuggestions
+          v-if="suggestions.isOpen.value"
+          class="suggestions-popover"
+          :suggestions="suggestions.results.value"
+          :active-index="suggestions.activeIndex.value"
+          :listbox-id="suggestions.listboxId"
+          :option-id="suggestions.optionId"
+          :floating="false"
+          :show-quantity="quickAddQuery.typedQuantity === undefined"
+          :can-forget="suggestions.canForget"
+          :forgetting-ids="suggestions.forgettingIds.value"
+          @select="suggestions.select"
+          @forget="suggestions.forget"
+        />
+
+        <div v-if="preview" class="preview-row">
+          <button
+            type="button"
+            class="preview press-inset"
+            :aria-label="t('list.quickAdd.keepAsNameLabel', { raw: name.trim() })"
+            @click="keepAsName"
+          >
+            <span class="preview-qty">{{ preview.quantityText }}</span>
+            <span class="preview-name">{{ preview.name }}</span>
+            <span class="preview-sep" aria-hidden="true">·</span>
+            <span class="preview-action">
+              {{ t('list.quickAdd.keepAsName') }}
+              <BaseIcon name="close" :size="14" :stroke-width="2.75" />
+            </span>
+          </button>
+        </div>
       </div>
     </div>
 
     <span class="sr-only" aria-live="polite" aria-atomic="true">{{ liveMessage }}</span>
+    <span class="sr-only suggestions-live" aria-live="polite" aria-atomic="true">{{
+      suggestions.liveMessage.value
+    }}</span>
   </form>
 </template>
 
@@ -293,14 +353,26 @@ input::placeholder {
   display: none;
 }
 
-/* Phone: float the preview above the sticky bottom bar so the input field does
-   not jump and the bottom bar keeps its fixed height for toasts. */
-.preview-row {
+/* Phone: stack suggestions and preview above the sticky bottom bar so the
+   input field does not jump and the bottom bar keeps its fixed height for
+   toasts. */
+.attachments {
   position: absolute;
   left: 0;
   right: 0;
   bottom: calc(100% + 10px);
-  z-index: 2;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.suggestions-popover {
+  pointer-events: auto;
+}
+
+.preview-row {
   display: flex;
   align-items: flex-start;
   pointer-events: none;
@@ -396,6 +468,18 @@ input::placeholder {
     font-weight: var(--font-weight-heavy);
   }
 
+  .attachments {
+    display: contents;
+  }
+
+  .suggestions-popover {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    left: 0;
+    right: 0;
+    z-index: 10;
+  }
+
   .preview-row {
     position: static;
     pointer-events: auto;
@@ -432,6 +516,18 @@ input::placeholder {
 .quick-add-wrap--compact input {
   height: 2.5rem;
   font-size: var(--font-size-md);
+}
+
+.quick-add-wrap--compact .attachments {
+  display: contents;
+}
+
+.quick-add-wrap--compact .suggestions-popover {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  right: 0;
+  z-index: 10;
 }
 
 .quick-add-wrap--compact .preview {

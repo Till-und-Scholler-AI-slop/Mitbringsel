@@ -344,6 +344,14 @@
       "detectedStatus": "Recognized: {quantity} {name}",
       "keptAsNameStatus": "Kept as name “{raw}”"
     },
+    "suggestions": {
+      "label": "Suggestions from previous purchases",
+      "onList": "On the list",
+      "forget": "Remove suggestion “{name}”",
+      "forgetTitle": "Forget suggestion",
+      "forgetFailed": "The suggestion could not be removed.",
+      "resultsStatus": "1 suggestion | {count} suggestions"
+    },
     "context": {
       "collapse": "Collapse",
       "overview": {

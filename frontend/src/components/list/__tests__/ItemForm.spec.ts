@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
-import { makeItem } from '@/test/fixtures'
-import { createFakeStores, type FakeServices } from '@/test/stores'
+import { makeItem, makeSuggestion } from '@/test/fixtures'
+import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { Item } from '@/types/api'
 
 import ItemForm from '../ItemForm.vue'
 
-let itemsService: FakeServices['items']
+let ctx: FakeStoresContext
+let itemsService: FakeStoresContext['services']['items']
 
 function item(id: string, name: string): Item {
   return makeItem({ id, name, createdBy: 'user-1', updatedBy: 'user-1' })
@@ -18,6 +19,7 @@ function mountForm(extra: Record<string, unknown> = {}) {
   return mount(ItemForm, {
     props: {
       listId: 'l1',
+      groupId: 'g1',
       listName: 'Supermarkt',
       ...extra,
     },
@@ -27,7 +29,8 @@ function mountForm(extra: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  itemsService = createFakeStores({ userId: 'user-1', autoOutbox: true }).services.items
+  ctx = createFakeStores({ userId: 'user-1', autoOutbox: true })
+  itemsService = ctx.services.items
   itemsService.create.mockImplementation((_listId, request) =>
     Promise.resolve(item(request.id!, request.name)),
   )
@@ -127,5 +130,147 @@ describe('ItemForm', () => {
         unit: 'l',
       }),
     )
+  })
+
+  describe('autocomplete suggestions', () => {
+    async function seedSuggestions() {
+      ctx.services.suggestions.list.mockResolvedValue([
+        makeSuggestion({ id: 's1', name: 'Hafermilch', quantity: 1.5, unit: 'l', useCount: 5 }),
+        makeSuggestion({ id: 's2', name: 'Hefe', quantity: null, unit: null, useCount: 2 }),
+      ])
+      await ctx.stores.suggestions.load('g1')
+    }
+
+    it('fills name, quantity and unit in new mode when quantity is empty and closes the popover', async () => {
+      await seedSuggestions()
+      const wrapper = mountForm()
+      const nameInput = wrapper.get('input')
+
+      await nameInput.trigger('focus')
+      await nameInput.setValue('haf')
+
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
+      await wrapper.get('[role="option"]').trigger('click')
+      await flushPromises()
+
+      expect((nameInput.element as HTMLInputElement).value).toBe('Hafermilch')
+      expect((wrapper.get('input[inputmode="decimal"]').element as HTMLInputElement).value).toBe(
+        '1,5',
+      )
+      expect(wrapper.get('.unit--on').text()).toBe('l')
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+    })
+
+    it('does not overwrite an already-entered quantity', async () => {
+      await seedSuggestions()
+      const wrapper = mountForm({ initialQuantity: 3, initialUnit: 'pack' })
+      const nameInput = wrapper.get('input')
+
+      await nameInput.trigger('focus')
+      await nameInput.setValue('haf')
+
+      // Remembered quantity pill is hidden while the form already has a quantity.
+      expect(wrapper.get('[role="option"]').find('.qty').exists()).toBe(false)
+
+      await wrapper.get('[role="option"]').trigger('click')
+      await flushPromises()
+
+      expect((nameInput.element as HTMLInputElement).value).toBe('Hafermilch')
+      expect((wrapper.get('input[inputmode="decimal"]').element as HTMLInputElement).value).toBe(
+        '3',
+      )
+      expect(wrapper.get('.unit--on').text()).toBe('Packung')
+    })
+
+    it('stays disabled in edit mode', async () => {
+      await seedSuggestions()
+      const wrapper = mountForm({ item: item('i1', 'Hafermilch') })
+      const nameInput = wrapper.get('input')
+
+      expect(nameInput.attributes('role')).toBeUndefined()
+      await nameInput.trigger('focus')
+      await nameInput.setValue('haf')
+
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+    })
+
+    it('stops Escape on first press to close only the popover, then lets second Escape bubble', async () => {
+      await seedSuggestions()
+      const wrapper = mountForm()
+      const nameInput = wrapper.get('input')
+      const parentEsc = vi.fn()
+      wrapper.element.addEventListener('keydown', (e: Event) => {
+        if ((e as KeyboardEvent).key === 'Escape') parentEsc()
+      })
+
+      await nameInput.trigger('focus')
+      await nameInput.setValue('haf')
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
+
+      nameInput.element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+      await flushPromises()
+
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+      expect(parentEsc).not.toHaveBeenCalled()
+
+      // Second Escape propagates so a wrapping dialog or card can close.
+      nameInput.element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+      expect(parentEsc).toHaveBeenCalledOnce()
+    })
+
+    it('keeps the popover closed on focus when opened with a prefilled name until the user types or presses ArrowDown', async () => {
+      await seedSuggestions()
+      const wrapper = mountForm({ initialName: 'haf' })
+      const nameInput = wrapper.get('input')
+
+      await nameInput.trigger('focus')
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+
+      // Typing opens the popover.
+      await nameInput.setValue('hafe')
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
+
+      // Dismissing and pressing ArrowDown reopens with the first option active.
+      nameInput.element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+      await flushPromises()
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+
+      await nameInput.trigger('keydown', { key: 'ArrowDown' })
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
+      expect(wrapper.get('[role="option"]').attributes('aria-selected')).toBe('true')
+    })
+
+    it('fills fields on ArrowDown + Enter without submitting the form', async () => {
+      await seedSuggestions()
+      const wrapper = mountForm()
+      const nameInput = wrapper.get('input')
+
+      await nameInput.trigger('focus')
+      await nameInput.setValue('haf')
+      await nameInput.trigger('keydown', { key: 'ArrowDown' })
+
+      const enterEvent = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      })
+      nameInput.element.dispatchEvent(enterEvent)
+      await flushPromises()
+
+      expect(enterEvent.defaultPrevented).toBe(true)
+      expect(itemsService.create).not.toHaveBeenCalled()
+      expect((nameInput.element as HTMLInputElement).value).toBe('Hafermilch')
+      expect((wrapper.get('input[inputmode="decimal"]').element as HTMLInputElement).value).toBe(
+        '1,5',
+      )
+      expect(wrapper.get('.unit--on').text()).toBe('l')
+      expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+    })
   })
 })

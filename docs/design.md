@@ -65,7 +65,7 @@ Ab `80rem` (1280 px) bekommt die Listenansicht eine Kontextspalte neben der List
 ### Aufbau
 
 - **Kopf** über Liste und Kontextspalte: Haushaltsname (40 px) mit Wechsler, rechts die Avatare der Mitglieder.
-- **Listenspalte:** Chips umbrechend mit „Archiv (n)“ und einem runden, gestrichelten Button „Neue Liste“ am Ende; Quick-Add mit Hinweis „Enter ↵“ im Feld und einem runden Button daneben, der die Erstellen-Karte öffnet (`aria-pressed`, solange sie offen ist); Artikelzeilen mit Chevron, leichtem Anheben beim Hover, der bearbeitete Artikel mit hellem Hintergrund und orangem Ring; darunter „Erledigt“.
+- **Listenspalte:** Chips umbrechend mit „Archiv (n)“ und einem runden, gestrichelten Button „Neue Liste“ am Ende; Quick-Add mit Hinweis „Enter ↵“ im Feld, Autovervollständigungs-Popover aus früheren Einkäufen (`ItemSuggestions`, bis zu 5 Vorschläge ab 1 Zeichen, auf dem Handy oberhalb der Leiste gestapelt mit der Quick-Add-Vorschau, auf dem Desktop und im kompakten Feld unterhalb; im Artikel-Formular nur im Neu-Modus unter dem Namensfeld; bereits offene Listenartikel dezent mit „Auf der Liste“ markiert; Vergessen-Button `×` nur online und für synchronisierte Einträge) und einem runden Button daneben, der die Erstellen-Karte öffnet (`aria-pressed`, solange sie offen ist); Artikelzeilen mit Chevron, leichtem Anheben beim Hover, der bearbeitete Artikel mit hellem Hintergrund und orangem Ring; darunter „Erledigt“.
 - **Kontextspalte:** zentriert neben der Liste (Abstand 32 px), `sticky` (`top: 24px`, Höhe `min(812px, 100vh - 190px)`, mindestens 560 px), mit zwei Karten untereinander.
 
 ### Karten
