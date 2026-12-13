@@ -114,7 +114,7 @@ const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => e
     </ul>
     <!-- Keyboard hints only make sense with a keyboard (desktop widths). -->
     <div v-if="!compact" class="keys" aria-hidden="true">
-      <span class="key-group">
+      <span class="key-group key-group--arrows">
         <kbd><BaseIcon name="arrowUp" :size="13" :stroke-width="3" /></kbd>
         <kbd><BaseIcon name="arrowDown" :size="13" :stroke-width="3" /></kbd>
         {{ t('list.suggestions.keys.select') }}
@@ -123,7 +123,7 @@ const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => e
         <kbd>{{ t('list.suggestions.keys.enter') }}</kbd>
         {{ t('list.suggestions.keys.apply') }}
       </span>
-      <span class="key-group">
+      <span class="key-group key-group--esc">
         <kbd>{{ t('list.suggestions.keys.esc') }}</kbd>
         {{ t('list.suggestions.keys.close') }}
       </span>
@@ -140,6 +140,9 @@ const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => e
   --suggestion-name-line: 1.375rem;
   --suggestion-forget-size: 44px;
 
+  /* The key hints drop out by width of the popover, not of the viewport
+     (see `.key-group--esc`). */
+  container-type: inline-size;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -196,9 +199,10 @@ const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => e
   .keys {
     flex: none;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1-5) 10px;
+    overflow: hidden;
+    white-space: nowrap;
     margin: var(--space-1-5) var(--space-1) 2px;
     padding: 10px 10px var(--space-1);
     border-top: 1.5px solid var(--color-divider);
@@ -213,6 +217,23 @@ const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => e
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
+}
+
+/* One line in every language: when the popover is too narrow, Esc goes
+   first, then the arrows; Enter always stays. Thresholds are the popover
+   content width (German, the longest label set so far: all three groups
+   need 420px, Enter plus arrows 307px) plus a little headroom. Longer
+   languages (#143) may need larger values. */
+@container (max-width: 26.5rem) {
+  .key-group--esc {
+    display: none;
+  }
+}
+
+@container (max-width: 19.5rem) {
+  .key-group--arrows {
+    display: none;
+  }
 }
 
 kbd {

@@ -220,7 +220,7 @@ describe('ItemSuggestions', () => {
     const regular = mountPopover(entries)
     const keys = regular.get('.keys')
     expect(keys.attributes('aria-hidden')).toBe('true')
-    expect(keys.text()).toContain('auswählen')
+    expect(keys.text()).toContain('wählen')
     expect(keys.text()).toContain('Enter ↵')
     expect(keys.text()).toContain('übernehmen')
     expect(keys.text()).toContain('Esc')
