@@ -155,6 +155,8 @@ function onFocusOut(event: FocusEvent) {
   position: fixed;
   left: var(--space-3);
   right: var(--space-3);
+  /* [popover] defaults to inset: 0; without this the empty stack would cover the whole phone screen. */
+  top: auto;
   bottom: calc(var(--space-2) + var(--app-bottom-bar) + env(safe-area-inset-bottom));
   z-index: 20;
   /* UA styles of [popover] (centered box with border, background, clipping). */
