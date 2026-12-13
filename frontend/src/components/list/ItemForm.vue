@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseButton from '@/components/base/BaseButton.vue'
@@ -75,6 +75,14 @@ const {
 
 watch(dirty, (now) => emit('dirty', now))
 
+// The suggestions float below the name input in the top layer (dialog,
+// bottom sheet and card alike), as wide as the input.
+const nameField = ref<HTMLElement | null>(null)
+const nameInput = ref<HTMLElement | null>(null)
+onMounted(() => {
+  nameInput.value = nameField.value?.querySelector('input') ?? null
+})
+
 const suggestions = useItemSuggestions({
   groupId: () => props.groupId,
   listId: () => props.listId,
@@ -119,7 +127,7 @@ defineExpose({ focusName, editChanges })
 <template>
   <form ref="form" class="form" novalidate @submit.prevent="onSubmit">
     <p v-if="!hideMeta" class="meta">{{ meta }}</p>
-    <div class="name-field">
+    <div ref="nameField" class="name-field">
       <BaseInput
         v-model="name"
         :label="t('list.itemForm.name')"
@@ -142,7 +150,7 @@ defineExpose({ focusName, editChanges })
         :active-index="suggestions.activeIndex.value"
         :listbox-id="suggestions.listboxId"
         :option-id="suggestions.optionId"
-        placement="below"
+        :anchor="nameInput"
         :show-quantity="quantity.trim() === ''"
         :can-forget="suggestions.canForget"
         :forgetting-ids="suggestions.forgettingIds.value"
@@ -192,10 +200,6 @@ defineExpose({ focusName, editChanges })
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-
-.name-field {
-  position: relative;
 }
 
 /* Where the item goes, as a pill under the title. */

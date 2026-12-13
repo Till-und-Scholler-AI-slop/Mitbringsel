@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import ItemSuggestionRow from '@/components/list/ItemSuggestionRow.vue'
+import { useAnchoredPopover } from '@/composables/useAnchoredPopover'
+import { useStackedPopoverHeight } from '@/composables/useSuggestionsBoundary'
+import { useViewportChange } from '@/composables/useViewportChange'
 import type { RankedSuggestion } from '@/services/suggestions'
 import type { ItemSuggestion } from '@/types/api'
 
@@ -12,15 +15,20 @@ import type { ItemSuggestion } from '@/types/api'
 // in ItemSuggestionRow. `@mousedown.prevent` on the root keeps focus in the
 // text input for clicks on padding, divider and footer too, so the popover
 // does not blur and close first.
+// With an `anchor` the popover lives in the top layer (Popover API) next to
+// that element, so dialogs, sheets and scrolling columns do not clip it.
+// Without one the parent positions it in flow (phone quick-add stack) and
+// only its height is limited to the space below the list header.
 const props = withDefaults(
   defineProps<{
     suggestions: readonly RankedSuggestion[]
     activeIndex: number
     listboxId: string
     optionId: (index: number) => string
-    placement?: 'above' | 'below'
-    /** When false, the parent controls positioning (e.g. phone overlay stack). */
-    floating?: boolean
+    /** Field the popover floats next to (left edge and width); null: parent positions it. */
+    anchor?: HTMLElement | null
+    /** Element whose top/bottom the popover sits against; defaults to `anchor`. */
+    anchorBlock?: HTMLElement | null
     /** Smaller rows and radii, no key-hint footer (context column). */
     compact?: boolean
     /** Hide remembered quantities when the user typed their own quantity. */
@@ -29,8 +37,8 @@ const props = withDefaults(
     forgettingIds?: ReadonlySet<string>
   }>(),
   {
-    placement: 'below',
-    floating: true,
+    anchor: null,
+    anchorBlock: null,
     compact: false,
     showQuantity: true,
     canForget: () => false,
@@ -45,21 +53,48 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
+const root = ref<HTMLElement | null>(null)
+const anchored = useAnchoredPopover(toRef(props, 'anchor'), root, {
+  compact: () => props.compact,
+  vertical: toRef(props, 'anchorBlock'),
+})
+const stacked = useStackedPopoverHeight(root, () => !props.anchor)
+
+function updatePosition() {
+  if (props.anchor) anchored.update()
+  else stacked.update()
+}
+
+// One rAF-throttled listener set per popover, for whichever mode is active.
+// The position does not depend on the content height (below: top edge,
+// above: transform, stacked: bottom edge from layout), so results changing
+// needs no new measurement.
+useViewportChange(updatePosition, () =>
+  props.anchor ? [props.anchor, props.anchorBlock] : [stacked.boundary.value],
+)
+onMounted(updatePosition)
+
+const positionStyle = computed(() => (props.anchor ? anchored.style.value : stacked.style.value))
+
 // On-list entries are sorted to the back; the first one gets a divider.
 const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => entry.onList))
 </script>
 
 <template>
   <div
+    ref="root"
+    :popover="anchor && !anchored.fallback ? 'manual' : undefined"
     :class="[
       'suggestions',
       {
         'suggestions--compact': compact,
-        'suggestions--floating': floating,
-        'suggestions--above': floating && placement === 'above',
-        'suggestions--below': floating && placement === 'below',
+        'suggestions--anchored': anchor,
+        'suggestions--fixed': anchor && anchored.fallback,
+        'suggestions--above': anchor && anchored.placement.value === 'above',
+        'suggestions--below': anchor && anchored.placement.value === 'below',
       },
     ]"
+    :style="positionStyle"
     @mousedown.prevent
   >
     <ul :id="listboxId" role="listbox" :aria-label="t('list.suggestions.label')" class="listbox">
@@ -108,7 +143,6 @@ const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => e
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  max-height: min(18rem, 40dvh);
   padding: var(--space-1-5);
   border: var(--border-width-md) solid var(--color-border);
   border-radius: var(--radius-menu);
@@ -127,19 +161,19 @@ const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => e
   border-radius: var(--radius-menu-compact);
 }
 
-.suggestions--floating {
-  position: absolute;
-  left: 0;
-  right: 0;
-  z-index: 10;
+.suggestions--anchored {
+  /* Reset the browser's popover styles; top/bottom/left/width/max-height
+     come inline from useAnchoredPopover. */
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow: visible;
 }
 
-.suggestions--below {
-  top: calc(100% + var(--space-2));
-}
-
-.suggestions--above {
-  bottom: calc(100% + var(--space-2));
+/* Without the Popover API: fixed above menus (11), below toasts (20).
+   With it the top layer is above everything, toasts included. */
+.suggestions--fixed {
+  z-index: 15;
 }
 
 /* The list scrolls, the footer stays visible. */
@@ -159,10 +193,6 @@ const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => e
 }
 
 @media (min-width: 48rem) {
-  .suggestions {
-    max-height: min(26rem, 60dvh);
-  }
-
   .keys {
     flex: none;
     display: flex;

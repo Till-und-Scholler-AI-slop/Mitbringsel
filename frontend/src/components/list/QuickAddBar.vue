@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import ItemSuggestions from '@/components/list/ItemSuggestions.vue'
 import { useItemSuggestions } from '@/composables/useItemSuggestions'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useQuantityText } from '@/composables/useQuantityText'
 import { ITEM_NAME_MAX_LENGTH } from '@/services/itemForm'
 import { decimalSeparatorFor, parseQuickAdd } from '@/services/quickAdd'
@@ -44,6 +45,8 @@ const items = useItemsStore()
 const formatQuantity = useQuantityText()
 const name = ref('')
 const input = ref<HTMLInputElement | null>(null)
+const field = ref<HTMLElement | null>(null)
+const body = ref<HTMLElement | null>(null)
 const keptAsName = ref(false)
 const liveMessage = ref('')
 let announceTimer: ReturnType<typeof setTimeout> | undefined
@@ -74,6 +77,12 @@ const suggestions = useItemSuggestions({
   query: () => quickAddQuery.value.query,
   onSelect: selectSuggestion,
 })
+
+// From 48rem and in the context column the suggestions float below the pill
+// (as wide as the pill, below the preview if there is one) in the top layer;
+// on the phone they stack in flow above the bottom bar.
+const wide = useMediaQuery('(min-width: 48rem)')
+const suggestionsAnchor = computed(() => (wide.value || props.compact ? field.value : null))
 
 const preview = computed(() => {
   if (keptAsName.value) return null
@@ -187,10 +196,10 @@ function add() {
   <!-- A form, so Enter (and the Enter key of a phone keyboard) adds, and
        the browser leaves Enter alone while an input method composes text. -->
   <form :class="['quick-add-wrap', { 'quick-add-wrap--compact': compact }]" @submit.prevent="add">
-    <div class="quick-add-body">
+    <div ref="body" class="quick-add-body">
       <div class="quick-add">
         <!-- The whole pill focuses the field. -->
-        <label class="field">
+        <label ref="field" class="field">
           <BaseIcon name="plus" :size="compact ? 18 : 22" />
           <input
             ref="input"
@@ -235,7 +244,8 @@ function add() {
           :active-index="suggestions.activeIndex.value"
           :listbox-id="suggestions.listboxId"
           :option-id="suggestions.optionId"
-          :floating="false"
+          :anchor="suggestionsAnchor"
+          :anchor-block="body"
           :compact="compact"
           :show-quantity="quickAddQuery.typedQuantity === undefined"
           :can-forget="suggestions.canForget"
@@ -473,14 +483,6 @@ input::placeholder {
     display: contents;
   }
 
-  .suggestions-popover {
-    position: absolute;
-    top: calc(100% + var(--space-2));
-    left: 0;
-    right: 0;
-    z-index: 10;
-  }
-
   .preview-row {
     position: static;
     pointer-events: auto;
@@ -521,14 +523,6 @@ input::placeholder {
 
 .quick-add-wrap--compact .attachments {
   display: contents;
-}
-
-.quick-add-wrap--compact .suggestions-popover {
-  position: absolute;
-  top: calc(100% + var(--space-2));
-  left: 0;
-  right: 0;
-  z-index: 10;
 }
 
 .quick-add-wrap--compact .preview {

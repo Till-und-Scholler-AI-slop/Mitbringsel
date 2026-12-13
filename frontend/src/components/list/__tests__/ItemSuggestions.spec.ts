@@ -12,8 +12,7 @@ function mountPopover(
   suggestions: RankedSuggestion[],
   extra: Partial<{
     activeIndex: number
-    placement: 'above' | 'below'
-    floating: boolean
+    anchor: HTMLElement | null
     compact: boolean
     showQuantity: boolean
     canForget: (s: ItemSuggestion) => boolean
@@ -117,15 +116,22 @@ describe('ItemSuggestions', () => {
     expect(wrapper.emitted('select')).toEqual([[entry]])
   })
 
-  it('applies placement classes when floating and omits them when parent positions it', () => {
+  it('floats fixed next to an anchor and stays in flow without one', () => {
     const entries: RankedSuggestion[] = [{ suggestion: makeSuggestion(), onList: false }]
+    const anchor = document.createElement('div')
+    document.body.append(anchor)
 
-    const above = mountPopover(entries, { placement: 'above' })
-    expect(above.get('.suggestions').classes()).toContain('suggestions--floating')
-    expect(above.get('.suggestions').classes()).toContain('suggestions--above')
+    // jsdom has no Popover API: the fallback with position: fixed.
+    const anchored = mountPopover(entries, { anchor })
+    const root = anchored.get('.suggestions')
+    expect(root.classes()).toEqual(
+      expect.arrayContaining(['suggestions--anchored', 'suggestions--fixed', 'suggestions--below']),
+    )
+    expect(root.attributes('popover')).toBeUndefined()
 
-    const nonFloating = mountPopover(entries, { floating: false })
-    expect(nonFloating.get('.suggestions').classes()).not.toContain('suggestions--floating')
+    const inFlow = mountPopover(entries)
+    expect(inFlow.get('.suggestions').classes()).not.toContain('suggestions--anchored')
+    anchor.remove()
   })
 
   it('highlights the matched range as text in <b>', () => {
