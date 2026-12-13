@@ -37,6 +37,11 @@
   --radius-xl: 1.75rem; /* 28px: header block */
   --radius-2xl: 2rem; /* 32px: sheets, desktop frame */
   --radius-full: 9999px;
+  /* Suggestion menu surface and its rows (regular and compact). */
+  --radius-menu: 1.375rem; /* 22px */
+  --radius-menu-compact: 1.125rem; /* 18px */
+  --radius-menu-item: 0.875rem; /* 14px */
+  --radius-menu-item-compact: 0.75rem; /* 12px */
 
   --border-width-sm: 2px;
   --border-width-md: 2.5px;
@@ -159,6 +164,8 @@
   --color-qty-bg: #ffe1d6;
   --color-qty-text: #16181d;
   --color-qty-border: #16181d;
+  /* Circle behind the forget × of a suggestion on hover. */
+  --color-suggestion-forget-hover: var(--color-qty-bg);
   --color-selected-bg: #16181d;
   --color-selected-text: #ffffff;
   /* Selected sticker tile in ListIconPicker (light tomato in light, accent in dark). */
@@ -246,6 +253,8 @@
     --color-qty-bg: #3a2430;
     --color-qty-text: #ffd0c2;
     --color-qty-border: #8a4a50;
+    /* Circle behind the forget × of a suggestion on hover. */
+    --color-suggestion-forget-hover: var(--color-qty-bg);
     --color-selected-bg: #dce3ee;
     --color-selected-text: #16181d;
     --color-tile-selected-bg: var(--color-primary);
@@ -323,6 +332,8 @@
   --color-qty-bg: #3a2430;
   --color-qty-text: #ffd0c2;
   --color-qty-border: #8a4a50;
+  /* Circle behind the forget × of a suggestion on hover. */
+  --color-suggestion-forget-hover: var(--color-qty-bg);
   --color-selected-bg: #dce3ee;
   --color-selected-text: #16181d;
   --color-tile-selected-bg: var(--color-primary);

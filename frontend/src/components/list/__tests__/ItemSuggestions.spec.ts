@@ -14,6 +14,7 @@ function mountPopover(
     activeIndex: number
     placement: 'above' | 'below'
     floating: boolean
+    compact: boolean
     showQuantity: boolean
     canForget: (s: ItemSuggestion) => boolean
     forgettingIds: ReadonlySet<string>
@@ -120,10 +121,109 @@ describe('ItemSuggestions', () => {
     const entries: RankedSuggestion[] = [{ suggestion: makeSuggestion(), onList: false }]
 
     const above = mountPopover(entries, { placement: 'above' })
-    expect(above.get('ul').classes()).toContain('suggestions--floating')
-    expect(above.get('ul').classes()).toContain('suggestions--above')
+    expect(above.get('.suggestions').classes()).toContain('suggestions--floating')
+    expect(above.get('.suggestions').classes()).toContain('suggestions--above')
 
     const nonFloating = mountPopover(entries, { floating: false })
-    expect(nonFloating.get('ul').classes()).not.toContain('suggestions--floating')
+    expect(nonFloating.get('.suggestions').classes()).not.toContain('suggestions--floating')
+  })
+
+  it('highlights the matched range as text in <b>', () => {
+    const wrapper = mountPopover([
+      {
+        suggestion: makeSuggestion({ id: 's1', name: 'Parmesan' }),
+        onList: false,
+        match: { start: 3, end: 5 },
+      },
+    ])
+
+    const name = wrapper.get('.name')
+    expect(name.text()).toBe('Parmesan')
+    expect(name.get('b').text()).toBe('me')
+    expect(name.classes()).not.toContain('name--plain')
+  })
+
+  it('renders names literally, never as HTML', () => {
+    const wrapper = mountPopover([
+      {
+        suggestion: makeSuggestion({ id: 's1', name: '<i>x</i> Brot' }),
+        onList: false,
+        match: { start: 9, end: 11 },
+      },
+    ])
+
+    const name = wrapper.get('.name')
+    expect(name.find('i').exists()).toBe(false)
+    expect(name.text()).toBe('<i>x</i> Brot')
+    expect(name.get('b').text()).toBe('Br')
+  })
+
+  it('renders names without a match plain and bold', () => {
+    const wrapper = mountPopover([
+      { suggestion: makeSuggestion({ id: 's1', name: 'Milch' }), onList: false },
+    ])
+
+    const name = wrapper.get('.name')
+    expect(name.find('b').exists()).toBe(false)
+    expect(name.classes()).toContain('name--plain')
+  })
+
+  it('marks the active row and the compact variant', () => {
+    const entries: RankedSuggestion[] = [
+      { suggestion: makeSuggestion({ id: 's1', name: 'Milch' }), onList: false },
+      { suggestion: makeSuggestion({ id: 's2', name: 'Mehl' }), onList: false },
+    ]
+    const wrapper = mountPopover(entries, { activeIndex: 1, compact: true })
+
+    const rows = wrapper.findAll('li.row')
+    expect(rows[0]!.classes()).not.toContain('row--active')
+    expect(rows[1]!.classes()).toContain('row--active')
+    expect(wrapper.get('.suggestions').classes()).toContain('suggestions--compact')
+  })
+
+  it('puts the divider class only on the first on-list row', () => {
+    const entries: RankedSuggestion[] = [
+      { suggestion: makeSuggestion({ id: 's1', name: 'Milch' }), onList: false },
+      { suggestion: makeSuggestion({ id: 's2', name: 'Mehl' }), onList: true },
+      { suggestion: makeSuggestion({ id: 's3', name: 'Mais' }), onList: true },
+    ]
+    const wrapper = mountPopover(entries)
+
+    const rows = wrapper.findAll('li.row')
+    expect(rows.map((row) => row.classes().includes('row--first-on-list'))).toEqual([
+      false,
+      true,
+      false,
+    ])
+    // The divider is drawn by the row; the listbox holds only the rows.
+    expect(wrapper.get('[role="listbox"]').findAll('li')).toHaveLength(3)
+  })
+
+  it('omits the forget button and keeps right padding when canForget is false', () => {
+    const wrapper = mountPopover(
+      [{ suggestion: makeSuggestion({ id: 's1', name: 'Milch' }), onList: false }],
+      { canForget: () => false },
+    )
+
+    expect(wrapper.find('button.forget').exists()).toBe(false)
+    expect(wrapper.get('li.row').classes()).toContain('row--no-forget')
+  })
+
+  it('shows the key-hint footer hidden from screen readers, but not when compact', () => {
+    const entries: RankedSuggestion[] = [{ suggestion: makeSuggestion(), onList: false }]
+
+    const regular = mountPopover(entries)
+    const keys = regular.get('.keys')
+    expect(keys.attributes('aria-hidden')).toBe('true')
+    expect(keys.text()).toContain('auswählen')
+    expect(keys.text()).toContain('Enter ↵')
+    expect(keys.text()).toContain('übernehmen')
+    expect(keys.text()).toContain('Esc')
+    expect(keys.text()).toContain('schließen')
+    // Outside the listbox, so it is not read as an option.
+    expect(regular.get('[role="listbox"]').find('.keys').exists()).toBe(false)
+
+    const compact = mountPopover(entries, { compact: true })
+    expect(compact.find('.keys').exists()).toBe(false)
   })
 })
