@@ -352,7 +352,7 @@
       "forgetFailed": "Der Vorschlag konnte nicht entfernt werden.",
       "resultsStatus": "1 Vorschlag | {count} Vorschläge",
       "keys": {
-        "select": "auswählen",
+        "select": "wählen",
         "apply": "übernehmen",
         "close": "schließen",
         "enter": "Enter ↵",
