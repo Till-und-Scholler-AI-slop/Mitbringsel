@@ -6,6 +6,8 @@ import { nextTick } from 'vue'
 import { createAppI18n } from '@/i18n'
 import { TOAST_DURATION_MS, type ToastEnd, useToastsStore } from '@/stores/toasts'
 
+import { openAnchoredPopovers } from '@/composables/useTopLayerOrder'
+
 import AppToasts from '../AppToasts.vue'
 
 beforeEach(() => {
@@ -228,5 +230,96 @@ describe('AppToasts', () => {
 
     await wrapper.setProps({ teleportTo: null })
     expect(wrapper.get('.toasts').classes()).not.toContain('toasts--modal')
+  })
+})
+
+describe('AppToasts top layer', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover
+    delete (HTMLElement.prototype as Partial<HTMLElement>).hidePopover
+    openAnchoredPopovers.value = 0
+  })
+
+  function stubPopoverApi() {
+    const calls: string[] = []
+    Object.assign(HTMLElement.prototype, {
+      showPopover: vi.fn(() => calls.push('show')),
+      hidePopover: vi.fn(() => calls.push('hide')),
+    })
+    return calls
+  }
+
+  it('is a manual popover, shown on mount, still a single live region', () => {
+    const calls = stubPopoverApi()
+    const wrapper = mountToasts()
+    const stack = wrapper.get('.toasts')
+
+    expect(stack.attributes('popover')).toBe('manual')
+    expect(stack.attributes('role')).toBe('status')
+    expect(stack.attributes('aria-live')).toBe('polite')
+    expect(calls).toEqual(['hide', 'show'])
+  })
+
+  it('has no popover attribute and calls nothing without the Popover API', () => {
+    const wrapper = mountToasts()
+    expect(wrapper.get('.toasts').attributes('popover')).toBeUndefined()
+  })
+
+  it('shows itself again when a suggestions popover opens, not when it closes', async () => {
+    const calls = stubPopoverApi()
+    mountToasts()
+    calls.length = 0
+
+    openAnchoredPopovers.value = 1
+    await nextTick()
+    expect(calls).toEqual(['hide', 'show'])
+
+    calls.length = 0
+    openAnchoredPopovers.value = 0
+    await nextTick()
+    expect(calls).toEqual([])
+  })
+
+  it('does not show itself again for a new toast', async () => {
+    const calls = stubPopoverApi()
+    mountToasts()
+    openAnchoredPopovers.value = 1
+    await nextTick()
+    calls.length = 0
+
+    useToastsStore().show({ kind: 'error', text: 'Failed' })
+    await nextTick()
+    expect(calls).toEqual([])
+  })
+
+  it('shows itself again after moving into a dialog', async () => {
+    const dialog = document.createElement('div')
+    document.body.append(dialog)
+    const calls = stubPopoverApi()
+    const wrapper = mountToasts()
+    calls.length = 0
+
+    await wrapper.setProps({ teleportTo: dialog })
+    await nextTick()
+
+    expect(calls).toEqual(['hide', 'show'])
+  })
+
+  it('puts the focus back into the stack when it shows itself again', async () => {
+    stubPopoverApi()
+    const wrapper = mountToasts()
+    useToastsStore().show({ kind: 'success', text: 'A', actionLabel: 'Undo' })
+    await nextTick()
+    // jsdom hides [popover]:not(:popover-open), so a real focus is impossible;
+    // pretend the action button had it and check it is focused again.
+    const action = wrapper.get('.action').element as HTMLElement
+    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(action)
+    const focus = vi.spyOn(action, 'focus')
+
+    openAnchoredPopovers.value = 1
+    await nextTick()
+
+    expect(focus).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,5 +1,7 @@
 import { computed, onScopeDispose, ref, watch, type CSSProperties, type Ref } from 'vue'
 
+import { openAnchoredPopovers } from '@/composables/useTopLayerOrder'
+
 /** Space between the field and the popover, and between the popover and the screen edge. */
 export const POPOVER_GAP = 8
 
@@ -147,6 +149,7 @@ export function useAnchoredPopover(
   function hide() {
     const element = shown
     shown = null
+    if (element) openAnchoredPopovers.value -= 1
     if (!element?.isConnected || !element.hasAttribute('popover')) return
     try {
       element.hidePopover()
@@ -164,6 +167,8 @@ export function useAnchoredPopover(
       if (anchorElement && !fallback && shown !== element) {
         element.showPopover()
         shown = element
+        // After showPopover(), so listeners see this popover on top already.
+        openAnchoredPopovers.value += 1
       }
     },
     { flush: 'post' },
