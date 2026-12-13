@@ -190,7 +190,7 @@ const isCurrent = (group: Group) => group.id === props.current.id
   gap: var(--space-1);
   padding: var(--space-2);
   border: var(--border-width-md) solid var(--color-border);
-  border-radius: 1.375rem;
+  border-radius: var(--radius-menu);
   background: var(--color-surface);
   color: var(--color-text);
   box-shadow: var(--shadow-menu);
@@ -222,7 +222,7 @@ const isCurrent = (group: Group) => group.id === props.current.id
   min-height: var(--size-touch);
   padding: 0 var(--space-3);
   border: 0;
-  border-radius: 0.875rem;
+  border-radius: var(--radius-menu-item);
   background: transparent;
   color: inherit;
   text-align: left;
