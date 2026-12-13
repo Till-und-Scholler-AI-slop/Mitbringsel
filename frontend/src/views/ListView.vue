@@ -10,6 +10,7 @@ import ListItems from '@/components/list/ListItems.vue'
 import ListStateNotice, { type ListNoticeState } from '@/components/list/ListStateNotice.vue'
 import { provideContextOverview } from '@/composables/useContextOverview'
 import { provideItemFormControl } from '@/composables/useItemFormControl'
+import { provideSuggestionsBoundary } from '@/composables/useSuggestionsBoundary'
 import { useLeaveDeletedList } from '@/composables/useLeaveDeletedList'
 import { useLeaveRemovedGroup } from '@/composables/useLeaveRemovedGroup'
 import { useOpenCounts } from '@/composables/useOpenCounts'
@@ -33,6 +34,10 @@ const groups = useGroupsStore()
 const lists = useListsStore()
 const items = useItemsStore()
 const suggestions = useSuggestionsStore()
+
+// On the phone the quick-add suggestions grow up to just below the header.
+const header = ref<InstanceType<typeof ListHeader> | null>(null)
+provideSuggestionsBoundary(computed(() => (header.value?.$el as HTMLElement | undefined) ?? null))
 
 // The list dialogs; opened through their exposed functions.
 const dialogs = ref<InstanceType<typeof ListDialogs> | null>(null)
@@ -146,7 +151,7 @@ useLeaveRemovedGroup(() => props.groupId)
     @list-actions="dialogs?.openActions($event.id)"
   >
     <div class="page">
-      <ListHeader class="header" :group="group">
+      <ListHeader ref="header" class="header" :group="group">
         <ListChips v-if="chipsShown && !columnMode" v-bind="chipProps" v-on="chipListeners" />
       </ListHeader>
 

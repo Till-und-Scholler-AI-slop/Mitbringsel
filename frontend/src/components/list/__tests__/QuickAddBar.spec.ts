@@ -5,6 +5,7 @@ import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import { useToastsStore } from '@/stores/toasts'
 import { makeItem, makeSuggestion } from '@/test/fixtures'
+import { stubMatchMedia } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { Item } from '@/types/api'
 
@@ -376,6 +377,56 @@ describe('QuickAddBar', () => {
 
       expect(itemsService.create).toHaveBeenCalledWith('l1', expect.objectContaining({ name: 'm' }))
       expect(itemsService.create.mock.calls[0]![1]).not.toHaveProperty('quantity')
+    })
+
+    it('floats in the top layer from 48rem on and keeps the focus in the field on a row click', async () => {
+      stubMatchMedia(true)
+      const showPopover = vi.fn()
+      Object.assign(HTMLElement.prototype, { showPopover, hidePopover: vi.fn() })
+      try {
+        await seedSuggestions()
+        const wrapper = mountBar('de')
+        const input = wrapper.get('input')
+        input.element.focus()
+        await input.trigger('focus')
+        await input.setValue('m')
+        await flushPromises()
+
+        const popover = wrapper.get('.suggestions')
+        expect(popover.attributes('popover')).toBe('manual')
+        expect(popover.classes()).toContain('suggestions--anchored')
+        expect(showPopover).toHaveBeenCalledTimes(1)
+
+        const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+        wrapper.findAll('[role="option"]')[1]!.element.dispatchEvent(mousedown)
+        expect(mousedown.defaultPrevented).toBe(true)
+        await wrapper.findAll('[role="option"]')[1]!.trigger('click')
+        await flushPromises()
+
+        expect(itemsService.create).toHaveBeenCalledWith(
+          'l1',
+          expect.objectContaining({ name: 'Milch' }),
+        )
+        expect(document.activeElement).toBe(input.element)
+        wrapper.unmount()
+      } finally {
+        vi.unstubAllGlobals()
+        delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover
+        delete (HTMLElement.prototype as Partial<HTMLElement>).hidePopover
+      }
+    })
+
+    it('stays in flow above the bar on the phone', async () => {
+      await seedSuggestions()
+      const wrapper = mountBar('de')
+      const input = wrapper.get('input')
+      await input.trigger('focus')
+      await input.setValue('m')
+
+      const popover = wrapper.get('.suggestions')
+      expect(popover.attributes('popover')).toBeUndefined()
+      expect(popover.classes()).not.toContain('suggestions--anchored')
+      wrapper.unmount()
     })
 
     it('navigates with ArrowDown/ArrowUp and adds the active suggestion with its remembered quantity on Enter', async () => {
