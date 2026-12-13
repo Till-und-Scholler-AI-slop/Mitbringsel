@@ -1,7 +1,6 @@
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
 
 import { POPOVER_GAP, visibleArea } from '@/composables/useAnchoredPopover'
-import { useViewportChange } from '@/composables/useViewportChange'
 
 type Boundary = Readonly<Ref<HTMLElement | null | undefined>>
 
@@ -36,8 +35,10 @@ export function stackedMaxHeight(
 }
 
 /**
- * Keeps `maxHeight` of the in-flow (phone) popover up to date while
- * `enabled`; the popover itself stays positioned by the quick-add bar.
+ * `maxHeight` of the in-flow (phone) popover while `enabled`; the popover
+ * itself stays positioned by the quick-add bar. The caller calls `update`
+ * whenever the viewport changes (see useViewportChange); `boundary` is the
+ * element to observe for that.
  */
 export function useStackedPopoverHeight(
   popover: Ref<HTMLElement | null | undefined>,
@@ -59,10 +60,8 @@ export function useStackedPopoverHeight(
     )
   }
 
-  useViewportChange(update, () => [boundary.value])
-
   const style = computed(() =>
     enabled() && maxHeight.value !== null ? { maxHeight: `${maxHeight.value}px` } : {},
   )
-  return { style, update }
+  return { style, update, boundary }
 }

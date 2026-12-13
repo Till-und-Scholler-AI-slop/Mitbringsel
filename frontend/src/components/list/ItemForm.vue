@@ -202,10 +202,6 @@ defineExpose({ focusName, editChanges })
   gap: var(--space-4);
 }
 
-.name-field {
-  position: relative;
-}
-
 /* Where the item goes, as a pill under the title. */
 .meta {
   align-self: flex-start;

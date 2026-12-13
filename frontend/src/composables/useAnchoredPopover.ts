@@ -1,7 +1,5 @@
 import { computed, onScopeDispose, ref, watch, type CSSProperties, type Ref } from 'vue'
 
-import { useViewportChange } from '@/composables/useViewportChange'
-
 /** Space between the field and the popover, and between the popover and the screen edge. */
 export const POPOVER_GAP = 8
 
@@ -66,7 +64,6 @@ export function anchoredPosition(
   horizontal: Rect,
   vertical: Rect,
   area: VisibleArea,
-  layoutHeight: number,
   compact: boolean,
 ): AnchoredPosition {
   const top = vertical.bottom + POPOVER_GAP
@@ -88,13 +85,13 @@ export function anchoredPosition(
     maxHeight: `${Math.max(0, flip ? spaceAbove : spaceBelow)}px`,
     visibility: outside ? 'hidden' : undefined,
   }
-  if (flip) {
-    style.top = 'auto'
-    style.bottom = `${layoutHeight - vertical.top + POPOVER_GAP}px`
-  } else {
-    style.top = `${top}px`
-    style.bottom = 'auto'
-  }
+  // Above: the bottom edge sits 8px above the anchor. `top` plus a
+  // transform instead of `bottom`, so everything stays in the coordinates of
+  // getBoundingClientRect (iOS Safari's fixed containing block can be taller
+  // than clientHeight while the toolbar is collapsed).
+  style.top = `${flip ? vertical.top - POPOVER_GAP : top}px`
+  style.bottom = 'auto'
+  style.transform = flip ? 'translateY(-100%)' : undefined
   return { placement: flip ? 'above' : 'below', style }
 }
 
@@ -115,7 +112,8 @@ export interface AnchoredPopoverOptions {
  * `overflow: hidden` clips it. Without the Popover API `fallback` is true and
  * the component adds `position: fixed` with a high z-index instead, using the
  * same coordinates. Flips above the anchor when there is too little room
- * below, and limits the height to the visible area.
+ * below, and limits the height to the visible area. The caller calls
+ * `update` whenever the viewport changes (see useViewportChange).
  */
 export function useAnchoredPopover(
   anchor: Ref<HTMLElement | null | undefined>,
@@ -137,7 +135,6 @@ export function useAnchoredPopover(
       horizontalElement.getBoundingClientRect(),
       verticalElement.getBoundingClientRect(),
       visibleArea(),
-      document.documentElement.clientHeight,
       options.compact(),
     )
   }
@@ -174,15 +171,8 @@ export function useAnchoredPopover(
 
   onScopeDispose(hide)
 
-  useViewportChange(
-    () => {
-      if (active.value) update()
-    },
-    () => [anchor.value, options.vertical?.value],
-  )
-
   const style = computed<CSSProperties>(() => (active.value ? (position.value?.style ?? {}) : {}))
   const placement = computed<PopoverPlacement>(() => position.value?.placement ?? 'below')
 
-  return { style, placement, fallback, active, update }
+  return { style, placement, fallback, update }
 }

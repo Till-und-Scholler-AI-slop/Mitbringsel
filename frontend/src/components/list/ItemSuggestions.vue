@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, toRef, watch } from 'vue'
+import { computed, onMounted, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import ItemSuggestionRow from '@/components/list/ItemSuggestionRow.vue'
 import { useAnchoredPopover } from '@/composables/useAnchoredPopover'
 import { useStackedPopoverHeight } from '@/composables/useSuggestionsBoundary'
+import { useViewportChange } from '@/composables/useViewportChange'
 import type { RankedSuggestion } from '@/services/suggestions'
 import type { ItemSuggestion } from '@/types/api'
 
@@ -64,14 +65,16 @@ function updatePosition() {
   else stacked.update()
 }
 
-const positionStyle = computed(() => (props.anchor ? anchored.style.value : stacked.style.value))
-
-// The height of the content changes with the results; measure again once rendered.
-onMounted(updatePosition)
-watch(
-  () => props.suggestions,
-  () => void nextTick(updatePosition),
+// One rAF-throttled listener set per popover, for whichever mode is active.
+// The position does not depend on the content height (below: top edge,
+// above: transform, stacked: bottom edge from layout), so results changing
+// needs no new measurement.
+useViewportChange(updatePosition, () =>
+  props.anchor ? [props.anchor, props.anchorBlock] : [stacked.boundary.value],
 )
+onMounted(updatePosition)
+
+const positionStyle = computed(() => (props.anchor ? anchored.style.value : stacked.style.value))
 
 // On-list entries are sorted to the back; the first one gets a divider.
 const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => entry.onList))
@@ -167,7 +170,8 @@ const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => e
   overflow: visible;
 }
 
-/* Without the Popover API: fixed above menus (11), below toasts (20). */
+/* Without the Popover API: fixed above menus (11), below toasts (20).
+   With it the top layer is above everything, toasts included. */
 .suggestions--fixed {
   z-index: 15;
 }

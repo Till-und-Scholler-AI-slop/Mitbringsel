@@ -379,7 +379,7 @@ describe('QuickAddBar', () => {
       expect(itemsService.create.mock.calls[0]![1]).not.toHaveProperty('quantity')
     })
 
-    it('floats in the top layer from 48rem on and keeps the focus in the field on a row click', async () => {
+    it('floats in the top layer from 48rem on and prevents the mousedown that would blur the field', async () => {
       stubMatchMedia(true)
       const showPopover = vi.fn()
       Object.assign(HTMLElement.prototype, { showPopover, hidePopover: vi.fn() })
@@ -407,7 +407,8 @@ describe('QuickAddBar', () => {
           'l1',
           expect.objectContaining({ name: 'Milch' }),
         )
-        expect(document.activeElement).toBe(input.element)
+        // jsdom does not move the focus on mousedown, so the prevented
+        // default above is what keeps the focus in the field in a browser.
         wrapper.unmount()
       } finally {
         vi.unstubAllGlobals()
