@@ -168,7 +168,7 @@ const firstOnListIndex = computed(() => props.suggestions.findIndex((entry) => e
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-1-5) 14px;
+    gap: var(--space-1-5) 10px;
     margin: var(--space-1-5) var(--space-1) 2px;
     padding: 10px 10px var(--space-1);
     border-top: 1.5px solid var(--color-divider);

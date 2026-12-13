@@ -97,6 +97,9 @@ const quantityText = computed(() =>
   display: flex;
   align-items: center;
   gap: 10px;
+  /* An explicit min-height disables the automatic flex minimum, so without
+     this rows would shrink below their content when the listbox scrolls. */
+  flex-shrink: 0;
   min-height: var(--suggestion-row-height, 48px);
   box-sizing: border-box;
   padding-right: 2px;
@@ -181,10 +184,6 @@ const quantityText = computed(() =>
 .row--on-list .name {
   color: var(--color-text-muted);
   font-weight: var(--font-weight-semibold);
-}
-
-.row--on-list .name b {
-  font-weight: var(--font-weight-heavy);
 }
 
 .on-list {

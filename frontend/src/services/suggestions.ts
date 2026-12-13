@@ -203,16 +203,18 @@ export function normalizeWithMap(text: string, locale = 'de'): NormalizedWithMap
  * `normalizeForSearch(name)` back onto `name`. Following code points that
  * normalize to nothing (combining marks of decomposed input) are included;
  * a partly matched `ß` is included whole. Returns `undefined` if the
- * per-code-point normalization does not reproduce `normalizeForSearch`.
+ * per-code-point normalization does not reproduce `normalizedName`
+ * (`normalizeForSearch(name)`, passed in when the caller has it cached).
  */
 export function matchRange(
   name: string,
   normalizedIndex: number,
   normalizedLength: number,
   locale = 'de',
+  normalizedName = normalizeForSearch(name, locale),
 ): MatchRange | undefined {
   const map = normalizeWithMap(name, locale)
-  if (map.text !== normalizeForSearch(name, locale)) {
+  if (map.text !== normalizedName) {
     return undefined
   }
   const last = normalizedIndex + normalizedLength - 1
@@ -352,7 +354,13 @@ export function matchSuggestions(
 
   // Map the match back onto the original name only for the shown results.
   return candidates.slice(0, limit).map(({ suggestion, onList, matchIndex }) => {
-    const match = matchRange(suggestion.name, matchIndex, normalizedQuery.length, locale)
+    const match = matchRange(
+      suggestion.name,
+      matchIndex,
+      normalizedQuery.length,
+      locale,
+      cachedNormalizedName(suggestion, locale),
+    )
     return match ? { suggestion, onList, match } : { suggestion, onList }
   })
 }

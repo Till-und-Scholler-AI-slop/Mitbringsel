@@ -175,9 +175,8 @@ describe('ItemSuggestions', () => {
     ]
     const wrapper = mountPopover(entries, { activeIndex: 1, compact: true })
 
-    const rows = wrapper.findAll('li.row')
-    expect(rows[0]!.classes()).not.toContain('row--active')
-    expect(rows[1]!.classes()).toContain('row--active')
+    const options = wrapper.findAll('[role="option"]')
+    expect(options.map((option) => option.attributes('aria-selected'))).toEqual(['false', 'true'])
     expect(wrapper.get('.suggestions').classes()).toContain('suggestions--compact')
   })
 
