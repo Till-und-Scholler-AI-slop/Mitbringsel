@@ -29,7 +29,7 @@ type fakeRepo struct {
 	failCommit bool
 	// failActivity makes RecordActivity return errRepo.
 	failActivity bool
-	// failHistory makes RecordHistory and UpdateHistoryQuantity return errRepo.
+	// failHistory makes RecordHistory, RecordHistoryRename and UpdateHistoryQuantity return errRepo.
 	failHistory bool
 	seq         int64
 	// cutoff is the one of the last DeleteTombstones.
@@ -38,6 +38,8 @@ type fakeRepo struct {
 	activities []activity.NewEntry
 	// historyRecords collects the entries written via RecordHistory.
 	historyRecords []suggestion.Record
+	// historyRenames collects the entries written via RecordHistoryRename.
+	historyRenames []suggestion.Record
 	// historyUpdates collects the updates written via UpdateHistoryQuantity.
 	historyUpdates []suggestion.QuantityUpdate
 }
@@ -228,6 +230,14 @@ func (r *fakeRepo) RecordHistory(_ context.Context, rec suggestion.Record) error
 		return errRepo
 	}
 	r.historyRecords = append(r.historyRecords, rec)
+	return nil
+}
+
+func (r *fakeRepo) RecordHistoryRename(_ context.Context, rec suggestion.Record) error {
+	if r.fail || r.failHistory {
+		return errRepo
+	}
+	r.historyRenames = append(r.historyRenames, rec)
 	return nil
 }
 
@@ -2008,6 +2018,85 @@ func TestService_History(t *testing.T) {
 		}
 		if len(f.pub.events) != 0 {
 			t.Errorf("published %+v on failed Update, want nothing", f.pub.events)
+		}
+	})
+
+	t.Run("Update records a winning rename without counting and ignores losing or other edits", func(t *testing.T) {
+		f := newMoveFixture()
+		qty := 1.0
+		unit := UnitKilogram
+		it, err := f.svc.Create(ctx, f.member, f.listID, NewItem{
+			ID: uuid.New(), Name: "Mehl", Quantity: &qty, Unit: &unit,
+		}, f.clock(t, 2, "anna"))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+
+		// Note and quantity edits are no rename.
+		note := "Typ 405"
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Note: Some(&note)}, f.clock(t, 3, "anna")); err != nil {
+			t.Fatalf("Update(note) error = %v", err)
+		}
+		qty2 := 2.0
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Quantity: Some(&qty2)}, f.clock(t, 4, "anna")); err != nil {
+			t.Fatalf("Update(qty) error = %v", err)
+		}
+		if len(f.repo.historyRenames) != 0 {
+			t.Fatalf("len(historyRenames) = %d, want 0", len(f.repo.historyRenames))
+		}
+
+		// A stale rename loses the merge and writes nothing.
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Name: Some("Weizenmehl")}, f.clock(t, 1, "ben")); err != nil {
+			t.Fatalf("Update(stale name) error = %v", err)
+		}
+		if len(f.repo.historyRenames) != 0 {
+			t.Fatalf("len(historyRenames) after stale rename = %d, want 0", len(f.repo.historyRenames))
+		}
+
+		// A winning rename records the post-merge values once.
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Name: Some("Dinkelmehl")}, f.clock(t, 5, "anna")); err != nil {
+			t.Fatalf("Update(name) error = %v", err)
+		}
+		if len(f.repo.historyRenames) != 1 {
+			t.Fatalf("len(historyRenames) = %d, want 1", len(f.repo.historyRenames))
+		}
+		rec := f.repo.historyRenames[0]
+		if rec.GroupID != fakeGroupID || rec.Name != "Dinkelmehl" || rec.Quantity == nil || *rec.Quantity != 2 || rec.Unit == nil || *rec.Unit != "kg" || !rec.UsedAt.Equal(f.svc.now()) {
+			t.Errorf("rename record = %+v", rec)
+		}
+		if len(f.repo.historyRecords) != 1 {
+			t.Errorf("len(historyRecords) = %d, want 1 (only the Create)", len(f.repo.historyRecords))
+		}
+		if len(f.repo.historyUpdates) != 1 {
+			t.Errorf("len(historyUpdates) = %d, want 1 (only the quantity edit)", len(f.repo.historyUpdates))
+		}
+	})
+
+	t.Run("Update with name and quantity renames first, then syncs quantity under the new name", func(t *testing.T) {
+		f := newMoveFixture()
+		it := f.createItem(t)
+		qty := 4.0
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Name: Some("Hafermilch"), Quantity: Some(&qty)}, f.clock(t, 9, "anna")); err != nil {
+			t.Fatalf("Update() error = %v", err)
+		}
+		if len(f.repo.historyRenames) != 1 || f.repo.historyRenames[0].Name != "Hafermilch" {
+			t.Fatalf("historyRenames = %+v", f.repo.historyRenames)
+		}
+		if len(f.repo.historyUpdates) != 1 || f.repo.historyUpdates[0].Name != "Hafermilch" || f.repo.historyUpdates[0].Quantity == nil || *f.repo.historyUpdates[0].Quantity != 4 {
+			t.Fatalf("historyUpdates = %+v", f.repo.historyUpdates)
+		}
+	})
+
+	t.Run("failure in RecordHistoryRename fails and publishes nothing", func(t *testing.T) {
+		f := newMoveFixture()
+		it := f.createItem(t)
+		f.repo.failHistory = true
+		_, err := f.svc.Update(ctx, f.member, it.ID, Change{Name: Some("Neu")}, f.clock(t, 1, "anna"))
+		if !errors.Is(err, errRepo) {
+			t.Fatalf("Update() error = %v, want %v", err, errRepo)
+		}
+		if len(f.pub.events) != 0 {
+			t.Errorf("published %+v on failed rename, want nothing", f.pub.events)
 		}
 	})
 }

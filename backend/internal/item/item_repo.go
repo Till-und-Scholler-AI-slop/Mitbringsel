@@ -181,6 +181,10 @@ func (r *PostgresRepository) RecordHistory(ctx context.Context, rec suggestion.R
 	return suggestion.RecordIn(ctx, r.q, rec)
 }
 
+func (r *PostgresRepository) RecordHistoryRename(ctx context.Context, rec suggestion.Record) error {
+	return suggestion.RecordRenameIn(ctx, r.q, rec)
+}
+
 func (r *PostgresRepository) UpdateHistoryQuantity(ctx context.Context, upd suggestion.QuantityUpdate) error {
 	return suggestion.UpdateQuantityIn(ctx, r.q, upd)
 }

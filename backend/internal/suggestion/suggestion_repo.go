@@ -33,6 +33,18 @@ func RecordIn(ctx context.Context, q *sqlcgen.Queries, rec Record) error {
 	})
 }
 
+// RecordRenameIn records the new name of a renamed item on q without
+// incrementing use_count of an existing entry.
+func RecordRenameIn(ctx context.Context, q *sqlcgen.Queries, rec Record) error {
+	return q.UpsertItemHistoryRename(ctx, sqlcgen.UpsertItemHistoryRenameParams{
+		GroupID:      rec.GroupID,
+		DisplayName:  rec.Name,
+		LastQuantity: rec.Quantity,
+		LastUnit:     rec.Unit,
+		LastUsedAt:   rec.UsedAt,
+	})
+}
+
 // UpdateQuantityIn updates the remembered quantity and unit of an existing
 // history entry on q, typically inside the item update transaction.
 func UpdateQuantityIn(ctx context.Context, q *sqlcgen.Queries, upd QuantityUpdate) error {
