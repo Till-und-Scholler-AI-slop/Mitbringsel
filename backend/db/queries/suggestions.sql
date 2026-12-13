@@ -20,6 +20,25 @@ SET display_name  = EXCLUDED.display_name,
     use_count     = item_history.use_count + 1,
     last_used_at  = GREATEST(item_history.last_used_at, EXCLUDED.last_used_at);
 
+-- name: UpsertItemHistoryRename :exec
+-- Records the new name of a renamed item without counting it as a use: an
+-- existing entry keeps use_count, last_quantity and last_unit and only takes
+-- the new display_name and a later last_used_at. A new entry starts with
+-- use_count 1. The old entry is left untouched (the user can forget it).
+INSERT INTO item_history (group_id, normalized_name, display_name, last_quantity, last_unit, use_count, last_used_at)
+VALUES (
+    sqlc.arg(group_id),
+    item_history_key(sqlc.arg(display_name)::text),
+    sqlc.arg(display_name),
+    sqlc.narg(last_quantity),
+    CASE WHEN sqlc.narg(last_quantity)::numeric IS NULL THEN NULL ELSE sqlc.narg(last_unit) END,
+    1,
+    sqlc.arg(last_used_at)
+)
+ON CONFLICT (group_id, normalized_name) DO UPDATE
+SET display_name = EXCLUDED.display_name,
+    last_used_at = GREATEST(item_history.last_used_at, EXCLUDED.last_used_at);
+
 -- name: UpdateItemHistoryQuantity :exec
 -- Syncs the remembered quantity and unit when a user edits them on an existing
 -- item, without incrementing use_count. Only updates when last_quantity is not

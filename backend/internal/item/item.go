@@ -265,6 +265,9 @@ type Repository interface {
 	// RecordHistory upserts the item into the household's autocomplete history.
 	// Called inside InTx on Create so item state and history commit together.
 	RecordHistory(ctx context.Context, rec suggestion.Record) error
+	// RecordHistoryRename records the new name after a winning rename in the
+	// autocomplete history without incrementing use_count.
+	RecordHistoryRename(ctx context.Context, rec suggestion.Record) error
 	// UpdateHistoryQuantity updates the remembered quantity and unit in the
 	// household's autocomplete history when either field wins an Update merge.
 	UpdateHistoryQuantity(ctx context.Context, upd suggestion.QuantityUpdate) error

@@ -152,3 +152,42 @@ func (q *Queries) UpsertItemHistory(ctx context.Context, arg UpsertItemHistoryPa
 	)
 	return err
 }
+
+const upsertItemHistoryRename = `-- name: UpsertItemHistoryRename :exec
+INSERT INTO item_history (group_id, normalized_name, display_name, last_quantity, last_unit, use_count, last_used_at)
+VALUES (
+    $1,
+    item_history_key($2::text),
+    $2,
+    $3,
+    CASE WHEN $3::numeric IS NULL THEN NULL ELSE $4 END,
+    1,
+    $5
+)
+ON CONFLICT (group_id, normalized_name) DO UPDATE
+SET display_name = EXCLUDED.display_name,
+    last_used_at = GREATEST(item_history.last_used_at, EXCLUDED.last_used_at)
+`
+
+type UpsertItemHistoryRenameParams struct {
+	GroupID      uuid.UUID
+	DisplayName  string
+	LastQuantity *float64
+	LastUnit     interface{}
+	LastUsedAt   time.Time
+}
+
+// Records the new name of a renamed item without counting it as a use: an
+// existing entry keeps use_count, last_quantity and last_unit and only takes
+// the new display_name and a later last_used_at. A new entry starts with
+// use_count 1. The old entry is left untouched (the user can forget it).
+func (q *Queries) UpsertItemHistoryRename(ctx context.Context, arg UpsertItemHistoryRenameParams) error {
+	_, err := q.db.Exec(ctx, upsertItemHistoryRename,
+		arg.GroupID,
+		arg.DisplayName,
+		arg.LastQuantity,
+		arg.LastUnit,
+		arg.LastUsedAt,
+	)
+	return err
+}

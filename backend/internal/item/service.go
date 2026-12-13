@@ -316,6 +316,17 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 			}
 			recorded = append(recorded, e)
 		}
+		if _, ok := won[FieldName]; ok {
+			if err := tx.RecordHistoryRename(ctx, suggestion.Record{
+				GroupID:  l.GroupID,
+				Name:     result.Name,
+				Quantity: result.Quantity,
+				Unit:     unitToText(result.Unit),
+				UsedAt:   now,
+			}); err != nil {
+				return err
+			}
+		}
 		_, qtyWon := won[FieldQuantity]
 		_, unitWon := won[FieldUnit]
 		if (qtyWon || unitWon) && result.Quantity != nil {

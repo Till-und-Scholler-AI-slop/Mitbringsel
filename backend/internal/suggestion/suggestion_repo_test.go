@@ -354,6 +354,79 @@ func TestPostgresRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("RecordRenameIn does not count a use and keeps the remembered quantity (#281)", func(t *testing.T) {
+		anna := newTestUser(t, pool, "RenameAnna")
+		g, err := groups.Create(ctx, anna, "Rename")
+		if err != nil {
+			t.Fatalf("create group: %v", err)
+		}
+		t1 := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+		t2 := time.Date(2026, 6, 2, 10, 0, 0, 0, time.UTC)
+		for _, rec := range []suggestion.Record{
+			{GroupID: g.ID, Name: "Milch", Quantity: floatPtr(1), Unit: strPtr("l"), UsedAt: t1},
+			{GroupID: g.ID, Name: "Milch", Quantity: floatPtr(1), Unit: strPtr("l"), UsedAt: t1},
+			{GroupID: g.ID, Name: "Hafermilch", Quantity: floatPtr(3), Unit: strPtr("l"), UsedAt: t1},
+		} {
+			if err := suggestion.RecordIn(ctx, queries, rec); err != nil {
+				t.Fatalf("RecordIn: %v", err)
+			}
+		}
+		list := func() map[string]suggestion.Suggestion {
+			got, err := svc.ListForGroup(ctx, anna, g.ID)
+			if err != nil {
+				t.Fatalf("ListForGroup: %v", err)
+			}
+			m := map[string]suggestion.Suggestion{}
+			for _, e := range got {
+				m[e.Name] = e
+			}
+			return m
+		}
+
+		// Rename to a new name: new entry with use_count 1, old one untouched.
+		if err := suggestion.RecordRenameIn(ctx, queries, suggestion.Record{
+			GroupID: g.ID, Name: "Bio Milch", Quantity: floatPtr(2), Unit: strPtr("l"), UsedAt: t2,
+		}); err != nil {
+			t.Fatalf("RecordRenameIn new: %v", err)
+		}
+		m := list()
+		if len(m) != 3 {
+			t.Fatalf("entries = %d, want 3", len(m))
+		}
+		if e := m["Bio Milch"]; e.UseCount != 1 || e.Quantity == nil || *e.Quantity != 2 {
+			t.Errorf("new entry = %+v", e)
+		}
+		if e := m["Milch"]; e.UseCount != 2 || !e.LastUsedAt.Equal(t1) {
+			t.Errorf("old entry changed: %+v", e)
+		}
+
+		// Rename onto an existing entry: use_count and quantity stay,
+		// display_name and last_used_at update (case-only differs in key? no, same key).
+		if err := suggestion.RecordRenameIn(ctx, queries, suggestion.Record{
+			GroupID: g.ID, Name: "hafermilch", Quantity: floatPtr(9), Unit: strPtr("kg"), UsedAt: t2,
+		}); err != nil {
+			t.Fatalf("RecordRenameIn existing: %v", err)
+		}
+		m = list()
+		if len(m) != 3 {
+			t.Fatalf("entries after case-only rename = %d, want 3", len(m))
+		}
+		e, ok := m["hafermilch"]
+		if !ok || e.UseCount != 1 || e.Quantity == nil || *e.Quantity != 3 || e.Unit == nil || *e.Unit != "l" || !e.LastUsedAt.Equal(t2) {
+			t.Errorf("existing entry = %+v (ok=%v)", e, ok)
+		}
+
+		// Rename without quantity: new entry has NULL quantity and unit.
+		if err := suggestion.RecordRenameIn(ctx, queries, suggestion.Record{
+			GroupID: g.ID, Name: "Sojamilch", Quantity: nil, Unit: strPtr("l"), UsedAt: t2,
+		}); err != nil {
+			t.Fatalf("RecordRenameIn nil qty: %v", err)
+		}
+		if e := list()["Sojamilch"]; e.Quantity != nil || e.Unit != nil || e.UseCount != 1 {
+			t.Errorf("nil-quantity entry = %+v", e)
+		}
+	})
+
 	t.Run("caps ListForGroup at MaxSuggestions (500) most recent entries", func(t *testing.T) {
 		anna := newTestUser(t, pool, "CapAnna")
 		g, err := groups.Create(ctx, anna, "Gross")
