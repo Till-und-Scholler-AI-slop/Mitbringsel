@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import BaseToast from '@/components/base/BaseToast.vue'
+import { supportsPopover } from '@/composables/useAnchoredPopover'
+import { openAnchoredPopovers } from '@/composables/useTopLayerOrder'
 import { TOAST_DURATION_MS, useToastsStore } from '@/stores/toasts'
 
 // The stack of toasts, newest at the bottom, near the thumb. A mouse over it
@@ -19,6 +21,45 @@ const stack = ref<HTMLElement | null>(null)
 const hovered = ref(false)
 const focused = ref(false)
 
+// In the top layer (Popover API) the stack stays above the suggestions popover
+// and dialogs. The top layer is ordered by showPopover(), so the stack shows
+// itself again after a suggestions popover opened and after being moved into
+// another dialog (removing the element from the DOM drops it from the top
+// layer). Always shown, even when empty: an empty stack is invisible and
+// takes no clicks, and a live region that is hidden and shown together with
+// its first toast is not announced reliably.
+const usePopover = supportsPopover()
+
+function showInTopLayer() {
+  const element = stack.value
+  if (!usePopover || !element?.isConnected) return
+  const active = document.activeElement
+  const hadFocus = active instanceof HTMLElement && element.contains(active)
+  try {
+    element.hidePopover()
+  } catch {
+    // Not shown yet.
+  }
+  element.showPopover()
+  if (hadFocus && active instanceof HTMLElement && active.isConnected) active.focus()
+}
+
+onMounted(showInTopLayer)
+onBeforeUnmount(() => {
+  try {
+    stack.value?.hidePopover()
+  } catch {
+    // Already hidden.
+  }
+})
+watch(
+  openAnchoredPopovers,
+  (count, before) => {
+    if (count > before) showInTopLayer()
+  },
+  { flush: 'post' },
+)
+
 watch(
   computed(() => hovered.value || focused.value),
   (hold) => (hold ? toasts.pause() : toasts.resume()),
@@ -32,6 +73,8 @@ watch(
     hovered.value = false
     const active = document.activeElement
     focused.value = active instanceof Node && (stack.value?.contains(active) ?? false)
+    // After the DOM move the element is no longer in the top layer.
+    showInTopLayer()
   },
   { flush: 'post' },
 )
@@ -64,6 +107,7 @@ function onFocusOut(event: FocusEvent) {
     <div
       ref="stack"
       class="toasts"
+      :popover="usePopover ? 'manual' : undefined"
       :class="{
         'toasts--sidebar': sidebar,
         'toasts--bottom-bar': bottomBar,
@@ -113,6 +157,14 @@ function onFocusOut(event: FocusEvent) {
   right: var(--space-3);
   bottom: calc(var(--space-2) + var(--app-bottom-bar) + env(safe-area-inset-bottom));
   z-index: 20;
+  /* UA styles of [popover] (centered box with border, background, clipping). */
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  width: auto;
+  height: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);

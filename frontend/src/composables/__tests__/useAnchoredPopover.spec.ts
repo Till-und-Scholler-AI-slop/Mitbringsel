@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 
+import { openAnchoredPopovers } from '@/composables/useTopLayerOrder'
 import { anchoredPosition, minHeightFor3Rows, useAnchoredPopover } from '../useAnchoredPopover'
 
 function rect(top: number, bottom: number, left = 20, width = 300) {
@@ -115,8 +116,11 @@ describe('useAnchoredPopover', () => {
     expect(anchored.style.value).toMatchObject({ top: '168px', left: '20px', width: '300px' })
     expect(anchored.placement.value).toBe('below')
 
+    expect(openAnchoredPopovers.value).toBe(1)
+
     scope.stop()
     expect(hidePopover).toHaveBeenCalledTimes(1)
+    expect(openAnchoredPopovers.value).toBe(0)
   })
 
   it('falls back to fixed positioning without the Popover API', async () => {
