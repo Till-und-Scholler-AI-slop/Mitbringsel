@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import pkg from '../../../package.json'
 import { APP_VERSION, formatAppVersion } from '../appVersion'
 
 describe('formatAppVersion', () => {
@@ -17,6 +18,7 @@ describe('formatAppVersion', () => {
 
 describe('APP_VERSION', () => {
   it('exposes the formatted version from package.json', () => {
-    expect(APP_VERSION).toBe('v0.2.0')
+    // Compare against package.json, so a release bump needs no test change.
+    expect(APP_VERSION).toBe(`v${pkg.version}`)
   })
 })
