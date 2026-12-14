@@ -112,6 +112,7 @@ function onClose() {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  padding-top: env(safe-area-inset-top);
 }
 
 .panel {
@@ -121,7 +122,7 @@ function onClose() {
   width: 100%;
   max-height: 100%;
   overflow-y: auto;
-  padding: var(--space-4) var(--space-4) var(--space-6);
+  padding: var(--space-4) var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom));
   border: var(--border-width-lg) solid var(--color-border);
   border-bottom-width: 0;
   border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;

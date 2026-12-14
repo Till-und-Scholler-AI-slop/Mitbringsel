@@ -15,11 +15,23 @@
 
 body {
   margin: 0;
+  /* viewport-fit=cover (index.html): keep content out of the notch in landscape. */
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   background: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: var(--font-size-md);
   line-height: var(--line-height-body);
+}
+
+/* The installed app should feel native: no rubber-band bounce of the whole
+   layout, also on pages that do not scroll. Browser tabs keep it, so
+   pull-to-refresh still works there. */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior: none;
+  }
 }
 
 /* Buttons take the page font instead of the browser's system button font. */

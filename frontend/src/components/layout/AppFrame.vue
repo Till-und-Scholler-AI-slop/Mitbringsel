@@ -73,6 +73,7 @@ function openCreated(group: Group) {
     height: 100dvh;
     box-sizing: border-box;
     padding: var(--space-4);
+    padding-top: calc(var(--space-4) + env(safe-area-inset-top));
   }
 
   .sidebar {

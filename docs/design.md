@@ -118,6 +118,12 @@ Danach in `frontend/index.html` den Parameter `?v=` an den Icon-Links hochzähle
 
 Alternativ lassen sich die PNGs auch mit `google-chrome-stable --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=W,H --screenshot=<ziel>.png file://<pfad>.svg` erzeugen (für transparente Ecken zusätzlich `--default-background-color=00000000`).
 
+## Installierte App (iOS und iPadOS)
+
+- Die App zeichnet bis an die Oberkante unter die Statusleiste (`viewport-fit=cover` und `apple-mobile-web-app-status-bar-style=black-translucent` in `frontend/index.html`). Jedes Element, das ganz oben am Rand sitzt (grüne Kopfleisten, Seitenleiste, Bottom Sheet), rechnet deshalb `env(safe-area-inset-top)` in seinen Abstand oben ein; unten am Rand entsprechend `env(safe-area-inset-bottom)` (Home-Indikator). Links und rechts hält `body` den Abstand zur Notch im Querformat.
+- Meta-Tags übernimmt iOS beim Installieren: Nach Änderungen an ihnen die App neu zum Home-Bildschirm hinzufügen.
+- In der installierten App federt das Layout nicht (`overscroll-behavior: none` unter `display-mode: standalone` in `base.css`); im Browser-Tab bleibt Pull-to-Refresh.
+
 ## Anforderungen an das Design
 
 - Mobile first, Touch-Ziele mindestens 44 × 44 px, Artikel mit einer Hand im Supermarkt abhakbar

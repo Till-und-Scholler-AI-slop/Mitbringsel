@@ -45,7 +45,7 @@ const SHOPS: { key: string; icon: IconName }[] = [
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-5) var(--space-4);
+  padding: calc(var(--space-3) + env(safe-area-inset-top)) var(--space-5) var(--space-4);
   border-radius: 0 0 var(--radius-xl) var(--radius-xl);
   background: var(--color-brand);
   color: var(--color-on-brand);
