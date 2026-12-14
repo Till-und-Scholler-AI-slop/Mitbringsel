@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import ItemSuggestions from '@/components/list/ItemSuggestions.vue'
 import { useItemSuggestions } from '@/composables/useItemSuggestions'
+import { useKeyboardInset } from '@/composables/useKeyboardInset'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useQuantityText } from '@/composables/useQuantityText'
 import { ITEM_NAME_MAX_LENGTH } from '@/services/itemForm'
@@ -82,6 +83,12 @@ const suggestions = useItemSuggestions({
 // (as wide as the pill, below the preview if there is one) in the top layer;
 // on the phone they stack in flow above the bottom bar.
 const wide = useMediaQuery('(min-width: 48rem)')
+// Phone: the bar sits at the bottom of the screen; keep it above the keyboard
+// instead of letting iOS push the whole page up.
+useKeyboardInset(
+  () => input.value,
+  () => !wide.value && !props.compact,
+)
 const suggestionsAnchor = computed(() => (wide.value || props.compact ? field.value : null))
 
 const preview = computed(() => {

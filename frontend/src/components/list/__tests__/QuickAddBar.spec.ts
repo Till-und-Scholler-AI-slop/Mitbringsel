@@ -139,6 +139,52 @@ describe('QuickAddBar', () => {
     expect(pressed.get('.details').attributes('title')).toBe('Add item with quantity and note')
   })
 
+  describe('keyboard on the phone', () => {
+    const root = document.documentElement
+    let viewport: EventTarget & { height: number; scale: number }
+
+    beforeEach(() => {
+      viewport = Object.assign(new EventTarget(), { height: 800, scale: 1 })
+      vi.stubGlobal('visualViewport', viewport)
+      vi.spyOn(root, 'clientHeight', 'get').mockReturnValue(800)
+      vi.stubGlobal('scrollTo', vi.fn())
+    })
+
+    afterEach(() => {
+      root.style.removeProperty('--keyboard-inset')
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    })
+
+    function openKeyboard() {
+      viewport.height = 460
+      viewport.dispatchEvent(new Event('resize'))
+    }
+
+    it('lifts the bar above the keyboard while the field has focus', async () => {
+      const wrapper = mountBar()
+      await flushPromises()
+
+      await wrapper.get('input').trigger('focus')
+      openKeyboard()
+      expect(root.style.getPropertyValue('--keyboard-inset')).toBe('340px')
+
+      await wrapper.get('input').trigger('blur')
+      expect(root.style.getPropertyValue('--keyboard-inset')).toBe('')
+      wrapper.unmount()
+    })
+
+    it('leaves the compact bar of the context column alone', async () => {
+      const wrapper = mountBar('en', undefined, undefined, { compact: true })
+      await flushPromises()
+
+      await wrapper.get('input').trigger('focus')
+      openKeyboard()
+      expect(root.style.getPropertyValue('--keyboard-inset')).toBe('')
+      wrapper.unmount()
+    })
+  })
+
   describe('compact', () => {
     it('has no details button and no hint, and the usual label by default', () => {
       const wrapper = mountBar('en', undefined, undefined, { compact: true })

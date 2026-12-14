@@ -139,11 +139,13 @@ function toggle(item: Item) {
 
 /* Phone: at the bottom of the screen, near the thumb, over the items that
    scroll past below it; at the end of a short list it sits at the bottom
-   anyway (margin-top: auto). */
+   anyway (margin-top: auto). With the keyboard open it sits right above it
+   (--keyboard-inset, useKeyboardInset); the keyboard covers the home
+   indicator then, so its safe area drops out. */
 .add-bar {
   order: 1;
   position: sticky;
-  bottom: 0;
+  bottom: max(0px, var(--keyboard-inset, 0px) - env(safe-area-inset-bottom));
   z-index: 1;
   margin: auto calc(-1 * var(--space-3)) 0;
   padding: 10px var(--space-3) calc(var(--space-5) + env(safe-area-inset-bottom));
