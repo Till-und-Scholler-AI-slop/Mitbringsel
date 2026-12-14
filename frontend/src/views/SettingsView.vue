@@ -277,7 +277,7 @@ function onBack() {
   display: flex;
   flex-direction: column;
   gap: 0.625rem;
-  padding: 0.625rem var(--space-4) 1.375rem;
+  padding: calc(0.625rem + env(safe-area-inset-top)) var(--space-4) 1.375rem;
   border-radius: 0 0 var(--radius-xl) var(--radius-xl);
   background: var(--color-brand);
   color: var(--color-on-brand);

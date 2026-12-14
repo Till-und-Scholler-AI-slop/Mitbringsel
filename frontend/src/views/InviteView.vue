@@ -254,7 +254,7 @@ async function retry() {
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-4) var(--space-6);
+  padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) var(--space-6);
   border-radius: 0 0 var(--radius-xl) var(--radius-xl);
   background: var(--color-brand);
   color: var(--color-on-brand);

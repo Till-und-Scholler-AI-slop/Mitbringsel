@@ -214,7 +214,7 @@ function goBack() {
 }
 
 .bar {
-  padding: 0.625rem var(--space-4) 1.375rem;
+  padding: calc(0.625rem + env(safe-area-inset-top)) var(--space-4) 1.375rem;
   border-radius: 0 0 var(--radius-xl) var(--radius-xl);
   background: var(--color-brand);
   color: var(--color-on-brand);
@@ -400,7 +400,7 @@ function goBack() {
    fit (up to about 1030 px), the second wraps below the first. */
 @media (min-width: 48rem) {
   .bar {
-    padding: var(--space-6) var(--space-12) 2.25rem;
+    padding: calc(var(--space-6) + env(safe-area-inset-top)) var(--space-12) 2.25rem;
   }
 
   .title {
