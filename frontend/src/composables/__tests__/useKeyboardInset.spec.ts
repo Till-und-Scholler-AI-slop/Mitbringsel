@@ -63,6 +63,24 @@ describe('useKeyboardInset', () => {
     scope.stop()
   })
 
+  it('scrolls back to the position of the tap when the keyboard reopens without a new focus', () => {
+    const { input, scope } = setup()
+
+    input.dispatchEvent(new Event('focus'))
+    viewport.resize(460)
+    // Keyboard swiped away, the field keeps its focus; the user scrolls on.
+    viewport.resize(800)
+    expect(inset()).toBe('')
+    vi.stubGlobal('scrollY', 300)
+
+    input.dispatchEvent(new Event('pointerdown'))
+    viewport.resize(460)
+
+    expect(inset()).toBe('340px')
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 300)
+    scope.stop()
+  })
+
   it('removes the inset on blur', () => {
     const { input, scope } = setup()
 

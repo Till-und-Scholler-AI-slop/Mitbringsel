@@ -63,6 +63,13 @@ export function useKeyboardInset(
     update()
   }
 
+  // A tap on the field that already has focus reopens a keyboard that closed
+  // without a blur (swiped away, hardware keyboard): no focus event then, so
+  // remember the position before iOS pans here too.
+  function onPointerDown() {
+    if (!applied) savedScrollY = window.scrollY
+  }
+
   function onBlur() {
     focused = false
     reset()
@@ -75,8 +82,10 @@ export function useKeyboardInset(
     (current, previous) => {
       previous?.removeEventListener('focus', onFocus)
       previous?.removeEventListener('blur', onBlur)
+      previous?.removeEventListener('pointerdown', onPointerDown)
       current?.addEventListener('focus', onFocus)
       current?.addEventListener('blur', onBlur)
+      current?.addEventListener('pointerdown', onPointerDown)
     },
     { immediate: true, flush: 'post' },
   )
@@ -86,6 +95,7 @@ export function useKeyboardInset(
     const current = element()
     current?.removeEventListener('focus', onFocus)
     current?.removeEventListener('blur', onBlur)
+    current?.removeEventListener('pointerdown', onPointerDown)
     window.visualViewport?.removeEventListener('resize', update)
     focused = false
     reset()
