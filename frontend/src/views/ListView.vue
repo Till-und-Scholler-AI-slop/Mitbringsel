@@ -182,7 +182,9 @@ useLeaveRemovedGroup(() => props.groupId)
   display: flex;
   flex-direction: column;
   min-height: 100vh;
-  min-height: 100dvh;
+  /* Only as high as the part above the keyboard (useKeyboardInset), so a
+     short list does not scroll when the quick-add field gets focus. */
+  min-height: calc(100dvh - var(--keyboard-inset, 0px));
 }
 
 .content {

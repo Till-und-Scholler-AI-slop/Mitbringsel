@@ -122,6 +122,7 @@ Alternativ lassen sich die PNGs auch mit `google-chrome-stable --headless=new --
 
 - Die App zeichnet bis an die Oberkante unter die Statusleiste (`viewport-fit=cover` und `apple-mobile-web-app-status-bar-style=black-translucent` in `frontend/index.html`). Jedes Element, das ganz oben am Rand sitzt (grüne Kopfleisten, Seitenleiste, Bottom Sheet), rechnet deshalb `env(safe-area-inset-top)` in seinen Abstand oben ein; unten am Rand entsprechend `env(safe-area-inset-bottom)` (Home-Indikator). Links und rechts hält `body` den Abstand zur Notch im Querformat.
 - Meta-Tags übernimmt iOS beim Installieren: Nach Änderungen an ihnen die App neu zum Home-Bildschirm hinzufügen.
+- Tastatur am Handy: iOS verkleinert mit der Tastatur nur den sichtbaren Bereich, nicht `100dvh`, und schiebt sonst die ganze Seite hoch, um das Feld zu zeigen. Solange das Quick-Add-Feld der Listenansicht den Fokus hat, setzt `useKeyboardInset` deshalb die Tastaturhöhe als `--keyboard-inset` auf `<html>`; die Quick-Add-Leiste, die Seitenhöhe und die Toasts rechnen sie ein, und die Scroll-Position von vor dem Fokus wird wiederhergestellt. Android verkleinert das Layout selbst (`interactive-widget=resizes-content` im Viewport-Tag).
 - In der installierten App federt das Layout nicht (`overscroll-behavior: none` unter `display-mode: standalone` in `base.css`); im Browser-Tab bleibt Pull-to-Refresh.
 
 ## Anforderungen an das Design
