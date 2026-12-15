@@ -921,7 +921,8 @@ export interface components {
             /**
              * @description The place of the item in the shared order of its list (ADR 0014):
              *     items are ordered by `sortKey`, then `id`, both compared byte by
-             *     byte. 2 to 128 characters of `[0-9A-Za-z]`.
+             *     byte. 2 to 128 characters of `[0-9A-Za-z]`, starting with one of
+             *     `W`–`Z` or `a`–`d` (an integer part of at most 5 characters).
              */
             sortKey: string;
             clocks: components["schemas"]["ItemClocks"];
@@ -983,8 +984,10 @@ export interface components {
             /**
              * @description Optional. Where the client places the item (ADR 0014), a key
              *     from fractional indexing (docs/sync.md). Without it the server
-             *     appends the item to the end of the list. An invalid or too long
-             *     key is `ITEM_SORT_KEY_INVALID`.
+             *     appends the item to the end of the list; if there is no room
+             *     left there, the answer is `409` `LIST_ORDER_FULL`. An invalid or
+             *     too long key, or one starting outside `W`–`Z` and `a`–`d`, is
+             *     `ITEM_SORT_KEY_INVALID`.
              */
             sortKey?: string;
             /**
@@ -1026,9 +1029,11 @@ export interface components {
             listId?: string;
             /**
              * @description Moves the item within its list, or places it in the target list
-             *     of a move (ADR 0014). An invalid or too long key is
-             *     `ITEM_SORT_KEY_INVALID`. Cannot be `null`. A move without it
-             *     appends the item to the end of the target list.
+             *     of a move (ADR 0014). An invalid or too long key, or one starting
+             *     outside `W`–`Z` and `a`–`d`, is `ITEM_SORT_KEY_INVALID`. Cannot
+             *     be `null`. A move without it appends the item to the end of the
+             *     target list, or fails with `409` `LIST_ORDER_FULL` if there is no
+             *     room left there.
              */
             sortKey?: string;
             /**
@@ -1193,7 +1198,7 @@ export interface components {
          * @description Machine-readable error; the frontend translates it.
          * @enum {string}
          */
-        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID";
+        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID" | "LIST_ORDER_FULL";
         /** @description Client to server: keeps the connection alive. Sent every 25 seconds; the server disconnects after 60 seconds of silence. */
         PingMessage: {
             /**

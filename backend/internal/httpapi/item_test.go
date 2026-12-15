@@ -678,6 +678,7 @@ func TestItemErrors(t *testing.T) {
 		{"target list not found", fmt.Errorf("move: %w", item.ErrListNotFound), http.StatusNotFound, "LIST_NOT_FOUND"},
 		{"target list archived", item.ErrListArchived, http.StatusConflict, "LIST_ARCHIVED"},
 		{"invalid sort key", fmt.Errorf("%w: too long", item.ErrInvalidSortKey), http.StatusBadRequest, "ITEM_SORT_KEY_INVALID"},
+		{"list order full", fmt.Errorf("create item: %w", item.ErrListOrderFull), http.StatusConflict, "LIST_ORDER_FULL"},
 		{"database failure", errors.New("connection refused"), http.StatusInternalServerError, "INTERNAL_ERROR"},
 	}
 	routes := []struct {

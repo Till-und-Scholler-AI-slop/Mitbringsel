@@ -18,6 +18,13 @@ const (
 	MaxNoteLength = 500
 	// MaxQuantity is a sanity limit: nobody buys more than this of anything.
 	MaxQuantity = 100_000
+	// MinSortKeyHead and MaxSortKeyHead bound the first character of a sort
+	// key, so its integer part has at most 5 characters (ADR 0014). A key
+	// near the largest integer would leave appending only the fraction, which
+	// fills up after a few hundred items and then blocks every append to the
+	// list. 5 characters still take some 15 million appends.
+	MinSortKeyHead = 'W'
+	MaxSortKeyHead = 'd'
 	// MaxRemoveItems is how many items one RemoveChecked may name. It keeps
 	// the request and the statement small; no shopping trip checks more.
 	MaxRemoveItems = 500
@@ -61,8 +68,14 @@ var (
 	// ErrListArchived means the target list of a move is archived.
 	ErrListArchived = errors.New("target list archived")
 	// ErrInvalidSortKey means the sort key is not a valid fractional index
-	// key (see fracindex.Validate), for example too long.
+	// key (see fracindex.Validate), for example too long, or its integer
+	// part is outside the range the server accepts (see MinSortKeyHead).
 	ErrInvalidSortKey = errors.New("invalid item sort key")
+	// ErrListOrderFull means the server cannot append an item to the end of
+	// the list: the next key would leave the accepted range or grow too long.
+	// The request itself is fine; a client that sends a key of its own still
+	// gets through.
+	ErrListOrderFull = errors.New("no room at the end of the list order")
 )
 
 // Unit is how a quantity is measured. The set is fixed (docs/data-model.md);

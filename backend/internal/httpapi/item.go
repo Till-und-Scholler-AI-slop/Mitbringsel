@@ -435,6 +435,8 @@ func writeItemError(w http.ResponseWriter, op string, err error) {
 		writeError(w, http.StatusBadRequest, apigen.ErrorCodeItemNoteInvalid)
 	case errors.Is(err, item.ErrInvalidSortKey):
 		writeError(w, http.StatusBadRequest, apigen.ErrorCodeItemSortKeyInvalid)
+	case errors.Is(err, item.ErrListOrderFull):
+		writeError(w, http.StatusConflict, apigen.ErrorCodeListOrderFull)
 	case errors.Is(err, item.ErrInvalidID), errors.Is(err, item.ErrEmptyChange), errors.Is(err, item.ErrTooManyItems):
 		writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
 	default:

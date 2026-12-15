@@ -121,6 +121,7 @@ const (
 	ErrorCodeListIconInvalid         ErrorCode = "LIST_ICON_INVALID"
 	ErrorCodeListNameInvalid         ErrorCode = "LIST_NAME_INVALID"
 	ErrorCodeListNotFound            ErrorCode = "LIST_NOT_FOUND"
+	ErrorCodeListOrderFull           ErrorCode = "LIST_ORDER_FULL"
 	ErrorCodeMethodNotAllowed        ErrorCode = "METHOD_NOT_ALLOWED"
 	ErrorCodeNotFound                ErrorCode = "NOT_FOUND"
 	ErrorCodeOwnerImmutable          ErrorCode = "OWNER_IMMUTABLE"
@@ -179,6 +180,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeListNameInvalid:
 		return true
 	case ErrorCodeListNotFound:
+		return true
+	case ErrorCodeListOrderFull:
 		return true
 	case ErrorCodeMethodNotAllowed:
 		return true
@@ -669,8 +672,10 @@ type CreateItemRequest struct {
 
 	// SortKey Optional. Where the client places the item (ADR 0014), a key
 	// from fractional indexing (docs/sync.md). Without it the server
-	// appends the item to the end of the list. An invalid or too long
-	// key is `ITEM_SORT_KEY_INVALID`.
+	// appends the item to the end of the list; if there is no room
+	// left there, the answer is `409` `LIST_ORDER_FULL`. An invalid or
+	// too long key, or one starting outside `W`–`Z` and `a`–`d`, is
+	// `ITEM_SORT_KEY_INVALID`.
 	SortKey *string `json:"sortKey,omitempty"`
 
 	// Unit Otherwise `ITEM_UNIT_INVALID`.
@@ -953,7 +958,8 @@ type Item struct {
 
 	// SortKey The place of the item in the shared order of its list (ADR 0014):
 	// items are ordered by `sortKey`, then `id`, both compared byte by
-	// byte. 2 to 128 characters of `[0-9A-Za-z]`.
+	// byte. 2 to 128 characters of `[0-9A-Za-z]`, starting with one of
+	// `W`–`Z` or `a`–`d` (an integer part of at most 5 characters).
 	SortKey string `json:"sortKey"`
 
 	// Unit null if the item has no unit.
@@ -1250,9 +1256,11 @@ type UpdateItemRequest struct {
 	Quantity *float64   `json:"quantity,omitempty"`
 
 	// SortKey Moves the item within its list, or places it in the target list
-	// of a move (ADR 0014). An invalid or too long key is
-	// `ITEM_SORT_KEY_INVALID`. Cannot be `null`. A move without it
-	// appends the item to the end of the target list.
+	// of a move (ADR 0014). An invalid or too long key, or one starting
+	// outside `W`–`Z` and `a`–`d`, is `ITEM_SORT_KEY_INVALID`. Cannot
+	// be `null`. A move without it appends the item to the end of the
+	// target list, or fails with `409` `LIST_ORDER_FULL` if there is no
+	// room left there.
 	SortKey *string `json:"sortKey,omitempty"`
 	Unit    *Unit   `json:"unit,omitempty"`
 }

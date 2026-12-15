@@ -373,7 +373,8 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 	})
 	if err != nil {
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidHLC) || errors.Is(err, ErrUnknownField) ||
-			errors.Is(err, ErrListNotFound) || errors.Is(err, ErrListArchived) || errors.Is(err, ErrInvalidSortKey) {
+			errors.Is(err, ErrListNotFound) || errors.Is(err, ErrListArchived) || errors.Is(err, ErrInvalidSortKey) ||
+			errors.Is(err, ErrListOrderFull) {
 			return Item{}, err
 		}
 		return Item{}, fmt.Errorf("update item: %w", err)
@@ -542,15 +543,22 @@ func (s *Service) requireTarget(ctx context.Context, actor, groupID, listID uuid
 }
 
 // appendKey returns a sort key after the last item of the list, checked items
-// included.
+// included. It returns ErrListOrderFull if that key would be refused from a
+// client (outside the head range) or there is no room left.
 func appendKey(ctx context.Context, tx Repository, listID uuid.UUID) (string, error) {
 	last, err := tx.MaxSortKey(ctx, listID)
 	if err != nil {
 		return "", fmt.Errorf("max sort key: %w", err)
 	}
 	key, err := fracindex.KeyBetween(last, "")
+	if errors.Is(err, fracindex.ErrKeyTooLong) {
+		return "", fmt.Errorf("%w: after %q", ErrListOrderFull, last)
+	}
 	if err != nil {
 		return "", fmt.Errorf("append after %q: %w", last, err)
+	}
+	if !inHeadRange(key) {
+		return "", fmt.Errorf("%w: %q is out of range", ErrListOrderFull, key)
 	}
 	return key, nil
 }
@@ -625,12 +633,22 @@ func validateChange(c Change) (Change, error) {
 	return c, nil
 }
 
-// checkSortKey accepts a valid fractional index key (ADR 0014).
+// checkSortKey accepts a valid fractional index key (ADR 0014) whose head is
+// in the accepted range.
 func checkSortKey(key string) error {
 	if err := fracindex.Validate(key); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidSortKey, err)
 	}
+	if !inHeadRange(key) {
+		return fmt.Errorf("%w: %q starts outside %c..%c", ErrInvalidSortKey, key, MinSortKeyHead, MaxSortKeyHead)
+	}
 	return nil
+}
+
+// inHeadRange reports whether the head of a valid key is between
+// MinSortKeyHead and MaxSortKeyHead.
+func inHeadRange(key string) bool {
+	return key[0] >= MinSortKeyHead && key[0] <= MaxSortKeyHead
 }
 
 // normalizeName trims the name and checks its length in characters.

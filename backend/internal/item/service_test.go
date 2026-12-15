@@ -523,6 +523,11 @@ func TestService_Create(t *testing.T) {
 			{"invalid clock", NewItem{ID: uuid.New(), Name: "a"}, "nonsense", ErrInvalidHLC},
 			{"invalid sort key", NewItem{ID: uuid.New(), Name: "a", SortKey: "a00"}, "", ErrInvalidSortKey},
 			{"sort key over the limit", NewItem{ID: uuid.New(), Name: "a", SortKey: "a0" + strings.Repeat("V", 127)}, "", ErrInvalidSortKey},
+			{"sort key with too long a positive integer", NewItem{ID: uuid.New(), Name: "a", SortKey: "e00000"}, "", ErrInvalidSortKey},
+			{"sort key at the largest integer", NewItem{ID: uuid.New(), Name: "a", SortKey: strings.Repeat("z", 27)}, "", ErrInvalidSortKey},
+			{"sort key with too long a negative integer", NewItem{ID: uuid.New(), Name: "a", SortKey: "V000000"}, "", ErrInvalidSortKey},
+			{"sort key at the largest accepted integer", NewItem{ID: uuid.New(), Name: "a", SortKey: "dzzzz"}, "", nil},
+			{"sort key at the smallest accepted integer", NewItem{ID: uuid.New(), Name: "a", SortKey: "W0001"}, "", nil},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -1026,6 +1031,7 @@ func TestService_Update(t *testing.T) {
 			{"invalid sort key", Change{SortKey: Some("a 1")}, "", ErrInvalidSortKey},
 			{"empty sort key", Change{SortKey: Some("")}, "", ErrInvalidSortKey},
 			{"sort key over the limit", Change{Name: Some("X"), SortKey: Some("a0" + strings.Repeat("V", 127))}, "", ErrInvalidSortKey},
+			{"sort key at the largest integer", Change{SortKey: Some(strings.Repeat("z", 27))}, "", ErrInvalidSortKey},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -2397,6 +2403,72 @@ func TestService_MoveSortKey(t *testing.T) {
 
 		if !errors.Is(err, ErrListArchived) || !reflect.DeepEqual(f.repo.items[it.ID], it) {
 			t.Errorf("Update() error = %v, item %+v; want ErrListArchived and the item untouched", err, f.repo.items[it.ID])
+		}
+	})
+}
+
+// putKeyed stores an item with the given key directly in the fake repository,
+// past the validation of the service: keys a client could not send (written
+// before the limit, or by a bug) must not break appending with a 500.
+func (f fixture) putKeyed(listID uuid.UUID, key string) Item {
+	it := Item{ID: uuid.New(), ListID: listID, Name: "Ende", SortKey: key, Clocks: Clocks{}}
+	f.repo.items[it.ID] = it
+	return it
+}
+
+func TestService_ListOrderFull(t *testing.T) {
+	ctx := context.Background()
+	lastKeys := []struct {
+		name string
+		key  string
+	}{
+		// The next integer, e00000, is outside the accepted range.
+		{"last key at the largest accepted integer", "dzzzz"},
+		// Only the fraction could grow, and it is at the length limit.
+		{"last key at the length limit", strings.Repeat("z", 128)},
+	}
+
+	for _, tt := range lastKeys {
+		t.Run("create without a key: "+tt.name, func(t *testing.T) {
+			f := newFixture()
+			f.putKeyed(f.listID, tt.key)
+			before := len(f.repo.items)
+
+			_, err := f.svc.Create(ctx, f.member, f.listID, NewItem{ID: uuid.New(), Name: "Milch"}, f.clock(t, 0, "anna"))
+
+			if !errors.Is(err, ErrListOrderFull) {
+				t.Errorf("Create() error = %v, want %v", err, ErrListOrderFull)
+			}
+			if len(f.repo.items) != before || len(f.pub.events) != 0 || len(f.repo.activities) != 0 {
+				t.Errorf("stored %d items (want %d), events %v, activities %v; want nothing", len(f.repo.items), before, f.pub.events, f.repo.activities)
+			}
+		})
+
+		t.Run("move without a key: "+tt.name, func(t *testing.T) {
+			f := newMoveFixture()
+			f.putKeyed(f.secondID, tt.key)
+			it := f.createItem(t)
+
+			_, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID)}, f.clock(t, 1, "ben"))
+
+			if !errors.Is(err, ErrListOrderFull) || !reflect.DeepEqual(f.repo.items[it.ID], it) || len(f.pub.events) != 0 {
+				t.Errorf("Update() error = %v, item %+v, events %v; want %v and nothing stored", err, f.repo.items[it.ID], f.pub.events, ErrListOrderFull)
+			}
+		})
+	}
+
+	t.Run("a key of the client still gets in", func(t *testing.T) {
+		f := newMoveFixture()
+		f.putKeyed(f.secondID, "dzzzz")
+		it := f.createItem(t)
+
+		created, err := f.svc.Create(ctx, f.member, f.secondID, NewItem{ID: uuid.New(), Name: "Brot", SortKey: "a0"}, f.clock(t, 0, "anna"))
+		if err != nil || created.SortKey != "a0" {
+			t.Errorf("Create() = %q, %v; want a0", created.SortKey, err)
+		}
+		moved, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID), SortKey: Some("a1")}, f.clock(t, 1, "ben"))
+		if err != nil || moved.ListID != f.secondID || moved.SortKey != "a1" {
+			t.Errorf("Update() = list %v, key %q, %v; want the second list and a1", moved.ListID, moved.SortKey, err)
 		}
 	})
 }

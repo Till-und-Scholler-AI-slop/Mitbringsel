@@ -1720,7 +1720,8 @@ components:
           description: |
             The place of the item in the shared order of its list (ADR 0014):
             items are ordered by `sortKey`, then `id`, both compared byte by
-            byte. 2 to 128 characters of `[0-9A-Za-z]`.
+            byte. 2 to 128 characters of `[0-9A-Za-z]`, starting with one of
+            `W`–`Z` or `a`–`d` (an integer part of at most 5 characters).
         clocks:
           $ref: "#/components/schemas/ItemClocks"
 
@@ -1820,8 +1821,10 @@ components:
           description: |
             Optional. Where the client places the item (ADR 0014), a key
             from fractional indexing (docs/sync.md). Without it the server
-            appends the item to the end of the list. An invalid or too long
-            key is `ITEM_SORT_KEY_INVALID`.
+            appends the item to the end of the list; if there is no room
+            left there, the answer is `409` `LIST_ORDER_FULL`. An invalid or
+            too long key, or one starting outside `W`–`Z` and `a`–`d`, is
+            `ITEM_SORT_KEY_INVALID`.
         clock:
           type: string
           description: |
@@ -1893,9 +1896,11 @@ components:
           type: string
           description: |
             Moves the item within its list, or places it in the target list
-            of a move (ADR 0014). An invalid or too long key is
-            `ITEM_SORT_KEY_INVALID`. Cannot be `null`. A move without it
-            appends the item to the end of the target list.
+            of a move (ADR 0014). An invalid or too long key, or one starting
+            outside `W`–`Z` and `a`–`d`, is `ITEM_SORT_KEY_INVALID`. Cannot
+            be `null`. A move without it appends the item to the end of the
+            target list, or fails with `409` `LIST_ORDER_FULL` if there is no
+            room left there.
         clock:
           type: string
           description: |
@@ -2302,6 +2307,7 @@ components:
         - LIST_ARCHIVED
         - ACCOUNT_DELETION_OUTDATED
         - ITEM_SORT_KEY_INVALID
+        - LIST_ORDER_FULL
       # Go constant names; without them oapi-codegen would turn NOT_FOUND
       # into NOTFOUND.
       x-enum-varnames:
@@ -2336,6 +2342,7 @@ components:
         - ListArchived
         - AccountDeletionOutdated
         - ItemSortKeyInvalid
+        - ListOrderFull
 
     # WebSocket messages (see GET /ws). Every message has a `type` with a
     # single allowed value, so the TypeScript types narrow on it and the
