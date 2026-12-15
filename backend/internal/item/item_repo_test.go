@@ -1239,7 +1239,13 @@ func TestMigration00012Backfill(t *testing.T) {
 		t.Fatalf("UpTo(11): %v", err)
 	}
 
-	anna := newTestUser(t, pool, "backfill-anna")
+	// Raw SQL instead of newTestUser: the current user queries need columns
+	// that later migrations add.
+	var anna uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO users (google_sub, email, display_name)
+		VALUES ('test-backfill-anna', 'backfill-anna@example.com', 'backfill-anna') RETURNING id`).Scan(&anna); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
 	g, err := group.NewService(group.NewPostgresRepository(pool), nil).Create(ctx, anna, "WG")
 	if err != nil {
 		t.Fatalf("create group: %v", err)

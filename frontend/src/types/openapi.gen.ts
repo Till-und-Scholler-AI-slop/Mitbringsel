@@ -57,6 +57,40 @@ export interface paths {
         patch: operations["updateMe"];
         trace?: never;
     };
+    "/me/display-name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the logged-in user's own display name
+         * @description Replaces the name from Google with a name of the user's choice. It is
+         *     one name for all groups, shown wherever the user appears, and later
+         *     sign-ins keep it. The server trims the name, collapses runs of
+         *     whitespace into one space and stores it in Unicode NFC. It must then
+         *     have 1 to 40 characters, contain at least one letter, digit, symbol
+         *     or punctuation mark and no control or invisible format characters
+         *     (zero-width joiner and non-joiner are allowed); otherwise
+         *     `DISPLAY_NAME_INVALID`. Every group of the user gets a
+         *     `groupChanged` message.
+         */
+        put: operations["setDisplayName"];
+        post?: never;
+        /**
+         * Go back to the name from Google
+         * @description Drops the user's own display name and shows the name from the Google
+         *     account again (the one from the last sign-in). Every group of the
+         *     user gets a `groupChanged` message.
+         */
+        delete: operations["resetDisplayName"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/deletion-preview": {
         parameters: {
             query?: never;
@@ -721,13 +755,23 @@ export interface components {
             /** Format: uuid */
             id: string;
             email: string;
+            /** @description The name shown everywhere: the user's own name if `displayNameSet`, otherwise the name from Google. */
             displayName: string;
+            /** @description true if the user chose their own display name (`PUT /me/display-name`); false while it comes from Google. */
+            displayNameSet: boolean;
             /** @description null if the user has no avatar. */
             avatarUrl: string | null;
             locale: components["schemas"]["Locale"];
             theme: components["schemas"]["Theme"];
             /** @description false until the user saved locale or theme once; until then `locale` and `theme` are only server defaults. */
             preferencesSet: boolean;
+        };
+        SetDisplayNameRequest: {
+            /**
+             * @description 1 to 40 characters after trimming and collapsing whitespace,
+             *     otherwise `DISPLAY_NAME_INVALID` (see `PUT /me/display-name`).
+             */
+            displayName: string;
         };
         /** @description At least one field. Fields left out stay unchanged. */
         UpdateMeRequest: {
@@ -1198,7 +1242,7 @@ export interface components {
          * @description Machine-readable error; the frontend translates it.
          * @enum {string}
          */
-        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID" | "LIST_ORDER_FULL";
+        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID" | "LIST_ORDER_FULL" | "DISPLAY_NAME_INVALID";
         /** @description Client to server: keeps the connection alive. Sent every 25 seconds; the server disconnects after 60 seconds of silence. */
         PingMessage: {
             /**
@@ -1353,7 +1397,7 @@ export interface components {
             type: "groupChanged";
             payload: components["schemas"]["GroupChangedPayload"];
         };
-        /** @description The name, the members or the roles changed. Only a hint: the client reloads `GET /groups`, because `Group` contains the role of the requesting user. */
+        /** @description The name, the members or the roles changed, or a member's display name. Only a hint: the client reloads `GET /groups`, because `Group` contains the role of the requesting user. */
         GroupChangedPayload: {
             /** Format: uuid */
             groupId: string;
@@ -1536,6 +1580,58 @@ export interface operations {
                 "application/json": components["schemas"]["UpdateMeRequest"];
             };
         };
+        responses: {
+            /** @description The updated user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    setDisplayName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDisplayNameRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    resetDisplayName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description The updated user. */
             200: {

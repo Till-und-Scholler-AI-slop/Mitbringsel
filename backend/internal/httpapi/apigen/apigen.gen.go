@@ -101,6 +101,7 @@ const (
 	ErrorCodeAccountDeletionOutdated ErrorCode = "ACCOUNT_DELETION_OUTDATED"
 	ErrorCodeCrossOrigin             ErrorCode = "CROSS_ORIGIN_REQUEST"
 	ErrorCodeDBUnavailable           ErrorCode = "DB_UNAVAILABLE"
+	ErrorCodeDisplayNameInvalid      ErrorCode = "DISPLAY_NAME_INVALID"
 	ErrorCodeForbidden               ErrorCode = "FORBIDDEN"
 	ErrorCodeGroupNameInvalid        ErrorCode = "GROUP_NAME_INVALID"
 	ErrorCodeGroupNotFound           ErrorCode = "GROUP_NOT_FOUND"
@@ -140,6 +141,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeCrossOrigin:
 		return true
 	case ErrorCodeDBUnavailable:
+		return true
+	case ErrorCodeDisplayNameInvalid:
 		return true
 	case ErrorCodeForbidden:
 		return true
@@ -773,7 +776,7 @@ type Group struct {
 
 // GroupChangedMessage Server to client: a group changed.
 type GroupChangedMessage struct {
-	// Payload The name, the members or the roles changed. Only a hint: the client reloads `GET /groups`, because `Group` contains the role of the requesting user.
+	// Payload The name, the members or the roles changed, or a member's display name. Only a hint: the client reloads `GET /groups`, because `Group` contains the role of the requesting user.
 	Payload GroupChangedPayload     `json:"payload"`
 	Type    GroupChangedMessageType `json:"type"`
 }
@@ -781,7 +784,7 @@ type GroupChangedMessage struct {
 // GroupChangedMessageType defines model for GroupChangedMessage.Type.
 type GroupChangedMessageType string
 
-// GroupChangedPayload The name, the members or the roles changed. Only a hint: the client reloads `GET /groups`, because `Group` contains the role of the requesting user.
+// GroupChangedPayload The name, the members or the roles changed, or a member's display name. Only a hint: the client reloads `GET /groups`, because `Group` contains the role of the requesting user.
 type GroupChangedPayload struct {
 	// ActorID The user who made the change.
 	ActorID uuid.UUID `json:"actorId"`
@@ -1148,11 +1151,16 @@ type Locale string
 // Me defines model for Me.
 type Me struct {
 	// AvatarURL null if the user has no avatar.
-	AvatarURL   *string   `json:"avatarUrl"`
-	DisplayName string    `json:"displayName"`
-	Email       string    `json:"email"`
-	ID          uuid.UUID `json:"id"`
-	Locale      Locale    `json:"locale"`
+	AvatarURL *string `json:"avatarUrl"`
+
+	// DisplayName The name shown everywhere: the user's own name if `displayNameSet`, otherwise the name from Google.
+	DisplayName string `json:"displayName"`
+
+	// DisplayNameSet true if the user chose their own display name (`PUT /me/display-name`); false while it comes from Google.
+	DisplayNameSet bool      `json:"displayNameSet"`
+	Email          string    `json:"email"`
+	ID             uuid.UUID `json:"id"`
+	Locale         Locale    `json:"locale"`
 
 	// PreferencesSet false until the user saved locale or theme once; until then `locale` and `theme` are only server defaults.
 	PreferencesSet bool  `json:"preferencesSet"`
@@ -1197,6 +1205,13 @@ type RemovedItems struct {
 // Role The owner created the group and is the only one. Admins help run
 // it; members use it.
 type Role string
+
+// SetDisplayNameRequest defines model for SetDisplayNameRequest.
+type SetDisplayNameRequest struct {
+	// DisplayName 1 to 40 characters after trimming and collapsing whitespace,
+	// otherwise `DISPLAY_NAME_INVALID` (see `PUT /me/display-name`).
+	DisplayName string `json:"displayName"`
+}
 
 // SetListArchivedRequest defines model for SetListArchivedRequest.
 type SetListArchivedRequest struct {
@@ -1361,3 +1376,6 @@ type DeleteMeJSONRequestBody = DeleteMeRequest
 
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = UpdateMeRequest
+
+// SetDisplayNameJSONRequestBody defines body for SetDisplayName for application/json ContentType.
+type SetDisplayNameJSONRequestBody = SetDisplayNameRequest

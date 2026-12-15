@@ -85,7 +85,6 @@ func run() error {
 	// constructor. All repositories share one set of sqlc queries.
 	queries := sqlcgen.New(pool)
 	sessions := auth.NewSessionService(auth.NewPostgresSessionRepository(queries))
-	users := user.NewService(user.NewPostgresRepository(queries))
 	// The hub comes first: the broadcaster hands the events of the services
 	// to it.
 	hub := realtime.NewHub(realtime.DefaultMaxConnsPerUser, realtime.DefaultSendBuffer)
@@ -94,6 +93,9 @@ func run() error {
 	// transactions that keep a group and its owner together.
 	groupRepo := group.NewPostgresRepository(pool)
 	groups := group.NewService(groupRepo, broadcaster)
+	// A changed display name shows in every group of the user, so its
+	// events need the groups to find the rooms.
+	users := user.NewService(user.NewPostgresRepository(queries), httpapi.NewUserBroadcaster(groups, broadcaster))
 	// Deleting an account hands groups over and deletes others in one
 	// transaction, so it has a pool-based repository of its own. The
 	// broadcaster tells the other members what happened.

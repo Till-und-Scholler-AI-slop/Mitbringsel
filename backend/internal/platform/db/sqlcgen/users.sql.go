@@ -27,7 +27,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) (int64, error) {
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set FROM users
+SELECT id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set, google_name, display_name_set FROM users
 WHERE id = $1
 `
 
@@ -44,6 +44,8 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Theme,
 		&i.CreatedAt,
 		&i.PreferencesSet,
+		&i.GoogleName,
+		&i.DisplayNameSet,
 	)
 	return i, err
 }
@@ -63,13 +65,79 @@ func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	return id_2, err
 }
 
+const resetUserDisplayName = `-- name: ResetUserDisplayName :one
+UPDATE users
+SET display_name     = COALESCE(google_name, display_name),
+    display_name_set = false
+WHERE id = $1
+RETURNING id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set, google_name, display_name_set
+`
+
+// Goes back to the provider name. Without a stored google_name (never seen
+// by this backend) the current name stays.
+func (q *Queries) ResetUserDisplayName(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, resetUserDisplayName, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.GoogleSub,
+		&i.Email,
+		&i.DisplayName,
+		&i.AvatarURL,
+		&i.Locale,
+		&i.Theme,
+		&i.CreatedAt,
+		&i.PreferencesSet,
+		&i.GoogleName,
+		&i.DisplayNameSet,
+	)
+	return i, err
+}
+
+const setUserDisplayName = `-- name: SetUserDisplayName :one
+UPDATE users
+SET google_name      = COALESCE(google_name, CASE WHEN NOT display_name_set THEN display_name END),
+    display_name     = normalize($1::text, NFC),
+    display_name_set = true
+WHERE id = $2
+RETURNING id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set, google_name, display_name_set
+`
+
+type SetUserDisplayNameParams struct {
+	DisplayName string
+	ID          uuid.UUID
+}
+
+// Saves a name of the user's own choice in Unicode NFC (ADR 0015). The
+// service has validated it already. Before overwriting, a user created by an
+// older backend keeps the provider name in google_name, so a reset can bring
+// it back. preferences_set stays untouched (ADR 0011).
+func (q *Queries) SetUserDisplayName(ctx context.Context, arg SetUserDisplayNameParams) (User, error) {
+	row := q.db.QueryRow(ctx, setUserDisplayName, arg.DisplayName, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.GoogleSub,
+		&i.Email,
+		&i.DisplayName,
+		&i.AvatarURL,
+		&i.Locale,
+		&i.Theme,
+		&i.CreatedAt,
+		&i.PreferencesSet,
+		&i.GoogleName,
+		&i.DisplayNameSet,
+	)
+	return i, err
+}
+
 const updateUserPreferences = `-- name: UpdateUserPreferences :one
 UPDATE users
 SET locale          = COALESCE($1, locale),
     theme           = COALESCE($2, theme),
     preferences_set = true
 WHERE id = $3
-RETURNING id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set
+RETURNING id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set, google_name, display_name_set
 `
 
 type UpdateUserPreferencesParams struct {
@@ -93,26 +161,34 @@ func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPrefe
 		&i.Theme,
 		&i.CreatedAt,
 		&i.PreferencesSet,
+		&i.GoogleName,
+		&i.DisplayNameSet,
 	)
 	return i, err
 }
 
 const upsertUserByGoogleSub = `-- name: UpsertUserByGoogleSub :one
-INSERT INTO users (google_sub, email, display_name, avatar_url)
+INSERT INTO users (google_sub, email, display_name, google_name, avatar_url)
 VALUES (
     $1,
     $2,
+    $3,
     $3,
     $4
 )
 ON CONFLICT (google_sub) DO UPDATE
 SET email        = EXCLUDED.email,
+    google_name  = CASE
+                       WHEN $5::boolean THEN EXCLUDED.google_name
+                       ELSE COALESCE(users.google_name, users.display_name)
+                   END,
     display_name = CASE
+                       WHEN users.display_name_set THEN users.display_name
                        WHEN $5::boolean THEN EXCLUDED.display_name
                        ELSE users.display_name
                    END,
     avatar_url   = EXCLUDED.avatar_url
-RETURNING id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set
+RETURNING id, google_sub, email, display_name, avatar_url, locale, theme, created_at, preferences_set, google_name, display_name_set
 `
 
 type UpsertUserByGoogleSubParams struct {
@@ -125,8 +201,11 @@ type UpsertUserByGoogleSubParams struct {
 
 // Creates the user on first sign-in, otherwise refreshes the profile data
 // Google sends. locale and theme are user settings and stay untouched.
-// display_name is only replaced if the login came with a name (name_given);
-// otherwise display_name is just the fallback for a new user.
+// google_name is what display_name would be without a custom name: it is
+// only replaced if the login came with a name (name_given); otherwise the
+// fallback from the email only names a new user. A custom name
+// (display_name_set) survives every sign-in (ADR 0015). The COALESCE covers
+// users that an older backend created without google_name.
 func (q *Queries) UpsertUserByGoogleSub(ctx context.Context, arg UpsertUserByGoogleSubParams) (User, error) {
 	row := q.db.QueryRow(ctx, upsertUserByGoogleSub,
 		arg.GoogleSub,
@@ -146,6 +225,8 @@ func (q *Queries) UpsertUserByGoogleSub(ctx context.Context, arg UpsertUserByGoo
 		&i.Theme,
 		&i.CreatedAt,
 		&i.PreferencesSet,
+		&i.GoogleName,
+		&i.DisplayNameSet,
 	)
 	return i, err
 }

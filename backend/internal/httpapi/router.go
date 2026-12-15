@@ -39,12 +39,20 @@ type UserPreferencesUpdater interface {
 	UpdatePreferences(ctx context.Context, id uuid.UUID, upd user.PreferencesUpdate) (user.User, error)
 }
 
+// UserDisplayNameSetter sets or resets a user's own display name.
+// *user.Service satisfies it; tests use a fake.
+type UserDisplayNameSetter interface {
+	SetDisplayName(ctx context.Context, id uuid.UUID, name string) (user.User, error)
+	ResetDisplayName(ctx context.Context, id uuid.UUID) (user.User, error)
+}
+
 // UserService is everything the handlers need from users. Embedding
 // UserGetter and UserPreferencesUpdater adds their methods to this interface,
 // so handlers that only need one capability can ask for the smaller interface.
 type UserService interface {
 	UserGetter
 	UserPreferencesUpdater
+	UserDisplayNameSetter
 	SignIn(ctx context.Context, identity user.Identity) (user.User, error)
 }
 
@@ -122,6 +130,8 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 	r.handle(http.MethodGet, mePath, protect(meHandler(deps.Users)))
 	r.handle(http.MethodPatch, mePath, protect(updateMeHandler(deps.Users)))
 	r.handle(http.MethodDelete, mePath, protect(deleteMeHandler(deps.Accounts, deps.Env)))
+	r.handle(http.MethodPut, displayNamePath, protect(setDisplayNameHandler(deps.Users)))
+	r.handle(http.MethodDelete, displayNamePath, protect(resetDisplayNameHandler(deps.Users)))
 	r.handle(http.MethodGet, deletionPreviewPath, protect(deletionPreviewHandler(deps.Accounts)))
 	r.handle(http.MethodGet, groupsPath, protect(listGroupsHandler(deps.Groups)))
 	r.handle(http.MethodPost, groupsPath, protect(createGroupHandler(deps.Groups)))

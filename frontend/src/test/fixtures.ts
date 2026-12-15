@@ -19,6 +19,7 @@ export function makeUser(overrides: Partial<MeResponse> = {}): MeResponse {
     id: 'u1',
     email: 'lena@example.com',
     displayName: 'Lena',
+    displayNameSet: false,
     avatarUrl: null,
     locale: 'de',
     theme: 'system',

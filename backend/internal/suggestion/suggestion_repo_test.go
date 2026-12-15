@@ -56,7 +56,13 @@ func TestMigration00011Backfill(t *testing.T) {
 
 	// Seed users, two groups, active & archived lists, duplicate items (with
 	// case/whitespace/NFC-vs-NFD variants) and tombstones before running 00011.
-	anna := newTestUser(t, pool, "BackfillAnna")
+	// Raw SQL instead of newTestUser: the current user queries need columns
+	// that later migrations add.
+	var anna uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO users (google_sub, email, display_name)
+		VALUES ('suggestion-test-BackfillAnna', 'BackfillAnna@example.com', 'BackfillAnna') RETURNING id`).Scan(&anna); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
 	groupRepo := group.NewPostgresRepository(pool)
 	groups := group.NewService(groupRepo, nil)
 	g1, err := groups.Create(ctx, anna, "WG")

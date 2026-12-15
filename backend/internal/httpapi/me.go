@@ -22,6 +22,7 @@ func newMeResponse(u user.User) apigen.Me {
 		ID:             u.ID,
 		Email:          u.Email,
 		DisplayName:    u.DisplayName,
+		DisplayNameSet: u.DisplayNameSet,
 		Locale:         apigen.Locale(u.Locale),
 		Theme:          apigen.Theme(u.Theme),
 		PreferencesSet: u.PreferencesSet,

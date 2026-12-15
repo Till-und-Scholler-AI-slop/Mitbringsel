@@ -19,6 +19,10 @@ type fakeRepo struct {
 	lastUpsert Identity
 	// updateCalls counts how many times UpdatePreferences was called.
 	updateCalls int
+	// setNames records the names SetDisplayName was called with.
+	setNames []string
+	// resetCalls counts how many times ResetDisplayName was called.
+	resetCalls int
 	// failWith, if set, is returned by every method.
 	failWith error
 }
@@ -79,6 +83,35 @@ func (r *fakeRepo) UpdatePreferences(_ context.Context, id uuid.UUID, upd Prefer
 	return User{}, ErrNotFound
 }
 
+func (r *fakeRepo) SetDisplayName(_ context.Context, id uuid.UUID, name string) (User, error) {
+	r.setNames = append(r.setNames, name)
+	return r.updateByID(id, func(u *User) {
+		u.DisplayName = name
+		u.DisplayNameSet = true
+	})
+}
+
+func (r *fakeRepo) ResetDisplayName(_ context.Context, id uuid.UUID) (User, error) {
+	r.resetCalls++
+	return r.updateByID(id, func(u *User) { u.DisplayNameSet = false })
+}
+
+// updateByID applies change to the user with this ID, or fails like the real
+// repository.
+func (r *fakeRepo) updateByID(id uuid.UUID, change func(*User)) (User, error) {
+	if r.failWith != nil {
+		return User{}, r.failWith
+	}
+	for sub, u := range r.bySubject {
+		if u.ID == id {
+			change(&u)
+			r.bySubject[sub] = u
+			return u, nil
+		}
+	}
+	return User{}, ErrNotFound
+}
+
 func TestService_SignIn(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -127,7 +160,7 @@ func TestService_SignIn(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := newFakeRepo()
-			svc := NewService(repo)
+			svc := NewService(repo, nil)
 
 			got, err := svc.SignIn(context.Background(), tt.identity)
 
@@ -163,7 +196,7 @@ func TestService_SignIn_keepsStoredName(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := NewService(newFakeRepo())
+			svc := NewService(newFakeRepo(), nil)
 			ctx := context.Background()
 			if _, err := svc.SignIn(ctx, Identity{Subject: "sub-1", Email: "anna@example.com", Name: "Anna Schäfer"}); err != nil {
 				t.Fatalf("first SignIn() error = %v", err)
@@ -183,7 +216,7 @@ func TestService_SignIn_keepsStoredName(t *testing.T) {
 func TestService_SignIn_repoError(t *testing.T) {
 	repo := newFakeRepo()
 	repo.failWith = errRepo
-	svc := NewService(repo)
+	svc := NewService(repo, nil)
 
 	_, err := svc.SignIn(context.Background(), Identity{Subject: "sub-1", Email: "anna@example.com"})
 	if !errors.Is(err, errRepo) {
@@ -210,7 +243,7 @@ func TestDevSubject(t *testing.T) {
 
 func TestService_Get(t *testing.T) {
 	repo := newFakeRepo()
-	svc := NewService(repo)
+	svc := NewService(repo, nil)
 	ctx := context.Background()
 
 	created, err := svc.SignIn(ctx, Identity{Subject: "sub-1", Email: "anna@example.com", Name: "Anna"})
@@ -241,7 +274,7 @@ func TestService_Get_errors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := newFakeRepo()
 			repo.failWith = tt.failWith
-			svc := NewService(repo)
+			svc := NewService(repo, nil)
 
 			if _, err := svc.Get(context.Background(), uuid.New()); !errors.Is(err, tt.wantErr) {
 				t.Errorf("Get() error = %v, want %v", err, tt.wantErr)
@@ -328,7 +361,7 @@ func TestService_UpdatePreferences(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := newFakeRepo()
-			svc := NewService(repo)
+			svc := NewService(repo, nil)
 			ctx := context.Background()
 
 			created, err := svc.SignIn(ctx, Identity{Subject: "sub-1", Email: "anna@example.com", Name: "Anna"})

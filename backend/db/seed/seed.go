@@ -86,7 +86,7 @@ func newSeeder(pool *pgxpool.Pool) (*seeder, error) {
 		return nil, fmt.Errorf("create item clock: %w", err)
 	}
 	return &seeder{
-		users:   user.NewService(user.NewPostgresRepository(queries)),
+		users:   user.NewService(user.NewPostgresRepository(queries), nil),
 		groups:  group.NewService(groupRepo, nil),
 		invites: group.NewInviteService(groupRepo, nil),
 		lists:   lists,
