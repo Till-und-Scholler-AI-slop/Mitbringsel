@@ -27,13 +27,21 @@ function mountRow(
   props: {
     invite?: Invite
     isMine?: boolean
+    creatorName?: string | null
     busy?: boolean
     disabled?: boolean
     error?: string | null
   } = {},
 ) {
   return mount(OpenInviteRow, {
-    props: { invite: INVITE, isMine: false, busy: false, error: null, ...props },
+    props: {
+      invite: INVITE,
+      isMine: false,
+      creatorName: INVITE.createdByName,
+      busy: false,
+      error: null,
+      ...props,
+    },
     global: { plugins: [createAppI18n(['en'], null)] },
   })
 }
@@ -54,7 +62,10 @@ describe('OpenInviteRow', () => {
   })
 
   it('copes with a creator who deleted their account', () => {
-    const wrapper = mountRow({ invite: { ...INVITE, createdBy: null, createdByName: null } })
+    const wrapper = mountRow({
+      invite: { ...INVITE, createdBy: null, createdByName: null },
+      creatorName: null,
+    })
 
     expect(wrapper.get('.created-by').text()).toBe('Created by a deleted account')
     expect(wrapper.get('button').attributes('aria-label')).toBe(

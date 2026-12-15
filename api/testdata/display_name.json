@@ -1,0 +1,43 @@
+{
+  "comment": "Shared test cases for display names (ADR 0015), read by backend/internal/user/display_name_test.go and frontend/src/services/__tests__/names.spec.ts, so both check names the same way. in is repeated 'repeat' times if given (default 1), and so is want. want is the normalised name; error is the frontend's problem (empty, tooLong, invalidChars), the backend only rejects. Invisible characters are escaped so they show in the file. Cases that only apply to one side (broken UTF-8, NFC) stay in that side's test.",
+  "valid": [
+    { "name": "plain name", "in": "Anna", "want": "Anna" },
+    { "name": "surrounding whitespace is trimmed", "in": "  Anna Müller \t", "want": "Anna Müller" },
+    { "name": "inner whitespace runs collapse", "in": "Anna \t  Maria\nMüller", "want": "Anna Maria Müller" },
+    { "name": "non-breaking and ideographic spaces collapse", "in": "Anna\u00A0\u3000Müller", "want": "Anna Müller" },
+    { "name": "next line collapses to one space", "in": "\u0085Anna\u0085Müller\u0085", "want": "Anna Müller" },
+    { "name": "40 characters", "in": "ä", "repeat": 40, "want": "ä" },
+    { "name": "emoji counts once", "in": "🍎", "repeat": 40, "want": "🍎" },
+    { "name": "punctuation only is visible", "in": "?!", "want": "?!" },
+    { "name": "emoji with zero-width joiner", "in": "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67", "want": "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67" },
+    { "name": "name with zero-width non-joiner", "in": "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645", "want": "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645" },
+    { "name": "emoji with variation selector", "in": "Anna \u2764\uFE0F", "want": "Anna \u2764\uFE0F" },
+    { "name": "braille blank between letters", "in": "Anna\u2800B", "want": "Anna\u2800B" },
+    { "name": "braille pattern is visible", "in": "\u2801", "want": "\u2801" }
+  ],
+  "invalid": [
+    { "name": "empty", "in": "", "error": "empty" },
+    { "name": "only whitespace", "in": " \t\n ", "error": "empty" },
+    { "name": "41 characters", "in": "ä", "repeat": 41, "error": "tooLong" },
+    { "name": "41 emoji", "in": "🍎", "repeat": 41, "error": "tooLong" },
+    { "name": "zero-width space", "in": "An\u200Bna", "error": "invalidChars" },
+    { "name": "byte order mark", "in": "\uFEFFAnna", "error": "invalidChars" },
+    { "name": "bidi override", "in": "Anna\u202Eabc", "error": "invalidChars" },
+    { "name": "control character", "in": "Anna\u0007", "error": "invalidChars" },
+    { "name": "null character", "in": "An\u0000na", "error": "invalidChars" },
+    { "name": "only combining marks", "in": "\u0301\u0308", "error": "invalidChars" },
+    { "name": "only a joiner", "in": "\u200D", "error": "invalidChars" },
+    { "name": "hangul filler", "in": "\u3164", "error": "invalidChars" },
+    { "name": "two hangul fillers", "in": "\u3164\u3164", "error": "invalidChars" },
+    { "name": "hangul choseong filler", "in": "\u115F", "error": "invalidChars" },
+    { "name": "hangul jungseong filler", "in": "\u1160", "error": "invalidChars" },
+    { "name": "halfwidth hangul filler", "in": "\uFFA0", "error": "invalidChars" },
+    { "name": "filler next to a letter", "in": "Anna\u3164", "error": "invalidChars" },
+    { "name": "combining grapheme joiner", "in": "Anna\u034F", "error": "invalidChars" },
+    { "name": "khmer inherent vowel", "in": "Anna\u17B4", "error": "invalidChars" },
+    { "name": "reserved default ignorable", "in": "Anna\u2065", "error": "invalidChars" },
+    { "name": "tag character", "in": "Anna\uDB40\uDC41", "error": "invalidChars" },
+    { "name": "only braille blank", "in": "\u2800", "error": "invalidChars" },
+    { "name": "only braille blanks", "in": "\u2800\u2800", "error": "invalidChars" }
+  ]
+}

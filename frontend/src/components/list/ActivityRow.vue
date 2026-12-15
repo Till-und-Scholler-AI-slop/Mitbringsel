@@ -14,18 +14,23 @@ const props = defineProps<{
   now: Date
 }>()
 
-const { format } = useActivityText()
+const { format, actorOf } = useActivityText()
 const { locale } = useLocale()
 const lists = useListsStore()
 
 const text = computed(() => format(props.entry))
+const who = computed(() => actorOf(props.entry))
 const list = computed(() => lists.byId(props.entry.listId))
 const when = computed(() => entryTime(new Date(props.entry.createdAt), props.now, locale.value))
 </script>
 
 <template>
   <li class="row">
-    <BaseAvatar :name="entry.actorName ?? ''" :src="entry.actorAvatarUrl" :size="32" />
+    <BaseAvatar
+      :name="who.kind === 'person' ? who.name : ''"
+      :src="who.kind === 'person' ? who.avatarUrl : null"
+      :size="32"
+    />
     <div class="content">
       <i18n-t :keypath="text.keypath" tag="span" class="sentence">
         <template #name>

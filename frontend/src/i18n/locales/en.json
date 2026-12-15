@@ -208,7 +208,21 @@
     "account": {
       "profile": {
         "title": "Profile",
-        "googleHint": "Your name and picture come from your Google account and update the next time you sign in."
+        "hint": "Your name is the same in all your households. Your picture comes from your Google account.",
+        "edit": "Change",
+        "editAria": "Change name",
+        "useGoogleName": "Use Google name",
+        "offline": "You can only change your name with an internet connection."
+      },
+      "nameDialog": {
+        "title": "Change name",
+        "label": "Your name",
+        "hint": "Everyone in your households sees the new name right away.",
+        "cancel": "Cancel",
+        "submit": "Save",
+        "tooLong": "The name can have at most {max} characters. Please shorten it by one character. | The name can have at most {max} characters. Please shorten it by {n} characters.",
+        "empty": "Enter a name.",
+        "invalidChars": "The name contains invisible or control characters. Please remove them."
       },
       "loading": "Loading profile …",
       "loadFailed": "Your profile could not be loaded.",

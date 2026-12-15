@@ -84,3 +84,35 @@ export function unsubscribeOnDispose(unsubscribes: readonly (() => void)[]): voi
     }
   })
 }
+
+/**
+ * Wraps `run` for event-driven reloads: a call while it runs starts no
+ * second run in parallel but one more after it, shared by every call
+ * until then. The running one may have asked the server before the change
+ * the event reports, the one after it cannot have. So a burst of events
+ * (e.g. one groupChanged per household after a rename) costs at most two
+ * runs instead of one per event.
+ */
+export function coalesce(run: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null
+  let queued: Promise<void> | null = null
+
+  function start(): Promise<void> {
+    running = run().finally(() => {
+      running = null
+    })
+    return running
+  }
+
+  return () => {
+    if (!running) {
+      return start()
+    }
+    const after = () => {
+      queued = null
+      return start()
+    }
+    queued ??= running.then(after, after)
+    return queued
+  }
+}

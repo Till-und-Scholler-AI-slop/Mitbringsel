@@ -144,6 +144,12 @@ export async function apiDelete(path: string): Promise<void> {
   await request(path, jsonInit('DELETE'))
 }
 
+/** Sends DELETE without a body, for endpoints that answer with JSON (unlike apiDeleteJson, which sends JSON). */
+export async function apiDeleteWithResponse<T>(path: string): Promise<T> {
+  const response = await request(path, jsonInit('DELETE'))
+  return (await response.json()) as T
+}
+
 /** DELETEs with `body` as JSON. Resolves without a value (204 No Content). */
 export async function apiDeleteJson(path: string, body: unknown): Promise<void> {
   await request(path, jsonInit('DELETE', body))

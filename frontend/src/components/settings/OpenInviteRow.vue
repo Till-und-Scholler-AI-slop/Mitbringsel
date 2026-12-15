@@ -7,13 +7,15 @@ import BaseSpinner from '@/components/base/BaseSpinner.vue'
 import { timeAgo, timeLeft } from '@/services/relativeTime'
 import type { Invite } from '@/types/api'
 
-// isMine: the signed-in user made the link. busy: the revoke request of this
-// link is running. disabled: revoking is unavailable (e.g. offline). error:
+// isMine: the signed-in user made the link. creatorName: their current name
+// (it can change after the link was made), null for a deleted account.
+// busy: the revoke request of this link is running. disabled: revoking is unavailable (e.g. offline). error:
 // its message, if it failed.
 const props = withDefaults(
   defineProps<{
     invite: Invite
     isMine: boolean
+    creatorName: string | null
     busy: boolean
     disabled?: boolean
     error: string | null
@@ -29,9 +31,9 @@ const now = new Date()
 
 const createdBy = computed(() => {
   if (props.isMine) return t('settings.invites.open.createdByYou')
-  return props.invite.createdByName === null
+  return props.creatorName === null
     ? t('settings.invites.open.createdByUnknown')
-    : t('settings.invites.open.createdBy', { name: props.invite.createdByName })
+    : t('settings.invites.open.createdBy', { name: props.creatorName })
 })
 
 const details = computed(() => {
@@ -43,9 +45,9 @@ const details = computed(() => {
 })
 
 const revokeLabel = computed(() =>
-  props.invite.createdByName === null
+  props.creatorName === null
     ? t('settings.invites.open.revokeAriaUnknown')
-    : t('settings.invites.open.revokeAria', { name: props.invite.createdByName }),
+    : t('settings.invites.open.revokeAria', { name: props.creatorName }),
 )
 </script>
 

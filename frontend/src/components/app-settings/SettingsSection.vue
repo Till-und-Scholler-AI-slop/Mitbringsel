@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useId } from 'vue'
 
+// One section of the app settings: a small heading, an optional element
+// next to it (aside, e.g. a button) and the content below.
 defineProps<{ title: string }>()
 
 const titleId = useId()
@@ -8,7 +10,10 @@ const titleId = useId()
 
 <template>
   <section class="section" :aria-labelledby="titleId">
-    <h2 :id="titleId" class="heading">{{ title }}</h2>
+    <div class="head">
+      <h2 :id="titleId" class="heading">{{ title }}</h2>
+      <slot name="aside" />
+    </div>
     <slot />
   </section>
 </template>
@@ -23,6 +28,13 @@ const titleId = useId()
   border-radius: var(--radius-lg);
   background: var(--color-surface);
   box-shadow: var(--shadow-sticker);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .heading {
@@ -46,8 +58,11 @@ const titleId = useId()
     box-shadow: none;
   }
 
-  .heading {
+  .head {
     margin-bottom: 0.625rem;
+  }
+
+  .heading {
     color: var(--color-text);
     font-size: var(--font-size-lg);
     line-height: 1.4375rem;

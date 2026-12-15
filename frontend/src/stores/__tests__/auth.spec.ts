@@ -11,7 +11,13 @@ import { OVERVIEW_STORAGE_KEY } from '@/services/contextOverview'
 import { LOCALE_STORAGE_KEY } from '@/i18n'
 import { makeUser } from '@/test/fixtures'
 import { deferred } from '@/test/helpers'
-import type { DeleteMeRequest, DevLoginRequest, MeResponse } from '@/types/api'
+import type {
+  DeleteMeRequest,
+  DevLoginRequest,
+  MeResponse,
+  ServerMessage,
+  SetDisplayNameRequest,
+} from '@/types/api'
 
 import { defineAuthStore, type LocalProfile } from '../auth'
 
@@ -33,6 +39,14 @@ function fakeService(loggedIn: string | null = null) {
       current ? Promise.resolve(me(current)) : Promise.reject(new ApiError('UNAUTHENTICATED', 401)),
     ),
     updateMe: vi.fn(() =>
+      current ? Promise.resolve(me(current)) : Promise.reject(new ApiError('UNAUTHENTICATED', 401)),
+    ),
+    setDisplayName: vi.fn((body: SetDisplayNameRequest) =>
+      current
+        ? Promise.resolve({ ...me(current), displayName: body.displayName, displayNameSet: true })
+        : Promise.reject(new ApiError('UNAUTHENTICATED', 401)),
+    ),
+    resetDisplayName: vi.fn(() =>
       current ? Promise.resolve(me(current)) : Promise.reject(new ApiError('UNAUTHENTICATED', 401)),
     ),
     devLogin: vi.fn((request: DevLoginRequest) => {
@@ -654,5 +668,141 @@ describe('deleteAccount', () => {
     expect(marker.value).toBe(true)
     expect(local.clear).not.toHaveBeenCalled()
     expect(localStorage.getItem(LAST_LIST_STORAGE_KEY)).not.toBeNull()
+  })
+})
+
+describe('display name', () => {
+  function setup(service = fakeService('anna@example.com'), stored: MeResponse | null = null) {
+    const local = fakeLocal(stored)
+    const events = createFakeServerEvents()
+    const store = defineAuthStore(service, null, fakeMarker(), local, events)()
+    return { store, service, local, events }
+  }
+
+  // What the server sends to every household of the user after a rename.
+  const groupChanged = (groupId: string, actorId: string): ServerMessage => ({
+    type: 'groupChanged',
+    payload: { groupId, actorId },
+  })
+
+  it('sets the own name and keeps the profile on the device', async () => {
+    const { store, service, local } = setup()
+    await store.load()
+
+    await store.updateDisplayName('Anni')
+
+    expect(service.setDisplayName).toHaveBeenCalledWith({ displayName: 'Anni' })
+    expect(store.user?.displayName).toBe('Anni')
+    expect(store.user?.displayNameSet).toBe(true)
+    expect(local.stored?.displayName).toBe('Anni')
+  })
+
+  it('goes back to the Google name', async () => {
+    const { store, service, local } = setup()
+    await store.load()
+    await store.updateDisplayName('Anni')
+
+    await store.resetDisplayName()
+
+    expect(service.resetDisplayName).toHaveBeenCalled()
+    expect(store.user?.displayName).toBe('anna')
+    expect(store.user?.displayNameSet).toBe(false)
+    expect(local.stored?.displayNameSet).toBe(false)
+  })
+
+  it('leaves the profile as it was when the server refuses', async () => {
+    const service = {
+      ...fakeService('anna@example.com'),
+      setDisplayName: vi.fn(() => Promise.reject(new ApiError('DISPLAY_NAME_INVALID', 400))),
+      resetDisplayName: vi.fn(() => Promise.reject(new ApiError('NETWORK'))),
+    }
+    const { store, local } = setup(service)
+    await store.load()
+    const before = store.user
+
+    await expect(store.updateDisplayName('\u3164')).rejects.toMatchObject({
+      code: 'DISPLAY_NAME_INVALID',
+    })
+    await expect(store.resetDisplayName()).rejects.toMatchObject({ code: 'NETWORK' })
+
+    expect(store.user).toEqual(before)
+    expect(local.stored).toEqual(before)
+  })
+
+  it('asks for the profile again when another device of the user changed the name', async () => {
+    const { store, service, events } = setup()
+    await store.load()
+    service.getMe.mockResolvedValueOnce({
+      ...me('anna@example.com'),
+      displayName: 'Anni',
+      displayNameSet: true,
+    })
+
+    events.emit(groupChanged('g1', ANNA_ID))
+    await flushPromises()
+
+    expect(service.getMe).toHaveBeenCalledTimes(2)
+    expect(store.user?.displayName).toBe('Anni')
+  })
+
+  it('stays signed in while asking again, and when that fails', async () => {
+    const { store, service, events } = setup()
+    await store.load()
+    const asking = deferred<MeResponse>()
+    service.getMe.mockReturnValueOnce(asking.promise)
+
+    events.emit(groupChanged('g1', ANNA_ID))
+    expect(store.status).toBe('authenticated')
+
+    asking.reject(new ApiError('NETWORK'))
+    await flushPromises()
+
+    expect(store.status).toBe('authenticated')
+    expect(store.user?.email).toBe('anna@example.com')
+  })
+
+  it('ignores groupChanged of other members', async () => {
+    const { store, service, events } = setup()
+    await store.load()
+
+    events.emit(groupChanged('g1', BEN_ID))
+    events.emit(groupChanged('g1', null as unknown as string))
+    await flushPromises()
+
+    expect(service.getMe).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks only twice for a burst of events, and the last answer is newer than all of them', async () => {
+    const { store, service, events } = setup()
+    await store.load()
+    const first = deferred<MeResponse>()
+    service.getMe.mockReturnValueOnce(first.promise)
+
+    // One groupChanged per household of the user.
+    for (const groupId of ['g1', 'g2', 'g3', 'g4']) {
+      events.emit(groupChanged(groupId, ANNA_ID))
+    }
+    await flushPromises()
+    expect(service.getMe).toHaveBeenCalledTimes(2)
+
+    first.resolve(me('anna@example.com'))
+    await flushPromises()
+
+    // The running request may have asked before the change: one follows it.
+    expect(service.getMe).toHaveBeenCalledTimes(3)
+  })
+
+  it('treats a stored profile without displayNameSet as the Google name', async () => {
+    const service = {
+      ...fakeService('anna@example.com'),
+      getMe: vi.fn((): Promise<MeResponse> => Promise.reject(new ApiError('NETWORK'))),
+    }
+    const old = me('anna@example.com') as Partial<MeResponse>
+    delete old.displayNameSet
+    const { store } = setup(service, old as MeResponse)
+
+    await store.load()
+
+    expect(store.user?.displayNameSet).toBe(false)
   })
 })

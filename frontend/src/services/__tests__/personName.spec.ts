@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import type { GroupMember } from '@/types/api'
+import { makeActivityEntry } from '@/test/fixtures'
+import type { GroupMember, Item } from '@/types/api'
 
-import type { Item } from '@/types/api'
-
-import { createdOf, personOf, updatedOf } from '../personName'
+import { activityActor, createdOf, currentName, personOf, updatedOf } from '../personName'
 
 const members = [{ userId: 'u1', displayName: 'Sophie' }] as GroupMember[]
 
@@ -46,5 +45,56 @@ describe('createdOf and updatedOf', () => {
   it('names who changed it later, even a deleted account', () => {
     const later = { ...added, updatedBy: null, updatedAt: '2026-12-09T09:08:00Z' }
     expect(updatedOf(later, members)).toEqual({ who: { kind: 'deleted' }, at: later.updatedAt })
+  })
+})
+
+describe('currentName', () => {
+  it('takes the current name of a member over the stored one', () => {
+    expect(currentName('u1', members, 'Sophie Google')).toBe('Sophie')
+  })
+
+  it('keeps the stored name of someone who left, and of no user', () => {
+    expect(currentName('gone', members, 'Jonas')).toBe('Jonas')
+    expect(currentName(null, members, null)).toBeNull()
+  })
+})
+
+describe('activityActor', () => {
+  const sophie = [
+    { userId: 'u1', displayName: 'Sophie', avatarUrl: 'https://example.com/new.png' },
+  ] as GroupMember[]
+
+  it('shows a member with the current name and picture', () => {
+    const entry = makeActivityEntry({
+      actorId: 'u1',
+      actorName: 'Sophie Google',
+      actorAvatarUrl: 'https://example.com/old.png',
+    })
+
+    expect(activityActor(entry, sophie)).toEqual({
+      kind: 'person',
+      name: 'Sophie',
+      avatarUrl: 'https://example.com/new.png',
+    })
+  })
+
+  it('shows a former member with the name saved with the entry', () => {
+    const entry = makeActivityEntry({
+      actorId: 'gone',
+      actorName: 'Jonas',
+      actorAvatarUrl: 'https://example.com/j.png',
+    })
+
+    expect(activityActor(entry, sophie)).toEqual({
+      kind: 'person',
+      name: 'Jonas',
+      avatarUrl: 'https://example.com/j.png',
+    })
+  })
+
+  it('shows a deleted account without an actor', () => {
+    const entry = makeActivityEntry({ actorId: null, actorName: null })
+
+    expect(activityActor(entry, sophie)).toEqual({ kind: 'deleted' })
   })
 })

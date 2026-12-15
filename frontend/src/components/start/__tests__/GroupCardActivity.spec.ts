@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
-import { makeActivityEntry, makeList, makeUser } from '@/test/fixtures'
+import { makeActivityEntry, makeGroup, makeList, makeMember, makeUser } from '@/test/fixtures'
 import { createFakeStores, type StoreOverrides } from '@/test/stores'
 import type { ActivityEntry } from '@/types/api'
 
@@ -43,6 +43,19 @@ describe('GroupCardActivity', () => {
     expect(wrapper.get('time').text()).toBe('4 min. ago')
     expect(wrapper.get('time').attributes('datetime')).toBe(CREATED)
     expect(wrapper.attributes('aria-hidden')).toBe('true')
+  })
+
+  it('shows the current name and picture of a member who renamed themselves', () => {
+    const group = makeGroup({
+      id: 'g1',
+      members: [
+        makeMember({ userId: 'u2', displayName: 'Memo', avatarUrl: 'https://example.com/m.png' }),
+      ],
+    })
+    const wrapper = mountRow(entry(), at(4), 'en', { groups: { byId: () => group } })
+
+    expect(wrapper.get('.sentence').text()).toBe('Memo added Hafermilch')
+    expect(wrapper.get('img').attributes('src')).toBe('https://example.com/m.png')
   })
 
   it('is highlighted for another member under five minutes', () => {

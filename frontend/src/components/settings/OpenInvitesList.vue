@@ -11,8 +11,11 @@ import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { apiErrorCode } from '@/services/api/client'
 import { MAX_OPEN_INVITES } from '@/services/inviteLink'
+import { currentName } from '@/services/personName'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupInvitesStore } from '@/stores/groupInvites'
+import { useGroupsStore } from '@/stores/groups'
+import type { Invite } from '@/types/api'
 
 // The parent loads the links; this shows them and revokes.
 const props = defineProps<{ groupId: string }>()
@@ -22,6 +25,7 @@ const emit = defineEmits<{ revoked: [] }>()
 const { t } = useI18n()
 const invites = useGroupInvitesStore()
 const auth = useAuthStore()
+const groups = useGroupsStore()
 const { online } = useOnlineStatus()
 const loadError = useErrorMessage(() => invites.errorCode)
 
@@ -32,6 +36,13 @@ const revokeFailedMessage = useErrorMessage(() => revokeFailed.value?.code ?? nu
 const offlineEmpty = computed(() => !online.value && invites.invites.length === 0)
 const loading = computed(() => invites.status === 'loading' && invites.invites.length === 0)
 const failed = computed(() => invites.status === 'error' && invites.invites.length === 0)
+
+// The list does not reload when a member renames themselves; the members
+// of the group do (groupChanged), so the current name comes from there.
+function creatorName(invite: Invite): string | null {
+  const members = groups.byId(props.groupId)?.members ?? []
+  return currentName(invite.createdBy, members, invite.createdByName)
+}
 
 async function revoke(inviteId: string) {
   if (!online.value) return
@@ -89,6 +100,7 @@ async function revoke(inviteId: string) {
           :key="invite.id"
           :invite="invite"
           :is-mine="invite.createdBy !== null && invite.createdBy === auth.user?.id"
+          :creator-name="creatorName(invite)"
           :busy="revoking === invite.id"
           :disabled="!online"
           :error="revokeFailed?.id === invite.id ? revokeFailedMessage : null"

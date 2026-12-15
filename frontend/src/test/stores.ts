@@ -220,6 +220,8 @@ function createFakeServices(): FakeServices {
     auth: {
       getMe: vi.fn<AuthService['getMe']>(),
       updateMe: vi.fn<AuthService['updateMe']>(),
+      setDisplayName: vi.fn<AuthService['setDisplayName']>(),
+      resetDisplayName: vi.fn<AuthService['resetDisplayName']>(),
       devLogin: vi.fn<AuthService['devLogin']>(),
       logout: vi.fn<AuthService['logout']>(),
       deleteMe: vi.fn<AuthService['deleteMe']>(),
