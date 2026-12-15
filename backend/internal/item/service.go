@@ -209,8 +209,8 @@ func (s *Service) ListForList(ctx context.Context, actor, listID uuid.UUID) ([]I
 }
 
 // ListForGroup returns the active lists of a group and their items that are
-// not deleted, in the shared order of each list. Clients load them in one go to have them
-// offline (ADR 0006). Archived lists are left out; their items load with
+// not deleted, in the shared order of each list. Clients load them in one
+// go to have them offline (ADR 0006). Archived lists are left out; their items load with
 // ListForList when someone opens one.
 //
 // The answer covers exactly the lists in ListIDs, even those without items:
@@ -305,6 +305,7 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 		// no error (docs/sync.md). A move within the same list needs no
 		// check. l.GroupID stays right even if someone moved the item
 		// meanwhile, because moves never leave the household.
+		//
 		// apply is change plus a sort key the server may add below; a copy,
 		// so nothing leaks out of the transaction.
 		apply := change
@@ -317,7 +318,7 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 			// the target list. Only now that the move has won: an outdated
 			// move must not reorder the item in its current list.
 			if !change.SortKey.Set {
-				if err := s.appendMoved(ctx, tx, current, &apply, won, now); err != nil {
+				if err := appendMoved(ctx, tx, current, &apply, won, now); err != nil {
 					return err
 				}
 			}
@@ -558,7 +559,7 @@ func appendKey(ctx context.Context, tx Repository, listID uuid.UUID) (string, er
 // at the end of the target list. The key merges like one the client sent,
 // with the clock of the move: it is only written if no newer reorder of the
 // item is stored. If it wins, it joins won and apply.
-func (s *Service) appendMoved(ctx context.Context, tx Repository, current Item, apply *Change, won Clocks, now time.Time) error {
+func appendMoved(ctx context.Context, tx Repository, current Item, apply *Change, won Clocks, now time.Time) error {
 	clock := won[FieldList]
 	keyWon, err := Merge(current.Clocks, Clocks{FieldSortKey: clock}, false, now)
 	if err != nil {
