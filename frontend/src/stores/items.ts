@@ -41,8 +41,8 @@ const ITEM_ID_TAKEN = 'ITEM_ID_TAKEN'
 // no longer accessible to the user.
 const LIST_NOT_FOUND = 'LIST_NOT_FOUND'
 
-/** A new item as the caller gives it; the store adds the ID and the clock. */
-export type NewItem = Omit<CreateItemRequest, 'id' | 'clock'>
+/** A new item as the caller gives it; the store adds the ID, the clock and the sort key. */
+export type NewItem = Omit<CreateItemRequest, 'id' | 'clock' | 'sortKey'>
 
 /** The fields an edit changes; the store adds the clock. */
 export type ItemChange = Omit<UpdateItemRequest, 'clock'>
@@ -1009,10 +1009,13 @@ export function defineItemsStore(
     // appends. Also undefined, with a warning, for a key the server would
     // refuse; the server appends then, too. `local` is filled at once in
     // write(), so quick creates one after the other get ascending keys.
+    // The items of the server count too: itemsOf() hides those with a
+    // pending delete or a held removeChecked while the undo toast runs, but
+    // the server still has them, and an undo brings them back.
     function appendKey(listId: string): string | undefined {
       if (!holdsState.has(listId)) return undefined
       try {
-        const key = endKey(itemsOf(listId))
+        const key = endKey([...(byList.value[listId]?.items ?? []), ...itemsOf(listId)])
         if (isAcceptedClientKey(key)) return key
         console.warn(`items: end key "${key}" is outside the accepted range`)
       } catch (err) {
@@ -1029,7 +1032,7 @@ export function defineItemsStore(
      */
     async function create(listId: string, item: NewItem): Promise<void> {
       const id = newId()
-      const sortKey = item.sortKey ?? appendKey(listId)
+      const sortKey = appendKey(listId)
       await write({
         kind: 'create',
         listId,

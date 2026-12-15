@@ -592,6 +592,37 @@ describe('items store: create', () => {
     expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot'])
   })
 
+  it('appends after an item that a held removal hides, so an undo keeps keys apart', async () => {
+    const service = fakeService([
+      { ...item('i1', 'Milch'), sortKey: 'a0' },
+      { ...item('i2', 'Eier'), sortKey: 'a5' },
+    ])
+    const { store, outbox } = setup(service)
+    await store.load('l1')
+
+    // Eier is hidden while the undo toast runs, but the server still has it.
+    const removal = store.startRemovingItem('i2')
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
+    await store.create('l1', { name: 'Brot' })
+    removal?.undo()
+
+    const create = outbox.changes().find((change) => change.kind === 'create')
+    expect(create).toMatchObject({ kind: 'create', item: { sortKey: 'a6' } })
+  })
+
+  it('sends no key and warns when the end key is outside the accepted range', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { store, outbox } = setup(fakeService([{ ...item('i1', 'Milch'), sortKey: 'dzzzz' }]))
+    await store.load('l1')
+
+    await store.create('l1', { name: 'Brot' })
+
+    const [change] = outbox.changes()
+    expect(change?.kind === 'create' && 'sortKey' in change.item).toBe(false)
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
   it('gives quick creates one after the other ascending keys', async () => {
     const { store, outbox } = setup(fakeService([item('i1', 'Milch')]))
     await store.load('l1')
@@ -4342,9 +4373,9 @@ describe('items store: shared order', () => {
     await store.reorder('l1', 'i4', 1)
     await store.setChecked('i2', false)
 
-    const reorder = outbox.changes().find(
-      (change) => change.kind === 'update' && change.change.sortKey !== undefined,
-    )
+    const reorder = outbox
+      .changes()
+      .find((change) => change.kind === 'update' && change.change.sortKey !== undefined)
     const key = reorder?.kind === 'update' ? reorder.change.sortKey : undefined
     expect(key).toBeDefined()
     expect(key).not.toBe('a1')
