@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { type ComponentPublicInstance, computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseButton from '@/components/base/BaseButton.vue'
@@ -12,6 +12,7 @@ import QuickAddBar from '@/components/list/QuickAddBar.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useItemFormControl } from '@/composables/useItemFormControl'
 import { useRemoveItems } from '@/composables/useRemoveItems'
+import { useSortDrag } from '@/composables/useSortDrag'
 import { type SortEdge, useSortKeyboard } from '@/composables/useSortKeyboard'
 import { useItemsStore } from '@/stores/items'
 import { useRecentChangesStore } from '@/stores/recentChanges'
@@ -64,9 +65,10 @@ function toggle(item: Item) {
   void items.setChecked(item.id, !item.checked)
 }
 
-// Sorting the open items with the keyboard (issue #140); the store finds the
-// keys, this component only names the place.
+// Sorting the open items with the keyboard and by dragging (issue #140); the
+// store finds the keys, this component only names the place.
 const openList = ref<HTMLElement | null>(null)
+const addBar = ref<ComponentPublicInstance | null>(null)
 const announcement = ref('')
 
 async function announce(itemId: string, place: number, count: number, edge: SortEdge) {
@@ -88,6 +90,35 @@ const { onKeydown } = useSortKeyboard({
   onMove: (itemId, toIndex) => items.reorder(props.list.id, itemId, toIndex),
   onAnnounce: (itemId, place, count, edge) => void announce(itemId, place, count, edge),
 })
+
+// Where auto-scrolling starts at the bottom while a row is dragged. On the
+// phone the quick-add bar sticks to the bottom of the screen (or sits at the
+// end of a short list), below the items: the zone ends above it. On larger
+// screens it is above the list, so the screen edge counts. Telling the two
+// apart by the position of the bar (not by a media query) also covers the
+// bar lifted above the keyboard.
+function bottomEdge(): number {
+  const viewport = window.visualViewport?.height ?? window.innerHeight
+  const bar = (addBar.value?.$el as HTMLElement | undefined)?.getBoundingClientRect()
+  const list = openList.value?.getBoundingClientRect()
+  if (!bar || !list || bar.top <= list.top) return viewport
+  return Math.min(bar.top, viewport)
+}
+
+const { displayedIds, liftOf, styleOf, slot } = useSortDrag({
+  list: () => openList.value,
+  openIds: () => open.value.map((i) => i.id),
+  bottomEdge,
+  onDrop: (itemId, toIndex) => void items.reorder(props.list.id, itemId, toIndex),
+  onAnnounce: (itemId, place, count) => void announce(itemId, place, count, null),
+})
+
+// While a row is dragged, the rows keep the order of the lift; the drop
+// changes it in the store.
+const displayedOpen = computed(() => {
+  const byId = new Map(open.value.map((i) => [i.id, i]))
+  return displayedIds(open.value.map((i) => i.id)).flatMap((id) => byId.get(id) ?? [])
+})
 </script>
 
 <template>
@@ -95,6 +126,7 @@ const { onKeydown } = useSortKeyboard({
     <!-- First in the DOM and on the desktop, so it comes first for the
        keyboard; on the phone CSS moves it to the bottom of the screen. -->
     <QuickAddBar
+      ref="addBar"
       class="add-bar"
       :list-id="list.id"
       :group-id="list.groupId"
@@ -129,8 +161,18 @@ const { onKeydown } = useSortKeyboard({
 
     <template v-else>
       <ul v-if="open.length > 0" ref="openList" class="open" @keydown="onKeydown">
+        <!-- Where the dragged row lands; first in the DOM, so the rows sliding
+           over it paint above it. It only shows once the row moves, after
+           the hint is gone, so the hint's :first-child rule in ItemRow still
+           finds the first row. -->
+        <li
+          v-if="slot"
+          class="sort-slot"
+          aria-hidden="true"
+          :style="{ top: `${slot.top}px`, height: `${slot.height}px` }"
+        />
         <ItemRow
-          v-for="item in open"
+          v-for="item in displayedOpen"
           :key="item.id"
           :item="item"
           :person="personOf(item)"
@@ -140,6 +182,8 @@ const { onKeydown } = useSortKeyboard({
           :opens-dialog="!columnMode"
           :selectable="columnMode"
           sortable
+          :lift="liftOf(item.id)"
+          :style="styleOf(item.id)"
           @toggle="toggle(item)"
           @edit="startEdit(item)"
         />
@@ -184,12 +228,25 @@ const { onKeydown } = useSortKeyboard({
 }
 
 .open {
+  /* The rows are measured relative to it while one is dragged. */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-1-5);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* The dashed gap where the dragged row lands (design "sortieren-ziehen"). */
+.sort-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border: 2.5px dashed var(--color-text-muted);
+  border-radius: var(--radius-md);
+  background: var(--color-sort-slot-bg);
+  pointer-events: none;
 }
 
 .archived {

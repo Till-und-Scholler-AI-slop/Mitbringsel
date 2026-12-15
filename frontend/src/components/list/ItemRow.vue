@@ -6,6 +6,7 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 import ItemRowBody from '@/components/list/ItemRowBody.vue'
 import SortGrip from '@/components/list/SortGrip.vue'
 import { useQuantityText } from '@/composables/useQuantityText'
+import type { SortLift } from '@/composables/useSortDrag'
 import type { Item } from '@/types/api'
 
 const AVATAR_SIZE = 26
@@ -25,7 +26,9 @@ const AVATAR_SIZE_SELECTABLE = 28
 // pencil or dots button opens the form.
 // sortable: the row is in the open items of the list and gets a grip at the
 // left to sort it (issue #140); done items never do. The <li> then carries
-// data-sort-id for the list's sort handlers (useSortKeyboard).
+// data-sort-id for the list's sort handlers (useSortKeyboard, useSortDrag).
+// lift: the row is being dragged (useSortDrag); a long press shows a hint
+// above it until it moves. The list sets the transforms as style.
 const props = withDefaults(
   defineProps<{
     item: Item
@@ -36,6 +39,7 @@ const props = withDefaults(
     opensDialog?: boolean
     selectable?: boolean
     sortable?: boolean
+    lift?: SortLift | null
   }>(),
   {
     recent: null,
@@ -44,6 +48,7 @@ const props = withDefaults(
     opensDialog: true,
     selectable: false,
     sortable: false,
+    lift: null,
   },
 )
 // edit: only open items offer it (design "markt2-liste"); a done item comes
@@ -64,6 +69,8 @@ const pendingShown = computed(() => props.pending && !done.value)
 const selectableShown = computed(() => props.selectable && !done.value)
 // Only open items are sorted.
 const sortableShown = computed(() => props.sortable && !done.value)
+const lifted = computed(() => sortableShown.value && props.lift !== null)
+const hintShown = computed(() => props.lift?.hint === true && props.lift.phase === 'lift')
 const avatarSize = computed(() => {
   if (selectableShown.value) return AVATAR_SIZE_SELECTABLE
   return done.value ? AVATAR_SIZE_DONE : AVATAR_SIZE
@@ -102,10 +109,11 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
         'row--editing': editingShown,
         'row--selectable': selectableShown,
         'row--sortable': sortableShown,
+        'row--lifted': lifted,
       },
     ]"
   >
-    <SortGrip v-if="sortableShown" :name="item.name" />
+    <SortGrip v-if="sortableShown" :name="item.name" :lifted="lifted" />
     <template v-if="selectableShown">
       <button
         type="button"
@@ -159,6 +167,9 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
         <BaseIcon class="edit-desktop" name="pencil" :size="20" />
       </button>
     </template>
+    <span v-if="lifted && hintShown" class="lift-hint" aria-hidden="true">
+      {{ t('list.sort.hint') }}
+    </span>
   </li>
 </template>
 
@@ -171,11 +182,13 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
   align-items: center;
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  /* The highlight of a recent change fades out instead of vanishing. */
+  /* The highlight of a recent change fades out instead of vanishing. While
+     sorting, the list sets --sort-move for the transforms (useSortDrag). */
   transition:
     background-color 0.4s ease-out,
     box-shadow 0.4s ease-out,
-    margin 0.4s ease-out;
+    margin 0.4s ease-out,
+    transform var(--sort-move, 0s) ease-out;
 }
 
 /* Another member just changed it: lifted out of the list with a ring. */
@@ -193,6 +206,41 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
   z-index: 1;
   background: var(--color-row-selected-bg);
   box-shadow: var(--shadow-row-selected);
+}
+
+/* Dragged (issue #140, design "sortieren-ziehen"): an ink ring with a hard
+   shadow below, above the rows it passes; also over the ring of an open
+   form or a recent change. */
+.row.row--lifted {
+  z-index: 5;
+  box-shadow: var(--shadow-lift);
+  transition:
+    box-shadow 0.15s ease-out,
+    transform var(--sort-move, 0s) ease-out;
+}
+
+/* "Zum Verschieben ziehen" above the row lifted by a long press; below the
+   first row, where the space above may be cut off. */
+.lift-hint {
+  position: absolute;
+  top: -36px;
+  left: 50%;
+  padding: 5px var(--space-3);
+  border: var(--border-width-sm) solid var(--color-on-accent);
+  border-radius: var(--radius-full);
+  background: var(--color-accent-sun);
+  color: var(--color-on-accent);
+  font-size: 13px;
+  font-weight: var(--font-weight-heavy);
+  line-height: 16px;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sticker);
+  transform: translateX(-50%) rotate(1.5deg);
+  pointer-events: none;
+}
+
+.row:first-child .lift-hint {
+  top: calc(100% + 10px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -262,6 +310,16 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
 /* The grip takes the place of the left padding (design "sortieren-ruhe"). */
 .row--sortable .toggle {
   padding-left: 2px;
+}
+
+/* A finger resting on the row lifts it (useSortDrag): no text selection or
+   callout then, and only vertical panning for the browser. */
+.row--sortable .toggle,
+.row--sortable .open {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-y;
 }
 
 .row--done .toggle {

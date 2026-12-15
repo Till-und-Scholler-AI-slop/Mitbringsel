@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick } from 'vue'
 
 import { provideItemFormControl } from '@/composables/useItemFormControl'
+import { SORT_DROP_MS } from '@/composables/useSortDrag'
 import { createAppI18n } from '@/i18n'
 import type { FakeOutbox } from '@/services/sync/__tests__/fakeOutbox'
 import { useItemsStore } from '@/stores/items'
@@ -126,5 +127,76 @@ describe('ListItems: sorting with the keyboard', () => {
     expect(liveRegion(wrapper).text()).toBe('')
     await flushPromises()
     expect(liveRegion(wrapper).text()).toBe('Mehl, Platz 1 von 3, ganz oben')
+  })
+})
+
+describe('ListItems: sorting by dragging', () => {
+  // Three rows of 58px, 6px apart (middles 29, 93 and 157). jsdom has no
+  // layout, so the rows and the list get their geometry here.
+  const TOPS: Record<string, number> = { i1: 0, i2: 64, i3: 128 }
+  const restore: (() => void)[] = []
+
+  function stubLayout(wrapper: Awaited<ReturnType<typeof setup>>) {
+    for (const [name, get] of [
+      ['offsetTop', (el: HTMLElement) => TOPS[el.dataset.sortId ?? ''] ?? 0],
+      ['offsetHeight', () => 58],
+    ] as const) {
+      const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)!
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return get(this)
+        },
+      })
+      restore.push(() => Object.defineProperty(HTMLElement.prototype, name, original))
+    }
+    wrapper.get('ul.open').element.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 390, bottom: 186, width: 390, height: 186 }) as DOMRect
+  }
+
+  afterEach(() => {
+    restore.splice(0).forEach((undo) => undo())
+  })
+
+  function pointer(target: Element, type: string, y: number) {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        pointerId: 1,
+        pointerType: 'mouse',
+        clientX: 100,
+        clientY: y,
+        button: 0,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+  }
+
+  it('drops the first item on the third place by its grip and stores only its key', async () => {
+    const wrapper = await setup()
+    stubLayout(wrapper)
+    const grip = gripOf(wrapper, 'i1')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 139) // the bottom of Mehl passes the middle of Eier
+    await nextTick()
+    expect(wrapper.find('.sort-slot').exists()).toBe(true)
+    expect(wrapper.get('[data-sort-id="i1"]').classes()).toContain('row--lifted')
+
+    pointer(grip, 'pointerup', 139)
+    await new Promise((resolve) => setTimeout(resolve, SORT_DROP_MS + 20))
+    await flushPromises()
+
+    expect(openNames(wrapper)).toEqual(['Zucker', 'Eier', 'Mehl'])
+    const changes = outbox.changes()
+    expect(changes).toHaveLength(1)
+    expect(changes[0]).toMatchObject({ kind: 'update', itemId: 'i1' })
+    expect(Object.keys((changes[0] as { change: object }).change).sort()).toEqual([
+      'clock',
+      'sortKey',
+    ])
+    expect(liveRegion(wrapper).text()).toBe('Mehl, Platz 3 von 3')
+    expect(wrapper.find('.sort-slot').exists()).toBe(false)
+    expect(wrapper.findAll('li.row--done .name').map((n) => n.text())).toEqual(['Salz'])
   })
 })

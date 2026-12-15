@@ -114,3 +114,16 @@ body:has(dialog[open]) {
     transition: none;
   }
 }
+
+/* While a row of the list is dragged (useSortDrag): the closed hand
+   everywhere, also over buttons and the grip with cursors of their own
+   (hence !important), and no text gets selected on the way. */
+html.sort-dragging,
+html.sort-dragging * {
+  cursor: grabbing !important;
+}
+
+html.sort-dragging {
+  -webkit-user-select: none;
+  user-select: none;
+}
