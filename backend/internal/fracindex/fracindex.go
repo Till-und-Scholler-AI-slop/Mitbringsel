@@ -66,6 +66,11 @@ var (
 	ErrKeyTooLong = errors.New("sort key too long")
 )
 
+// errInvariant reports a branch that valid, ordered input cannot reach. It is
+// not exported: if it ever shows up, this package has a bug, and a caller
+// must not mistake it for a full gap (ErrKeyTooLong).
+var errInvariant = errors.New("fracindex: internal invariant violated")
+
 // Validate returns nil if key is a valid sort key, and an error wrapping
 // ErrInvalidKey otherwise.
 func Validate(key string) error {
@@ -137,9 +142,10 @@ func keyBetween(a, b string) (string, error) {
 			// b has a fraction, so its integer part alone comes before it.
 			return intB, nil
 		}
-		prev, err := decrementInteger(intB)
-		if err != nil {
-			return "", err
+		prev, ok := decrementInteger(intB)
+		if !ok {
+			// Unreachable: the smallest integer is handled above.
+			return "", fmt.Errorf("%w: cannot decrement %q", errInvariant, intB)
 		}
 		if prev == smallestInteger {
 			// The smallest integer alone is no valid key (the reference
@@ -169,7 +175,7 @@ func keyBetween(a, b string) (string, error) {
 	next, ok := incrementInteger(intA)
 	if !ok {
 		// Unreachable: a < b, so intA cannot be the largest integer here.
-		return "", fmt.Errorf("%w: cannot increment %q", ErrKeyTooLong, intA)
+		return "", fmt.Errorf("%w: cannot increment %q", errInvariant, intA)
 	}
 	if next < b {
 		return next, nil
@@ -288,9 +294,9 @@ func incrementInteger(x string) (string, bool) {
 	return string(next) + string(digs), true
 }
 
-// decrementInteger returns the previous integer part. Its caller has made
-// sure x is not the smallest one.
-func decrementInteger(x string) (string, error) {
+// decrementInteger returns the previous integer part. It returns false for
+// the smallest one ("A" followed by 26 '0').
+func decrementInteger(x string) (string, bool) {
 	last := digits[base-1]
 	head, digs := x[0], []byte(x[1:])
 	borrow := true
@@ -304,15 +310,14 @@ func decrementInteger(x string) (string, error) {
 		}
 	}
 	if !borrow {
-		return string(head) + string(digs), nil
+		return string(head) + string(digs), true
 	}
 	// All digits rolled under: the previous head, with one digit more or less.
 	switch head {
 	case 'a':
-		return "Z" + string(last), nil
+		return "Z" + string(last), true
 	case 'A':
-		// Unreachable: the caller handles the smallest integer.
-		return "", fmt.Errorf("%w: cannot decrement %q", ErrKeyTooLong, x)
+		return "", false
 	}
 	prev := head - 1
 	if prev < 'Z' {
@@ -320,5 +325,5 @@ func decrementInteger(x string) (string, error) {
 	} else {
 		digs = digs[:len(digs)-1]
 	}
-	return string(prev) + string(digs), nil
+	return string(prev) + string(digs), true
 }
