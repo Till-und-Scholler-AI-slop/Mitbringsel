@@ -18,12 +18,21 @@ export interface QueuedChange {
 
 /**
  * The fields of an item that a change can set. A listId moves the item: the
- * store shows it in that list (stores/items.ts).
+ * store shows it in that list (stores/items.ts). A sortKey moves it within
+ * its list: the store sorts the list again.
  */
 export type PendingFields = Partial<
   Pick<
     Item,
-    'name' | 'quantity' | 'unit' | 'note' | 'checked' | 'checkedBy' | 'checkedAt' | 'listId'
+    | 'name'
+    | 'quantity'
+    | 'unit'
+    | 'note'
+    | 'checked'
+    | 'checkedBy'
+    | 'checkedAt'
+    | 'listId'
+    | 'sortKey'
   >
 >
 
@@ -78,11 +87,18 @@ function synthesize(
     updatedBy: userId,
     updatedAt: createdAt,
     serverSeq: 0,
-    // The server appends an item created without a key and answers with
-    // it; until then the item has none. The store still orders by
-    // createdAt (ADR 0014 lands in steps).
+    // The server appends an item created without a key (an outbox entry
+    // from before the client made keys) and answers with it. Until then the
+    // placeholder '' sorts at the end (compareOrder, services/sortOrder.ts).
     sortKey: request.sortKey ?? '',
-    clocks: { name: clock, quantity: clock, unit: clock, note: clock, checked: clock },
+    clocks: {
+      name: clock,
+      quantity: clock,
+      unit: clock,
+      note: clock,
+      checked: clock,
+      ...(request.clock !== undefined && { sortKey: request.clock }),
+    },
   }
 }
 
@@ -101,6 +117,7 @@ function fieldsOf(
   if (change.unit !== undefined) fields.unit = change.unit
   if (change.note !== undefined) fields.note = change.note
   if (change.listId !== undefined) fields.listId = change.listId
+  if (change.sortKey !== undefined) fields.sortKey = change.sortKey
   if (change.checked !== undefined) {
     fields.checked = change.checked
     fields.checkedBy = change.checked ? userId : null

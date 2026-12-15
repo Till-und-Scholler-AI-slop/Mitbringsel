@@ -305,6 +305,7 @@
       "update": "Die Änderung an „{name}“ wurde nicht gespeichert.",
       "check": "Der Haken bei „{name}“ wurde nicht gespeichert.",
       "move": "„{name}“ konnte nicht verschoben werden.",
+      "reorder": "Die neue Reihenfolge konnte nicht gespeichert werden.",
       "remove": "„{name}“ konnte nicht gelöscht werden.",
       "removeChecked": "Die erledigten Artikel konnten nicht entfernt werden."
     },

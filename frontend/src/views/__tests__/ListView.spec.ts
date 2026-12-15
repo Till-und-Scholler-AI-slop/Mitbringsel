@@ -1434,15 +1434,17 @@ describe('ListView: second list in the context column', () => {
 
     expect(itemsService.update).toHaveBeenCalledWith('i1', {
       listId: 'l2',
+      sortKey: expect.any(String),
       clock: expect.any(String),
     })
     expect(openNames(wrapper)).toEqual(['Brot'])
     expect(overviewOf(wrapper).find('.bar').exists()).toBe(false)
+    // A moved item lands at the end of the target list.
     expect(
       overviewOf(wrapper)
         .findAll('.items .name')
         .map((e) => e.text()),
-    ).toEqual(['Milch', 'Brötchen', 'Kuchen'])
+    ).toEqual(['Brötchen', 'Kuchen', 'Milch'])
     expect(wrapper.get('.toast .text').text()).toBe('“Milch” is now in Baumarkt.')
   })
 

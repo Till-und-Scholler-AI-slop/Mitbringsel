@@ -305,6 +305,7 @@
       "update": "The change to “{name}” was not saved.",
       "check": "The check mark on “{name}” was not saved.",
       "move": "“{name}” could not be moved.",
+      "reorder": "The new order could not be saved.",
       "remove": "“{name}” could not be deleted.",
       "removeChecked": "The checked items could not be removed."
     },
