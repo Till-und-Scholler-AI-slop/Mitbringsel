@@ -169,4 +169,31 @@ describe('OverviewCard', () => {
     expect(secondMount.wrapper.get('.bar-title').text()).toBe('Drogerie')
     expect(secondMount.wrapper.get('.bar-summary').text()).toBe('1 offen · zuletzt Shampoo')
   })
+
+  it('names the newest open item as latest, wherever it stands in the order', async () => {
+    itemsService.list.mockResolvedValue([
+      { ...item('i1', 'l2', 'Seife'), sortKey: 'a0' },
+      { ...item('i2', 'l2', 'Shampoo'), sortKey: 'a1', createdAt: '2026-04-10T11:00:00Z' },
+      { ...item('i3', 'l2', 'Zahnpasta'), sortKey: 'a2' },
+    ])
+    itemsService.update.mockImplementation(async (id, change) => ({
+      ...item(id, 'l2', 'Shampoo'),
+      createdAt: '2026-04-10T11:00:00Z',
+      sortKey: change.sortKey ?? 'a1',
+      serverSeq: 2,
+    }))
+    const { wrapper, collapsed, items } = await mountCard(false)
+    await wrapper.findAll('[role="tab"]')[1]!.trigger('click')
+    await flushPromises()
+    collapsed.value = true
+    await flushPromises()
+    expect(wrapper.get('.bar-summary').text()).toBe('3 offen · zuletzt Shampoo')
+
+    // Shampoo moves to the top; it is still the one added last.
+    await items.reorder('l2', 'i2', 0)
+    await flushPromises()
+
+    expect(items.openItems('l2').map((i) => i.name)).toEqual(['Shampoo', 'Seife', 'Zahnpasta'])
+    expect(wrapper.get('.bar-summary').text()).toBe('3 offen · zuletzt Shampoo')
+  })
 })

@@ -17,6 +17,8 @@ import { useOpenCounts } from '@/composables/useOpenCounts'
 import { entryTime } from '@/services/relativeTime'
 import { useActivityStore } from '@/stores/activity'
 import { useItemsStore } from '@/stores/items'
+import { compareCreatedAt } from '@/stores/storeHelpers'
+import type { Item } from '@/types/api'
 
 // The top card of the context column: switches via ARIA tabs between the
 // household activity feed ("Aktivität") and a second list pinned beside the
@@ -72,13 +74,19 @@ const activitySummary = computed(() => {
 })
 
 // "3 open · latest Brötchen": how many are open and what was added last.
+// The newest by createdAt: the list is in shared order (ADR 0014), so the
+// last item is not necessarily the newest one.
 const secondSummary = computed(() => {
   const list = pinnedList.value
   if (!list) return ''
   const count = openInList(list.id)
   const open = count === null ? '' : t('list.context.second.open', count)
-  const openItems = items.openItems(list.id)
-  const latest = openItems[openItems.length - 1]
+  const latest = items
+    .openItems(list.id)
+    .reduce<Item | undefined>(
+      (newest, item) => (!newest || compareCreatedAt(item, newest) > 0 ? item : newest),
+      undefined,
+    )
   return latest && open ? t('list.context.second.summary', { open, name: latest.name }) : open
 })
 
