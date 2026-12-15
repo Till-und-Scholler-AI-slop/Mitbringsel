@@ -110,11 +110,12 @@ function normalizeItem(item: StoredItem): UnkeyedItem {
 }
 
 // Gives the stored items of one list that have no sortKey (stored before
-// the app knew keys) the keys the migration gave them on the server: in the
-// old order (createdAt, then ID), appending one after the other, from a0 on
-// (a0, a1, …), or after the greatest key if some items have one. The next
-// load answers with the keys of the server anyway; until then the list keeps
-// its old order. Nothing is written back.
+// the app knew keys) keys in the old order (createdAt, then ID), appending
+// one after the other, from a0 on (a0, a1, …), or after the greatest key if
+// some items have one. The same chain as the migration on the server, but
+// without its tombstones and later moves, so the keys of the server may be
+// higher; they only hold until the next load answers with the real keys.
+// Until then the list keeps its old order. Nothing is written back.
 function withSortKeys(items: UnkeyedItem[]): Item[] {
   let last: string | null = null
   for (const { sortKey } of items) {
