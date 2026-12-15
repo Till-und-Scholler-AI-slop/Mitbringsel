@@ -210,8 +210,8 @@ func (s *Service) ListForList(ctx context.Context, actor, listID uuid.UUID) ([]I
 
 // ListForGroup returns the active lists of a group and their items that are
 // not deleted, in the shared order of each list. Clients load them in one
-// go to have them offline (ADR 0006). Archived lists are left out; their items load with
-// ListForList when someone opens one.
+// go to have them offline (ADR 0006). Archived lists are left out; their
+// items load with ListForList when someone opens one.
 //
 // The answer covers exactly the lists in ListIDs, even those without items:
 // the lists and their items are two reads without a common transaction, so
