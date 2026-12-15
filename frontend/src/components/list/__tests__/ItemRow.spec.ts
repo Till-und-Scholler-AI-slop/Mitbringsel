@@ -41,6 +41,30 @@ describe('ItemRow: open item', () => {
     expect(wrapper.get('.note').text()).toBe('Hafer')
   })
 
+  it('puts the quantity under the name, before the note, and keeps the side column', () => {
+    const wrapper = mountRow(item({ quantity: 2, unit: 'pack', note: 'Hafer' }))
+
+    // Under the name in a narrow row; CSS (a container query on the row)
+    // shows the side column instead when the row is wide.
+    const sub = wrapper.get('.text .sub')
+    expect(sub.findAll(':scope > span').map((s) => s.classes()[0])).toEqual(['quantity', 'note'])
+    expect(sub.get('.quantity--below').text()).toBe('2 packs')
+    expect(wrapper.get('.quantity--side').text()).toBe('2 packs')
+  })
+
+  it('shows the quantity under the name without a note', () => {
+    const wrapper = mountRow(item({ quantity: 500, unit: 'g' }))
+
+    expect(wrapper.get('.sub').text()).toBe('500 g')
+    expect(wrapper.find('.note').exists()).toBe(false)
+  })
+
+  it('has no second line without quantity and note', () => {
+    const wrapper = mountRow(item())
+
+    expect(wrapper.find('.sub').exists()).toBe(false)
+  })
+
   it('names everything in the label of the button and says who added it', () => {
     const wrapper = mountRow(item({ quantity: 2, unit: 'l', note: 'Hafer' }))
 
@@ -67,6 +91,14 @@ describe('ItemRow: open item', () => {
 
 describe('ItemRow: checked item', () => {
   const done = item({ checked: true, checkedBy: 'u2', note: 'Hafer', quantity: 2, unit: 'l' })
+
+  it('keeps the quantity on the right, not under the name', () => {
+    const wrapper = mountRow(done)
+
+    expect(wrapper.find('.quantity--below').exists()).toBe(false)
+    expect(wrapper.find('.sub').exists()).toBe(false)
+    expect(wrapper.get('.quantity--side').text()).toBe('2 l')
+  })
 
   it('shows a checkmark and hides the note', () => {
     const wrapper = mountRow(done)

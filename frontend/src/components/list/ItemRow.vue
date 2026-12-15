@@ -164,6 +164,8 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
 
 <style scoped>
 .row {
+  /* ItemRowBody puts the quantity under the name when the row is narrow. */
+  container: item-row / inline-size;
   position: relative;
   display: flex;
   align-items: center;
