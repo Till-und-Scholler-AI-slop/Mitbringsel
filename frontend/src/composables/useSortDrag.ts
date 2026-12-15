@@ -39,6 +39,9 @@ export interface SortDragOptions {
   list: () => HTMLElement | null
   /** The IDs of the open items in the current order of the store. */
   openIds: () => string[]
+  /** The highest y (client coordinates) that is still visible below the
+   * status bar: the auto-scroll zone at the top starts there. */
+  topEdge: () => number
   /** The lowest y (client coordinates) that is still visible above the bars
    * at the bottom: the auto-scroll zone ends there. */
   bottomEdge: () => number
@@ -204,10 +207,16 @@ export function useSortDrag(options: SortDragOptions): {
 
   function scrollStep() {
     scrollFrame = 0
-    if (!drag || phase.value !== 'move') return
-    const speed = autoScrollSpeed(drag.clientY, 0, options.bottomEdge())
+    if (!drag || phase.value !== 'move' || !element) return
+    const top = options.topEdge()
+    const bottom = options.bottomEdge()
+    const speed = autoScrollSpeed(drag.clientY, top, bottom)
     if (speed === 0) return
-    // The browser stops at the ends of the page by itself.
+    // Stop once the end of the list is in view: further on, the row could not
+    // follow and the release would land outside the list. The next pointer
+    // move starts the loop again.
+    const list = element.getBoundingClientRect()
+    if ((speed > 0 && list.bottom <= bottom) || (speed < 0 && list.top >= top)) return
     window.scrollBy(0, speed)
     update()
     scrollFrame = requestAnimationFrame(scrollStep)
@@ -360,9 +369,10 @@ export function useSortDrag(options: SortDragOptions): {
     if (drag && event.pointerId === drag.pointerId && phase.value !== 'drop') cancel()
   }
 
-  // The long press of Android opens a menu on the row otherwise.
+  // The long press of Android opens a menu on the row otherwise; a right
+  // click without a press or drag keeps its menu.
   function onContextMenu(event: Event) {
-    if (rowOf(event.target)) event.preventDefault()
+    if ((pending || drag) && rowOf(event.target)) event.preventDefault()
   }
 
   // Permanently on the list and not passive: a listener added during the
@@ -414,7 +424,7 @@ export function useSortDrag(options: SortDragOptions): {
       if (current === element) return
       if (element) detach(element)
       cancelPending()
-      reset()
+      cancel()
       element = current
       if (element) attach(element)
     },
@@ -425,7 +435,9 @@ export function useSortDrag(options: SortDragOptions): {
   const stopIdsWatch = watch(
     () => options.openIds(),
     (ids) => {
-      if (drag && !ids.includes(drag.id)) reset()
+      // cancel, not reset: the row that moves up under the finger must not
+      // get the click of the release.
+      if (drag && !ids.includes(drag.id)) cancel()
     },
   )
 

@@ -57,6 +57,7 @@ function setup({ reducedMotion = false } = {}) {
     useSortDrag({
       list: () => list,
       openIds: () => ids.value,
+      topEdge: () => 40,
       bottomEdge: () => 800,
       onDrop,
       onAnnounce,
@@ -188,13 +189,41 @@ describe('useSortDrag: lifting', () => {
     expect(touchmove(toggle).defaultPrevented).toBe(true)
   })
 
-  it('keeps the menu of a long press away from the row', () => {
+  it('keeps the menu of a long press away from the row, but not a right click', () => {
     const { part } = setup()
-    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    const toggle = part('b', '.toggle')
+    const menu = () => {
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+      toggle.dispatchEvent(event)
+      return event
+    }
 
-    part('b', '.toggle').dispatchEvent(event)
+    expect(menu().defaultPrevented).toBe(false)
+    pointer(toggle, 'pointerdown', 100)
+    expect(menu().defaultPrevented).toBe(true)
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS)
+    expect(menu().defaultPrevented).toBe(true)
+  })
 
-    expect(event.defaultPrevented).toBe(true)
+  it('does not lift when the page scrolls during the long press', () => {
+    const { drag, part } = setup()
+
+    pointer(part('b', '.toggle'), 'pointerdown', 100)
+    window.dispatchEvent(new Event('scroll'))
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS)
+
+    expect(drag.liftOf('b')).toBeNull()
+  })
+
+  it('does not lift when the browser cancels the pointer during the long press', () => {
+    const { drag, part } = setup()
+    const toggle = part('b', '.toggle')
+
+    pointer(toggle, 'pointerdown', 100)
+    pointer(toggle, 'pointercancel', 100)
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS)
+
+    expect(drag.liftOf('b')).toBeNull()
   })
 })
 
@@ -284,6 +313,13 @@ describe('useSortDrag: dragging and dropping', () => {
       end: (grip: HTMLElement) => pointer(grip, 'pointercancel', 159),
     },
     {
+      name: 'the app going to the background',
+      end: () => {
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+        document.dispatchEvent(new Event('visibilitychange'))
+      },
+    },
+    {
       name: 'a release 60px below the list',
       end: (grip: HTMLElement) => pointer(grip, 'pointerup', 308 + SORT_OUTSIDE_MARGIN_PX + 12),
     },
@@ -334,6 +370,45 @@ describe('useSortDrag: dragging and dropping', () => {
     expect(onDrop).not.toHaveBeenCalled()
   })
 
+  it('swallows the click of the release when the held item is gone', async () => {
+    const { ids, part, toggled } = setup()
+    const toggle = part('b', '.toggle')
+
+    pointer(toggle, 'pointerdown', 100)
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS)
+    // Checked off on another device: the next row moves up under the finger.
+    ids.value = ['a', 'c', 'd']
+    await nextTick()
+    pointer(part('c', '.toggle'), 'pointerup', 100)
+    click(part('c', '.toggle'))
+
+    expect(toggled).not.toHaveBeenCalled()
+  })
+
+  it('cleans up when the list goes away in the middle of a drag', () => {
+    const { list, part } = setup()
+    const grip = part('a', '[data-sort-grip]')
+    const removed = (target: EventTarget) => {
+      const spy = vi.spyOn(target, 'removeEventListener')
+      return () => spy.mock.calls.map(([type]) => type)
+    }
+    const fromDocument = removed(document)
+    const fromWindow = removed(window)
+    const fromList = removed(list)
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159)
+    stopScope?.()
+    stopScope = null
+
+    expect(document.documentElement.classList.contains('sort-dragging')).toBe(false)
+    expect(fromDocument()).toEqual(expect.arrayContaining(['keydown', 'visibilitychange']))
+    expect(fromWindow()).toContain('scroll')
+    expect(fromList()).toEqual(
+      expect.arrayContaining(['pointerdown', 'pointermove', 'pointerup', 'touchmove', 'click']),
+    )
+  })
+
   it('drops at once and does not tilt with reduced motion', () => {
     const { drag, part, onDrop } = setup({ reducedMotion: true })
     const grip = part('a', '[data-sort-grip]')
@@ -349,14 +424,27 @@ describe('useSortDrag: dragging and dropping', () => {
 })
 
 describe('useSortDrag: auto-scroll', () => {
-  function dragTo(id: string, from: number, to: number) {
+  // A list from y 200 to 1400 of the page, scrolled by `scrollY`; the screen
+  // shows y 40–800 (topEdge, bottomEdge of setup).
+  function dragTo(id: string, from: number, to: number, { scrollY = 0, ms = 100 } = {}) {
     const ctx = setup()
-    const scrollBy = vi.fn()
+    window.scrollY = scrollY
+    ctx.list.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        right: 390,
+        width: 390,
+        top: 200 - window.scrollY,
+        bottom: 1400 - window.scrollY,
+      }) as DOMRect
+    const scrollBy = vi.fn((_x: number, y: number) => {
+      window.scrollY += y
+    })
     vi.stubGlobal('scrollBy', scrollBy)
     const grip = ctx.part(id, '[data-sort-grip]')
     pointer(grip, 'pointerdown', from)
     pointer(grip, 'pointermove', to)
-    vi.advanceTimersByTime(100)
+    vi.advanceTimersByTime(ms)
     return scrollBy
   }
 
@@ -367,8 +455,8 @@ describe('useSortDrag: auto-scroll', () => {
     expect(scrollBy.mock.calls.every(([x, y]) => x === 0 && y > 0)).toBe(true)
   })
 
-  it('scrolls up while the pointer is near the top edge', () => {
-    const scrollBy = dragTo('d', 259, 10)
+  it('scrolls up while the pointer is near the top edge, below the status bar', () => {
+    const scrollBy = dragTo('d', 259, 90, { scrollY: 400 })
 
     expect(scrollBy.mock.calls.length).toBeGreaterThan(1)
     expect(scrollBy.mock.calls.every(([x, y]) => x === 0 && y < 0)).toBe(true)
@@ -378,5 +466,23 @@ describe('useSortDrag: auto-scroll', () => {
     const scrollBy = dragTo('a', 29, 400)
 
     expect(scrollBy).not.toHaveBeenCalled()
+  })
+
+  it('stops at the end of the list and leaves no frame running', () => {
+    dragTo('a', 29, 790, { ms: 2000 })
+
+    // The bottom of the list (1400) shows at the bottom edge (800) at 600.
+    expect(window.scrollY).toBeGreaterThanOrEqual(600)
+    expect(window.scrollY).toBeLessThan(600 + 14)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops at the start of the list', () => {
+    dragTo('d', 259, 50, { scrollY: 400, ms: 2000 })
+
+    // The top of the list (200) shows at the top edge (40) at 160.
+    expect(window.scrollY).toBeLessThanOrEqual(160)
+    expect(window.scrollY).toBeGreaterThan(160 - 14)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

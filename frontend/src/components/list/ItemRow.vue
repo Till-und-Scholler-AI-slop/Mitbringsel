@@ -244,7 +244,8 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .row {
+  .row,
+  .row.row--lifted {
     transition: none;
   }
 }
@@ -313,13 +314,14 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
 }
 
 /* A finger resting on the row lifts it (useSortDrag): no text selection or
-   callout then, and only vertical panning for the browser. */
+   callout then. Panning and pinch zoom stay with the browser; the lifted row
+   stops the scroll by a non-passive touchmove on the list. */
 .row--sortable .toggle,
 .row--sortable .open {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
-  touch-action: pan-y;
+  touch-action: manipulation;
 }
 
 .row--done .toggle {

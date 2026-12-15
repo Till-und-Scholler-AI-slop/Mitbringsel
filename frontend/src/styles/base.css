@@ -115,6 +115,18 @@ body:has(dialog[open]) {
   }
 }
 
+/* env(safe-area-inset-top) for scripts: a registered length computes to px,
+   so getComputedStyle reads it (ListItems: top edge of the auto-scroll). */
+@property --safe-area-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+:root {
+  --safe-area-top: env(safe-area-inset-top, 0px);
+}
+
 /* While a row of the list is dragged (useSortDrag): the closed hand
    everywhere, also over buttons and the grip with cursors of their own
    (hence !important), and no text gets selected on the way. */

@@ -105,9 +105,17 @@ function bottomEdge(): number {
   return Math.min(bar.top, viewport)
 }
 
+// Where auto-scrolling starts at the top: below the status bar, which the
+// app draws under in the iOS PWA (viewport-fit=cover, base.css).
+function topEdge(): number {
+  const inset = getComputedStyle(document.documentElement).getPropertyValue('--safe-area-top')
+  return Number.parseFloat(inset) || 0
+}
+
 const { displayedIds, liftOf, styleOf, slot } = useSortDrag({
   list: () => openList.value,
   openIds: () => open.value.map((i) => i.id),
+  topEdge,
   bottomEdge,
   onDrop: (itemId, toIndex) => void items.reorder(props.list.id, itemId, toIndex),
   onAnnounce: (itemId, place, count) => void announce(itemId, place, count, null),
