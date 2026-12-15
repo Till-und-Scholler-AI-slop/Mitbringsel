@@ -264,3 +264,50 @@ describe('ItemRow: selectable (list column)', () => {
     expect(wrapper.classes()).not.toContain('row--selectable')
   })
 })
+
+describe('ItemRow: sortable', () => {
+  function mountDe(i: Item, extra: Record<string, unknown> = {}) {
+    return mount(ItemRow, {
+      props: { item: i, person: JONAS, ...extra },
+      global: { plugins: [createAppI18n(['de'], null)] },
+    })
+  }
+
+  it('has no grip without sortable', () => {
+    const wrapper = mountDe(item({ name: 'Mehl' }))
+
+    expect(wrapper.find('[data-sort-grip]').exists()).toBe(false)
+    expect(wrapper.attributes('data-sort-id')).toBeUndefined()
+  })
+
+  it('puts the grip first, before the toggle, on the phone', () => {
+    const wrapper = mountDe(item({ id: 'i7', name: 'Mehl' }), { sortable: true })
+
+    const first = wrapper.element.firstElementChild as HTMLElement
+    expect(first.matches('[data-sort-grip]')).toBe(true)
+    expect(first.nextElementSibling?.classList.contains('toggle')).toBe(true)
+    expect(first.getAttribute('aria-label')).toBe('Mehl verschieben')
+    expect(first.getAttribute('type')).toBe('button')
+    expect(wrapper.attributes('data-sort-id')).toBe('i7')
+    expect(wrapper.classes()).toContain('row--sortable')
+  })
+
+  it('puts the grip first, before the checkbox, in the list column', () => {
+    const wrapper = mountDe(item({ name: 'Mehl' }), { sortable: true, selectable: true })
+
+    const first = wrapper.element.firstElementChild as HTMLElement
+    expect(first.matches('[data-sort-grip]')).toBe(true)
+    expect(first.nextElementSibling?.classList.contains('check')).toBe(true)
+    expect(first.getAttribute('aria-label')).toBe('Mehl verschieben')
+  })
+
+  it('gives a done item no grip', () => {
+    const wrapper = mountDe(item({ name: 'Mehl', checked: true, checkedBy: 'u2' }), {
+      sortable: true,
+    })
+
+    expect(wrapper.find('[data-sort-grip]').exists()).toBe(false)
+    expect(wrapper.attributes('data-sort-id')).toBeUndefined()
+    expect(wrapper.classes()).not.toContain('row--sortable')
+  })
+})

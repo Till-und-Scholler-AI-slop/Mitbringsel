@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import ItemRowBody from '@/components/list/ItemRowBody.vue'
+import SortGrip from '@/components/list/SortGrip.vue'
 import { useQuantityText } from '@/composables/useQuantityText'
 import type { Item } from '@/types/api'
 
@@ -22,6 +23,9 @@ const AVATAR_SIZE_SELECTABLE = 28
 // its own that checks the item off, and the rest of the row opens its form
 // in the card (design "markt2-kontext-*"). Otherwise the row checks off and a
 // pencil or dots button opens the form.
+// sortable: the row is in the open items of the list and gets a grip at the
+// left to sort it (issue #140); done items never do. The <li> then carries
+// data-sort-id for the list's sort handlers (useSortKeyboard).
 const props = withDefaults(
   defineProps<{
     item: Item
@@ -31,8 +35,16 @@ const props = withDefaults(
     pending?: boolean
     opensDialog?: boolean
     selectable?: boolean
+    sortable?: boolean
   }>(),
-  { recent: null, editing: false, pending: false, opensDialog: true, selectable: false },
+  {
+    recent: null,
+    editing: false,
+    pending: false,
+    opensDialog: true,
+    selectable: false,
+    sortable: false,
+  },
 )
 // edit: only open items offer it (design "markt2-liste"); a done item comes
 // back with a tap first.
@@ -50,6 +62,8 @@ const editingShown = computed(() => props.editing && !done.value)
 const pendingShown = computed(() => props.pending && !done.value)
 // A done item comes back with a tap first, so it keeps the plain row.
 const selectableShown = computed(() => props.selectable && !done.value)
+// Only open items are sorted.
+const sortableShown = computed(() => props.sortable && !done.value)
 const avatarSize = computed(() => {
   if (selectableShown.value) return AVATAR_SIZE_SELECTABLE
   return done.value ? AVATAR_SIZE_DONE : AVATAR_SIZE
@@ -79,6 +93,7 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
 
 <template>
   <li
+    :data-sort-id="sortableShown ? item.id : undefined"
     :class="[
       'row',
       {
@@ -86,9 +101,11 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
         'row--recent': recentShown,
         'row--editing': editingShown,
         'row--selectable': selectableShown,
+        'row--sortable': sortableShown,
       },
     ]"
   >
+    <SortGrip v-if="sortableShown" :name="item.name" />
     <template v-if="selectableShown">
       <button
         type="button"
@@ -240,6 +257,11 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
   }
 }
 
+/* The grip takes the place of the left padding (design "sortieren-ruhe"). */
+.row--sortable .toggle {
+  padding-left: 2px;
+}
+
 .row--done .toggle {
   min-height: var(--size-touch);
   padding: var(--space-1) 14px;
@@ -267,6 +289,11 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
 .row--selectable {
   min-height: 3.875rem;
   padding: 0 var(--space-2);
+}
+
+/* The grip brings its own space at the left, so it stays close to the box. */
+.row--selectable.row--sortable {
+  padding-left: 0;
 }
 
 /* The box is 28px; the button around it is the 44px hit area. */
