@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { OutboxChange } from '../outbox'
 import { applyPending, foldPending, type PendingItem, type QueuedChange } from '../pending'
 
+import { compareOrder } from '@/services/sortOrder'
 import { makeItem } from '@/test/fixtures'
 import type { Item } from '@/types/api'
 
@@ -76,8 +77,27 @@ describe('create', () => {
       updatedAt: '2026-03-01T10:00:00.000Z',
       serverSeq: 0,
       sortKey: '',
-      clocks: { name: CLOCK, quantity: CLOCK, unit: CLOCK, note: CLOCK, checked: CLOCK },
+      clocks: {
+        name: CLOCK,
+        quantity: CLOCK,
+        unit: CLOCK,
+        note: CLOCK,
+        checked: CLOCK,
+        sortKey: CLOCK,
+      },
     })
+  })
+
+  it('keeps the key a create sends', () => {
+    const keyed: OutboxChange = { ...create, item: { ...create.item, sortKey: 'a3' } }
+    expect(applyPending(undefined, pendingOf(queued(keyed)))?.sortKey).toBe('a3')
+  })
+
+  it('sorts a create without a key after every keyed item', () => {
+    const placeholder = applyPending(undefined, pendingOf(queued(create)))!
+    const keyed = [serverItem({ id: 'b', sortKey: 'z0' }), serverItem({ id: 'a', sortKey: 'Zz' })]
+    const order = [placeholder, ...keyed].sort(compareOrder).map((item) => item.id)
+    expect(order).toEqual(['a', 'b', ID])
   })
 
   it('does not count if the server knows the item', () => {
@@ -124,6 +144,15 @@ describe('update', () => {
     )
     expect(pending.fields).toEqual({ listId: third, note: null })
     expect(applyPending(serverItem(), pending)).toMatchObject({ listId: third, note: null })
+  })
+
+  it('shows a new sortKey, and a later reorder wins', () => {
+    const pending = pendingOf(
+      queued(update({ sortKey: 'Zz', clock: CLOCK }), t0),
+      queued(update({ sortKey: 'a0V', clock: CLOCK }), t1),
+    )
+    expect(pending.fields).toEqual({ sortKey: 'a0V' })
+    expect(applyPending(serverItem({ sortKey: 'a1' }), pending)).toMatchObject({ sortKey: 'a0V' })
   })
 
   it('does not show the clock of the change', () => {
