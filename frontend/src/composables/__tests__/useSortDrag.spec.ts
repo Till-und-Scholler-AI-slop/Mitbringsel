@@ -1,0 +1,488 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { effectScope, nextTick, ref } from 'vue'
+
+import {
+  SORT_DROP_MS,
+  SORT_LONG_PRESS_MS,
+  SORT_OUTSIDE_MARGIN_PX,
+  useSortDrag,
+} from '../useSortDrag'
+
+// Rows of different heights, 6px apart: a 0–58, b 64–140, c 146–204,
+// d 210–308 (middles 29, 102, 175, 259). The list is 390px wide.
+const GEOMETRY: Record<string, { top: number; height: number }> = {
+  a: { top: 0, height: 58 },
+  b: { top: 64, height: 76 },
+  c: { top: 146, height: 58 },
+  d: { top: 210, height: 98 },
+}
+
+let stopScope: (() => void) | null = null
+
+function setup({ reducedMotion = false } = {}) {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: reducedMotion && query.includes('reduce'),
+      addEventListener() {},
+      removeEventListener() {},
+    })),
+  )
+  const ids = ref(['a', 'b', 'c', 'd'])
+  const list = document.createElement('ul')
+  document.body.append(list)
+  const toggled = vi.fn<(id: string) => void>()
+  for (const id of ids.value) {
+    const row = document.createElement('li')
+    row.dataset.sortId = id
+    Object.defineProperty(row, 'offsetTop', { value: GEOMETRY[id]!.top })
+    Object.defineProperty(row, 'offsetHeight', { value: GEOMETRY[id]!.height })
+    const grip = document.createElement('button')
+    grip.dataset.sortGrip = ''
+    const toggle = document.createElement('button')
+    toggle.className = 'toggle'
+    toggle.addEventListener('click', () => toggled(id))
+    const edit = document.createElement('button')
+    edit.className = 'edit'
+    row.append(grip, toggle, edit)
+    list.append(row)
+  }
+  list.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, right: 390, bottom: 308, width: 390, height: 308 }) as DOMRect
+
+  const onDrop = vi.fn<(id: string, toIndex: number) => void>()
+  const onAnnounce = vi.fn<(id: string, place: number, count: number) => void>()
+  const scope = effectScope()
+  const drag = scope.run(() =>
+    useSortDrag({
+      list: () => list,
+      openIds: () => ids.value,
+      topEdge: () => 40,
+      bottomEdge: () => 800,
+      onDrop,
+      onAnnounce,
+    }),
+  )!
+  stopScope = () => scope.stop()
+
+  const row = (id: string) => list.querySelector<HTMLElement>(`[data-sort-id="${id}"]`)!
+  const part = (id: string, selector: string) => row(id).querySelector<HTMLElement>(selector)!
+  return { ids, list, toggled, onDrop, onAnnounce, drag, row, part }
+}
+
+function pointer(
+  target: Element,
+  type: string,
+  y: number,
+  { pointerType = 'touch', x = 100, pointerId = 1, button = 0 } = {},
+) {
+  const event = new PointerEvent(type, {
+    pointerId,
+    pointerType,
+    clientX: x,
+    clientY: y,
+    button,
+    bubbles: true,
+    cancelable: true,
+  })
+  target.dispatchEvent(event)
+  return event
+}
+
+function touchmove(target: Element) {
+  const event = new TouchEvent('touchmove', { bubbles: true, cancelable: true })
+  target.dispatchEvent(event)
+  return event
+}
+
+function click(target: Element) {
+  target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  Object.defineProperty(window, 'scrollY', { value: 0, writable: true, configurable: true })
+})
+
+afterEach(() => {
+  stopScope?.()
+  stopScope = null
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  document.body.replaceChildren()
+})
+
+describe('useSortDrag: lifting', () => {
+  it('lifts a row after a finger rests on it, with the hint', () => {
+    const { drag, part } = setup()
+
+    pointer(part('b', '.toggle'), 'pointerdown', 100)
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS - 1)
+    expect(drag.liftOf('b')).toBeNull()
+
+    vi.advanceTimersByTime(1)
+    expect(drag.liftOf('b')).toEqual({ phase: 'lift', hint: true })
+    expect(drag.dragging.value).toBe(true)
+    expect(document.documentElement.classList.contains('sort-dragging')).toBe(true)
+  })
+
+  it('does not lift when the finger moves before, and lets the page scroll', () => {
+    const { drag, part } = setup()
+    const toggle = part('b', '.toggle')
+
+    pointer(toggle, 'pointerdown', 100)
+    pointer(toggle, 'pointermove', 109)
+    const move = touchmove(toggle)
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS)
+
+    expect(drag.liftOf('b')).toBeNull()
+    expect(move.defaultPrevented).toBe(false)
+  })
+
+  it('does not lift a row held with the mouse', () => {
+    const { drag, part } = setup()
+
+    pointer(part('b', '.toggle'), 'pointerdown', 100, { pointerType: 'mouse' })
+    vi.advanceTimersByTime(1000)
+
+    expect(drag.liftOf('b')).toBeNull()
+  })
+
+  it('starts no long press on the edit button', () => {
+    const { drag, part } = setup()
+
+    pointer(part('b', '.edit'), 'pointerdown', 100)
+    vi.advanceTimersByTime(1000)
+
+    expect(drag.liftOf('b')).toBeNull()
+  })
+
+  it('lifts at once by the grip, without the hint, for any pointer', () => {
+    const { drag, part } = setup()
+
+    const down = pointer(part('b', '[data-sort-grip]'), 'pointerdown', 100, {
+      pointerType: 'mouse',
+    })
+
+    expect(drag.liftOf('b')).toEqual({ phase: 'lift', hint: false })
+    expect(down.defaultPrevented).toBe(true)
+  })
+
+  it('starts nothing with another mouse button', () => {
+    const { drag, part } = setup()
+
+    pointer(part('b', '[data-sort-grip]'), 'pointerdown', 100, {
+      pointerType: 'mouse',
+      button: 2,
+    })
+
+    expect(drag.dragging.value).toBe(false)
+  })
+
+  it('keeps the page from scrolling only while a row is lifted', () => {
+    const { part } = setup()
+    const toggle = part('b', '.toggle')
+
+    pointer(toggle, 'pointerdown', 100)
+    expect(touchmove(toggle).defaultPrevented).toBe(false)
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS)
+    expect(touchmove(toggle).defaultPrevented).toBe(true)
+  })
+
+  it('keeps the menu of a long press away from the row, but not a right click', () => {
+    const { part } = setup()
+    const toggle = part('b', '.toggle')
+    const menu = () => {
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+      toggle.dispatchEvent(event)
+      return event
+    }
+
+    expect(menu().defaultPrevented).toBe(false)
+    pointer(toggle, 'pointerdown', 100)
+    expect(menu().defaultPrevented).toBe(true)
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS)
+    expect(menu().defaultPrevented).toBe(true)
+  })
+
+  it('does not lift when the page scrolls during the long press', () => {
+    const { drag, part } = setup()
+
+    pointer(part('b', '.toggle'), 'pointerdown', 100)
+    window.dispatchEvent(new Event('scroll'))
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS)
+
+    expect(drag.liftOf('b')).toBeNull()
+  })
+
+  it('does not lift when the browser cancels the pointer during the long press', () => {
+    const { drag, part } = setup()
+    const toggle = part('b', '.toggle')
+
+    pointer(toggle, 'pointerdown', 100)
+    pointer(toggle, 'pointercancel', 100)
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS)
+
+    expect(drag.liftOf('b')).toBeNull()
+  })
+})
+
+describe('useSortDrag: dragging and dropping', () => {
+  it('drops a row two places down after the settle time', () => {
+    const { drag, part, onDrop, onAnnounce } = setup()
+    const grip = part('a', '[data-sort-grip]')
+    // Read before the lift too: the gap has to follow the drag.
+    expect(drag.slot.value).toBeNull()
+
+    pointer(grip, 'pointerdown', 29)
+    // Lifted, not moved: no gap yet (design "sortieren-gedrueckt").
+    expect(drag.slot.value).toBeNull()
+    pointer(grip, 'pointermove', 159) // 130px down: past b and c, not d
+
+    expect(drag.liftOf('a')).toEqual({ phase: 'move', hint: false })
+    // The gap sits where the row lands, b and c move up by a's height + gap.
+    expect(drag.slot.value).toEqual({ top: 146, height: 58 })
+    expect(drag.styleOf('b')).toMatchObject({ transform: 'translateY(-64px)' })
+    expect(drag.styleOf('c')).toMatchObject({ transform: 'translateY(-64px)' })
+    expect(drag.styleOf('d')).toMatchObject({ transform: undefined })
+    expect(drag.styleOf('a')).toMatchObject({
+      transform: 'translateY(130px) scale(1.03) rotate(-2deg)',
+    })
+
+    pointer(grip, 'pointerup', 159)
+    expect(drag.liftOf('a')?.phase).toBe('drop')
+    expect(drag.styleOf('a')).toMatchObject({ transform: 'translateY(146px)' })
+    vi.advanceTimersByTime(SORT_DROP_MS - 1)
+    expect(onDrop).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(1)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 2)
+    expect(onAnnounce).toHaveBeenCalledExactlyOnceWith('a', 3, 4)
+    expect(drag.dragging.value).toBe(false)
+    expect(document.documentElement.classList.contains('sort-dragging')).toBe(false)
+  })
+
+  it('does not drop a row released at its own place', () => {
+    const { part, onDrop } = setup()
+    const grip = part('b', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 100)
+    pointer(grip, 'pointermove', 120)
+    pointer(grip, 'pointerup', 120)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('swallows the click after the release, but not the click of a short tap', () => {
+    const { part, toggled } = setup()
+    const toggle = part('b', '.toggle')
+
+    pointer(toggle, 'pointerdown', 100)
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS)
+    pointer(toggle, 'pointerup', 100)
+    click(toggle)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(toggled).not.toHaveBeenCalled()
+
+    pointer(toggle, 'pointerdown', 100, { pointerId: 2 })
+    pointer(toggle, 'pointerup', 100, { pointerId: 2 })
+    click(toggle)
+    expect(toggled).toHaveBeenCalledExactlyOnceWith('b')
+  })
+
+  it('ignores a second pointer while a row is lifted', () => {
+    const { drag, part } = setup()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(part('c', '[data-sort-grip]'), 'pointerdown', 175, { pointerId: 2 })
+    pointer(grip, 'pointermove', 200, { pointerId: 2 })
+
+    expect(drag.liftOf('a')?.phase).toBe('lift')
+    expect(drag.liftOf('c')).toBeNull()
+  })
+
+  it.each([
+    {
+      name: 'Escape',
+      end: () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })),
+    },
+    {
+      name: 'pointercancel',
+      end: (grip: HTMLElement) => pointer(grip, 'pointercancel', 159),
+    },
+    {
+      name: 'the app going to the background',
+      end: () => {
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+        document.dispatchEvent(new Event('visibilitychange'))
+      },
+    },
+    {
+      name: 'a release 60px below the list',
+      end: (grip: HTMLElement) => pointer(grip, 'pointerup', 308 + SORT_OUTSIDE_MARGIN_PX + 12),
+    },
+  ])('puts the row back on $name', ({ end }) => {
+    const { drag, part, onDrop } = setup()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159)
+    end(grip)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(drag.liftOf('a')).toBeNull()
+    expect(drag.styleOf('a')).not.toHaveProperty('transform')
+    expect(drag.slot.value).toBeNull()
+  })
+
+  it('keeps the order of the lift when another device adds an item', async () => {
+    const { ids, drag, part, onDrop } = setup()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159)
+    ids.value = ['x', 'a', 'b', 'c', 'd']
+    await nextTick()
+
+    expect(drag.displayedIds(ids.value)).toEqual(['a', 'b', 'c', 'd', 'x'])
+    pointer(grip, 'pointerup', 159)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    // Dropped between c and d: after c, which is now at index 2 of the others.
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 3)
+    expect(drag.displayedIds(ids.value)).toEqual(ids.value)
+  })
+
+  it('stops when the dragged item is gone from the open items', async () => {
+    const { ids, drag, part, onDrop } = setup()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159)
+    ids.value = ['b', 'c', 'd']
+    await nextTick()
+
+    expect(drag.dragging.value).toBe(false)
+    pointer(grip, 'pointerup', 159)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('swallows the click of the release when the held item is gone', async () => {
+    const { ids, part, toggled } = setup()
+    const toggle = part('b', '.toggle')
+
+    pointer(toggle, 'pointerdown', 100)
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS)
+    // Checked off on another device: the next row moves up under the finger.
+    ids.value = ['a', 'c', 'd']
+    await nextTick()
+    pointer(part('c', '.toggle'), 'pointerup', 100)
+    click(part('c', '.toggle'))
+
+    expect(toggled).not.toHaveBeenCalled()
+  })
+
+  it('cleans up when the list goes away in the middle of a drag', () => {
+    const { list, part } = setup()
+    const grip = part('a', '[data-sort-grip]')
+    const removed = (target: EventTarget) => {
+      const spy = vi.spyOn(target, 'removeEventListener')
+      return () => spy.mock.calls.map(([type]) => type)
+    }
+    const fromDocument = removed(document)
+    const fromWindow = removed(window)
+    const fromList = removed(list)
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159)
+    stopScope?.()
+    stopScope = null
+
+    expect(document.documentElement.classList.contains('sort-dragging')).toBe(false)
+    expect(fromDocument()).toEqual(expect.arrayContaining(['keydown', 'visibilitychange']))
+    expect(fromWindow()).toContain('scroll')
+    expect(fromList()).toEqual(
+      expect.arrayContaining(['pointerdown', 'pointermove', 'pointerup', 'touchmove', 'click']),
+    )
+  })
+
+  it('drops at once and does not tilt with reduced motion', () => {
+    const { drag, part, onDrop } = setup({ reducedMotion: true })
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159)
+    expect(drag.styleOf('a')).toMatchObject({ transform: 'translateY(130px)' })
+    expect(drag.styleOf('b')).toMatchObject({ '--sort-move': '0s' })
+
+    pointer(grip, 'pointerup', 159)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 2)
+  })
+})
+
+describe('useSortDrag: auto-scroll', () => {
+  // A list from y 200 to 1400 of the page, scrolled by `scrollY`; the screen
+  // shows y 40–800 (topEdge, bottomEdge of setup).
+  function dragTo(id: string, from: number, to: number, { scrollY = 0, ms = 100 } = {}) {
+    const ctx = setup()
+    window.scrollY = scrollY
+    ctx.list.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        right: 390,
+        width: 390,
+        top: 200 - window.scrollY,
+        bottom: 1400 - window.scrollY,
+      }) as DOMRect
+    const scrollBy = vi.fn((_x: number, y: number) => {
+      window.scrollY += y
+    })
+    vi.stubGlobal('scrollBy', scrollBy)
+    const grip = ctx.part(id, '[data-sort-grip]')
+    pointer(grip, 'pointerdown', from)
+    pointer(grip, 'pointermove', to)
+    vi.advanceTimersByTime(ms)
+    return scrollBy
+  }
+
+  it('scrolls down while the pointer is near the bottom edge', () => {
+    const scrollBy = dragTo('a', 29, 790)
+
+    expect(scrollBy.mock.calls.length).toBeGreaterThan(1)
+    expect(scrollBy.mock.calls.every(([x, y]) => x === 0 && y > 0)).toBe(true)
+  })
+
+  it('scrolls up while the pointer is near the top edge, below the status bar', () => {
+    const scrollBy = dragTo('d', 259, 90, { scrollY: 400 })
+
+    expect(scrollBy.mock.calls.length).toBeGreaterThan(1)
+    expect(scrollBy.mock.calls.every(([x, y]) => x === 0 && y < 0)).toBe(true)
+  })
+
+  it('does not scroll in the middle', () => {
+    const scrollBy = dragTo('a', 29, 400)
+
+    expect(scrollBy).not.toHaveBeenCalled()
+  })
+
+  it('stops at the end of the list and leaves no frame running', () => {
+    dragTo('a', 29, 790, { ms: 2000 })
+
+    // The bottom of the list (1400) shows at the bottom edge (800) at 600.
+    expect(window.scrollY).toBeGreaterThanOrEqual(600)
+    expect(window.scrollY).toBeLessThan(600 + 14)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops at the start of the list', () => {
+    dragTo('d', 259, 50, { scrollY: 400, ms: 2000 })
+
+    // The top of the list (200) shows at the top edge (40) at 160.
+    expect(window.scrollY).toBeLessThanOrEqual(160)
+    expect(window.scrollY).toBeGreaterThan(160 - 14)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})

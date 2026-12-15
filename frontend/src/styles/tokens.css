@@ -184,6 +184,10 @@
   /* An item another member just changed; also the last-activity row on the household cards. */
   --color-recent-bg: #ffede6;
   --shadow-recent: 0 0 0 3px #16181d, 0 0 0 7px #ff7a59;
+  /* A row being dragged (issue #140): an ink ring with a hard shadow below,
+     and the dashed gap where it lands. */
+  --shadow-lift: 0 0 0 2.5px #16181d, 0 8px 0 2.5px #16181d;
+  --color-sort-slot-bg: rgb(22 24 29 / 0.05);
   --color-row-selected-bg: #ffede6;
   --color-spinner-track: rgb(22 24 29 / 0.15);
   --color-scrim: rgb(22 24 29 / 0.45);
@@ -269,6 +273,8 @@
     --color-pending-icon: #ffd23f;
     --color-recent-bg: #3a2230;
     --shadow-recent: 0 0 0 3px #ff7a59, 0 0 18px rgb(255 122 89 / 0.4);
+    --shadow-lift: 0 0 0 2.5px #dce3ee, 0 8px 0 2.5px #000000;
+    --color-sort-slot-bg: rgb(220 227 238 / 0.06);
     --color-row-selected-bg: #3a2230;
     --color-spinner-track: rgb(242 245 250 / 0.2);
     --color-scrim: rgb(0 0 0 / 0.55);
@@ -348,6 +354,8 @@
   --color-pending-icon: #ffd23f;
   --color-recent-bg: #3a2230;
   --shadow-recent: 0 0 0 3px #ff7a59, 0 0 18px rgb(255 122 89 / 0.4);
+  --shadow-lift: 0 0 0 2.5px #dce3ee, 0 8px 0 2.5px #000000;
+  --color-sort-slot-bg: rgb(220 227 238 / 0.06);
   --color-row-selected-bg: #3a2230;
   --color-spinner-track: rgb(242 245 250 / 0.2);
   --color-scrim: rgb(0 0 0 / 0.55);
