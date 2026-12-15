@@ -297,6 +297,15 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 		if err != nil {
 			return err
 		}
+		// A sort key that comes with a move to another list was made for
+		// the neighbours there. Merge decides listId and sortKey apart, so
+		// with an older listId clock than sortKey clock stored, the move can
+		// lose and the key win; it would then put the item anywhere in its
+		// current list. The key only counts if the move wins. If the item is
+		// in the target list already, the key fits and merges as usual.
+		if _, moves := won[FieldList]; !moves && change.ListID.Set && change.ListID.Value != current.ListID {
+			delete(won, FieldSortKey)
+		}
 		if len(won) == 0 {
 			result = current
 			return nil

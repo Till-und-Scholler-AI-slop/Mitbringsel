@@ -2472,3 +2472,59 @@ func TestService_ListOrderFull(t *testing.T) {
 		}
 	})
 }
+
+func TestService_MoveKeyWithLostMove(t *testing.T) {
+	ctx := context.Background()
+
+	// lateMoved is an item whose listId clock (minute 3) is newer than any
+	// sortKey clock, as after a move before sorting existed: a change at
+	// minute 2 loses listId but would win sortKey on its own.
+	lateMoved := func(t *testing.T, f moveFixture, listID uuid.UUID) Item {
+		t.Helper()
+		it := f.putKeyed(listID, "a5")
+		it.Clocks = Clocks{FieldList: f.clock(t, 3, "anna")}
+		f.repo.items[it.ID] = it
+		return it
+	}
+
+	t.Run("the key of a lost move to another list is dropped", func(t *testing.T) {
+		f := newMoveFixture()
+		it := lateMoved(t, f, f.listID)
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID), SortKey: Some("Zz")}, f.clock(t, 2, "ben"))
+
+		if err != nil {
+			t.Fatalf("Update() error = %v", err)
+		}
+		if !reflect.DeepEqual(got, it) || !reflect.DeepEqual(f.repo.items[it.ID], it) || len(f.pub.events) != 0 {
+			t.Errorf("Update() = %+v, events %v; want the item untouched and nothing published", got, f.pub.events)
+		}
+	})
+
+	t.Run("other fields of a lost move still apply", func(t *testing.T) {
+		f := newMoveFixture()
+		it := lateMoved(t, f, f.listID)
+
+		got, err := f.svc.Update(ctx, f.member, it.ID,
+			Change{ListID: Some(f.secondID), SortKey: Some("Zz"), Name: Some("Hafermilch")}, f.clock(t, 2, "ben"))
+
+		if err != nil || got.ListID != f.listID || got.SortKey != "a5" || got.Name != "Hafermilch" {
+			t.Errorf("Update() = list %v, key %q, name %q, %v; want the old list and key, the new name", got.ListID, got.SortKey, got.Name, err)
+		}
+		if _, ok := got.Clocks[FieldSortKey]; ok {
+			t.Errorf("sortKey clock = %q, want none", got.Clocks[FieldSortKey])
+		}
+	})
+
+	t.Run("a lost move to the list the item is in keeps its key", func(t *testing.T) {
+		f := newMoveFixture()
+		it := lateMoved(t, f, f.secondID)
+		clock := f.clock(t, 2, "ben")
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID), SortKey: Some("Zz")}, clock)
+
+		if err != nil || got.ListID != f.secondID || got.SortKey != "Zz" || got.Clocks[FieldSortKey] != clock {
+			t.Errorf("Update() = list %v, key %q, clock %q, %v; want the key with its clock", got.ListID, got.SortKey, got.Clocks[FieldSortKey], err)
+		}
+	})
+}
