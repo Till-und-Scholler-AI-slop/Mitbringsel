@@ -3,6 +3,8 @@ import { defineStore } from 'pinia'
 
 import { apiErrorCode, type ApiError } from '@/services/api/client'
 import { itemsService, MAX_REMOVE_CHECKED, type ItemsService } from '@/services/api/items'
+import { isAcceptedClientKey, SortKeyError } from '@/services/sortKey'
+import { compareOrder, endKey, keysForMove } from '@/services/sortOrder'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
 import { createClock, type HLCClock } from '@/services/sync/hlc'
@@ -22,7 +24,6 @@ import { useListsStore } from '@/stores/lists'
 import { createSuggestionRecorder, useSuggestionsStore } from '@/stores/suggestions'
 import {
   claimNewestLoad,
-  compareCreatedAt,
   insertSorted,
   isOutdated,
   newerByServerSeq,
@@ -47,12 +48,13 @@ export type NewItem = Omit<CreateItemRequest, 'id' | 'clock'>
 export type ItemChange = Omit<UpdateItemRequest, 'clock'>
 
 /** Which kind of own change the server refused. */
-export type ItemRejectionKind = 'create' | 'update' | 'check' | 'move' | 'remove' | 'removeChecked'
+export type ItemRejectionKind =
+  'create' | 'update' | 'check' | 'move' | 'reorder' | 'remove' | 'removeChecked'
 
 /** An own change the server refused: the items show their state again. */
 export type ItemRejection =
   | {
-      kind: 'create' | 'update' | 'check' | 'move' | 'remove'
+      kind: 'create' | 'update' | 'check' | 'move' | 'reorder' | 'remove'
       /** The name of the item, as the user knows it. */
       name: string
       /** The error code of the API, or OUTBOX_EXPIRED. */
@@ -125,8 +127,11 @@ interface ListItems {
  * like defineListsStore. The store forgets everything when that ID
  * changes (logout, expired session, another user).
  *
- * The store keeps the items of each list apart, in the order of the server
- * (oldest first). Open and checked items are told apart locally.
+ * The store keeps the items of each list apart, in the shared order of the
+ * list (services/sortOrder.ts, ADR 0014): by sortKey, then ID, as the server
+ * sorts. Open and checked items are told apart locally. A new item, and an
+ * item moved in from another list, gets the key after the last one if the
+ * store holds the list; reorder() changes only the keys it must.
  *
  * Reading never throws: load() sets the status and error code of the list.
  *
@@ -373,7 +378,7 @@ export function defineItemsStore(
         seenElsewhere.delete(item.id)
       }
       if (missing.length > 0) {
-        entry.items = [...toRaw(entry.items), ...missing].sort(compareCreatedAt)
+        entry.items = [...toRaw(entry.items), ...missing].sort(compareOrder)
       }
     }
 
@@ -451,14 +456,15 @@ export function defineItemsStore(
       const changes = pending.value
       const perList: Record<string, Item[]> = {}
       for (const listId of Object.keys(byList.value)) perList[listId] = []
-      // Lists that got an item from elsewhere (a move or a create) and need
-      // sorting; the others keep the order of the server.
+      // Lists that got an item from elsewhere (a move or a create) or whose
+      // order a pending sortKey changes, and need sorting; the others keep
+      // the order of the server.
       const unsorted = new Set<string>()
-      function place(item: Item, from: string | null) {
+      function place(item: Item, from: string | null, rekeyed = false) {
         const items = perList[item.listId]
         if (!items) return
         items.push(item)
-        if (item.listId !== from) unsorted.add(item.listId)
+        if (item.listId !== from || rekeyed) unsorted.add(item.listId)
       }
 
       const onServer = new Set<string>()
@@ -467,7 +473,7 @@ export function defineItemsStore(
           onServer.add(server.id)
           const change = changes.get(server.id)
           const item = change ? applyPending(server, change) : server
-          if (item) place(item, listId)
+          if (item) place(item, listId, change?.fields.sortKey !== undefined)
         }
       }
       for (const [itemId, change] of changes) {
@@ -480,23 +486,23 @@ export function defineItemsStore(
 
       const perId = new Map<string, Item>()
       for (const [listId, items] of Object.entries(perList)) {
-        if (unsorted.has(listId)) items.sort(compareCreatedAt)
+        if (unsorted.has(listId)) items.sort(compareOrder)
         for (const item of items) perId.set(item.id, item)
       }
       return { perList, perId }
     })
 
-    /** All items of the list, oldest first, without those being removed. */
+    /** All items of the list, in shared order, without those being removed. */
     function itemsOf(listId: string): Item[] {
       return shown.value.perList[listId] ?? []
     }
 
-    /** The items of the list that are not checked yet, oldest first. */
+    /** The items of the list that are not checked yet, in shared order. */
     function openItems(listId: string): Item[] {
       return itemsOf(listId).filter((item) => !item.checked)
     }
 
-    /** The checked items of the list, oldest first. */
+    /** The checked items of the list, in shared order. */
     function checkedItems(listId: string): Item[] {
       return itemsOf(listId).filter((item) => item.checked)
     }
@@ -612,10 +618,13 @@ export function defineItemsStore(
       }
       seenElsewhere.delete(item.id)
       touch(item.id)
-      if (found && !moved) {
+      if (found && !moved && found.item.sortKey === item.sortKey) {
         entry.items[found.index] = item
       } else {
-        insertSorted(entry.items, item, compareCreatedAt)
+        // A new key moves the item within its list: take it out and sort it
+        // in again, like an item from elsewhere.
+        if (found && !moved) entry.items.splice(found.index, 1)
+        insertSorted(entry.items, item, compareOrder)
       }
       persist(item.listId)
     }
@@ -743,7 +752,7 @@ export function defineItemsStore(
         }
       }
 
-      entry.items = merged.sort(compareCreatedAt)
+      entry.items = merged.sort(compareOrder)
     }
 
     /**
@@ -930,7 +939,8 @@ export function defineItemsStore(
 
     // What a refused change was, for the message. A listId: a move (with
     // whatever else it changed, as the server refuses the whole request).
-    // Only checked set: the checkbox; any other field: an edit.
+    // Only checked set: the checkbox; only sortKey: a reorder; any other
+    // field: an edit.
     function rejectionKindOf(change: OutboxChange): ItemRejectionKind {
       switch (change.kind) {
         case 'create':
@@ -938,7 +948,9 @@ export function defineItemsStore(
         case 'update': {
           if (change.change.listId !== undefined) return 'move'
           const fields = Object.keys(change.change).filter((key) => key !== 'clock')
-          return fields.length === 1 && fields[0] === 'checked' ? 'check' : 'update'
+          if (fields.length === 1 && fields[0] === 'checked') return 'check'
+          if (fields.length === 1 && fields[0] === 'sortKey') return 'reorder'
+          return 'update'
         }
         case 'remove':
           return 'remove'
@@ -992,14 +1004,37 @@ export function defineItemsStore(
       }
     }
 
+    // The key that appends to the list, open and checked items counted, or
+    // undefined if the store does not hold the list: then the server
+    // appends. Also undefined, with a warning, for a key the server would
+    // refuse; the server appends then, too. `local` is filled at once in
+    // write(), so quick creates one after the other get ascending keys.
+    function appendKey(listId: string): string | undefined {
+      if (!holdsState.has(listId)) return undefined
+      try {
+        const key = endKey(itemsOf(listId))
+        if (isAcceptedClientKey(key)) return key
+        console.warn(`items: end key "${key}" is outside the accepted range`)
+      } catch (err) {
+        if (!(err instanceof SortKeyError)) throw err
+        console.warn('items: no end key for the list', err)
+      }
+      return undefined
+    }
+
     /**
-     * Adds an item. It shows at once, with an ID and the time from this
-     * device, in a list the store holds; the answer of the server replaces
-     * it.
+     * Adds an item at the end of the list. It shows at once, with an ID, the
+     * time from this device and the key after the last item, in a list the
+     * store holds; the answer of the server replaces it.
      */
     async function create(listId: string, item: NewItem): Promise<void> {
       const id = newId()
-      await write({ kind: 'create', listId, item: { ...item, id, clock: hlc.next() } })
+      const sortKey = item.sortKey ?? appendKey(listId)
+      await write({
+        kind: 'create',
+        listId,
+        item: { ...item, ...(sortKey !== undefined && { sortKey }), id, clock: hlc.next() },
+      })
       if (suggestions) {
         try {
           suggestions.recordCreate(listId, {
@@ -1014,8 +1049,18 @@ export function defineItemsStore(
       }
     }
 
-    /** Changes name, quantity, unit or note; shows at once. */
+    /**
+     * Changes name, quantity, unit or note, or moves the item to another list
+     * (listId); shows at once. A move without a sortKey gets the key at the
+     * end of the target list if the store holds it; otherwise the server
+     * appends.
+     */
     async function update(itemId: string, change: ItemChange): Promise<void> {
+      if (change.listId !== undefined && change.sortKey === undefined) {
+        const from = byId(itemId)?.listId
+        const sortKey = change.listId !== from ? appendKey(change.listId) : undefined
+        if (sortKey !== undefined) change = { ...change, sortKey }
+      }
       let quantityUpdate: {
         listId: string
         name: string
@@ -1057,6 +1102,25 @@ export function defineItemsStore(
      */
     async function setChecked(itemId: string, checked: boolean): Promise<void> {
       await write({ kind: 'update', itemId, change: { checked, clock: hlc.next() } })
+    }
+
+    /**
+     * Moves an open item to position `toIndex` among the open items of its
+     * list, counted without the item (the index where a drag ends). Shows
+     * at once. Usually one update with only sortKey and clock; after
+     * concurrent moves that left equal keys, the tied neighbours get new
+     * keys too (keysForMove). Nothing happens if the item stays where it is
+     * or no key fits.
+     */
+    async function reorder(listId: string, itemId: string, toIndex: number): Promise<void> {
+      const changes = keysForMove(openItems(listId), itemId, toIndex)
+      // All at once, so every key shows together: write() fills `local` before
+      // its first await, in this order.
+      await Promise.all(
+        changes.map(({ itemId: id, sortKey }) =>
+          write({ kind: 'update', itemId: id, change: { sortKey, clock: hlc.next() } }),
+        ),
+      )
     }
 
     /**
@@ -1248,6 +1312,7 @@ export function defineItemsStore(
       create,
       update,
       setChecked,
+      reorder,
       onRejected,
       startRemovingChecked,
       startRemovingItem,

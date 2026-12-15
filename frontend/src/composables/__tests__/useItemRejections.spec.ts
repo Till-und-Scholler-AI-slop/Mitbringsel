@@ -79,6 +79,14 @@ describe('useItemRejections', () => {
       'Diese Liste ist archiviert. Stelle sie wieder her, um Artikel hineinzuverschieben.',
     ],
     [
+      'reorder',
+      // An update with only a sortKey, as reorder() sends it.
+      async (items: ReturnType<typeof useItemsStore>) => items.update('i1', { sortKey: 'Zz' }),
+      new ApiError('LIST_ORDER_FULL', 409),
+      'Die neue Reihenfolge konnte nicht gespeichert werden.',
+      'Ans Ende dieser Liste passt kein Artikel mehr. Sortiere die letzten Artikel um und versuch es noch einmal.',
+    ],
+    [
       'remove',
       async (items: ReturnType<typeof useItemsStore>) => items.startRemovingItem('i1')?.commit(),
       new ApiError('FORBIDDEN', 403),

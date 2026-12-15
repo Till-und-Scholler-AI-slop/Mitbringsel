@@ -514,6 +514,7 @@ describe('items store: create', () => {
           name: 'Brot',
           quantity: 1,
           unit: 'pack',
+          sortKey: 'a1',
           clock: formatHLC(NOW, 0, 'tab'),
         },
       },
@@ -559,10 +560,10 @@ describe('items store: create', () => {
     expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
   })
 
-  it('puts a created item where the server would list it', async () => {
+  it('puts a created item where the key of the answer says', async () => {
     const service = fakeService([
       item('i1', 'Milch'),
-      { ...item('i3', 'Eier'), createdAt: '2026-01-01T12:00:00Z' },
+      { ...item('i3', 'Eier'), sortKey: 'a2', createdAt: '2026-01-01T09:00:00Z' },
     ])
     const { store, outbox } = setup(service)
     await store.load('l1')
@@ -570,27 +571,51 @@ describe('items store: create', () => {
     await store.create('l1', { name: 'Brot' })
     outbox.answer({
       kind: 'create',
-      item: { ...item('new-1', 'Brot'), createdAt: '2026-01-01T11:00:00Z', serverSeq: 2 },
+      item: { ...item('new-1', 'Brot'), sortKey: 'a1', serverSeq: 2 },
     })
     await flushPromises()
 
     expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Brot', 'Eier'])
   })
 
-  it('sorts by the moment, not by the text of the date', async () => {
-    // The server drops trailing zeros of the fraction. As text, "…:00.5Z" sorts
-    // before "…:00Z" ('.' comes before 'Z'), but it is half a second later.
-    const { store, outbox } = setup(fakeService([item('i1', 'Milch')]))
+  it('appends a created item after every key, checked items counted', async () => {
+    const service = fakeService([
+      item('i1', 'Milch'),
+      { ...item('i2', 'Eier', 'l1', true), sortKey: 'a5' },
+    ])
+    const { store, outbox } = setup(service)
     await store.load('l1')
 
     await store.create('l1', { name: 'Brot' })
-    outbox.answer({
-      kind: 'create',
-      item: { ...item('new-1', 'Brot'), createdAt: '2026-01-01T10:00:00.5Z', serverSeq: 2 },
-    })
-    await flushPromises()
 
-    expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Brot'])
+    expect(outbox.changes()).toMatchObject([{ kind: 'create', item: { sortKey: 'a6' } }])
+    expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot'])
+  })
+
+  it('gives quick creates one after the other ascending keys', async () => {
+    const { store, outbox } = setup(fakeService([item('i1', 'Milch')]))
+    await store.load('l1')
+
+    // Not awaited one by one: the second starts before the first is stored.
+    await Promise.all([store.create('l1', { name: 'Brot' }), store.create('l1', { name: 'Käse' })])
+
+    expect(outbox.changes()).toMatchObject([
+      { kind: 'create', item: { name: 'Brot', sortKey: 'a1' } },
+      { kind: 'create', item: { name: 'Käse', sortKey: 'a2' } },
+    ])
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Brot', 'Käse'])
+  })
+
+  it('sends no key for a list the store does not hold, and shows it last', async () => {
+    const { store, outbox } = setup(fakeService([item('i1', 'Milch'), item('i2', 'Eier')]))
+
+    await store.create('l1', { name: 'Brot' })
+    await store.load('l1')
+
+    const [change] = outbox.changes()
+    expect(change?.kind === 'create' && 'sortKey' in change.item).toBe(false)
+    // The placeholder sorts after every real key until the server answers.
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Eier', 'Brot'])
   })
 
   it('shows a created item only in lists the store holds', async () => {
@@ -2946,6 +2971,7 @@ describe('items store: real outbox integration', () => {
       expect(service.create).toHaveBeenCalledWith('l1', {
         id: 'new-1',
         name: 'Käse',
+        sortKey: 'a1',
         clock: formatHLC(NOW, 0, 'tab'),
       })
       expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Käse'])
@@ -3633,8 +3659,8 @@ describe('items store: pendingCount and isPending', () => {
 })
 
 describe('items store: moving an item', () => {
-  // i1 in l1 and i2 in l2, both lists loaded. i2 is created later, so a
-  // moved i1 sorts before it.
+  // i1 in l1 and i2 in l2, both lists loaded, both with the key a0. In the
+  // answers below a moved i1 keeps it, so it sorts before i2 by ID.
   async function twoLists(storage = fakeStorage()) {
     const service = fakeService([
       item('i1', 'Milch'),
@@ -3653,15 +3679,21 @@ describe('items store: moving an item', () => {
 
     await store.update('i1', { listId: 'l2', note: 'fettarm' })
 
+    // The key at the end of the target list comes with the move.
     expect(outbox.changes()).toEqual([
       {
         kind: 'update',
         itemId: 'i1',
-        change: { listId: 'l2', note: 'fettarm', clock: formatHLC(NOW, 0, 'tab') },
+        change: {
+          listId: 'l2',
+          note: 'fettarm',
+          sortKey: 'a1',
+          clock: formatHLC(NOW, 0, 'tab'),
+        },
       },
     ])
     expect(store.itemsOf('l1')).toEqual([])
-    expect(names(store.itemsOf('l2'))).toEqual(['Milch', 'Nägel'])
+    expect(names(store.itemsOf('l2'))).toEqual(['Nägel', 'Milch'])
     expect(store.byId('i1')).toMatchObject({ listId: 'l2', note: 'fettarm' })
     expect(store.isPending('i1')).toBe(true)
   })
@@ -4192,5 +4224,152 @@ describe('items store: moving an item', () => {
     service.list.mockResolvedValueOnce([item('i1', 'Milch'), item('i2', 'Brot')])
     await store.load('l1')
     expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Brot'])
+  })
+})
+
+describe('items store: shared order', () => {
+  // Milch a0, Brot a1, Eier a2, Käse a3 in l1; Nägel a0 in l2.
+  async function keyed() {
+    const service = fakeService([
+      { ...item('i1', 'Milch'), sortKey: 'a0' },
+      { ...item('i2', 'Brot'), sortKey: 'a1' },
+      { ...item('i3', 'Eier'), sortKey: 'a2' },
+      { ...item('i4', 'Käse'), sortKey: 'a3' },
+      { ...item('i5', 'Nägel', 'l2'), sortKey: 'a0' },
+    ])
+    const ctx = setup(service)
+    await ctx.store.load('l1')
+    return { ...ctx, service }
+  }
+
+  it('sorts by key, then by ID, not by createdAt', async () => {
+    const service = fakeService([
+      { ...item('i1', 'Milch'), sortKey: 'a1', createdAt: '2026-01-01T08:00:00Z' },
+      { ...item('i3', 'Eier'), sortKey: 'a0', createdAt: '2026-01-01T09:00:00Z' },
+      { ...item('i2', 'Brot'), sortKey: 'a0', createdAt: '2026-01-01T10:00:00Z' },
+    ])
+    const { store } = setup(service)
+
+    await store.load('l1')
+
+    expect(names(store.itemsOf('l1'))).toEqual(['Brot', 'Eier', 'Milch'])
+  })
+
+  it('shows a reorder at once and sends only the key and the clock', async () => {
+    const { store, outbox } = await keyed()
+
+    await store.reorder('l1', 'i4', 0)
+
+    expect(names(store.openItems('l1'))).toEqual(['Käse', 'Milch', 'Brot', 'Eier'])
+    expect(outbox.changes()).toEqual([
+      {
+        kind: 'update',
+        itemId: 'i4',
+        change: { sortKey: 'Zz', clock: formatHLC(NOW, 0, 'tab') },
+      },
+    ])
+    expect(store.isPending('i4')).toBe(true)
+  })
+
+  it('sends nothing for a reorder to the same place', async () => {
+    const { store, outbox } = await keyed()
+
+    await store.reorder('l1', 'i2', 1)
+
+    expect(outbox.changes()).toEqual([])
+  })
+
+  it('takes the answer of a reorder in place of the item', async () => {
+    const { store, outbox } = await keyed()
+
+    await store.reorder('l1', 'i1', 2)
+    outbox.answer({ kind: 'update', item: later(item('i1', 'Milch'), 2, { sortKey: 'a2V' }) })
+    await flushPromises()
+
+    expect(names(store.openItems('l1'))).toEqual(['Brot', 'Eier', 'Milch', 'Käse'])
+    expect(store.byId('i1')).toMatchObject({ sortKey: 'a2V', serverSeq: 2 })
+    expect(store.isPending('i1')).toBe(false)
+  })
+
+  it('sorts an item again when an event of someone else changes its key', async () => {
+    const { store, events } = await keyed()
+
+    events.emit(changed(later(item('i1', 'Milch'), 2, { sortKey: 'a4' })))
+
+    expect(names(store.itemsOf('l1'))).toEqual(['Brot', 'Eier', 'Käse', 'Milch'])
+  })
+
+  it.each(['LIST_ORDER_FULL', 'ITEM_SORT_KEY_INVALID'])(
+    'rolls a refused reorder back and reports it (%s)',
+    async (code) => {
+      const { store, outbox } = await keyed()
+      const rejections: ItemRejection[] = []
+      store.onRejected((r) => rejections.push(r))
+
+      await store.reorder('l1', 'i4', 0)
+      outbox.reject(new ApiError(code, code === 'LIST_ORDER_FULL' ? 409 : 400))
+      await flushPromises()
+
+      expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot', 'Eier', 'Käse'])
+      expect(rejections).toEqual([{ kind: 'reorder', name: 'Käse', code }])
+    },
+  )
+
+  it('repairs equal keys left by concurrent moves with several updates', async () => {
+    const service = fakeService([
+      { ...item('i1', 'Milch'), sortKey: 'a0' },
+      { ...item('i2', 'Brot'), sortKey: 'a1' },
+      { ...item('i3', 'Eier'), sortKey: 'a1' },
+      { ...item('i4', 'Käse'), sortKey: 'a2' },
+    ])
+    const { store, outbox } = setup(service)
+    await store.load('l1')
+
+    await store.reorder('l1', 'i4', 2)
+
+    expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot', 'Käse', 'Eier'])
+    expect(outbox.changes().map((change) => change.kind === 'update' && change.itemId)).toEqual([
+      'i4',
+      'i3',
+    ])
+  })
+
+  it('brings an unchecked item back to its old place', async () => {
+    const { store } = await keyed()
+
+    await store.setChecked('i2', true)
+    expect(names(store.openItems('l1'))).toEqual(['Milch', 'Eier', 'Käse'])
+    await store.setChecked('i2', false)
+
+    expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot', 'Eier', 'Käse'])
+  })
+
+  it('moves an item to the end of a loaded target list', async () => {
+    const { store, outbox } = await keyed()
+    await store.load('l2')
+
+    await store.update('i1', { listId: 'l2' })
+
+    expect(outbox.changes()).toMatchObject([{ change: { listId: 'l2', sortKey: 'a1' } }])
+    expect(names(store.itemsOf('l2'))).toEqual(['Nägel', 'Milch'])
+  })
+
+  it('sends no key when the target list is not loaded', async () => {
+    const { store, outbox } = await keyed()
+
+    await store.update('i1', { listId: 'l2' })
+
+    const [change] = outbox.changes()
+    expect(change?.kind === 'update' && 'sortKey' in change.change).toBe(false)
+  })
+
+  it('keeps a key the caller gives with a move', async () => {
+    const { store, outbox } = await keyed()
+    await store.load('l2')
+
+    await store.update('i1', { listId: 'l2', sortKey: 'Zz' })
+
+    expect(outbox.changes()).toMatchObject([{ change: { listId: 'l2', sortKey: 'Zz' } }])
+    expect(names(store.itemsOf('l2'))).toEqual(['Milch', 'Nägel'])
   })
 })

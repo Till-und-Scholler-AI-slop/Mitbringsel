@@ -7,8 +7,8 @@ import { useToastsStore } from '@/stores/toasts'
 
 /**
  * Shows an error toast whenever the server refuses a pending item change of
- * this tab (create, edit, check, delete, remove checked), naming the item
- * (when there is one) and the reason. Mounted once in App.vue so rejections
+ * this tab (create, edit, check, move, reorder, delete, remove checked),
+ * naming the item (when there is one) and the reason. Mounted once in App.vue so rejections
  * are reported even after leaving the list.
  */
 export function useItemRejections(): void {
