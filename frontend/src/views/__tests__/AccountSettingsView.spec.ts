@@ -81,6 +81,32 @@ describe('AccountSettingsView', () => {
     expect(resetButton(wrapper).exists()).toBe(false)
   })
 
+  it('moves the focus to "Change" when the reset button goes away', async () => {
+    await signIn(makeUser({ displayName: 'Leni', displayNameSet: true }))
+    fakeStores.services.auth.resetDisplayName.mockResolvedValue(
+      makeUser({ displayName: 'Lena Hoffmann', displayNameSet: false }),
+    )
+    const wrapper = mountView()
+    ;(resetButton(wrapper).element as HTMLButtonElement).focus()
+
+    await resetButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(wrapper.get('button.edit').element)
+  })
+
+  it('keeps the focus on the reset button when going back fails', async () => {
+    await signIn(makeUser({ displayName: 'Leni', displayNameSet: true }))
+    fakeStores.services.auth.resetDisplayName.mockRejectedValue(new ApiError('NETWORK'))
+    const wrapper = mountView()
+    ;(resetButton(wrapper).element as HTMLButtonElement).focus()
+
+    await resetButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(resetButton(wrapper).element)
+  })
+
   it('shows why going back to the Google name failed', async () => {
     await signIn(makeUser({ displayName: 'Leni', displayNameSet: true }))
     fakeStores.services.auth.resetDisplayName.mockRejectedValue(new ApiError('NETWORK'))

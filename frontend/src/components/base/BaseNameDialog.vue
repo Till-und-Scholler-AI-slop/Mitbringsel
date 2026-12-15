@@ -61,6 +61,10 @@ const { busy, errorCode, errorMessage, run } = useAsyncAction()
 
 const problem = computed(() => props.validate(name.value, props.maxLength))
 
+// The counter counts what is saved, like the validation: collapsed spaces
+// and combined accents do not turn it red while the name is fine.
+const normalizedLength = (value: string) => Array.from(props.normalize(value)).length
+
 // True once the user typed in the field and then left it. Only then is an
 // empty name an error: whoever opens the dialog and cancels right away is
 // not scolded, and the message does not push the buttons away under the
@@ -78,7 +82,7 @@ function onBlur() {
 const error = computed(() => {
   if (problem.value === 'tooLong') {
     if (typeof props.tooLongError === 'string') return props.tooLongError
-    return props.tooLongError(Array.from(props.normalize(name.value)).length - props.maxLength)
+    return props.tooLongError(normalizedLength(name.value) - props.maxLength)
   }
   if (problem.value === 'invalidChars') return props.invalidCharsError ?? null
   if (problem.value === 'empty' && touched.value) return props.emptyError
@@ -108,8 +112,14 @@ watch(name, (value) => {
 async function submit() {
   if (problem.value || busy.value || !online.value) return
   const normalized = props.normalize(name.value)
-  // Nothing to save; no request for the same name.
-  if (props.initialName !== undefined && normalized === props.initialName && !props.changed) {
+  // Nothing to save; no request for the same name. The start value is
+  // normalized too: an untouched Google name with a double space must not
+  // become an own name.
+  if (
+    props.initialName !== undefined &&
+    normalized === props.normalize(props.initialName) &&
+    !props.changed
+  ) {
     open.value = false
     return
   }
@@ -130,6 +140,7 @@ async function submit() {
         :hint="hint"
         :error="error"
         :max-length="maxLength"
+        :count="normalizedLength"
         autocomplete="off"
         autofocus
         @input="edited = true"

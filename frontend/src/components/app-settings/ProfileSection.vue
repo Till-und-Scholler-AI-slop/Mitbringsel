@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseAvatar from '@/components/base/BaseAvatar.vue'
@@ -25,10 +25,16 @@ const auth = useAuthStore()
 const { online } = useOnlineStatus()
 const nameOpen = ref(false)
 const reset = useAsyncAction()
+const editButton = ref<HTMLButtonElement | null>(null)
 
-function useGoogleName() {
+// The reset button disappears once the Google name is back. The focus goes
+// to "Change" right above it, instead of falling back to the page start.
+async function useGoogleName() {
   if (!online.value || reset.busy.value) return
-  void reset.run(() => auth.resetDisplayName())
+  if (await reset.run(() => auth.resetDisplayName())) {
+    await nextTick()
+    editButton.value?.focus()
+  }
 }
 </script>
 
@@ -36,6 +42,7 @@ function useGoogleName() {
   <SettingsSection :title="t('appSettings.account.profile.title')">
     <template #aside>
       <button
+        ref="editButton"
         type="button"
         class="edit press-inset"
         aria-haspopup="dialog"

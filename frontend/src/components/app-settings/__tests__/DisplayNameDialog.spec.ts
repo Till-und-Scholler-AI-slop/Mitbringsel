@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 
 import { ApiError } from '@/services/api/client'
+import { useAuthStore } from '@/stores/auth'
 import { makeUser } from '@/test/fixtures'
 import { openDialog } from '@/test/helpers'
 import { createFakeStores, type FakeServices } from '@/test/stores'
@@ -68,6 +69,30 @@ describe('DisplayNameDialog', () => {
 
     expect(service.setDisplayName).not.toHaveBeenCalled()
     expect(wrapper.props('open')).toBe(false)
+  })
+
+  it('does not save an untouched Google name that is not normalised', async () => {
+    useAuthStore().user = { ...ANNA, displayName: 'Anna  Scha\u0308fer' }
+    const wrapper = await mountDialog()
+
+    await wrapper.get('form').trigger('submit')
+
+    expect(service.setDisplayName).not.toHaveBeenCalled()
+    expect(wrapper.props('open')).toBe(false)
+  })
+
+  it('counts the name as it is saved', async () => {
+    const wrapper = await mountDialog()
+    const counter = () => wrapper.get('.counter')
+
+    await wrapper.get('input').setValue('Anna' + ' '.repeat(40) + 'B')
+    expect(counter().text()).toBe('6/40')
+    expect(counter().classes()).not.toContain('counter--over')
+
+    // Decomposed accents, e.g. copied on macOS.
+    await wrapper.get('input').setValue('e\u0301'.repeat(25))
+    expect(counter().text()).toBe('25/40')
+    expect(counter().classes()).not.toContain('counter--over')
   })
 
   it('says by how many characters to shorten, counting an emoji once', async () => {

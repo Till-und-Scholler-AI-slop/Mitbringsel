@@ -176,10 +176,12 @@ export function defineAuthStore(
       if (!checking) {
         return check()
       }
-      recheckQueued ??= checking.then(() => {
+      // Also after a failed check, or no event would ask again (as coalesce).
+      const after = () => {
         recheckQueued = null
         return check()
-      })
+      }
+      recheckQueued ??= checking.then(after, after)
       return recheckQueued
     }
 

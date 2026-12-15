@@ -84,15 +84,30 @@ describe('ActivityPanel', () => {
     expect(wrapper.text()).toContain('Noch nichts passiert.')
   })
 
-  it('names a member who renamed themselves with the new name in old entries', async () => {
+  it('shows a member with their current name and picture in old entries', async () => {
     const { wrapper, activity } = mountPanel()
     const groupsService = fake.services.groups
     groupsService.list.mockResolvedValueOnce([
-      makeGroup({ id: 'g1', members: [makeMember({ userId: 'u2', displayName: 'Benni' })] }),
+      makeGroup({
+        id: 'g1',
+        members: [
+          makeMember({
+            userId: 'u2',
+            displayName: 'Benni',
+            avatarUrl: 'https://example.com/b.png',
+          }),
+        ],
+      }),
     ])
     await useGroupsStore().load()
     activityService.list.mockResolvedValueOnce({
-      entries: [entry('a1', { actorId: 'u2', actorName: 'Ben' })],
+      entries: [
+        entry('a1', {
+          actorId: 'u2',
+          actorName: 'Ben',
+          actorAvatarUrl: 'https://example.com/old.png',
+        }),
+      ],
       nextCursor: null,
     })
 
@@ -100,6 +115,7 @@ describe('ActivityPanel', () => {
     await flushPromises()
 
     expect(wrapper.get('.sentence strong').text()).toBe('Benni')
+    expect(wrapper.get('li img').attributes('src')).toBe('https://example.com/b.png')
   })
 
   it('shows inline offline notice when offline and error without entries', async () => {
