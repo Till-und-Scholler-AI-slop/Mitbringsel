@@ -9,7 +9,7 @@ Sprache (`locale`) und Farbschema (`theme`) sollen geräteübergreifend im Nutze
 ## Entscheidung
 
 - **Additives Flag `users.preferences_set`:** Die Spalte `preferences_set boolean NOT NULL DEFAULT false` (Migration `00010`) markiert, ob ein Nutzer Sprache oder Theme jemals aktiv gespeichert hat. `GET /me` und `PATCH /me` liefern das Pflichtfeld `preferencesSet`.
-- **`PATCH /me` mit Teil-Updates:** `UpdateMeRequest` nimmt `locale` und/oder `theme` (mindestens ein Feld, sonst `400 INVALID_REQUEST`). Das Backend aktualisiert nur die übergebenen Felder (`COALESCE`) und setzt `preferences_set = true`.
+- **`PATCH /me` mit Teil-Updates:** `UpdateMeRequest` nimmt `locale` und/oder `theme` (mindestens ein Feld, sonst `400 INVALID_REQUEST`). Das Backend aktualisiert nur die übergebenen Felder (`COALESCE`) und setzt `preferences_set = true`. Der Anzeigename gehört nicht dazu, er hat eine eigene Unterressource ([ADR 0015](0015-eigener-anzeigename.md)).
 - **Lokal zuerst und Vorrangregeln:** Das Frontend wendet Änderungen sofort lokal an und speichert ausstehende Änderungen pro Feld (jeweils letzter Wert) mit `userId` in `localStorage`. Nach einer echten `/me`-Antwort gewinnt das Server-Profil, außer:
   1. `preferencesSet == false`: Der Client übernimmt die Server-Defaults nicht, sondern sendet seine lokalen Werte per `PATCH /me`.
   2. Es steht bereits eine lokale Änderung für denselben Nutzer aus: Der lokale Wert gilt und wird nachgesendet.

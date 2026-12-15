@@ -28,6 +28,10 @@ type fakeUsers struct {
 	signIns []user.Identity
 	// updates records the preference updates UpdatePreferences was called with.
 	updates []user.PreferencesUpdate
+	// displayNames records the names SetDisplayName was called with.
+	displayNames []string
+	// resets counts the calls of ResetDisplayName.
+	resets int
 }
 
 // SignIn needs a pointer receiver to record the call. Get keeps its value
@@ -74,6 +78,37 @@ func (f *fakeUsers) UpdatePreferences(_ context.Context, id uuid.UUID, upd user.
 	return u, nil
 }
 
+// SetDisplayName stores the name as is; the service rules are tested in the
+// user package. Callers set err to simulate a rejected name.
+func (f *fakeUsers) SetDisplayName(_ context.Context, id uuid.UUID, name string) (user.User, error) {
+	f.displayNames = append(f.displayNames, name)
+	return f.changeUser(id, func(u *user.User) {
+		u.DisplayName = name
+		u.DisplayNameSet = true
+	})
+}
+
+func (f *fakeUsers) ResetDisplayName(_ context.Context, id uuid.UUID) (user.User, error) {
+	f.resets++
+	return f.changeUser(id, func(u *user.User) {
+		u.DisplayName = "Anna Google"
+		u.DisplayNameSet = false
+	})
+}
+
+func (f *fakeUsers) changeUser(id uuid.UUID, change func(*user.User)) (user.User, error) {
+	if f.err != nil {
+		return user.User{}, f.err
+	}
+	u, ok := f.users[id]
+	if !ok {
+		return user.User{}, fmt.Errorf("change user: %w", user.ErrNotFound)
+	}
+	change(&u)
+	f.users[id] = u
+	return u, nil
+}
+
 func testUser() user.User {
 	return user.User{
 		ID:          testUserID,
@@ -100,14 +135,14 @@ func TestMeHandler(t *testing.T) {
 			name:       "user found",
 			users:      fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}},
 			wantStatus: http.StatusOK,
-			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller",` +
+			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller","displayNameSet":false,` +
 				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":false,"theme":"system"}`,
 		},
 		{
 			name:       "user without avatar",
 			users:      fakeUsers{users: map[uuid.UUID]user.User{testUserID: withoutAvatar}},
 			wantStatus: http.StatusOK,
-			wantBody: `{"avatarUrl":null,"displayName":"Anna Müller",` +
+			wantBody: `{"avatarUrl":null,"displayName":"Anna Müller","displayNameSet":false,` +
 				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":false,"theme":"system"}`,
 		},
 		{
@@ -201,7 +236,7 @@ func TestUpdateMeHandler(t *testing.T) {
 			body:       `{"locale":"en"}`,
 			wantUpdate: &user.PreferencesUpdate{Locale: localePtr(user.LocaleEN)},
 			wantStatus: http.StatusOK,
-			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller",` +
+			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller","displayNameSet":false,` +
 				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"en","preferencesSet":true,"theme":"system"}`,
 		},
 		{
@@ -209,7 +244,7 @@ func TestUpdateMeHandler(t *testing.T) {
 			body:       `{"theme":"dark"}`,
 			wantUpdate: &user.PreferencesUpdate{Theme: themePtr(user.ThemeDark)},
 			wantStatus: http.StatusOK,
-			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller",` +
+			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller","displayNameSet":false,` +
 				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":true,"theme":"dark"}`,
 		},
 		{
@@ -217,7 +252,7 @@ func TestUpdateMeHandler(t *testing.T) {
 			body:       `{"locale":"en","theme":"light"}`,
 			wantUpdate: &user.PreferencesUpdate{Locale: localePtr(user.LocaleEN), Theme: themePtr(user.ThemeLight)},
 			wantStatus: http.StatusOK,
-			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller",` +
+			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller","displayNameSet":false,` +
 				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"en","preferencesSet":true,"theme":"light"}`,
 		},
 		{

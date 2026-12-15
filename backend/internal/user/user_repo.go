@@ -64,6 +64,28 @@ func (r *PostgresRepository) UpdatePreferences(ctx context.Context, id uuid.UUID
 	return fromRow(row), nil
 }
 
+func (r *PostgresRepository) SetDisplayName(ctx context.Context, id uuid.UUID, name string) (User, error) {
+	row, err := r.q.SetUserDisplayName(ctx, sqlcgen.SetUserDisplayNameParams{ID: id, DisplayName: name})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	return fromRow(row), nil
+}
+
+func (r *PostgresRepository) ResetDisplayName(ctx context.Context, id uuid.UUID) (User, error) {
+	row, err := r.q.ResetUserDisplayName(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	return fromRow(row), nil
+}
+
 func fromRow(row sqlcgen.User) User {
 	u := User{
 		ID:             row.ID,
@@ -72,6 +94,7 @@ func fromRow(row sqlcgen.User) User {
 		Locale:         Locale(row.Locale),
 		Theme:          Theme(row.Theme),
 		PreferencesSet: row.PreferencesSet,
+		DisplayNameSet: row.DisplayNameSet,
 		CreatedAt:      row.CreatedAt,
 	}
 	// sqlc maps the nullable column to *string; nil is SQL NULL.

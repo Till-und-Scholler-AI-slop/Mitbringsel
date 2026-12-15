@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -47,7 +49,14 @@ var (
 	// ErrInvalidPreferences means no preference field was given or a value is
 	// outside the allowed set.
 	ErrInvalidPreferences = errors.New("invalid preferences")
+	// ErrInvalidDisplayName means a chosen display name breaks the rules of
+	// normalizeDisplayName.
+	ErrInvalidDisplayName = errors.New("invalid display name")
 )
+
+// MaxDisplayNameLength is the most characters (runes) a display name of the
+// user's own choice may have. Names from Google are not limited.
+const MaxDisplayNameLength = 40
 
 // User is a stored user. The Google subject is left out on purpose: only the
 // sign-in needs it, so it can never end up in an API response by accident.
@@ -60,6 +69,9 @@ type User struct {
 	Locale         Locale
 	Theme          Theme
 	PreferencesSet bool
+	// DisplayNameSet is true if the user chose DisplayName themselves; then
+	// a sign-in no longer replaces it with the name from Google.
+	DisplayNameSet bool
 	CreatedAt      time.Time
 }
 
@@ -108,17 +120,43 @@ type Repository interface {
 	// UpdatePreferences changes the non-nil fields and marks preferences as
 	// set, returning ErrNotFound if no user has this ID.
 	UpdatePreferences(ctx context.Context, id uuid.UUID, upd PreferencesUpdate) (User, error)
+	// SetDisplayName stores a validated name of the user's own choice in
+	// Unicode NFC and marks it as set, returning ErrNotFound if no user has
+	// this ID.
+	SetDisplayName(ctx context.Context, id uuid.UUID, name string) (User, error)
+	// ResetDisplayName goes back to the name from the login provider,
+	// returning ErrNotFound if no user has this ID.
+	ResetDisplayName(ctx context.Context, id uuid.UUID) (User, error)
 }
+
+// Publisher tells the user's groups that their display name changed, once
+// it is stored. The groups only show the name, so a hint is enough. Like
+// group.Publisher it lives here, at the consumer, so the service knows
+// nothing about WebSockets.
+type Publisher interface {
+	DisplayNameChanged(ctx context.Context, userID uuid.UUID)
+}
+
+// noPublisher is the Publisher for callers without live connections (the
+// seed command, tests).
+type noPublisher struct{}
+
+func (noPublisher) DisplayNameChanged(context.Context, uuid.UUID) {}
 
 // Service reads users and keeps their profile in sync with the login
 // provider.
 type Service struct {
 	repo Repository
+	pub  Publisher
 }
 
-// NewService returns a service backed by the given repository.
-func NewService(repo Repository) *Service {
-	return &Service{repo: repo}
+// NewService returns a service backed by the given repository. pub may be
+// nil; then nobody is told about changes.
+func NewService(repo Repository, pub Publisher) *Service {
+	if pub == nil {
+		pub = noPublisher{}
+	}
+	return &Service{repo: repo, pub: pub}
 }
 
 // Get returns the user with the given ID, or an error wrapping ErrNotFound.
@@ -148,6 +186,93 @@ func (s *Service) UpdatePreferences(ctx context.Context, id uuid.UUID, upd Prefe
 		return User{}, fmt.Errorf("update preferences: %w", err)
 	}
 	return u, nil
+}
+
+// SetDisplayName gives the user a name of their own choice, one for all their
+// groups. The name is normalised and checked by normalizeDisplayName; the
+// groups are told only once it is stored.
+func (s *Service) SetDisplayName(ctx context.Context, id uuid.UUID, raw string) (User, error) {
+	name, err := normalizeDisplayName(raw)
+	if err != nil {
+		return User{}, err
+	}
+
+	u, err := s.repo.SetDisplayName(ctx, id, name)
+	if err != nil {
+		return User{}, fmt.Errorf("set display name: %w", err)
+	}
+	s.pub.DisplayNameChanged(ctx, id)
+	return u, nil
+}
+
+// ResetDisplayName drops the user's own name and goes back to the name from
+// the login provider.
+func (s *Service) ResetDisplayName(ctx context.Context, id uuid.UUID) (User, error) {
+	u, err := s.repo.ResetDisplayName(ctx, id)
+	if err != nil {
+		return User{}, fmt.Errorf("reset display name: %w", err)
+	}
+	s.pub.DisplayNameChanged(ctx, id)
+	return u, nil
+}
+
+// Format characters that are allowed in a display name: emoji sequences such
+// as the family emoji need the zero-width joiner, some scripts (Persian,
+// Indic) the non-joiner. All other format characters are invisible tricks
+// (zero-width space, byte order mark, bidi overrides).
+const (
+	zeroWidthNonJoiner = '\u200C'
+	zeroWidthJoiner    = '\u200D'
+)
+
+// brailleBlank is a symbol that renders as empty space. Braille text may
+// contain it, so it is allowed, but it does not make a name visible.
+const brailleBlank = '\u2800'
+
+// normalizeDisplayName trims the name, collapses every run of whitespace into
+// one space and checks the rules of ADR 0015. Invalid characters are
+// rejected, never stripped: the user should see what gets saved. The length
+// counts runes after trimming and collapsing. Unicode NFC happens only when
+// the database stores the name; the frontend already sends NFC, so the
+// count matches what gets stored.
+func normalizeDisplayName(raw string) (string, error) {
+	// Postgres refuses broken UTF-8; JSON decoding already replaces it, so
+	// this only guards other callers.
+	if !utf8.ValidString(raw) {
+		return "", fmt.Errorf("%w: not valid UTF-8", ErrInvalidDisplayName)
+	}
+	// strings.Fields splits at any Unicode whitespace and drops the empty
+	// parts, so joining with one space trims and collapses in one go.
+	name := strings.Join(strings.Fields(raw), " ")
+
+	n := utf8.RuneCountInString(name)
+	if n == 0 {
+		return "", fmt.Errorf("%w: empty", ErrInvalidDisplayName)
+	}
+	if n > MaxDisplayNameLength {
+		return "", fmt.Errorf("%w: %d characters, at most %d allowed", ErrInvalidDisplayName, n, MaxDisplayNameLength)
+	}
+
+	visible := false
+	for _, r := range name {
+		switch {
+		// Other_Default_Ignorable_Code_Point holds the filler letters
+		// (Hangul filler and friends) that render as nothing, but not the
+		// variation selectors that emoji such as "❤️" need.
+		case unicode.Is(unicode.Cc, r),
+			unicode.Is(unicode.Cf, r) && r != zeroWidthNonJoiner && r != zeroWidthJoiner,
+			unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r):
+			return "", fmt.Errorf("%w: invisible or control character %U", ErrInvalidDisplayName, r)
+		case r != brailleBlank && unicode.In(r, unicode.L, unicode.N, unicode.S, unicode.P):
+			visible = true
+		}
+	}
+	// Combining marks or joiners alone render as nothing (or as a dotted
+	// circle), so at least one character must stand on its own.
+	if !visible {
+		return "", fmt.Errorf("%w: no visible character", ErrInvalidDisplayName)
+	}
+	return name, nil
 }
 
 // SignIn creates the user on first login and refreshes their profile on

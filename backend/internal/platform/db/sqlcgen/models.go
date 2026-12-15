@@ -107,4 +107,6 @@ type User struct {
 	Theme          string
 	CreatedAt      time.Time
 	PreferencesSet bool
+	GoogleName     *string
+	DisplayNameSet bool
 }

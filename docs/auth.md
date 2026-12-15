@@ -7,7 +7,7 @@ Das Backend wickelt den Google-Login selbst ab (OpenID Connect, Authorization Co
 1. Frontend leitet auf `GET /api/v1/auth/google/login` weiter, optional mit `?next=<Pfad>` (siehe „Rücksprung nach dem Login“).
 2. Backend erzeugt `state`, `nonce` und PKCE-Verifier und speichert sie zusammen mit dem Rücksprungpfad in einem kurzlebigen Cookie (`__Secure-google-login`, lokal `google-login`): `HttpOnly`, `SameSite=Lax`, 10 Minuten gültig und nur für den Pfad des Callbacks. Danach leitet es zu Google weiter, mit `prompt=select_account`: Google zeigt immer die Kontoauswahl, damit man sich nach „Abmelden → Anmelden“ mit einem anderen Google-Konto anmelden kann.
 3. Google leitet auf `/api/v1/auth/google/callback` zurück. Das Backend prüft `state` gegen das Cookie, tauscht den Code mit dem PKCE-Verifier gegen Tokens und validiert das ID-Token (Signatur, Aussteller, Ablauf, Client-ID als Audience, `nonce`). Konten ohne bestätigte E-Mail-Adresse (`email_verified`) werden abgelehnt. Das Cookie wird in jedem Fall gelöscht, ein Versuch gilt nur einmal.
-4. Backend legt den Nutzer an oder aktualisiert ihn (Schlüssel: Google `sub`, nicht die E-Mail).
+4. Backend legt den Nutzer an oder aktualisiert ihn (Schlüssel: Google `sub`, nicht die E-Mail). Überschrieben werden E-Mail, Avatar und der gespeicherte Google-Name; der Anzeigename nur, solange der Nutzer keinen eigenen gewählt hat (siehe „Eigener Anzeigename“).
 5. Backend erstellt eine Session in der Datenbank, setzt das Session-Cookie (`HttpOnly`, `Secure`, `SameSite=Lax`) und leitet auf den Rücksprungpfad weiter, ohne einen auf `/`.
 6. Frontend lädt den aktuellen Nutzer über `GET /api/v1/me`.
 
@@ -44,6 +44,10 @@ Damit die App offline startet ([ADR 0006](adr/0006-offline-phase-6.md)), speiche
 - **Ohne gespeichertes Profil** wartet der Start wie zuvor auf `/me`.
 - **Nur beim Start:** Nach einem Logout oder einer abgelaufenen Sitzung meldet das gespeicherte Profil niemanden an.
 - **Ein bewusster Logout** braucht eine Verbindung zum Server, damit die Sitzung in der Datenbank und das `HttpOnly`-Cookie wirklich beendet werden (geteilte Geräte). Erst nach bestätigter Antwort von `POST /auth/logout` löscht der Store den Zustand und alle lokalen Daten (IndexedDB und die Per-Nutzer-Schlüssel in `localStorage`, siehe unten); schlägt die Anfrage fehl, bleibt der Nutzer mit allen lokalen Daten (inkl. Outbox) angemeldet und erhält einen Fehlerhinweis (im offenen Bestätigungsdialog bzw. als bleibender Fehler-Toast). Liegen noch ungesendete Änderungen in der Outbox, fragt die App vorher nach, ob der Nutzer sie verwerfen will. Eine Antwort von `/me`, die erst nach erfolgreichem Logout eintrifft, verwirft der Store.
+
+### Eigener Anzeigename
+
+Jeder kann statt des Google-Namens einen eigenen Anzeigenamen wählen, einen für alle Haushalte ([ADR 0015](adr/0015-eigener-anzeigename.md)). `PUT /api/v1/me/display-name` setzt ihn, `DELETE /api/v1/me/display-name` kehrt zum Google-Namen zurück; beide antworten mit `Me`, das in `displayNameSet` sagt, ob ein eigener Name gilt. Der Server fasst Whitespace zusammen, prüft 1 bis 40 Zeichen und lehnt unsichtbare Zeichen ab (`400 DISPLAY_NAME_INVALID`), dann speichert er in NFC. Logins ersetzen einen eigenen Namen nicht mehr, sie merken sich nur den neuen Google-Namen für ein späteres Zurücksetzen. Umbenennen geht nur online. Alle Haushalte des Nutzers bekommen danach `groupChanged`.
 
 ### Einstellungen im Profil
 
