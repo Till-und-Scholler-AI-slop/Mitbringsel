@@ -4334,6 +4334,23 @@ describe('items store: shared order', () => {
     ])
   })
 
+  it('brings an unchecked item back to its old place after a reorder across it', async () => {
+    const { store, outbox } = await keyed()
+
+    await store.setChecked('i2', true)
+    // Käse between Milch and Eier, across the checked Brot.
+    await store.reorder('l1', 'i4', 1)
+    await store.setChecked('i2', false)
+
+    const reorder = outbox.changes().find(
+      (change) => change.kind === 'update' && change.change.sortKey !== undefined,
+    )
+    const key = reorder?.kind === 'update' ? reorder.change.sortKey : undefined
+    expect(key).toBeDefined()
+    expect(key).not.toBe('a1')
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Käse', 'Brot', 'Eier'])
+  })
+
   it('brings an unchecked item back to its old place', async () => {
     const { store } = await keyed()
 

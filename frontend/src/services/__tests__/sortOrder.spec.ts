@@ -98,6 +98,50 @@ describe('keysForMove', () => {
     expect(keysForMove(items, 'i2', 99)).toEqual([{ itemId: 'i2', sortKey: 'a4' }])
   })
 
+  it('takes the bounds from the full order, checked items counted', () => {
+    // i2 is checked; open are i1, i3, i4. i1 goes second among the open
+    // ones: after i3, before i4, not between the checked i2 and i3.
+    const items = itemsWith('a0', 'a1', 'a2', 'a3')
+    items[1] = { ...items[1]!, checked: true }
+    const changes = keysForMove(items, 'i1', 1)
+    expect(changes).toHaveLength(1)
+    expect(changes[0]!.sortKey > 'a2' && changes[0]!.sortKey < 'a3').toBe(true)
+    expect(orderAfter(items, changes)).toEqual(['i2', 'i3', 'i1', 'i4'])
+  })
+
+  it('puts the item directly after its open predecessor, before checked items', () => {
+    // i2 is checked: i4 goes directly after i1, before i2, with its own key.
+    const items = itemsWith('a0', 'a1', 'a2', 'a3')
+    items[1] = { ...items[1]!, checked: true }
+    const changes = keysForMove(items, 'i4', 1)
+    expect(changes).toHaveLength(1)
+    expect(changes[0]!.sortKey > 'a0' && changes[0]!.sortKey < 'a1').toBe(true)
+    expect(orderAfter(items, changes)).toEqual(['i1', 'i4', 'i2', 'i3'])
+  })
+
+  it('moves to the top right before the first open item, after checked ones', () => {
+    const items = itemsWith('a0', 'a1', 'a2')
+    items[0] = { ...items[0]!, checked: true }
+    const changes = keysForMove(items, 'i3', 0)
+    expect(changes).toHaveLength(1)
+    expect(changes[0]!.sortKey > 'a0' && changes[0]!.sortKey < 'a1').toBe(true)
+  })
+
+  it('counts toIndex among the open items only', () => {
+    const items = itemsWith('a0', 'a1', 'a2', 'a3')
+    items[1] = { ...items[1]!, checked: true }
+    // Open: i1, i3, i4. i1 to the bottom: after i4.
+    expect(keysForMove(items, 'i1', 2)).toEqual([{ itemId: 'i1', sortKey: 'a4' }])
+    // i3 stays second among the open ones.
+    expect(keysForMove(items, 'i3', 1)).toEqual([])
+  })
+
+  it('changes nothing for a checked item', () => {
+    const items = itemsWith('a0', 'a1', 'a2')
+    items[2] = { ...items[2]!, checked: true }
+    expect(keysForMove(items, 'i3', 0)).toEqual([])
+  })
+
   it('changes nothing at the same position', () => {
     expect(keysForMove(items, 'i2', 1)).toEqual([])
   })

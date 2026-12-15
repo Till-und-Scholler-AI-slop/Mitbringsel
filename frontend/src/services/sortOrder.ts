@@ -55,10 +55,15 @@ export interface KeyChange {
 }
 
 /**
- * The keys that move the item `itemId` to position `toIndex` among `open`,
- * the open items of a list in shared order. `toIndex` counts as if the item
- * were already taken out, the way a drag ends: 0 is the top, open.length - 1
- * the bottom.
+ * The keys that move the open item `itemId` to position `toIndex` among the
+ * open items of a list. `items` are all items of the list in shared order,
+ * open and checked: the bounds come from that full order, so the new key
+ * never equals the key of a checked item, and an item that is unchecked
+ * later comes back at its old place. `toIndex` counts among the open items
+ * as if the item were already taken out, the way a drag ends: 0 is the top,
+ * the number of other open items the bottom. The item goes directly after
+ * its open predecessor (before any checked items that follow it), or at
+ * index 0 directly before the first other open item.
  *
  * Usually one change: a key between the new neighbours. After concurrent
  * moves two neighbours may share a key; then nothing fits between them, so
@@ -66,31 +71,38 @@ export interface KeyChange {
  * between the shared key and the next greater one (rare, but several
  * updates).
  *
- * Empty when the item is not among `open`, stays where it is, or a key would
- * be one the server refuses (too long, or outside the accepted heads): that
- * is logged, and the move is dropped instead of being refused later.
+ * Empty when the item is not open among `items`, stays where it is, or a key
+ * would be one the server refuses (too long, or outside the accepted heads):
+ * that is logged, and the move is dropped instead of being refused later.
  */
-export function keysForMove(open: readonly Item[], itemId: string, toIndex: number): KeyChange[] {
+export function keysForMove(items: readonly Item[], itemId: string, toIndex: number): KeyChange[] {
+  const open = items.filter((item) => !item.checked)
   const from = open.findIndex((item) => item.id === itemId)
   if (from === -1) return []
-  const rest = open.filter((item) => item.id !== itemId)
-  const to = Math.min(Math.max(Math.trunc(toIndex), 0), rest.length)
+  const openRest = open.filter((item) => item.id !== itemId)
+  const to = Math.min(Math.max(Math.trunc(toIndex), 0), openRest.length)
   if (to === from) return []
+
+  // The gap in the full order: right after the open predecessor, or right
+  // before the first open item when the item goes to the top.
+  const rest = items.filter((item) => item.id !== itemId)
+  const anchor = to > 0 ? openRest[to - 1] : openRest[0]
+  const gap = rest.findIndex((item) => item === anchor) + (to > 0 ? 1 : 0)
 
   // Placeholders ('') sort at the end and are no bounds: the lower bound is
   // the last real key before the gap, the upper one the next real key.
   let lower: string | null = null
-  for (const item of rest.slice(0, to)) {
+  for (const item of rest.slice(0, gap)) {
     if (item.sortKey !== '') lower = item.sortKey
   }
-  const next = rest[to]
+  const next = rest[gap]
   const upperKey = next && next.sortKey !== '' ? next.sortKey : null
 
   try {
     if (lower === null || upperKey === null || lower < upperKey) {
       return accepted([{ itemId, sortKey: keyBetween(lower, upperKey) }])
     }
-    return accepted(repairTie(rest, to, lower, itemId))
+    return accepted(repairTie(rest, gap, lower, itemId))
   } catch (err) {
     if (err instanceof SortKeyError) {
       console.warn('sort order: no key for this move', err)

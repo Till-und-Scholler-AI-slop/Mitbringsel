@@ -1113,7 +1113,7 @@ export function defineItemsStore(
      * or no key fits.
      */
     async function reorder(listId: string, itemId: string, toIndex: number): Promise<void> {
-      const changes = keysForMove(openItems(listId), itemId, toIndex)
+      const changes = keysForMove(itemsOf(listId), itemId, toIndex)
       // All at once, so every key shows together: write() fills `local` before
       // its first await, in this order.
       await Promise.all(
