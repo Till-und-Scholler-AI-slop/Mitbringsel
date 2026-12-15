@@ -11,7 +11,9 @@ ALTER TABLE items
 -- Backfill: the order so far (created_at, id) per list, as the keys that
 -- appending from "a0" gives (fracindex.KeyBetween(last, "")): a0..az, then
 -- b00..bzz, then c000.. Tombstones get a key too. No clock is set, so the
--- first reorder of these items wins, as with listId.
+-- first reorder of these items wins, as with listId. The formula covers
+-- 242 233 rows per list (62 + 62^2 + 62^3); beyond that substr yields empty
+-- strings and the keys come out too short. No list comes near that.
 WITH ranked AS (
     SELECT id, (row_number() OVER (PARTITION BY list_id ORDER BY created_at, id) - 1)::int AS n
     FROM items
@@ -27,4 +29,8 @@ FROM ranked r, d
 WHERE i.id = r.id;
 
 -- +goose Down
+-- Drop the sortKey clocks with the keys: otherwise a later Up would backfill
+-- fresh keys that still carry clocks of reorders nobody made, and those
+-- clocks would beat real reorders.
+UPDATE items SET field_clocks = field_clocks - 'sortKey' WHERE field_clocks ? 'sortKey';
 ALTER TABLE items DROP COLUMN sort_key;

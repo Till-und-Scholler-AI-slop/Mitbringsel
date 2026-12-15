@@ -1322,7 +1322,23 @@ func TestMigration00012Backfill(t *testing.T) {
 		t.Errorf("key 62 = %q, %v, want b00", b00, err)
 	}
 
+	// A reordered item carries a sortKey clock; going down removes it with
+	// the column, so a later Up starts without stale clocks.
+	if _, err := pool.Exec(ctx, `
+		UPDATE items SET field_clocks = field_clocks || '{"sortKey": "0000019a2b3c4d5e-0000-anna", "name": "0000019a2b3c4d5e-0000-anna"}'
+		WHERE list_id = $1`, short); err != nil {
+		t.Fatalf("set clocks: %v", err)
+	}
 	if _, err := provider.DownTo(ctx, 11); err != nil {
 		t.Fatalf("DownTo(11): %v", err)
+	}
+	var withSortClock, withNameClock int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE field_clocks ? 'sortKey'), count(*) FILTER (WHERE field_clocks ? 'name')
+		FROM items`).Scan(&withSortClock, &withNameClock); err != nil {
+		t.Fatal(err)
+	}
+	if withSortClock != 0 || withNameClock != 3 {
+		t.Errorf("after Down: %d items with a sortKey clock, %d with a name clock; want 0 and 3", withSortClock, withNameClock)
 	}
 }
