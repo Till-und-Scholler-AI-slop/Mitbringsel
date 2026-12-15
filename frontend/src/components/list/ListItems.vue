@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseButton from '@/components/base/BaseButton.vue'
@@ -12,6 +12,7 @@ import QuickAddBar from '@/components/list/QuickAddBar.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useItemFormControl } from '@/composables/useItemFormControl'
 import { useRemoveItems } from '@/composables/useRemoveItems'
+import { type SortEdge, useSortKeyboard } from '@/composables/useSortKeyboard'
 import { useItemsStore } from '@/stores/items'
 import { useRecentChangesStore } from '@/stores/recentChanges'
 import type { GroupMember, Item, List } from '@/types/api'
@@ -62,6 +63,31 @@ function recentOf(item: Item) {
 function toggle(item: Item) {
   void items.setChecked(item.id, !item.checked)
 }
+
+// Sorting the open items with the keyboard (issue #140); the store finds the
+// keys, this component only names the place.
+const openList = ref<HTMLElement | null>(null)
+const announcement = ref('')
+
+async function announce(itemId: string, place: number, count: number, edge: SortEdge) {
+  const name = open.value.find((i) => i.id === itemId)?.name ?? ''
+  const key = edge === 'top' ? 'atTop' : edge === 'bottom' ? 'atBottom' : 'place'
+  const text = t(`list.sort.${key}`, { name, place, count })
+  // A screen reader only speaks a change: the same text again (a second key
+  // at the edge) needs the region empty in between.
+  if (text === announcement.value) {
+    announcement.value = ''
+    await nextTick()
+  }
+  announcement.value = text
+}
+
+const { onKeydown } = useSortKeyboard({
+  list: () => openList.value,
+  openIds: () => open.value.map((i) => i.id),
+  onMove: (itemId, toIndex) => items.reorder(props.list.id, itemId, toIndex),
+  onAnnounce: (itemId, place, count, edge) => void announce(itemId, place, count, edge),
+})
 </script>
 
 <template>
@@ -102,7 +128,7 @@ function toggle(item: Item) {
     </BaseEmptyState>
 
     <template v-else>
-      <ul v-if="open.length > 0" class="open">
+      <ul v-if="open.length > 0" ref="openList" class="open" @keydown="onKeydown">
         <ItemRow
           v-for="item in open"
           :key="item.id"
@@ -113,6 +139,7 @@ function toggle(item: Item) {
           :pending="items.isPending(item.id)"
           :opens-dialog="!columnMode"
           :selectable="columnMode"
+          sortable
           @toggle="toggle(item)"
           @edit="startEdit(item)"
         />
@@ -126,6 +153,10 @@ function toggle(item: Item) {
         @remove="removeChecked(list.id, $event)"
       />
     </template>
+
+    <!-- Always in the DOM: a live region has to exist before its text
+       changes, or screen readers miss it. -->
+    <p class="sr-only" aria-live="polite">{{ announcement }}</p>
   </div>
 </template>
 

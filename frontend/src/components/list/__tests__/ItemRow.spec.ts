@@ -41,6 +41,30 @@ describe('ItemRow: open item', () => {
     expect(wrapper.get('.note').text()).toBe('Hafer')
   })
 
+  it('puts the quantity under the name, before the note, and keeps the side column', () => {
+    const wrapper = mountRow(item({ quantity: 2, unit: 'pack', note: 'Hafer' }))
+
+    // Under the name in a narrow row; CSS (a container query on the row)
+    // shows the side column instead when the row is wide.
+    const sub = wrapper.get('.text .sub')
+    expect(sub.findAll(':scope > span').map((s) => s.classes()[0])).toEqual(['quantity', 'note'])
+    expect(sub.get('.quantity--below').text()).toBe('2 packs')
+    expect(wrapper.get('.quantity--side').text()).toBe('2 packs')
+  })
+
+  it('shows the quantity under the name without a note', () => {
+    const wrapper = mountRow(item({ quantity: 500, unit: 'g' }))
+
+    expect(wrapper.get('.sub').text()).toBe('500 g')
+    expect(wrapper.find('.note').exists()).toBe(false)
+  })
+
+  it('has no second line without quantity and note', () => {
+    const wrapper = mountRow(item())
+
+    expect(wrapper.find('.sub').exists()).toBe(false)
+  })
+
   it('names everything in the label of the button and says who added it', () => {
     const wrapper = mountRow(item({ quantity: 2, unit: 'l', note: 'Hafer' }))
 
@@ -67,6 +91,14 @@ describe('ItemRow: open item', () => {
 
 describe('ItemRow: checked item', () => {
   const done = item({ checked: true, checkedBy: 'u2', note: 'Hafer', quantity: 2, unit: 'l' })
+
+  it('keeps the quantity on the right, not under the name', () => {
+    const wrapper = mountRow(done)
+
+    expect(wrapper.find('.quantity--below').exists()).toBe(false)
+    expect(wrapper.find('.sub').exists()).toBe(false)
+    expect(wrapper.get('.quantity--side').text()).toBe('2 l')
+  })
 
   it('shows a checkmark and hides the note', () => {
     const wrapper = mountRow(done)
@@ -262,5 +294,52 @@ describe('ItemRow: selectable (list column)', () => {
     expect(wrapper.find('.check').exists()).toBe(false)
     expect(wrapper.find('.open').exists()).toBe(false)
     expect(wrapper.classes()).not.toContain('row--selectable')
+  })
+})
+
+describe('ItemRow: sortable', () => {
+  function mountDe(i: Item, extra: Record<string, unknown> = {}) {
+    return mount(ItemRow, {
+      props: { item: i, person: JONAS, ...extra },
+      global: { plugins: [createAppI18n(['de'], null)] },
+    })
+  }
+
+  it('has no grip without sortable', () => {
+    const wrapper = mountDe(item({ name: 'Mehl' }))
+
+    expect(wrapper.find('[data-sort-grip]').exists()).toBe(false)
+    expect(wrapper.attributes('data-sort-id')).toBeUndefined()
+  })
+
+  it('puts the grip first, before the toggle, on the phone', () => {
+    const wrapper = mountDe(item({ id: 'i7', name: 'Mehl' }), { sortable: true })
+
+    const first = wrapper.element.firstElementChild as HTMLElement
+    expect(first.matches('[data-sort-grip]')).toBe(true)
+    expect(first.nextElementSibling?.classList.contains('toggle')).toBe(true)
+    expect(first.getAttribute('aria-label')).toBe('Mehl verschieben')
+    expect(first.getAttribute('type')).toBe('button')
+    expect(wrapper.attributes('data-sort-id')).toBe('i7')
+    expect(wrapper.classes()).toContain('row--sortable')
+  })
+
+  it('puts the grip first, before the checkbox, in the list column', () => {
+    const wrapper = mountDe(item({ name: 'Mehl' }), { sortable: true, selectable: true })
+
+    const first = wrapper.element.firstElementChild as HTMLElement
+    expect(first.matches('[data-sort-grip]')).toBe(true)
+    expect(first.nextElementSibling?.classList.contains('check')).toBe(true)
+    expect(first.getAttribute('aria-label')).toBe('Mehl verschieben')
+  })
+
+  it('gives a done item no grip', () => {
+    const wrapper = mountDe(item({ name: 'Mehl', checked: true, checkedBy: 'u2' }), {
+      sortable: true,
+    })
+
+    expect(wrapper.find('[data-sort-grip]').exists()).toBe(false)
+    expect(wrapper.attributes('data-sort-id')).toBeUndefined()
+    expect(wrapper.classes()).not.toContain('row--sortable')
   })
 })

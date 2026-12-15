@@ -326,6 +326,12 @@
       "pending": "Not synced yet",
       "pendingLabel": "not synced yet"
     },
+    "sort": {
+      "grip": "Move {name}",
+      "place": "{name}, position {place} of {count}",
+      "atTop": "{name}, position 1 of {count}, already at the top",
+      "atBottom": "{name}, position {count} of {count}, already at the bottom"
+    },
     "done": {
       "title": "Done ({count})",
       "remove": "Remove",
