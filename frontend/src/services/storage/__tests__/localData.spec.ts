@@ -69,6 +69,24 @@ function suggestion(name: string): ItemSuggestion {
 
 let data: LocalData
 
+// Puts items into IndexedDB as they are, the way an older app version
+// stored them, bypassing writeItems.
+async function storeRawItems(items: unknown[]): Promise<void> {
+  const req = indexedDB.open('mitbringsel', LOCAL_DATA_DB_VERSION)
+  await new Promise<void>((resolve, reject) => {
+    req.onsuccess = () => {
+      const tx = req.result.transaction('items', 'readwrite')
+      tx.objectStore('items').put(items, LIST)
+      tx.oncomplete = () => {
+        req.result.close()
+        resolve()
+      }
+      tx.onerror = () => reject(tx.error)
+    }
+    req.onerror = () => reject(req.error)
+  })
+}
+
 beforeEach(() => {
   // A new, empty IndexedDB, so no test sees what another one stored.
   vi.stubGlobal('indexedDB', new IDBFactory())
@@ -351,24 +369,39 @@ describe('localData', () => {
       updatedBy: null,
       updatedAt: '2026-01-02T10:00:00Z',
     }
-    const req = indexedDB.open('mitbringsel', LOCAL_DATA_DB_VERSION)
-    await new Promise<void>((resolve, reject) => {
-      req.onsuccess = () => {
-        const tx = req.result.transaction('items', 'readwrite')
-        tx.objectStore('items').put([legacy, deletedUpdater], LIST)
-        tx.oncomplete = () => {
-          req.result.close()
-          resolve()
-        }
-        tx.onerror = () => reject(tx.error)
-      }
-      req.onerror = () => reject(req.error)
-    })
+    await storeRawItems([legacy, deletedUpdater])
 
     expect(await data.readItems(ANNA, LIST)).toEqual([
-      { ...legacy, updatedBy: ANNA, updatedAt: '2026-01-01T10:00:00Z' },
+      // Without a key too: it gets the next one after the keyed item.
+      { ...legacy, updatedBy: ANNA, updatedAt: '2026-01-01T10:00:00Z', sortKey: 'a1' },
       deletedUpdater,
     ])
+  })
+
+  it('gives items stored without sortKey keys in their old order', async () => {
+    await data.claim(me(ANNA))
+    // Stored by an app version before ADR 0014: no sortKey, and not in
+    // creation order. The keys follow (createdAt, id), like the migration.
+    const unkeyed = (id: string, createdAt: string) => {
+      const stored: Partial<Item> = { ...item(id), id, createdAt }
+      delete stored.sortKey
+      return stored
+    }
+    await storeRawItems([
+      unkeyed('c3', '2026-01-01T12:00:00Z'),
+      unkeyed('c2', '2026-01-01T10:00:00.5Z'),
+      unkeyed('c1', '2026-01-01T10:00:00Z'),
+      unkeyed('c0', '2026-01-01T12:00:00Z'),
+    ])
+
+    const items = await data.readItems(ANNA, LIST)
+
+    expect(Object.fromEntries(items!.map((i) => [i.id, i.sortKey]))).toEqual({
+      c1: 'a0',
+      c2: 'a1',
+      c0: 'a2',
+      c3: 'a3',
+    })
   })
 
   it('reads an item stored without a listId clock unchanged', async () => {

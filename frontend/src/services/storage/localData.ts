@@ -1,6 +1,8 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPObjectStore } from 'idb'
 
+import { keyBetween } from '@/services/sortKey'
 import type { OutboxChange, OutboxEntry } from '@/services/sync/outbox'
+import { compareCreatedAt } from '@/stores/storeHelpers'
 import type { Group, Item, ItemSuggestion, List, MeResponse } from '@/types/api'
 
 /**
@@ -88,13 +90,16 @@ interface Schema extends DBSchema {
 }
 
 // An item as stored on the device: older app versions lacked updatedBy and
-// updatedAt (ADR 0008), which normalizeItem fills from createdBy/createdAt.
-type StoredItem = Omit<Item, 'updatedBy' | 'updatedAt'> &
-  Partial<Pick<Item, 'updatedBy' | 'updatedAt'>>
+// updatedAt (ADR 0008), which normalizeItem fills from createdBy/createdAt,
+// and sortKey (ADR 0014), which withSortKeys fills.
+type StoredItem = Omit<Item, 'updatedBy' | 'updatedAt' | 'sortKey'> &
+  Partial<Pick<Item, 'updatedBy' | 'updatedAt' | 'sortKey'>>
+// A stored item after normalizeItem, still maybe without sortKey.
+type UnkeyedItem = Omit<Item, 'sortKey'> & Partial<Pick<Item, 'sortKey'>>
 
-function normalizeItem(item: StoredItem): Item {
+function normalizeItem(item: StoredItem): UnkeyedItem {
   if (item.updatedBy !== undefined && item.updatedAt !== undefined) {
-    return item as Item
+    return item as UnkeyedItem
   }
   return {
     ...item,
@@ -102,6 +107,27 @@ function normalizeItem(item: StoredItem): Item {
     updatedBy: item.updatedBy === undefined ? item.createdBy : item.updatedBy,
     updatedAt: item.updatedAt ?? item.createdAt,
   }
+}
+
+// Gives the stored items of one list that have no sortKey (stored before
+// the app knew keys) the keys the migration gave them on the server: in the
+// old order (createdAt, then ID), appending one after the other, from a0 on
+// (a0, a1, …), or after the greatest key if some items have one. The next
+// load answers with the keys of the server anyway; until then the list keeps
+// its old order. Nothing is written back.
+function withSortKeys(items: UnkeyedItem[]): Item[] {
+  let last: string | null = null
+  for (const { sortKey } of items) {
+    if (sortKey !== undefined && (last === null || sortKey > last)) last = sortKey
+  }
+  const keys = new Map<string, string>()
+  for (const item of items.filter((i) => i.sortKey === undefined).sort(compareCreatedAt)) {
+    last = keyBetween(last, null)
+    keys.set(item.id, last)
+  }
+  return items.map((item) =>
+    item.sortKey === undefined ? { ...item, sortKey: keys.get(item.id)! } : (item as Item),
+  )
 }
 
 // An outbox entry as stored; its seq is the key.
@@ -295,7 +321,7 @@ export function createLocalData(name = LOCAL_DATA_DB_NAME): LocalData {
 
     readItems: async (userId, listId) => {
       const items = await read('items', userId, listId)
-      return items ? items.map(normalizeItem) : null
+      return items ? withSortKeys(items.map(normalizeItem)) : null
     },
     writeItems: (userId, listId, items) => write('items', userId, listId, items),
     removeItems: (userId, listId) => write('items', userId, listId, undefined),
