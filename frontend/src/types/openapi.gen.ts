@@ -72,8 +72,9 @@ export interface paths {
          *     sign-ins keep it. The server trims the name, collapses runs of
          *     whitespace into one space and stores it in Unicode NFC. It must then
          *     have 1 to 40 characters, contain at least one letter, digit, symbol
-         *     or punctuation mark and no control or invisible format characters
-         *     (zero-width joiner and non-joiner are allowed); otherwise
+         *     or punctuation mark (braille blank does not count) and no control,
+         *     invisible format or filler characters (zero-width joiner and
+         *     non-joiner and variation selectors are allowed); otherwise
          *     `DISPLAY_NAME_INVALID`. Every group of the user gets a
          *     `groupChanged` message.
          */
@@ -1642,7 +1643,6 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
-            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             500: components["responses"]["Error"];

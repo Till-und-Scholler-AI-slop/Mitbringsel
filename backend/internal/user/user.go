@@ -225,11 +225,16 @@ const (
 	zeroWidthJoiner    = '\u200D'
 )
 
+// brailleBlank is a symbol that renders as empty space. Braille text may
+// contain it, so it is allowed, but it does not make a name visible.
+const brailleBlank = '\u2800'
+
 // normalizeDisplayName trims the name, collapses every run of whitespace into
 // one space and checks the rules of ADR 0015. Invalid characters are
-// rejected, never stripped: the user should see what gets saved. Unicode NFC
-// happens later in the database; counting before it is fine, because the
-// frontend already sends NFC.
+// rejected, never stripped: the user should see what gets saved. The length
+// counts runes after trimming and collapsing. Unicode NFC happens only when
+// the database stores the name; the frontend already sends NFC, so the
+// count matches what gets stored.
 func normalizeDisplayName(raw string) (string, error) {
 	// Postgres refuses broken UTF-8; JSON decoding already replaces it, so
 	// this only guards other callers.
@@ -251,10 +256,14 @@ func normalizeDisplayName(raw string) (string, error) {
 	visible := false
 	for _, r := range name {
 		switch {
+		// Other_Default_Ignorable_Code_Point holds the filler letters
+		// (Hangul filler and friends) that render as nothing, but not the
+		// variation selectors that emoji such as "❤️" need.
 		case unicode.Is(unicode.Cc, r),
-			unicode.Is(unicode.Cf, r) && r != zeroWidthNonJoiner && r != zeroWidthJoiner:
+			unicode.Is(unicode.Cf, r) && r != zeroWidthNonJoiner && r != zeroWidthJoiner,
+			unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r):
 			return "", fmt.Errorf("%w: invisible or control character %U", ErrInvalidDisplayName, r)
-		case unicode.In(r, unicode.L, unicode.N, unicode.S, unicode.P):
+		case r != brailleBlank && unicode.In(r, unicode.L, unicode.N, unicode.S, unicode.P):
 			visible = true
 		}
 	}

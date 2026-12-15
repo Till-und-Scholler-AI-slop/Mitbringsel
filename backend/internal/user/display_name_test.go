@@ -36,6 +36,10 @@ func TestNormalizeDisplayName(t *testing.T) {
 		{name: "surrounding whitespace is trimmed", raw: "  Anna Müller \t", want: "Anna Müller"},
 		{name: "inner whitespace runs collapse", raw: "Anna \t  Maria\nMüller", want: "Anna Maria Müller"},
 		{name: "non-breaking and ideographic spaces collapse", raw: "Anna\u00A0\u3000Müller", want: "Anna Müller"},
+		// NEL is a control character, but Unicode also counts it as
+		// whitespace, so it collapses like a line break instead of being
+		// rejected. Harmless: the stored name has no NEL.
+		{name: "next line collapses to one space", raw: "\u0085Anna\u0085Müller\u0085", want: "Anna Müller"},
 		{name: "empty", raw: "", wantErr: true},
 		{name: "only whitespace", raw: " \t\n ", wantErr: true},
 		{name: "40 characters", raw: strings.Repeat("ä", 40), want: strings.Repeat("ä", 40)},
@@ -55,6 +59,26 @@ func TestNormalizeDisplayName(t *testing.T) {
 		{name: "decomposed accent is kept for the database", raw: "Ame\u0301lie", want: "Ame\u0301lie"},
 		{name: "only combining marks", raw: "\u0301\u0308", wantErr: true},
 		{name: "only a joiner", raw: "\u200D", wantErr: true},
+		// Filler letters render as nothing although they are letters: the
+		// usual trick for an invisible name.
+		{name: "hangul filler", raw: "\u3164", wantErr: true},
+		{name: "two hangul fillers", raw: "\u3164\u3164", wantErr: true},
+		{name: "hangul choseong filler", raw: "\u115F", wantErr: true},
+		{name: "hangul jungseong filler", raw: "\u1160", wantErr: true},
+		{name: "halfwidth hangul filler", raw: "\uFFA0", wantErr: true},
+		{name: "filler next to a letter", raw: "Anna\u3164", wantErr: true},
+		{name: "combining grapheme joiner", raw: "Anna\u034F", wantErr: true},
+		{name: "khmer inherent vowel", raw: "Anna\u17B4", wantErr: true},
+		{name: "reserved default ignorable", raw: "Anna\u2065", wantErr: true},
+		// Variation selectors are default ignorable too, but emoji need
+		// them.
+		{name: "emoji with variation selector", raw: "Anna \u2764\uFE0F", want: "Anna \u2764\uFE0F"},
+		// Braille blank is not rejected, braille text may contain it, but
+		// alone it shows nothing.
+		{name: "only braille blank", raw: "\u2800", wantErr: true},
+		{name: "only braille blanks", raw: "\u2800\u2800", wantErr: true},
+		{name: "braille blank between letters", raw: "Anna\u2800B", want: "Anna\u2800B"},
+		{name: "braille pattern is visible", raw: "\u2801", want: "\u2801"},
 	}
 
 	for _, tt := range tests {
