@@ -48,6 +48,11 @@ const { t } = useI18n()
   touch-action: none;
 }
 
+/* The focus is drawn inside, so it stays within the row. */
+.grip:focus-visible {
+  outline-offset: calc(-1 * var(--border-width-lg));
+}
+
 .grip--lifted {
   color: var(--color-text);
 }
