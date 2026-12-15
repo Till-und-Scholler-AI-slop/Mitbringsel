@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"tuolino/internal/activity"
+	"tuolino/internal/fracindex"
 	"tuolino/internal/list"
 	"tuolino/internal/suggestion"
 )
@@ -99,13 +100,18 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 	if err != nil {
 		return Item{}, err
 	}
+	if n.SortKey != "" {
+		if err := checkSortKey(n.SortKey); err != nil {
+			return Item{}, err
+		}
+	}
 
 	// A new item stamps all its fields with the clock of its creation, so
 	// an edit made before it existed cannot win. Merge also limits a clock
 	// that runs too far ahead.
 	now := s.now()
 	stamps := Clocks{}
-	for _, f := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList} {
+	for _, f := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList, FieldSortKey} {
 		stamps[f] = clock
 	}
 	clocks, err := Merge(nil, stamps, false, now)
@@ -118,6 +124,16 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 		recorded activity.Entry
 	)
 	err = s.repo.InTx(ctx, func(tx Repository) error {
+		sortKey := n.SortKey
+		if sortKey == "" {
+			// Older clients send no key: append the item at the end. Two
+			// such creates at once may get the same key; then the ID
+			// decides their order (ADR 0014), which is fine.
+			var err error
+			if sortKey, err = appendKey(ctx, tx, listID); err != nil {
+				return err
+			}
+		}
 		var err error
 		created, err = tx.Create(ctx, Item{
 			ID:        n.ID,
@@ -126,6 +142,7 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 			Quantity:  quantity,
 			Unit:      unit,
 			Note:      note,
+			SortKey:   sortKey,
 			CreatedBy: &actor,
 			Clocks:    clocks,
 		})
@@ -178,8 +195,8 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 	return created, nil
 }
 
-// ListForList returns the items of a list that are not deleted, oldest
-// first.
+// ListForList returns the items of a list that are not deleted, in the
+// shared order (SortKey, ID).
 func (s *Service) ListForList(ctx context.Context, actor, listID uuid.UUID) ([]Item, error) {
 	if _, err := s.requireList(ctx, actor, listID); err != nil {
 		return nil, err
@@ -192,7 +209,7 @@ func (s *Service) ListForList(ctx context.Context, actor, listID uuid.UUID) ([]I
 }
 
 // ListForGroup returns the active lists of a group and their items that are
-// not deleted, oldest first. Clients load them in one go to have them
+// not deleted, in the shared order of each list. Clients load them in one go to have them
 // offline (ADR 0006). Archived lists are left out; their items load with
 // ListForList when someone opens one.
 //
@@ -288,15 +305,27 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 		// no error (docs/sync.md). A move within the same list needs no
 		// check. l.GroupID stays right even if someone moved the item
 		// meanwhile, because moves never leave the household.
+		// apply is change plus a sort key the server may add below; a copy,
+		// so nothing leaks out of the transaction.
+		apply := change
 		if _, moves := won[FieldList]; moves && change.ListID.Value != current.ListID {
 			if err := s.requireTarget(ctx, actor, l.GroupID, change.ListID.Value); err != nil {
 				return err
+			}
+			// A move without a sort key (older clients, old outbox entries,
+			// a target list the client has not loaded) appends the item to
+			// the target list. Only now that the move has won: an outdated
+			// move must not reorder the item in its current list.
+			if !change.SortKey.Set {
+				if err := s.appendMoved(ctx, tx, current, &apply, won, now); err != nil {
+					return err
+				}
 			}
 		}
 		changed = true
 
 		update := Update{
-			Change:    change.only(won),
+			Change:    apply.only(won),
 			UpdatedBy: &actor,
 			UpdatedAt: now,
 			Clocks:    won,
@@ -343,7 +372,7 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 	})
 	if err != nil {
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidHLC) || errors.Is(err, ErrUnknownField) ||
-			errors.Is(err, ErrListNotFound) || errors.Is(err, ErrListArchived) {
+			errors.Is(err, ErrListNotFound) || errors.Is(err, ErrListArchived) || errors.Is(err, ErrInvalidSortKey) {
 			return Item{}, err
 		}
 		return Item{}, fmt.Errorf("update item: %w", err)
@@ -511,6 +540,42 @@ func (s *Service) requireTarget(ctx context.Context, actor, groupID, listID uuid
 	return nil
 }
 
+// appendKey returns a sort key after the last item of the list, checked items
+// included.
+func appendKey(ctx context.Context, tx Repository, listID uuid.UUID) (string, error) {
+	last, err := tx.MaxSortKey(ctx, listID)
+	if err != nil {
+		return "", fmt.Errorf("max sort key: %w", err)
+	}
+	key, err := fracindex.KeyBetween(last, "")
+	if err != nil {
+		return "", fmt.Errorf("append after %q: %w", last, err)
+	}
+	return key, nil
+}
+
+// appendMoved gives an item that has just won a move without a sort key a key
+// at the end of the target list. The key merges like one the client sent,
+// with the clock of the move: it is only written if no newer reorder of the
+// item is stored. If it wins, it joins won and apply.
+func (s *Service) appendMoved(ctx context.Context, tx Repository, current Item, apply *Change, won Clocks, now time.Time) error {
+	clock := won[FieldList]
+	keyWon, err := Merge(current.Clocks, Clocks{FieldSortKey: clock}, false, now)
+	if err != nil {
+		return err
+	}
+	if _, ok := keyWon[FieldSortKey]; !ok {
+		return nil
+	}
+	key, err := appendKey(ctx, tx, apply.ListID.Value)
+	if err != nil {
+		return err
+	}
+	won[FieldSortKey] = keyWon[FieldSortKey]
+	apply.SortKey = Some(key)
+	return nil
+}
+
 // validateNew checks and cleans the fields of a new item.
 func validateNew(n NewItem) (name string, quantity *float64, unit *Unit, note *string, err error) {
 	if name, err = normalizeName(n.Name); err != nil {
@@ -551,7 +616,20 @@ func validateChange(c Change) (Change, error) {
 			return Change{}, err
 		}
 	}
+	if c.SortKey.Set {
+		if err := checkSortKey(c.SortKey.Value); err != nil {
+			return Change{}, err
+		}
+	}
 	return c, nil
+}
+
+// checkSortKey accepts a valid fractional index key (ADR 0014).
+func checkSortKey(key string) error {
+	if err := fracindex.Validate(key); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidSortKey, err)
+	}
+	return nil
 }
 
 // normalizeName trims the name and checks its length in characters.

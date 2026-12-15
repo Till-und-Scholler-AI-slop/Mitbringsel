@@ -24,12 +24,16 @@ const (
 	// other field. Items created before moving existed have no clock for it,
 	// so their first move always wins.
 	FieldList Field = "listId"
+	// FieldSortKey is the place of the item in the shared order of its list
+	// (ADR 0014). Items created before sorting existed have no clock for it,
+	// so their first reorder always wins.
+	FieldSortKey Field = "sortKey"
 )
 
 // Valid reports whether f is one of the fields above.
 func (f Field) Valid() bool {
 	switch f {
-	case FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList:
+	case FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList, FieldSortKey:
 		return true
 	}
 	return false
