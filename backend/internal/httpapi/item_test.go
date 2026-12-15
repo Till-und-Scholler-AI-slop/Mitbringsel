@@ -114,6 +114,9 @@ func describeChange(c item.Change) string {
 	if c.ListID.Set {
 		parts = append(parts, "listId="+c.ListID.Value.String())
 	}
+	if c.SortKey.Set {
+		parts = append(parts, "sortKey="+c.SortKey.Value)
+	}
 	return strings.Join(parts, " ")
 }
 
@@ -149,6 +152,7 @@ func testItem() item.Item {
 		UpdatedBy: &updater,
 		UpdatedAt: itemTime.Add(2 * time.Hour),
 		ServerSeq: 42,
+		SortKey:   "a0V",
 		Clocks: item.Clocks{
 			item.FieldName:     "0000019a2b3c4d5e-0000-anna",
 			item.FieldQuantity: "0000019a2b3c4d5f-0001-anna",
@@ -276,7 +280,8 @@ func TestItemResponses(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatalf("decode body %s: %v", rec.Body, err)
 			}
-			if got.ID != testItemID || got.ListID != testListID || got.Name != "Mehl" || got.ServerSeq != 42 || !got.Checked {
+			if got.ID != testItemID || got.ListID != testListID || got.Name != "Mehl" || got.ServerSeq != 42 || !got.Checked ||
+				got.SortKey != "a0V" {
 				t.Errorf("item = %+v", got)
 			}
 			if got.Quantity == nil || *got.Quantity != 0.5 || got.Unit == nil || *got.Unit != apigen.Unit("kg") ||
@@ -295,16 +300,22 @@ func TestItemResponses(t *testing.T) {
 		})
 	}
 
-	t.Run("the listId clock is only there if the item has one", func(t *testing.T) {
+	t.Run("the listId and sortKey clocks are only there if the item has them", func(t *testing.T) {
 		moved := testItem()
 		moved.Clocks[item.FieldList] = "0000019a2b3c4d63-0000-anna"
+		reordered := testItem()
+		reordered.Clocks[item.FieldSortKey] = "0000019a2b3c4d64-0000-ben"
 		tests := []struct {
-			name string
-			it   item.Item
-			want string // "" means the key is absent
+			name  string
+			it    item.Item
+			field string
+			want  string // "" means the key is absent
 		}{
-			{"moved", moved, "0000019a2b3c4d63-0000-anna"},
-			{"never moved", testItem(), ""},
+			{"moved", moved, "listId", "0000019a2b3c4d63-0000-anna"},
+			{"never moved", testItem(), "listId", ""},
+			{"reordered", reordered, "sortKey", "0000019a2b3c4d64-0000-ben"},
+			// Items backfilled by the migration have a key but no clock.
+			{"never reordered", testItem(), "sortKey", ""},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -316,9 +327,9 @@ func TestItemResponses(t *testing.T) {
 				if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
 					t.Fatalf("decode body %s: %v", rec.Body, err)
 				}
-				got, present := raw.Clocks["listId"]
+				got, present := raw.Clocks[tt.field]
 				if tt.want == "" && present || tt.want != "" && got != tt.want {
-					t.Errorf("clocks = %v, want listId %q (absent: %t)", raw.Clocks, tt.want, tt.want == "")
+					t.Errorf("clocks = %v, want %s %q (absent: %t)", raw.Clocks, tt.field, tt.want, tt.want == "")
 				}
 			})
 		}
@@ -462,6 +473,32 @@ func TestCreateItem(t *testing.T) {
 		}
 	})
 
+	t.Run("passes the sort key on", func(t *testing.T) {
+		items := &fakeItems{items: []item.Item{testItem()}}
+
+		itemRequest(t, items, http.MethodPost, listItemsPathFor(), `{"name":"Mehl","sortKey":"a0V"}`)
+
+		if items.created.SortKey != "a0V" {
+			t.Errorf("NewItem.SortKey = %q, want a0V", items.created.SortKey)
+		}
+	})
+
+	t.Run("without a sort key the server appends and answers the key", func(t *testing.T) {
+		for _, body := range []string{`{"name":"Mehl"}`, `{"name":"Mehl","sortKey":null}`} {
+			items := &fakeItems{items: []item.Item{testItem()}}
+
+			rec := itemRequest(t, items, http.MethodPost, listItemsPathFor(), body)
+
+			if items.created.SortKey != "" {
+				t.Errorf("%s: NewItem.SortKey = %q, want empty (append)", body, items.created.SortKey)
+			}
+			var got apigen.Item
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.SortKey != "a0V" {
+				t.Errorf("%s: answer sortKey = %q, %v; want the stored a0V", body, got.SortKey, err)
+			}
+		}
+	})
+
 	t.Run("the ID of a deleted item is taken", func(t *testing.T) {
 		deleted := testItem()
 		deletedAt := itemTime
@@ -497,6 +534,9 @@ func TestUpdateItemChange(t *testing.T) {
 		{"fields that are left out are not touched", `{"note":"x"}`, "note=x"},
 		{"listId", `{"listId":"` + testMoveTargetID.String() + `"}`, "listId=" + testMoveTargetID.String()},
 		{"listId with other fields", `{"name":"A","listId":"` + testMoveTargetID.String() + `"}`, "name=A listId=" + testMoveTargetID.String()},
+		{"sortKey", `{"sortKey":"a0V"}`, "sortKey=a0V"},
+		{"sortKey with a move", `{"listId":"` + testMoveTargetID.String() + `","sortKey":"Zz"}`, "listId=" + testMoveTargetID.String() + " sortKey=Zz"},
+		{"invalid sortKey reaches the service, which refuses it", `{"sortKey":"a 1"}`, "sortKey=a 1"},
 		{"nothing at all", `{}`, ""},
 		{"unknown fields are ignored", `{"price":3,"name":"A"}`, "name=A"},
 	}
@@ -637,6 +677,7 @@ func TestItemErrors(t *testing.T) {
 		{"group not found", item.ErrGroupNotFound, http.StatusNotFound, "GROUP_NOT_FOUND"},
 		{"target list not found", fmt.Errorf("move: %w", item.ErrListNotFound), http.StatusNotFound, "LIST_NOT_FOUND"},
 		{"target list archived", item.ErrListArchived, http.StatusConflict, "LIST_ARCHIVED"},
+		{"invalid sort key", fmt.Errorf("%w: too long", item.ErrInvalidSortKey), http.StatusBadRequest, "ITEM_SORT_KEY_INVALID"},
 		{"database failure", errors.New("connection refused"), http.StatusInternalServerError, "INTERNAL_ERROR"},
 	}
 	routes := []struct {
@@ -694,6 +735,9 @@ func TestItemBadRequests(t *testing.T) {
 		{"update with listId null", http.MethodPatch, itemPathFor(), `{"listId":null}`},
 		{"update with a listId that is no UUID", http.MethodPatch, itemPathFor(), `{"listId":"nope"}`},
 		{"update with a listId that is no string", http.MethodPatch, itemPathFor(), `{"listId":5}`},
+		{"update with sortKey null", http.MethodPatch, itemPathFor(), `{"sortKey":null}`},
+		{"update with a sortKey that is no string", http.MethodPatch, itemPathFor(), `{"sortKey":5}`},
+		{"create with a sortKey that is no string", http.MethodPost, listItemsPathFor(), `{"name":"x","sortKey":5}`},
 		{"update with oversized body", http.MethodPatch, itemPathFor(), `{"note":"` + strings.Repeat("a", maxGroupBodyBytes) + `"}`},
 		{"remove checked with list ID that is no UUID", http.MethodPost, "/api/v1/lists/nope/items/remove-checked", `{"itemIds":[]}`},
 		// itemIds is required; an empty array is fine, a missing one is not.

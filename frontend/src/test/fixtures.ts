@@ -84,6 +84,7 @@ export function makeItem(overrides: Partial<Item> = {}): Item {
     updatedBy: 'u1',
     updatedAt: DEFAULT_TIMESTAMP,
     serverSeq: 1,
+    sortKey: 'a0',
     clocks: { name: 'c', quantity: 'c', unit: 'c', note: 'c', checked: 'c' },
     ...overrides,
   }

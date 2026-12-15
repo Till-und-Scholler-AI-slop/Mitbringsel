@@ -79,6 +79,12 @@ func newItemResponse(i item.Item) apigen.Item {
 		s := string(c)
 		clocks.ListID = &s
 	}
+	// Likewise, items from before sorting existed have no sortKey clock until
+	// their first reorder.
+	if c, ok := i.Clocks[item.FieldSortKey]; ok {
+		s := string(c)
+		clocks.SortKey = &s
+	}
 	return apigen.Item{
 		ID:        i.ID,
 		ListID:    i.ListID,
@@ -94,6 +100,7 @@ func newItemResponse(i item.Item) apigen.Item {
 		UpdatedBy: i.UpdatedBy,
 		UpdatedAt: i.UpdatedAt.UTC(),
 		ServerSeq: i.ServerSeq,
+		SortKey:   i.SortKey,
 		Clocks:    clocks,
 	}
 }
@@ -171,6 +178,10 @@ func createItemHandler(items ItemService, clock ItemClock) http.HandlerFunc {
 			}
 		}
 		n := item.NewItem{ID: id, Name: req.Name, Quantity: req.Quantity, Note: req.Note}
+		// No key (or null) lets the server append the item.
+		if req.SortKey != nil {
+			n.SortKey = *req.SortKey
+		}
 		if req.Unit != nil {
 			u := item.Unit(*req.Unit)
 			n.Unit = &u
@@ -252,6 +263,8 @@ type updateItemRequest struct {
 	Checked  optionalField[bool]    `json:"checked"`
 	// ListID moves the item; a bad UUID string fails the decoding.
 	ListID optionalField[uuid.UUID] `json:"listId"`
+	// SortKey reorders the item; it cannot be null.
+	SortKey optionalField[string] `json:"sortKey"`
 	// Clock is a pointer: nil if the client sent none (or null).
 	Clock *string `json:"clock"`
 }
@@ -291,6 +304,12 @@ func (req updateItemRequest) change() (item.Change, bool) {
 			return item.Change{}, false
 		}
 		c.ListID = item.Some(*req.ListID.value)
+	}
+	if req.SortKey.set {
+		if req.SortKey.value == nil {
+			return item.Change{}, false
+		}
+		c.SortKey = item.Some(*req.SortKey.value)
 	}
 	return c, true
 }
@@ -414,6 +433,8 @@ func writeItemError(w http.ResponseWriter, op string, err error) {
 		writeError(w, http.StatusBadRequest, apigen.ErrorCodeItemUnitInvalid)
 	case errors.Is(err, item.ErrInvalidNote):
 		writeError(w, http.StatusBadRequest, apigen.ErrorCodeItemNoteInvalid)
+	case errors.Is(err, item.ErrInvalidSortKey):
+		writeError(w, http.StatusBadRequest, apigen.ErrorCodeItemSortKeyInvalid)
 	case errors.Is(err, item.ErrInvalidID), errors.Is(err, item.ErrEmptyChange), errors.Is(err, item.ErrTooManyItems):
 		writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
 	default:

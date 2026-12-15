@@ -373,8 +373,8 @@ export interface paths {
         /**
          * List the items of all active lists of a group
          * @description The items of every list of the group that is not archived, in one
-         *     response, so a client can have them offline (docs/sync.md). Oldest
-         *     first; deleted items are left out. `listIds` names the active lists
+         *     response, so a client can have them offline (docs/sync.md). Ordered
+         *     by `sortKey`, then `id` (ADR 0014); deleted items are left out. `listIds` names the active lists
          *     the answer covers, also those without items, so a client can tell an
          *     empty list from one the answer does not know about. Items of archived
          *     lists load with `listItems`. A group the user is not a member of looks
@@ -528,7 +528,8 @@ export interface paths {
         };
         /**
          * List the items of a list
-         * @description Oldest first. Deleted items are left out.
+         * @description Ordered by `sortKey`, then `id`, both compared byte by byte (ADR 0014).
+         *     Deleted items are left out.
          */
         get: operations["listItems"];
         put?: never;
@@ -618,6 +619,13 @@ export interface paths {
          *     error. A rejected move rejects the whole request: `404`
          *     `LIST_NOT_FOUND` if the target does not exist, is deleted or belongs
          *     to another household, `409` `LIST_ARCHIVED` if it is archived.
+         *
+         *     Sorting: send `sortKey` to move the item within its list (ADR 0014).
+         *     It merges with its own clock like the other fields and writes no
+         *     activity entry. Checking does not change it. A move to another list
+         *     without `sortKey` appends the item to the end of the target list,
+         *     after the largest key of its items, checked ones included; this only
+         *     happens if the move wins, and only if no newer `sortKey` is stored.
          */
         patch: operations["updateItem"];
         trace?: never;
@@ -910,6 +918,12 @@ export interface components {
              *     changed after the last one they saw.
              */
             serverSeq: number;
+            /**
+             * @description The place of the item in the shared order of its list (ADR 0014):
+             *     items are ordered by `sortKey`, then `id`, both compared byte by
+             *     byte. 2 to 128 characters of `[0-9A-Za-z]`.
+             */
+            sortKey: string;
             clocks: components["schemas"]["ItemClocks"];
         };
         /**
@@ -928,6 +942,11 @@ export interface components {
              *     since.
              */
             listId?: string;
+            /**
+             * @description Missing for items created before sorting existed and never
+             *     reordered since.
+             */
+            sortKey?: string;
         };
         ItemList: {
             items: components["schemas"]["Item"][];
@@ -961,6 +980,13 @@ export interface components {
              *     Otherwise `ITEM_NOTE_INVALID`.
              */
             note?: string | null;
+            /**
+             * @description Optional. Where the client places the item (ADR 0014), a key
+             *     from fractional indexing (docs/sync.md). Without it the server
+             *     appends the item to the end of the list. An invalid or too long
+             *     key is `ITEM_SORT_KEY_INVALID`.
+             */
+            sortKey?: string;
             /**
              * @description Optional. The hybrid logical clock (HLC) of the change,
              *     `<wall>-<counter>-<node>` (docs/sync.md), from the device that
@@ -998,6 +1024,13 @@ export interface components {
              *     merge is not checked and not an error. Cannot be `null`.
              */
             listId?: string;
+            /**
+             * @description Moves the item within its list, or places it in the target list
+             *     of a move (ADR 0014). An invalid or too long key is
+             *     `ITEM_SORT_KEY_INVALID`. Cannot be `null`. A move without it
+             *     appends the item to the end of the target list.
+             */
+            sortKey?: string;
             /**
              * @description Optional. The hybrid logical clock (HLC) of the change,
              *     `<wall>-<counter>-<node>` (docs/sync.md), from the device that
@@ -1160,7 +1193,7 @@ export interface components {
          * @description Machine-readable error; the frontend translates it.
          * @enum {string}
          */
-        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED";
+        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID";
         /** @description Client to server: keeps the connection alive. Sent every 25 seconds; the server disconnects after 60 seconds of silence. */
         PingMessage: {
             /**

@@ -238,6 +238,7 @@
     "ITEM_NOTE_INVALID": "Die Notiz darf höchstens 500 Zeichen lang sein.",
     "ITEM_QUANTITY_INVALID": "Die Menge muss größer als 0 und höchstens 100000 sein.",
     "ITEM_UNIT_INVALID": "Diese Einheit gibt es nicht.",
+    "ITEM_SORT_KEY_INVALID": "Der Artikel ließ sich an dieser Stelle nicht einsortieren.",
     "LIST_NAME_INVALID": "Der Name der Liste muss 1 bis 50 Zeichen lang sein.",
     "LIST_ICON_INVALID": "Dieses Symbol gibt es nicht.",
     "TOO_MANY_LISTS": "Dieser Haushalt hat schon 100 Listen, archivierte mitgezählt. Lösche eine, um eine neue anzulegen.",

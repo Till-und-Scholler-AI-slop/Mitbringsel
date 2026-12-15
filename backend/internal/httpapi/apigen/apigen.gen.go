@@ -115,6 +115,7 @@ const (
 	ErrorCodeItemNotFound            ErrorCode = "ITEM_NOT_FOUND"
 	ErrorCodeItemNoteInvalid         ErrorCode = "ITEM_NOTE_INVALID"
 	ErrorCodeItemQuantityInvalid     ErrorCode = "ITEM_QUANTITY_INVALID"
+	ErrorCodeItemSortKeyInvalid      ErrorCode = "ITEM_SORT_KEY_INVALID"
 	ErrorCodeItemUnitInvalid         ErrorCode = "ITEM_UNIT_INVALID"
 	ErrorCodeListArchived            ErrorCode = "LIST_ARCHIVED"
 	ErrorCodeListIconInvalid         ErrorCode = "LIST_ICON_INVALID"
@@ -166,6 +167,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeItemNoteInvalid:
 		return true
 	case ErrorCodeItemQuantityInvalid:
+		return true
+	case ErrorCodeItemSortKeyInvalid:
 		return true
 	case ErrorCodeItemUnitInvalid:
 		return true
@@ -664,6 +667,12 @@ type CreateItemRequest struct {
 	// Quantity Above 0 and at most 100000, otherwise `ITEM_QUANTITY_INVALID`.
 	Quantity *float64 `json:"quantity,omitempty"`
 
+	// SortKey Optional. Where the client places the item (ADR 0014), a key
+	// from fractional indexing (docs/sync.md). Without it the server
+	// appends the item to the end of the list. An invalid or too long
+	// key is `ITEM_SORT_KEY_INVALID`.
+	SortKey *string `json:"sortKey,omitempty"`
+
 	// Unit Otherwise `ITEM_UNIT_INVALID`.
 	Unit *Unit `json:"unit,omitempty"`
 }
@@ -942,6 +951,11 @@ type Item struct {
 	// changed after the last one they saw.
 	ServerSeq int64 `json:"serverSeq"`
 
+	// SortKey The place of the item in the shared order of its list (ADR 0014):
+	// items are ordered by `sortKey`, then `id`, both compared byte by
+	// byte. 2 to 128 characters of `[0-9A-Za-z]`.
+	SortKey string `json:"sortKey"`
+
 	// Unit null if the item has no unit.
 	Unit      *Unit     `json:"unit"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -980,7 +994,11 @@ type ItemClocks struct {
 	Name     string  `json:"name"`
 	Note     string  `json:"note"`
 	Quantity string  `json:"quantity"`
-	Unit     string  `json:"unit"`
+
+	// SortKey Missing for items created before sorting existed and never
+	// reordered since.
+	SortKey *string `json:"sortKey,omitempty"`
+	Unit    string  `json:"unit"`
 }
 
 // ItemDeletedMessage Server to client: an item was deleted.
@@ -1230,7 +1248,13 @@ type UpdateItemRequest struct {
 	Name     *string    `json:"name,omitempty"`
 	Note     *string    `json:"note,omitempty"`
 	Quantity *float64   `json:"quantity,omitempty"`
-	Unit     *Unit      `json:"unit,omitempty"`
+
+	// SortKey Moves the item within its list, or places it in the target list
+	// of a move (ADR 0014). An invalid or too long key is
+	// `ITEM_SORT_KEY_INVALID`. Cannot be `null`. A move without it
+	// appends the item to the end of the target list.
+	SortKey *string `json:"sortKey,omitempty"`
+	Unit    *Unit   `json:"unit,omitempty"`
 }
 
 // UpdateMeRequest At least one field. Fields left out stay unchanged.

@@ -78,6 +78,10 @@ function synthesize(
     updatedBy: userId,
     updatedAt: createdAt,
     serverSeq: 0,
+    // The server appends an item created without a key and answers with
+    // it; until then the item has none. The store still orders by
+    // createdAt (ADR 0014 lands in steps).
+    sortKey: request.sortKey ?? '',
     clocks: { name: clock, quantity: clock, unit: clock, note: clock, checked: clock },
   }
 }

@@ -640,8 +640,8 @@ paths:
       summary: List the items of all active lists of a group
       description: |
         The items of every list of the group that is not archived, in one
-        response, so a client can have them offline (docs/sync.md). Oldest
-        first; deleted items are left out. `listIds` names the active lists
+        response, so a client can have them offline (docs/sync.md). Ordered
+        by `sortKey`, then `id` (ADR 0014); deleted items are left out. `listIds` names the active lists
         the answer covers, also those without items, so a client can tell an
         empty list from one the answer does not know about. Items of archived
         lists load with `listItems`. A group the user is not a member of looks
@@ -887,7 +887,9 @@ paths:
     get:
       operationId: listItems
       summary: List the items of a list
-      description: Oldest first. Deleted items are left out.
+      description: |
+        Ordered by `sortKey`, then `id`, both compared byte by byte (ADR 0014).
+        Deleted items are left out.
       tags: [items]
       security:
         - sessionCookie: []
@@ -1029,6 +1031,13 @@ paths:
         error. A rejected move rejects the whole request: `404`
         `LIST_NOT_FOUND` if the target does not exist, is deleted or belongs
         to another household, `409` `LIST_ARCHIVED` if it is archived.
+
+        Sorting: send `sortKey` to move the item within its list (ADR 0014).
+        It merges with its own clock like the other fields and writes no
+        activity entry. Checking does not change it. A move to another list
+        without `sortKey` appends the item to the end of the target list,
+        after the largest key of its items, checked ones included; this only
+        happens if the move wins, and only if no newer `sortKey` is stored.
       tags: [items]
       security:
         - sessionCookie: []
@@ -1630,6 +1639,7 @@ components:
         - updatedBy
         - updatedAt
         - serverSeq
+        - sortKey
         - clocks
       properties:
         id:
@@ -1705,6 +1715,12 @@ components:
           description: |
             Orders changes across lists and items; clients ask for what
             changed after the last one they saw.
+        sortKey:
+          type: string
+          description: |
+            The place of the item in the shared order of its list (ADR 0014):
+            items are ordered by `sortKey`, then `id`, both compared byte by
+            byte. 2 to 128 characters of `[0-9A-Za-z]`.
         clocks:
           $ref: "#/components/schemas/ItemClocks"
 
@@ -1731,6 +1747,11 @@ components:
           description: |
             Missing for items created before moving existed and never moved
             since.
+        sortKey:
+          type: string
+          description: |
+            Missing for items created before sorting existed and never
+            reordered since.
 
     ItemList:
       type: object
@@ -1794,6 +1815,13 @@ components:
           description: |
             At most 500 characters after trimming; blank counts as no note.
             Otherwise `ITEM_NOTE_INVALID`.
+        sortKey:
+          type: string
+          description: |
+            Optional. Where the client places the item (ADR 0014), a key
+            from fractional indexing (docs/sync.md). Without it the server
+            appends the item to the end of the list. An invalid or too long
+            key is `ITEM_SORT_KEY_INVALID`.
         clock:
           type: string
           description: |
@@ -1861,6 +1889,13 @@ components:
             is `LIST_NOT_FOUND`, an archived one `LIST_ARCHIVED`. Merged
             with its own clock like the other fields; a move that loses the
             merge is not checked and not an error. Cannot be `null`.
+        sortKey:
+          type: string
+          description: |
+            Moves the item within its list, or places it in the target list
+            of a move (ADR 0014). An invalid or too long key is
+            `ITEM_SORT_KEY_INVALID`. Cannot be `null`. A move without it
+            appends the item to the end of the target list.
         clock:
           type: string
           description: |
@@ -2266,6 +2301,7 @@ components:
         - ITEM_ID_TAKEN
         - LIST_ARCHIVED
         - ACCOUNT_DELETION_OUTDATED
+        - ITEM_SORT_KEY_INVALID
       # Go constant names; without them oapi-codegen would turn NOT_FOUND
       # into NOTFOUND.
       x-enum-varnames:
@@ -2299,6 +2335,7 @@ components:
         - ItemIDTaken
         - ListArchived
         - AccountDeletionOutdated
+        - ItemSortKeyInvalid
 
     # WebSocket messages (see GET /ws). Every message has a `type` with a
     # single allowed value, so the TypeScript types narrow on it and the
