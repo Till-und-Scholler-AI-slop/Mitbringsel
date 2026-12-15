@@ -64,6 +64,7 @@ type Item struct {
 	ServerSeq   int64
 	UpdatedBy   *uuid.UUID
 	UpdatedAt   time.Time
+	SortKey     string
 }
 
 type ItemHistory struct {

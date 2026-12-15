@@ -2,8 +2,8 @@
 -- The id comes from the client. A second insert of the same id (a request
 -- sent again after a lost answer) inserts nothing and returns no row, which
 -- the caller tells apart from success.
-INSERT INTO items (id, list_id, name, quantity, unit, note, created_by, updated_by, field_clocks)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)
+INSERT INTO items (id, list_id, name, quantity, unit, note, created_by, updated_by, field_clocks, sort_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
 ON CONFLICT (id) DO NOTHING
 RETURNING *;
 
@@ -20,11 +20,13 @@ WHERE id = $1
 FOR UPDATE;
 
 -- name: ListItemsForList :many
--- Oldest first; deleted items (tombstones) stay out of the normal view.
+-- In the shared order (ADR 0014): by sort key, equal keys by id (the order of
+-- uuids is the order of their hex strings, as clients compare them).
+-- Deleted items (tombstones) stay out of the normal view.
 SELECT * FROM items
 WHERE list_id = $1
   AND deleted_at IS NULL
-ORDER BY created_at, id;
+ORDER BY sort_key, id;
 
 -- name: ListItemsForLists :many
 -- The same for several lists at once: the active lists of a group, which a
@@ -32,7 +34,14 @@ ORDER BY created_at, id;
 SELECT * FROM items
 WHERE list_id = ANY(sqlc.arg(list_ids)::uuid[])
   AND deleted_at IS NULL
-ORDER BY created_at, id;
+ORDER BY sort_key, id;
+
+-- name: MaxItemSortKey :one
+-- The largest sort key of a list, or '' for a list without items: a new or
+-- moved-in item is appended after it. Checked items count, tombstones do not.
+SELECT COALESCE(max(sort_key), '')::text AS max_sort_key FROM items
+WHERE list_id = $1
+  AND deleted_at IS NULL;
 
 -- name: DeleteItemTombstones :execrows
 -- The cleanup job. Removes tombstones deleted before the cutoff for good;
@@ -54,6 +63,7 @@ SET list_id      = CASE WHEN sqlc.arg(set_list_id)::boolean THEN sqlc.arg(list_i
     checked      = CASE WHEN sqlc.arg(set_checked)::boolean THEN sqlc.arg(checked)::boolean ELSE checked END,
     checked_by   = CASE WHEN sqlc.arg(set_checked)::boolean THEN sqlc.narg(checked_by)::uuid ELSE checked_by END,
     checked_at   = CASE WHEN sqlc.arg(set_checked)::boolean THEN sqlc.narg(checked_at)::timestamptz ELSE checked_at END,
+    sort_key     = CASE WHEN sqlc.arg(set_sort_key)::boolean THEN sqlc.arg(sort_key)::text ELSE sort_key END,
     updated_by   = sqlc.narg(updated_by)::uuid,
     updated_at   = sqlc.arg(updated_at)::timestamptz,
     field_clocks = field_clocks || sqlc.arg(clocks)::jsonb,

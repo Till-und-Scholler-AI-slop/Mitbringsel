@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"tuolino/internal/activity"
+	"tuolino/internal/fracindex"
 	"tuolino/internal/list"
 	"tuolino/internal/suggestion"
 )
@@ -99,13 +100,18 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 	if err != nil {
 		return Item{}, err
 	}
+	if n.SortKey.Set {
+		if err := checkSortKey(n.SortKey.Value); err != nil {
+			return Item{}, err
+		}
+	}
 
 	// A new item stamps all its fields with the clock of its creation, so
 	// an edit made before it existed cannot win. Merge also limits a clock
 	// that runs too far ahead.
 	now := s.now()
 	stamps := Clocks{}
-	for _, f := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList} {
+	for _, f := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList, FieldSortKey} {
 		stamps[f] = clock
 	}
 	clocks, err := Merge(nil, stamps, false, now)
@@ -118,6 +124,16 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 		recorded activity.Entry
 	)
 	err = s.repo.InTx(ctx, func(tx Repository) error {
+		sortKey := n.SortKey.Value
+		if !n.SortKey.Set {
+			// Older clients send no key: append the item at the end. Two
+			// such creates at once may get the same key; then the ID
+			// decides their order (ADR 0014), which is fine.
+			var err error
+			if sortKey, err = appendKey(ctx, tx, listID); err != nil {
+				return err
+			}
+		}
 		var err error
 		created, err = tx.Create(ctx, Item{
 			ID:        n.ID,
@@ -126,6 +142,7 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 			Quantity:  quantity,
 			Unit:      unit,
 			Note:      note,
+			SortKey:   sortKey,
 			CreatedBy: &actor,
 			Clocks:    clocks,
 		})
@@ -178,8 +195,8 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 	return created, nil
 }
 
-// ListForList returns the items of a list that are not deleted, oldest
-// first.
+// ListForList returns the items of a list that are not deleted, in the
+// shared order (SortKey, ID).
 func (s *Service) ListForList(ctx context.Context, actor, listID uuid.UUID) ([]Item, error) {
 	if _, err := s.requireList(ctx, actor, listID); err != nil {
 		return nil, err
@@ -192,9 +209,9 @@ func (s *Service) ListForList(ctx context.Context, actor, listID uuid.UUID) ([]I
 }
 
 // ListForGroup returns the active lists of a group and their items that are
-// not deleted, oldest first. Clients load them in one go to have them
-// offline (ADR 0006). Archived lists are left out; their items load with
-// ListForList when someone opens one.
+// not deleted, in the shared order of each list. Clients load them in one
+// go to have them offline (ADR 0006). Archived lists are left out; their
+// items load with ListForList when someone opens one.
 //
 // The answer covers exactly the lists in ListIDs, even those without items:
 // the lists and their items are two reads without a common transaction, so
@@ -280,6 +297,15 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 		if err != nil {
 			return err
 		}
+		// A sort key that comes with a move to another list was made for
+		// the neighbours there. Merge decides listId and sortKey apart, so
+		// with an older listId clock than sortKey clock stored, the move can
+		// lose and the key win; it would then put the item anywhere in its
+		// current list. The key only counts if the move wins. If the item is
+		// in the target list already, the key fits and merges as usual.
+		if _, moves := won[FieldList]; !moves && change.ListID.Set && change.ListID.Value != current.ListID {
+			delete(won, FieldSortKey)
+		}
 		if len(won) == 0 {
 			result = current
 			return nil
@@ -288,15 +314,28 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 		// no error (docs/sync.md). A move within the same list needs no
 		// check. l.GroupID stays right even if someone moved the item
 		// meanwhile, because moves never leave the household.
+		//
+		// apply is change plus a sort key the server may add below; a copy,
+		// so nothing leaks out of the transaction.
+		apply := change
 		if _, moves := won[FieldList]; moves && change.ListID.Value != current.ListID {
 			if err := s.requireTarget(ctx, actor, l.GroupID, change.ListID.Value); err != nil {
 				return err
+			}
+			// A move without a sort key (older clients, old outbox entries,
+			// a target list the client has not loaded) appends the item to
+			// the target list. Only now that the move has won: an outdated
+			// move must not reorder the item in its current list.
+			if !change.SortKey.Set {
+				if err := appendMoved(ctx, tx, current, &apply, won, now); err != nil {
+					return err
+				}
 			}
 		}
 		changed = true
 
 		update := Update{
-			Change:    change.only(won),
+			Change:    apply.only(won),
 			UpdatedBy: &actor,
 			UpdatedAt: now,
 			Clocks:    won,
@@ -343,7 +382,8 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 	})
 	if err != nil {
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidHLC) || errors.Is(err, ErrUnknownField) ||
-			errors.Is(err, ErrListNotFound) || errors.Is(err, ErrListArchived) {
+			errors.Is(err, ErrListNotFound) || errors.Is(err, ErrListArchived) || errors.Is(err, ErrInvalidSortKey) ||
+			errors.Is(err, ErrListOrderFull) {
 			return Item{}, err
 		}
 		return Item{}, fmt.Errorf("update item: %w", err)
@@ -511,6 +551,49 @@ func (s *Service) requireTarget(ctx context.Context, actor, groupID, listID uuid
 	return nil
 }
 
+// appendKey returns a sort key after the last item of the list, checked items
+// included. It returns ErrListOrderFull if that key would be refused from a
+// client (outside the head range) or there is no room left.
+func appendKey(ctx context.Context, tx Repository, listID uuid.UUID) (string, error) {
+	last, err := tx.MaxSortKey(ctx, listID)
+	if err != nil {
+		return "", fmt.Errorf("max sort key: %w", err)
+	}
+	key, err := fracindex.KeyBetween(last, "")
+	if errors.Is(err, fracindex.ErrKeyTooLong) {
+		return "", fmt.Errorf("%w: after %q", ErrListOrderFull, last)
+	}
+	if err != nil {
+		return "", fmt.Errorf("append after %q: %w", last, err)
+	}
+	if !inHeadRange(key) {
+		return "", fmt.Errorf("%w: %q is out of range", ErrListOrderFull, key)
+	}
+	return key, nil
+}
+
+// appendMoved gives an item that has just won a move without a sort key a key
+// at the end of the target list. The key merges like one the client sent,
+// with the clock of the move: it is only written if no newer reorder of the
+// item is stored. If it wins, it joins won and apply.
+func appendMoved(ctx context.Context, tx Repository, current Item, apply *Change, won Clocks, now time.Time) error {
+	clock := won[FieldList]
+	keyWon, err := Merge(current.Clocks, Clocks{FieldSortKey: clock}, false, now)
+	if err != nil {
+		return err
+	}
+	if _, ok := keyWon[FieldSortKey]; !ok {
+		return nil
+	}
+	key, err := appendKey(ctx, tx, apply.ListID.Value)
+	if err != nil {
+		return err
+	}
+	won[FieldSortKey] = keyWon[FieldSortKey]
+	apply.SortKey = Some(key)
+	return nil
+}
+
 // validateNew checks and cleans the fields of a new item.
 func validateNew(n NewItem) (name string, quantity *float64, unit *Unit, note *string, err error) {
 	if name, err = normalizeName(n.Name); err != nil {
@@ -551,7 +634,30 @@ func validateChange(c Change) (Change, error) {
 			return Change{}, err
 		}
 	}
+	if c.SortKey.Set {
+		if err := checkSortKey(c.SortKey.Value); err != nil {
+			return Change{}, err
+		}
+	}
 	return c, nil
+}
+
+// checkSortKey accepts a valid fractional index key (ADR 0014) whose head is
+// in the accepted range.
+func checkSortKey(key string) error {
+	if err := fracindex.Validate(key); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidSortKey, err)
+	}
+	if !inHeadRange(key) {
+		return fmt.Errorf("%w: %q starts outside %c..%c", ErrInvalidSortKey, key, MinSortKeyHead, MaxSortKeyHead)
+	}
+	return nil
+}
+
+// inHeadRange reports whether the head of a valid key is between
+// MinSortKeyHead and MaxSortKeyHead.
+func inHeadRange(key string) bool {
+	return key[0] >= MinSortKeyHead && key[0] <= MaxSortKeyHead
 }
 
 // normalizeName trims the name and checks its length in characters.

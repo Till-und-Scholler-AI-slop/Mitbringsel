@@ -4,14 +4,20 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 
+	"tuolino/db/migrations"
 	"tuolino/internal/activity"
+	"tuolino/internal/fracindex"
 	"tuolino/internal/group"
 	"tuolino/internal/list"
 	"tuolino/internal/platform/db/dbtest"
@@ -176,13 +182,17 @@ func TestPostgresRepository(t *testing.T) {
 		if got.UpdatedBy == nil || *got.UpdatedBy != anna || !got.UpdatedAt.Equal(got.CreatedAt) {
 			t.Errorf("Get() UpdatedBy=%v UpdatedAt=%v, want %v and %v", got.UpdatedBy, got.UpdatedAt, anna, got.CreatedAt)
 		}
-		for _, f := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList} {
+		for _, f := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList, FieldSortKey} {
 			if got.Clocks[f] != c {
 				t.Errorf("clock of %s = %q, want %q", f, got.Clocks[f], c)
 			}
 		}
 		if second.ServerSeq <= created.ServerSeq {
 			t.Errorf("server_seq = %d after %d, want it to grow", second.ServerSeq, created.ServerSeq)
+		}
+
+		if created.SortKey != "a0" || second.SortKey != "a1" {
+			t.Errorf("sort keys = %q, %q, want a0 and a1 (appended)", created.SortKey, second.SortKey)
 		}
 
 		items, err := svc.ListForList(ctx, anna, listID)
@@ -214,7 +224,7 @@ func TestPostgresRepository(t *testing.T) {
 		if !errors.Is(err, ErrIDTaken) {
 			t.Errorf("Create() with a foreign ID error = %v, want %v", err, ErrIDTaken)
 		}
-		if _, err := repo.Create(ctx, Item{ID: id, ListID: listID, Name: "x", Clocks: Clocks{}}); !errors.Is(err, ErrIDTaken) {
+		if _, err := repo.Create(ctx, Item{ID: id, ListID: listID, Name: "x", SortKey: "a0", Clocks: Clocks{}}); !errors.Is(err, ErrIDTaken) {
 			t.Errorf("repo.Create() of an existing ID error = %v, want %v", err, ErrIDTaken)
 		}
 	})
@@ -404,7 +414,7 @@ func TestPostgresRepository(t *testing.T) {
 		_, otherList := newList(t, "remove-ben")
 		create := func(list uuid.UUID, name string, checked bool) Item {
 			t.Helper()
-			it, err := repo.Create(ctx, Item{ID: newItemID(t), ListID: list, Name: name, Clocks: Clocks{}})
+			it, err := repo.Create(ctx, Item{ID: newItemID(t), ListID: list, Name: name, SortKey: "a0", Clocks: Clocks{}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -459,7 +469,7 @@ func TestPostgresRepository(t *testing.T) {
 		for round := range 10 {
 			var ids []uuid.UUID
 			for range 20 {
-				it, err := repo.Create(ctx, Item{ID: newItemID(t), ListID: listID, Name: "x", Clocks: Clocks{}})
+				it, err := repo.Create(ctx, Item{ID: newItemID(t), ListID: listID, Name: "x", SortKey: "a0", Clocks: Clocks{}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1064,7 +1074,7 @@ func TestPostgresRepository(t *testing.T) {
 		boom := errors.New("boom")
 		err = repo.InTx(ctx, func(tx Repository) error {
 			if _, err := tx.Create(ctx, Item{
-				ID: rolledBackID, ListID: l1.ID, Name: "Rollback", CreatedBy: &anna, Clocks: Clocks{},
+				ID: rolledBackID, ListID: l1.ID, Name: "Rollback", SortKey: "a0", CreatedBy: &anna, Clocks: Clocks{},
 			}); err != nil {
 				return err
 			}
@@ -1077,4 +1087,258 @@ func TestPostgresRepository(t *testing.T) {
 			t.Errorf("Get(rolledBackID) error = %v, want ErrNotFound", err)
 		}
 	})
+
+	t.Run("items are ordered by sort key in byte order, equal keys by id", func(t *testing.T) {
+		anna, listID := newList(t, "order-anna")
+		l, err := lists.Get(ctx, anna, listID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Created in a shuffled order; the C collation puts "Zz" before
+		// "a0", a natural collation would not.
+		keys := []string{"a1", "a0V", "Zz", "a0"}
+		byKey := map[string]uuid.UUID{}
+		for _, k := range keys {
+			it, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: k, SortKey: Some(k)}, clock(t, 0, "anna"))
+			if err != nil {
+				t.Fatalf("Create(%q) error = %v", k, err)
+			}
+			byKey[k] = it.ID
+		}
+		// Two items with the same key: the ID decides, as the hex strings
+		// compare.
+		tieA, tieB := newItemID(t), newItemID(t)
+		for _, id := range []uuid.UUID{tieB, tieA} {
+			if _, err := svc.Create(ctx, anna, listID, NewItem{ID: id, Name: "tie", SortKey: Some("b00")}, clock(t, 0, "anna")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ties := []uuid.UUID{tieA, tieB}
+		slices.SortFunc(ties, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+
+		want := []uuid.UUID{byKey["Zz"], byKey["a0"], byKey["a0V"], byKey["a1"], ties[0], ties[1]}
+		got, err := svc.ListForList(ctx, anna, listID)
+		if err != nil || !slices.Equal(idsInOrder(got), want) {
+			t.Errorf("ListForList() = %v, %v, want %v", idsInOrder(got), err, want)
+		}
+		group, err := svc.ListForGroup(ctx, anna, l.GroupID)
+		if err != nil || !slices.Equal(idsInOrder(group.Items), want) {
+			t.Errorf("ListForGroup() = %v, %v, want %v", idsInOrder(group.Items), err, want)
+		}
+	})
+
+	t.Run("max sort key counts checked items and ignores tombstones", func(t *testing.T) {
+		anna, listID := newList(t, "max-anna")
+		if got, err := repo.MaxSortKey(ctx, listID); err != nil || got != "" {
+			t.Errorf("MaxSortKey(empty list) = %q, %v, want \"\"", got, err)
+		}
+		checked, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: "Brot", SortKey: Some("a5")}, clock(t, 0, "anna"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Update(ctx, anna, checked.ID, Change{Checked: Some(true)}, clock(t, time.Minute, "anna")); err != nil {
+			t.Fatal(err)
+		}
+		gone, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: "Käse", SortKey: Some("b00")}, clock(t, 0, "anna"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Delete(ctx, anna, gone.ID); err != nil {
+			t.Fatal(err)
+		}
+
+		if got, err := repo.MaxSortKey(ctx, listID); err != nil || got != "a5" {
+			t.Errorf("MaxSortKey() = %q, %v, want a5", got, err)
+		}
+		appended, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: "Milch"}, clock(t, 0, "anna"))
+		if err != nil || appended.SortKey != "a6" {
+			t.Errorf("Create() without a key = %q, %v, want a6", appended.SortKey, err)
+		}
+	})
+
+	t.Run("a reorder writes sort_key and its clock, a move without a key appends", func(t *testing.T) {
+		anna, first := newList(t, "reorder-anna")
+		l, err := lists.Get(ctx, anna, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := lists.Create(ctx, anna, l.GroupID, "Baumarkt", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Create(ctx, anna, second.ID, NewItem{ID: newItemID(t), Name: "Nägel", SortKey: Some("a3")}, clock(t, 0, "anna")); err != nil {
+			t.Fatal(err)
+		}
+		it, err := svc.Create(ctx, anna, first, NewItem{ID: newItemID(t), Name: "Schrauben"}, clock(t, 0, "anna"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		reorder := clock(t, time.Minute, "anna")
+
+		got, err := svc.Update(ctx, anna, it.ID, Change{SortKey: Some("Zz")}, reorder)
+		if err != nil || got.SortKey != "Zz" || got.Clocks[FieldSortKey] != reorder || got.ServerSeq <= it.ServerSeq {
+			t.Errorf("reorder = %+v, %v, want key Zz, its clock and a new server_seq", got, err)
+		}
+
+		move := clock(t, 2*time.Minute, "anna")
+		got, err = svc.Update(ctx, anna, it.ID, Change{ListID: Some(second.ID)}, move)
+		if err != nil || got.ListID != second.ID || got.SortKey != "a4" || got.Clocks[FieldSortKey] != move {
+			t.Errorf("move = %+v, %v, want the second list, key a4 and the move's clock", got, err)
+		}
+		if stored, err := repo.Get(ctx, it.ID); err != nil || stored.SortKey != "a4" {
+			t.Errorf("stored = %+v, %v, want key a4", stored, err)
+		}
+	})
+
+	t.Run("the column checks keys and defaults to a0", func(t *testing.T) {
+		anna, listID := newList(t, "column-anna")
+		it, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: "Milch"}, clock(t, 0, "anna"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []string{"", "a", "a b", "aä", "a0" + strings.Repeat("V", fracindex.MaxLength-1)} {
+			if _, err := pool.Exec(ctx, `UPDATE items SET sort_key = $1 WHERE id = $2`, bad, it.ID); err == nil {
+				t.Errorf("sort_key %q was accepted, want a check violation", bad)
+			}
+		}
+		// The previous backend inserts without the column (rollback).
+		old := newItemID(t)
+		if _, err := pool.Exec(ctx, `INSERT INTO items (id, list_id, name) VALUES ($1, $2, 'Alt')`, old, listID); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := repo.Get(ctx, old); err != nil || got.SortKey != "a0" {
+			t.Errorf("item inserted without a key = %q, %v, want a0", got.SortKey, err)
+		}
+	})
+}
+
+// idsInOrder returns the IDs of the items in their order (idsOf sorts them).
+func idsInOrder(items []Item) []uuid.UUID {
+	ids := make([]uuid.UUID, len(items))
+	for i, it := range items {
+		ids[i] = it.ID
+	}
+	return ids
+}
+
+// TestMigration00012Backfill checks that the migration gives existing items
+// the keys of their previous order, exactly the ones appending with
+// fracindex.KeyBetween makes.
+func TestMigration00012Backfill(t *testing.T) {
+	pool := dbtest.NewEmptyPool(t)
+	ctx := context.Background()
+
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS)
+	if err != nil {
+		t.Fatalf("create migration provider: %v", err)
+	}
+	// Version 11 is the schema just before 00012_item_sort_key.sql.
+	if _, err := provider.UpTo(ctx, 11); err != nil {
+		t.Fatalf("UpTo(11): %v", err)
+	}
+
+	anna := newTestUser(t, pool, "backfill-anna")
+	g, err := group.NewService(group.NewPostgresRepository(pool), nil).Create(ctx, anna, "WG")
+	if err != nil {
+		t.Fatalf("create group: %v", err)
+	}
+	queries := sqlcgen.New(pool)
+	newRawList := func(name string) uuid.UUID {
+		t.Helper()
+		l, err := queries.CreateList(ctx, sqlcgen.CreateListParams{GroupID: g.ID, Name: name, Icon: "general"})
+		if err != nil {
+			t.Fatalf("create list %s: %v", name, err)
+		}
+		return l.ID
+	}
+	long, short := newRawList("Supermarkt"), newRawList("Baumarkt")
+
+	// The long list: 4000 items one second apart, so the keys run through
+	// a0..az, b00..bzz and into c000.. (the backfill handles all three).
+	// Item 10 and 11 share their created_at: the ID decides. Item 5 is a
+	// tombstone and gets a key too.
+	base := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO items (id, list_id, name, created_at, deleted_at)
+		SELECT gen_random_uuid(), $1, 'Artikel ' || n,
+		       $2::timestamptz + make_interval(secs => CASE WHEN n = 11 THEN 10 ELSE n END),
+		       CASE WHEN n = 5 THEN now() END
+		FROM generate_series(0, 3999) AS n`, long, base); err != nil {
+		t.Fatalf("insert long list: %v", err)
+	}
+	// The short list starts at a0 again, in reverse order of insertion.
+	for n := range 3 {
+		if _, err := pool.Exec(ctx, `INSERT INTO items (id, list_id, name, created_at) VALUES ($1, $2, 'x', $3)`,
+			uuid.New(), short, base.Add(time.Duration(3-n)*time.Hour)); err != nil {
+			t.Fatalf("insert short list: %v", err)
+		}
+	}
+
+	if _, err := provider.UpTo(ctx, 12); err != nil {
+		t.Fatalf("UpTo(12): %v", err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		listID uuid.UUID
+		count  int
+	}{
+		{"long list", long, 4000},
+		{"short list", short, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The previous order, tombstones included.
+			rows, err := pool.Query(ctx, `SELECT sort_key FROM items WHERE list_id = $1 ORDER BY created_at, id`, tc.listID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := make([]string, 0, tc.count)
+			last := ""
+			for range tc.count {
+				if last, err = fracindex.KeyBetween(last, ""); err != nil {
+					t.Fatal(err)
+				}
+				want = append(want, last)
+			}
+			if !slices.Equal(got, want) {
+				for i := range min(len(got), len(want)) {
+					if got[i] != want[i] {
+						t.Fatalf("key %d = %q, want %q (%d keys, want %d)", i, got[i], want[i], len(got), len(want))
+					}
+				}
+				t.Fatalf("got %d keys, want %d", len(got), len(want))
+			}
+		})
+	}
+	// Spot checks of the boundaries, so a reader sees what the chain is.
+	var b00 string
+	if err := pool.QueryRow(ctx, `SELECT sort_key FROM items WHERE list_id = $1 ORDER BY created_at, id OFFSET 62 LIMIT 1`, long).Scan(&b00); err != nil || b00 != "b00" {
+		t.Errorf("key 62 = %q, %v, want b00", b00, err)
+	}
+
+	// A reordered item carries a sortKey clock; going down removes it with
+	// the column, so a later Up starts without stale clocks.
+	if _, err := pool.Exec(ctx, `
+		UPDATE items SET field_clocks = field_clocks || '{"sortKey": "0000019a2b3c4d5e-0000-anna", "name": "0000019a2b3c4d5e-0000-anna"}'
+		WHERE list_id = $1`, short); err != nil {
+		t.Fatalf("set clocks: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 11); err != nil {
+		t.Fatalf("DownTo(11): %v", err)
+	}
+	var withSortClock, withNameClock int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE field_clocks ? 'sortKey'), count(*) FILTER (WHERE field_clocks ? 'name')
+		FROM items`).Scan(&withSortClock, &withNameClock); err != nil {
+		t.Fatal(err)
+	}
+	if withSortClock != 0 || withNameClock != 3 {
+		t.Errorf("after Down: %d items with a sortKey clock, %d with a name clock; want 0 and 3", withSortClock, withNameClock)
+	}
 }

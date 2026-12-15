@@ -22,12 +22,13 @@ SET list_id      = CASE WHEN $1::boolean THEN $2::uuid ELSE list_id END,
     checked      = CASE WHEN $11::boolean THEN $12::boolean ELSE checked END,
     checked_by   = CASE WHEN $11::boolean THEN $13::uuid ELSE checked_by END,
     checked_at   = CASE WHEN $11::boolean THEN $14::timestamptz ELSE checked_at END,
-    updated_by   = $15::uuid,
-    updated_at   = $16::timestamptz,
-    field_clocks = field_clocks || $17::jsonb,
+    sort_key     = CASE WHEN $15::boolean THEN $16::text ELSE sort_key END,
+    updated_by   = $17::uuid,
+    updated_at   = $18::timestamptz,
+    field_clocks = field_clocks || $19::jsonb,
     server_seq   = nextval('change_seq')
-WHERE id = $18
-RETURNING id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at
+WHERE id = $20
+RETURNING id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key
 `
 
 type ApplyItemUpdateParams struct {
@@ -45,6 +46,8 @@ type ApplyItemUpdateParams struct {
 	Checked     bool
 	CheckedBy   *uuid.UUID
 	CheckedAt   *time.Time
+	SetSortKey  bool
+	SortKey     string
 	UpdatedBy   *uuid.UUID
 	UpdatedAt   time.Time
 	Clocks      []byte
@@ -71,6 +74,8 @@ func (q *Queries) ApplyItemUpdate(ctx context.Context, arg ApplyItemUpdateParams
 		arg.Checked,
 		arg.CheckedBy,
 		arg.CheckedAt,
+		arg.SetSortKey,
+		arg.SortKey,
 		arg.UpdatedBy,
 		arg.UpdatedAt,
 		arg.Clocks,
@@ -94,15 +99,16 @@ func (q *Queries) ApplyItemUpdate(ctx context.Context, arg ApplyItemUpdateParams
 		&i.ServerSeq,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.SortKey,
 	)
 	return i, err
 }
 
 const createItem = `-- name: CreateItem :one
-INSERT INTO items (id, list_id, name, quantity, unit, note, created_by, updated_by, field_clocks)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)
+INSERT INTO items (id, list_id, name, quantity, unit, note, created_by, updated_by, field_clocks, sort_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
 ON CONFLICT (id) DO NOTHING
-RETURNING id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at
+RETURNING id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key
 `
 
 type CreateItemParams struct {
@@ -114,6 +120,7 @@ type CreateItemParams struct {
 	Note        *string
 	CreatedBy   *uuid.UUID
 	FieldClocks []byte
+	SortKey     string
 }
 
 // The id comes from the client. A second insert of the same id (a request
@@ -129,6 +136,7 @@ func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (Item, e
 		arg.Note,
 		arg.CreatedBy,
 		arg.FieldClocks,
+		arg.SortKey,
 	)
 	var i Item
 	err := row.Scan(
@@ -148,6 +156,7 @@ func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (Item, e
 		&i.ServerSeq,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.SortKey,
 	)
 	return i, err
 }
@@ -168,7 +177,7 @@ func (q *Queries) DeleteItemTombstones(ctx context.Context, cutoff time.Time) (i
 }
 
 const getItem = `-- name: GetItem :one
-SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at FROM items
+SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key FROM items
 WHERE id = $1
 `
 
@@ -192,12 +201,13 @@ func (q *Queries) GetItem(ctx context.Context, id uuid.UUID) (Item, error) {
 		&i.ServerSeq,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.SortKey,
 	)
 	return i, err
 }
 
 const getItemForUpdate = `-- name: GetItemForUpdate :one
-SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at FROM items
+SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key FROM items
 WHERE id = $1
 FOR UPDATE
 `
@@ -225,18 +235,21 @@ func (q *Queries) GetItemForUpdate(ctx context.Context, id uuid.UUID) (Item, err
 		&i.ServerSeq,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.SortKey,
 	)
 	return i, err
 }
 
 const listItemsForList = `-- name: ListItemsForList :many
-SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at FROM items
+SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key FROM items
 WHERE list_id = $1
   AND deleted_at IS NULL
-ORDER BY created_at, id
+ORDER BY sort_key, id
 `
 
-// Oldest first; deleted items (tombstones) stay out of the normal view.
+// In the shared order (ADR 0014): by sort key, equal keys by id (the order of
+// uuids is the order of their hex strings, as clients compare them).
+// Deleted items (tombstones) stay out of the normal view.
 func (q *Queries) ListItemsForList(ctx context.Context, listID uuid.UUID) ([]Item, error) {
 	rows, err := q.db.Query(ctx, listItemsForList, listID)
 	if err != nil {
@@ -263,6 +276,7 @@ func (q *Queries) ListItemsForList(ctx context.Context, listID uuid.UUID) ([]Ite
 			&i.ServerSeq,
 			&i.UpdatedBy,
 			&i.UpdatedAt,
+			&i.SortKey,
 		); err != nil {
 			return nil, err
 		}
@@ -275,10 +289,10 @@ func (q *Queries) ListItemsForList(ctx context.Context, listID uuid.UUID) ([]Ite
 }
 
 const listItemsForLists = `-- name: ListItemsForLists :many
-SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at FROM items
+SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key FROM items
 WHERE list_id = ANY($1::uuid[])
   AND deleted_at IS NULL
-ORDER BY created_at, id
+ORDER BY sort_key, id
 `
 
 // The same for several lists at once: the active lists of a group, which a
@@ -309,6 +323,7 @@ func (q *Queries) ListItemsForLists(ctx context.Context, listIds []uuid.UUID) ([
 			&i.ServerSeq,
 			&i.UpdatedBy,
 			&i.UpdatedAt,
+			&i.SortKey,
 		); err != nil {
 			return nil, err
 		}
@@ -335,7 +350,7 @@ SET deleted_at = now(),
     server_seq = nextval('change_seq')
 FROM target
 WHERE items.id = target.id
-RETURNING items.id, items.list_id, items.name, items.quantity, items.unit, items.note, items.checked, items.checked_by, items.checked_at, items.created_by, items.created_at, items.deleted_at, items.field_clocks, items.server_seq, items.updated_by, items.updated_at
+RETURNING items.id, items.list_id, items.name, items.quantity, items.unit, items.note, items.checked, items.checked_by, items.checked_at, items.created_by, items.created_at, items.deleted_at, items.field_clocks, items.server_seq, items.updated_by, items.updated_at, items.sort_key
 `
 
 type MarkCheckedItemsDeletedParams struct {
@@ -374,6 +389,7 @@ func (q *Queries) MarkCheckedItemsDeleted(ctx context.Context, arg MarkCheckedIt
 			&i.ServerSeq,
 			&i.UpdatedBy,
 			&i.UpdatedAt,
+			&i.SortKey,
 		); err != nil {
 			return nil, err
 		}
@@ -390,7 +406,7 @@ UPDATE items
 SET deleted_at = COALESCE(deleted_at, now()),
     server_seq = CASE WHEN deleted_at IS NULL THEN nextval('change_seq') ELSE server_seq END
 WHERE id = $1
-RETURNING id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at
+RETURNING id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key
 `
 
 // Tombstone instead of DELETE, so offline devices learn about the deletion.
@@ -415,6 +431,22 @@ func (q *Queries) MarkItemDeleted(ctx context.Context, id uuid.UUID) (Item, erro
 		&i.ServerSeq,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.SortKey,
 	)
 	return i, err
+}
+
+const maxItemSortKey = `-- name: MaxItemSortKey :one
+SELECT COALESCE(max(sort_key), '')::text AS max_sort_key FROM items
+WHERE list_id = $1
+  AND deleted_at IS NULL
+`
+
+// The largest sort key of a list, or ” for a list without items: a new or
+// moved-in item is appended after it. Checked items count, tombstones do not.
+func (q *Queries) MaxItemSortKey(ctx context.Context, listID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, maxItemSortKey, listID)
+	var max_sort_key string
+	err := row.Scan(&max_sort_key)
+	return max_sort_key, err
 }

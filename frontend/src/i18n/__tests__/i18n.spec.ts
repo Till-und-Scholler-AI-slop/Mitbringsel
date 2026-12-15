@@ -62,6 +62,8 @@ const API_ERROR_CODES: Record<ApiErrorCode, true> = {
   ITEM_UNIT_INVALID: true,
   ITEM_NOTE_INVALID: true,
   ITEM_ID_TAKEN: true,
+  ITEM_SORT_KEY_INVALID: true,
+  LIST_ORDER_FULL: true,
 }
 
 describe('error messages', () => {

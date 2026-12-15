@@ -117,6 +117,20 @@ func (r *fakeRepo) ListForLists(ctx context.Context, listIDs []uuid.UUID) ([]Ite
 	return out, nil
 }
 
+// MaxSortKey compares the keys as bytes, like the C collation of the column.
+func (r *fakeRepo) MaxSortKey(_ context.Context, listID uuid.UUID) (string, error) {
+	if r.fail {
+		return "", errRepo
+	}
+	last := ""
+	for _, it := range r.items {
+		if it.ListID == listID && !it.Deleted() && it.SortKey > last {
+			last = it.SortKey
+		}
+	}
+	return last, nil
+}
+
 func (r *fakeRepo) Apply(_ context.Context, itemID uuid.UUID, u Update) (Item, error) {
 	it, err := r.Get(context.Background(), itemID)
 	if err != nil {
@@ -139,6 +153,9 @@ func (r *fakeRepo) Apply(_ context.Context, itemID uuid.UUID, u Update) (Item, e
 	}
 	if u.Checked.Set {
 		it.Checked, it.CheckedBy, it.CheckedAt = u.Checked.Value, u.CheckedBy, u.CheckedAt
+	}
+	if u.SortKey.Set {
+		it.SortKey = u.SortKey.Value
 	}
 	it.UpdatedBy = u.UpdatedBy
 	it.UpdatedAt = u.UpdatedAt
@@ -433,7 +450,7 @@ func TestService_Create(t *testing.T) {
 		if it.UpdatedBy == nil || *it.UpdatedBy != f.member || !it.UpdatedAt.Equal(it.CreatedAt) {
 			t.Errorf("UpdatedBy, UpdatedAt = %v, %v; want %v, %v", it.UpdatedBy, it.UpdatedAt, f.member, it.CreatedAt)
 		}
-		for _, field := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList} {
+		for _, field := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList, FieldSortKey} {
 			if it.Clocks[field] != clock {
 				t.Errorf("clock of %s = %q, want %q", field, it.Clocks[field], clock)
 			}
@@ -504,6 +521,15 @@ func TestService_Create(t *testing.T) {
 			{"unknown unit", NewItem{ID: uuid.New(), Name: "a", Unit: ptr(Unit("cup"))}, "", ErrInvalidUnit},
 			{"note over the limit", NewItem{ID: uuid.New(), Name: "a", Note: ptr(strings.Repeat("a", MaxNoteLength+1))}, "", ErrInvalidNote},
 			{"invalid clock", NewItem{ID: uuid.New(), Name: "a"}, "nonsense", ErrInvalidHLC},
+			{"invalid sort key", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("a00")}, "", ErrInvalidSortKey},
+			{"sort key over the limit", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("a0" + strings.Repeat("V", 127))}, "", ErrInvalidSortKey},
+			{"sort key with too long a positive integer", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("e00000")}, "", ErrInvalidSortKey},
+			{"sort key at the largest integer", NewItem{ID: uuid.New(), Name: "a", SortKey: Some(strings.Repeat("z", 27))}, "", ErrInvalidSortKey},
+			{"sort key with too long a negative integer", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("V000000")}, "", ErrInvalidSortKey},
+			{"sort key at the largest accepted integer", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("dzzzz")}, "", nil},
+			{"sort key at the smallest accepted integer", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("W0001")}, "", nil},
+			// Left out appends; sent but empty is invalid, as in an update.
+			{"empty sort key", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("")}, "", ErrInvalidSortKey},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -1004,6 +1030,10 @@ func TestService_Update(t *testing.T) {
 			{"unknown unit", Change{Unit: Some(ptr(Unit("cup")))}, "", ErrInvalidUnit},
 			{"note over the limit", Change{Note: Some(ptr(strings.Repeat("a", MaxNoteLength+1)))}, "", ErrInvalidNote},
 			{"invalid clock", Change{Name: Some("X")}, "nonsense", ErrInvalidHLC},
+			{"invalid sort key", Change{SortKey: Some("a 1")}, "", ErrInvalidSortKey},
+			{"empty sort key", Change{SortKey: Some("")}, "", ErrInvalidSortKey},
+			{"sort key over the limit", Change{Name: Some("X"), SortKey: Some("a0" + strings.Repeat("V", 127))}, "", ErrInvalidSortKey},
+			{"sort key at the largest integer", Change{SortKey: Some(strings.Repeat("z", 27))}, "", ErrInvalidSortKey},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -2097,6 +2127,409 @@ func TestService_History(t *testing.T) {
 		}
 		if len(f.pub.events) != 0 {
 			t.Errorf("published %+v on failed rename, want nothing", f.pub.events)
+		}
+	})
+}
+
+// createKeyed creates an item with the given sort key in the list, or appended
+// by the server if key is "".
+func (f fixture) createKeyed(t *testing.T, listID uuid.UUID, name, key string) Item {
+	t.Helper()
+	n := NewItem{ID: uuid.New(), Name: name}
+	if key != "" {
+		n.SortKey = Some(key)
+	}
+	it, err := f.svc.Create(context.Background(), f.member, listID, n, f.clock(t, 0, "anna"))
+	if err != nil {
+		t.Fatalf("Create(%q) error = %v", name, err)
+	}
+	return it
+}
+
+func TestService_SortKey(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("create with a key keeps it", func(t *testing.T) {
+		f := newFixture()
+		it := f.createKeyed(t, f.listID, "Milch", "a0V")
+		if it.SortKey != "a0V" || f.repo.items[it.ID].SortKey != "a0V" {
+			t.Errorf("SortKey = %q, want a0V", it.SortKey)
+		}
+	})
+
+	t.Run("create without a key starts an empty list at a0", func(t *testing.T) {
+		f := newFixture()
+		if it := f.createKeyed(t, f.listID, "Milch", ""); it.SortKey != "a0" {
+			t.Errorf("SortKey = %q, want a0", it.SortKey)
+		}
+	})
+
+	t.Run("create without a key appends after the largest key, checked items included", func(t *testing.T) {
+		f := newFixture()
+		f.createKeyed(t, f.listID, "Brot", "a5")
+		last := f.check(t, f.createKeyed(t, f.listID, "Eier", "b00"))
+		// A tombstone with a larger key does not count.
+		gone := f.createKeyed(t, f.listID, "Käse", "c000")
+		if _, err := f.svc.Delete(ctx, f.member, gone.ID); err != nil {
+			t.Fatal(err)
+		}
+
+		it := f.createKeyed(t, f.listID, "Milch", "")
+
+		if !last.Checked || it.SortKey != "b01" {
+			t.Errorf("SortKey = %q, want b01 (after the checked b00, ignoring the deleted c000)", it.SortKey)
+		}
+	})
+
+	t.Run("a reorder alone writes no activity but publishes the item", func(t *testing.T) {
+		f := newFixture()
+		it := f.create(t)
+		f.repo.activities = nil
+		f.pub.reset()
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{SortKey: Some("Zz")}, f.clock(t, 1, "ben"))
+
+		if err != nil {
+			t.Fatalf("Update() error = %v", err)
+		}
+		if got.SortKey != "Zz" || got.Clocks[FieldSortKey] != f.clock(t, 1, "ben") {
+			t.Errorf("Update() = %+v, want key Zz with the new clock", got)
+		}
+		if got.UpdatedBy == nil || *got.UpdatedBy != f.member || !got.UpdatedAt.Equal(serverNow) {
+			t.Errorf("UpdatedBy, UpdatedAt = %v, %v; want the member and the server time", got.UpdatedBy, got.UpdatedAt)
+		}
+		if len(f.repo.activities) != 0 || len(f.pub.activities) != 0 {
+			t.Errorf("activities = %+v, published %+v; want none", f.repo.activities, f.pub.activities)
+		}
+		if len(f.pub.events) != 1 || f.pub.events[0].kind != "changed" || f.pub.events[0].item.SortKey != "Zz" {
+			t.Errorf("events = %+v, want one change with the new key", f.pub.events)
+		}
+	})
+
+	t.Run("of two reorders of the same item the newer clock wins, whatever the order", func(t *testing.T) {
+		for _, newerFirst := range []bool{true, false} {
+			f := newFixture()
+			it := f.create(t)
+			newer := func() error {
+				_, err := f.svc.Update(ctx, f.member, it.ID, Change{SortKey: Some("b00")}, f.clock(t, 2, "ben"))
+				return err
+			}
+			older := func() error {
+				_, err := f.svc.Update(ctx, f.member, it.ID, Change{SortKey: Some("Zz")}, f.clock(t, 1, "anna"))
+				return err
+			}
+			first, second := newer, older
+			if !newerFirst {
+				first, second = older, newer
+			}
+			if err := first(); err != nil {
+				t.Fatal(err)
+			}
+			if err := second(); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.repo.items[it.ID]; got.SortKey != "b00" || got.Clocks[FieldSortKey] != f.clock(t, 2, "ben") {
+				t.Errorf("newerFirst=%v: key = %q, clock %q; want the newer reorder", newerFirst, got.SortKey, got.Clocks[FieldSortKey])
+			}
+		}
+	})
+
+	t.Run("two neighbours with the same key are both stored", func(t *testing.T) {
+		f := newFixture()
+		a := f.create(t)
+		b := f.create(t)
+
+		for _, id := range []uuid.UUID{a.ID, b.ID} {
+			if _, err := f.svc.Update(ctx, f.member, id, Change{SortKey: Some("a0V")}, f.clock(t, 1, "ben")); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if f.repo.items[a.ID].SortKey != "a0V" || f.repo.items[b.ID].SortKey != "a0V" {
+			t.Errorf("keys = %q, %q; want both a0V", f.repo.items[a.ID].SortKey, f.repo.items[b.ID].SortKey)
+		}
+	})
+
+	t.Run("a reorder and a check of different devices both stay", func(t *testing.T) {
+		f := newFixture()
+		it := f.create(t)
+
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{SortKey: Some("Zz")}, f.clock(t, 2, "anna")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{Checked: Some(true)}, f.clock(t, 1, "ben")); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := f.repo.items[it.ID]; got.SortKey != "Zz" || !got.Checked {
+			t.Errorf("item = key %q, checked %v; want Zz and checked", got.SortKey, got.Checked)
+		}
+	})
+
+	t.Run("checking keeps the key", func(t *testing.T) {
+		f := newFixture()
+		f.create(t)
+		it := f.create(t)
+		got := f.check(t, it)
+		if got.SortKey != it.SortKey {
+			t.Errorf("SortKey after checking = %q, want %q", got.SortKey, it.SortKey)
+		}
+	})
+
+	t.Run("a deleted item ignores a reorder", func(t *testing.T) {
+		f := newFixture()
+		it := f.create(t)
+		if _, err := f.svc.Delete(ctx, f.member, it.ID); err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{SortKey: Some("Zz")}, f.clock(t, 1, "ben"))
+
+		if err != nil || !got.Deleted() || got.SortKey != it.SortKey {
+			t.Errorf("Update() = %+v, %v; want the tombstone with its old key and no error", got, err)
+		}
+	})
+}
+
+func TestService_MoveSortKey(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("a move with a key takes it", func(t *testing.T) {
+		f := newMoveFixture()
+		f.createKeyed(t, f.secondID, "Brot", "a5")
+		it := f.createItem(t)
+		clock := f.clock(t, 1, "ben")
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID), SortKey: Some("a2")}, clock)
+
+		if err != nil {
+			t.Fatalf("Update() error = %v", err)
+		}
+		if got.ListID != f.secondID || got.SortKey != "a2" || got.Clocks[FieldSortKey] != clock {
+			t.Errorf("Update() = %+v, want the second list with key a2 and the clock", got)
+		}
+	})
+
+	t.Run("a move without a key appends to the target list", func(t *testing.T) {
+		f := newMoveFixture()
+		f.createKeyed(t, f.secondID, "Brot", "a5")
+		f.check(t, f.createKeyed(t, f.secondID, "Eier", "a7"))
+		it := f.createItem(t)
+		clock := f.clock(t, 1, "ben")
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID)}, clock)
+
+		if err != nil {
+			t.Fatalf("Update() error = %v", err)
+		}
+		if got.ListID != f.secondID || got.SortKey != "a8" || got.Clocks[FieldSortKey] != clock {
+			t.Errorf("Update() = list %v, key %q, clock %q; want the second list, a8 and the move's clock",
+				got.ListID, got.SortKey, got.Clocks[FieldSortKey])
+		}
+		if len(f.pub.events) != 1 || f.pub.events[0].item.SortKey != "a8" {
+			t.Errorf("events = %+v, want one change with the new key", f.pub.events)
+		}
+	})
+
+	t.Run("a move into an empty list starts at a0", func(t *testing.T) {
+		f := newMoveFixture()
+		f.createItem(t)
+		it := f.createItem(t)
+		if it.SortKey != "a1" {
+			t.Fatalf("SortKey = %q, want a1", it.SortKey)
+		}
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID)}, f.clock(t, 1, "ben"))
+
+		if err != nil || got.SortKey != "a0" {
+			t.Errorf("Update() = key %q, %v; want a0", got.SortKey, err)
+		}
+	})
+
+	t.Run("a lost move gives no key", func(t *testing.T) {
+		f := newMoveFixture()
+		f.createKeyed(t, f.secondID, "Brot", "a5")
+		it := f.createItem(t)
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.listID)}, f.clock(t, 5, "anna")); err != nil {
+			t.Fatal(err)
+		}
+		stored := f.repo.items[it.ID]
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID)}, f.clock(t, 3, "ben"))
+
+		if err != nil {
+			t.Fatalf("Update() error = %v", err)
+		}
+		if !reflect.DeepEqual(got, stored) {
+			t.Errorf("Update() = %+v, want the item untouched", got)
+		}
+	})
+
+	t.Run("a move within the same list gives no key", func(t *testing.T) {
+		f := newMoveFixture()
+		it := f.createItem(t)
+		f.createItem(t)
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.listID)}, f.clock(t, 1, "ben"))
+
+		if err != nil || got.SortKey != it.SortKey {
+			t.Errorf("Update() = key %q, %v; want %q", got.SortKey, err, it.SortKey)
+		}
+		if _, ok := got.Clocks[FieldSortKey]; !ok || got.Clocks[FieldSortKey] != it.Clocks[FieldSortKey] {
+			t.Errorf("sortKey clock = %q, want the one of the creation", got.Clocks[FieldSortKey])
+		}
+	})
+
+	t.Run("a winning move keeps a key with a newer clock", func(t *testing.T) {
+		f := newMoveFixture()
+		f.createKeyed(t, f.secondID, "Brot", "a5")
+		it := f.createItem(t)
+		reorder := f.clock(t, 5, "anna")
+		if _, err := f.svc.Update(ctx, f.member, it.ID, Change{SortKey: Some("Zz")}, reorder); err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID)}, f.clock(t, 3, "ben"))
+
+		if err != nil {
+			t.Fatalf("Update() error = %v", err)
+		}
+		if got.ListID != f.secondID || got.SortKey != "Zz" || got.Clocks[FieldSortKey] != reorder {
+			t.Errorf("Update() = list %v, key %q, clock %q; want the second list and the newer reorder kept",
+				got.ListID, got.SortKey, got.Clocks[FieldSortKey])
+		}
+	})
+
+	t.Run("a move without a key into an archived list stores nothing", func(t *testing.T) {
+		f := newMoveFixture()
+		it := f.createItem(t)
+
+		_, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.archivedID)}, f.clock(t, 1, "ben"))
+
+		if !errors.Is(err, ErrListArchived) || !reflect.DeepEqual(f.repo.items[it.ID], it) {
+			t.Errorf("Update() error = %v, item %+v; want ErrListArchived and the item untouched", err, f.repo.items[it.ID])
+		}
+	})
+}
+
+// putKeyed stores an item with the given key directly in the fake repository,
+// past the validation of the service: keys a client could not send (written
+// before the limit, or by a bug) must not break appending with a 500.
+func (f fixture) putKeyed(listID uuid.UUID, key string) Item {
+	it := Item{ID: uuid.New(), ListID: listID, Name: "Ende", SortKey: key, Clocks: Clocks{}}
+	f.repo.items[it.ID] = it
+	return it
+}
+
+func TestService_ListOrderFull(t *testing.T) {
+	ctx := context.Background()
+	lastKeys := []struct {
+		name string
+		key  string
+	}{
+		// The next integer, e00000, is outside the accepted range.
+		{"last key at the largest accepted integer", "dzzzz"},
+		// Only the fraction could grow, and it is at the length limit.
+		{"last key at the length limit", strings.Repeat("z", 128)},
+	}
+
+	for _, tt := range lastKeys {
+		t.Run("create without a key: "+tt.name, func(t *testing.T) {
+			f := newFixture()
+			f.putKeyed(f.listID, tt.key)
+			before := len(f.repo.items)
+
+			_, err := f.svc.Create(ctx, f.member, f.listID, NewItem{ID: uuid.New(), Name: "Milch"}, f.clock(t, 0, "anna"))
+
+			if !errors.Is(err, ErrListOrderFull) {
+				t.Errorf("Create() error = %v, want %v", err, ErrListOrderFull)
+			}
+			if len(f.repo.items) != before || len(f.pub.events) != 0 || len(f.repo.activities) != 0 {
+				t.Errorf("stored %d items (want %d), events %v, activities %v; want nothing", len(f.repo.items), before, f.pub.events, f.repo.activities)
+			}
+		})
+
+		t.Run("move without a key: "+tt.name, func(t *testing.T) {
+			f := newMoveFixture()
+			f.putKeyed(f.secondID, tt.key)
+			it := f.createItem(t)
+
+			_, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID)}, f.clock(t, 1, "ben"))
+
+			if !errors.Is(err, ErrListOrderFull) || !reflect.DeepEqual(f.repo.items[it.ID], it) || len(f.pub.events) != 0 {
+				t.Errorf("Update() error = %v, item %+v, events %v; want %v and nothing stored", err, f.repo.items[it.ID], f.pub.events, ErrListOrderFull)
+			}
+		})
+	}
+
+	t.Run("a key of the client still gets in", func(t *testing.T) {
+		f := newMoveFixture()
+		f.putKeyed(f.secondID, "dzzzz")
+		it := f.createItem(t)
+
+		created, err := f.svc.Create(ctx, f.member, f.secondID, NewItem{ID: uuid.New(), Name: "Brot", SortKey: Some("a0")}, f.clock(t, 0, "anna"))
+		if err != nil || created.SortKey != "a0" {
+			t.Errorf("Create() = %q, %v; want a0", created.SortKey, err)
+		}
+		moved, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID), SortKey: Some("a1")}, f.clock(t, 1, "ben"))
+		if err != nil || moved.ListID != f.secondID || moved.SortKey != "a1" {
+			t.Errorf("Update() = list %v, key %q, %v; want the second list and a1", moved.ListID, moved.SortKey, err)
+		}
+	})
+}
+
+func TestService_MoveKeyWithLostMove(t *testing.T) {
+	ctx := context.Background()
+
+	// lateMoved is an item whose listId clock (minute 3) is newer than any
+	// sortKey clock, as after a move before sorting existed: a change at
+	// minute 2 loses listId but would win sortKey on its own.
+	lateMoved := func(t *testing.T, f moveFixture, listID uuid.UUID) Item {
+		t.Helper()
+		it := f.putKeyed(listID, "a5")
+		it.Clocks = Clocks{FieldList: f.clock(t, 3, "anna")}
+		f.repo.items[it.ID] = it
+		return it
+	}
+
+	t.Run("the key of a lost move to another list is dropped", func(t *testing.T) {
+		f := newMoveFixture()
+		it := lateMoved(t, f, f.listID)
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID), SortKey: Some("Zz")}, f.clock(t, 2, "ben"))
+
+		if err != nil {
+			t.Fatalf("Update() error = %v", err)
+		}
+		if !reflect.DeepEqual(got, it) || !reflect.DeepEqual(f.repo.items[it.ID], it) || len(f.pub.events) != 0 {
+			t.Errorf("Update() = %+v, events %v; want the item untouched and nothing published", got, f.pub.events)
+		}
+	})
+
+	t.Run("other fields of a lost move still apply", func(t *testing.T) {
+		f := newMoveFixture()
+		it := lateMoved(t, f, f.listID)
+
+		got, err := f.svc.Update(ctx, f.member, it.ID,
+			Change{ListID: Some(f.secondID), SortKey: Some("Zz"), Name: Some("Hafermilch")}, f.clock(t, 2, "ben"))
+
+		if err != nil || got.ListID != f.listID || got.SortKey != "a5" || got.Name != "Hafermilch" {
+			t.Errorf("Update() = list %v, key %q, name %q, %v; want the old list and key, the new name", got.ListID, got.SortKey, got.Name, err)
+		}
+		if _, ok := got.Clocks[FieldSortKey]; ok {
+			t.Errorf("sortKey clock = %q, want none", got.Clocks[FieldSortKey])
+		}
+	})
+
+	t.Run("a lost move to the list the item is in keeps its key", func(t *testing.T) {
+		f := newMoveFixture()
+		it := lateMoved(t, f, f.secondID)
+		clock := f.clock(t, 2, "ben")
+
+		got, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID), SortKey: Some("Zz")}, clock)
+
+		if err != nil || got.ListID != f.secondID || got.SortKey != "Zz" || got.Clocks[FieldSortKey] != clock {
+			t.Errorf("Update() = list %v, key %q, clock %q, %v; want the key with its clock", got.ListID, got.SortKey, got.Clocks[FieldSortKey], err)
 		}
 	})
 }

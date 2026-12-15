@@ -1,0 +1,60 @@
+{
+  "comment": "Shared test cases for the sort keys of items (fractional indexing, ADR 0014), read by backend/internal/fracindex/fracindex_test.go and later by the frontend, so both implementations make the same keys. null is an open end. The 'between' cases follow rocicorp/fractional-indexing (CC0); two differences are intended: bounds in the wrong order are an error, and the smallest integer alone is never returned. appendRun: appending count keys one after the other, starting from an empty list, ends with last.",
+  "valid": [
+    { "name": "first key", "in": "a0" },
+    { "name": "with a fraction", "in": "a0V" },
+    { "name": "negative integer", "in": "Zz" },
+    { "name": "three character integer", "in": "b00" },
+    { "name": "largest integer", "in": "zzzzzzzzzzzzzzzzzzzzzzzzzzz" },
+    { "name": "smallest integer with a fraction", "in": "A00000000000000000000000000V" },
+    { "name": "integer part may end in zero", "in": "b10" },
+    { "name": "at the length limit", "in": "a0VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV" }
+  ],
+  "invalid": [
+    { "name": "empty", "in": "" },
+    { "name": "trailing zero", "in": "a00" },
+    { "name": "smallest integer", "in": "A00000000000000000000000000" },
+    { "name": "bad head", "in": "0" },
+    { "name": "bad head with a digit", "in": "0V" },
+    { "name": "shorter than its integer part", "in": "b0" },
+    { "name": "too long", "in": "a0VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV" },
+    { "name": "non-ascii", "in": "aä" },
+    { "name": "space", "in": "a 1" },
+    { "name": "dash", "in": "a-" }
+  ],
+  "between": [
+    { "name": "empty list", "a": null, "b": null, "out": "a0" },
+    { "name": "append", "a": "a0", "b": null, "out": "a1" },
+    { "name": "append again", "a": "a1", "b": null, "out": "a2" },
+    { "name": "prepend", "a": null, "b": "a0", "out": "Zz" },
+    { "name": "prepend again", "a": null, "b": "Zz", "out": "Zy" },
+    { "name": "between neighbours", "a": "a0", "b": "a1", "out": "a0V" },
+    { "name": "between other neighbours", "a": "a1", "b": "a2", "out": "a1V" },
+    { "name": "between fraction and next integer", "a": "a0V", "b": "a1", "out": "a0l" },
+    { "name": "between negative and zero", "a": "Zz", "b": "a0", "out": "ZzV" },
+    { "name": "next integer fits", "a": "Zz", "b": "a1", "out": "a0" },
+    { "name": "prepend across a head", "a": null, "b": "Y00", "out": "Xzzz" },
+    { "name": "append across a head", "a": "bzz", "b": null, "out": "c000" },
+    { "name": "append after az", "a": "az", "b": null, "out": "b00" },
+    { "name": "fraction halved", "a": "a0", "b": "a0V", "out": "a0G" },
+    { "name": "fraction halved again", "a": "a0", "b": "a0G", "out": "a08" },
+    { "name": "longer integers", "a": "b125", "b": "b129", "out": "b127" },
+    { "name": "integer of b", "a": "a0", "b": "a1V", "out": "a1" },
+    { "name": "next integer before a fraction", "a": "Zz", "b": "a01", "out": "a0" },
+    { "name": "prepend before a fraction", "a": null, "b": "a0V", "out": "a0" },
+    { "name": "prepend before a long integer", "a": null, "b": "b999", "out": "b99" },
+    { "name": "prepend before the smallest integer", "a": null, "b": "A000000000000000000000000001", "out": "A000000000000000000000000000V" },
+    { "name": "prepend to the smallest integer", "a": null, "b": "A00000000000000000000000001", "out": "A00000000000000000000000000V" },
+    { "name": "append to the largest integer", "a": "zzzzzzzzzzzzzzzzzzzzzzzzzzy", "b": null, "out": "zzzzzzzzzzzzzzzzzzzzzzzzzzz" },
+    { "name": "append after the largest integer", "a": "zzzzzzzzzzzzzzzzzzzzzzzzzzz", "b": null, "out": "zzzzzzzzzzzzzzzzzzzzzzzzzzzV" }
+  ],
+  "betweenErrors": [
+    { "name": "equal", "a": "a0", "b": "a0", "error": "order" },
+    { "name": "reversed", "a": "a1", "b": "a0", "error": "order" },
+    { "name": "invalid a", "a": "a00", "b": null, "error": "invalid" },
+    { "name": "invalid b", "a": "a0", "b": "a10", "error": "invalid" },
+    { "name": "bad head", "a": "0", "b": "1", "error": "invalid" },
+    { "name": "no room left", "a": "a0", "b": "a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001", "error": "tooLong" }
+  ],
+  "appendRun": { "count": 4000, "last": "c01V" }
+}

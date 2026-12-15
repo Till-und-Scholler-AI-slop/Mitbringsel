@@ -71,6 +71,7 @@ func (r *PostgresRepository) Create(ctx context.Context, it Item) (Item, error) 
 		Note:        it.Note,
 		CreatedBy:   it.CreatedBy,
 		FieldClocks: clocks,
+		SortKey:     it.SortKey,
 	})
 	// ON CONFLICT DO NOTHING returns no row when the ID exists.
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -114,6 +115,10 @@ func (r *PostgresRepository) ListForLists(ctx context.Context, listIDs []uuid.UU
 	return fromRows(rows)
 }
 
+func (r *PostgresRepository) MaxSortKey(ctx context.Context, listID uuid.UUID) (string, error) {
+	return r.q.MaxItemSortKey(ctx, listID)
+}
+
 func (r *PostgresRepository) Apply(ctx context.Context, itemID uuid.UUID, u Update) (Item, error) {
 	clocks, err := json.Marshal(u.Clocks)
 	if err != nil {
@@ -135,6 +140,8 @@ func (r *PostgresRepository) Apply(ctx context.Context, itemID uuid.UUID, u Upda
 		Checked:     u.Checked.Value,
 		CheckedBy:   u.CheckedBy,
 		CheckedAt:   u.CheckedAt,
+		SetSortKey:  u.SortKey.Set,
+		SortKey:     u.SortKey.Value,
 		UpdatedBy:   u.UpdatedBy,
 		UpdatedAt:   u.UpdatedAt,
 		Clocks:      clocks,
@@ -207,6 +214,7 @@ func fromRow(row sqlcgen.Item) (Item, error) {
 		Unit:      unit,
 		Note:      row.Note,
 		Checked:   row.Checked,
+		SortKey:   row.SortKey,
 		CheckedBy: row.CheckedBy,
 		CheckedAt: row.CheckedAt,
 		CreatedBy: row.CreatedBy,

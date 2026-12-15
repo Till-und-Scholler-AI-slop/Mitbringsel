@@ -75,6 +75,7 @@ describe('create', () => {
       updatedBy: ME,
       updatedAt: '2026-03-01T10:00:00.000Z',
       serverSeq: 0,
+      sortKey: '',
       clocks: { name: CLOCK, quantity: CLOCK, unit: CLOCK, note: CLOCK, checked: CLOCK },
     })
   })

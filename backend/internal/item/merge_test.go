@@ -65,10 +65,35 @@ func TestMerge(t *testing.T) {
 			want:     Clocks{FieldName: newer},
 		},
 		{
-			name:     "all six fields can win at once",
+			name:     "all seven fields can win at once",
 			current:  Clocks{},
-			incoming: Clocks{FieldName: same, FieldQuantity: same, FieldUnit: same, FieldNote: same, FieldChecked: same, FieldList: same},
-			want:     Clocks{FieldName: same, FieldQuantity: same, FieldUnit: same, FieldNote: same, FieldChecked: same, FieldList: same},
+			incoming: Clocks{FieldName: same, FieldQuantity: same, FieldUnit: same, FieldNote: same, FieldChecked: same, FieldList: same, FieldSortKey: same},
+			want:     Clocks{FieldName: same, FieldQuantity: same, FieldUnit: same, FieldNote: same, FieldChecked: same, FieldList: same, FieldSortKey: same},
+		},
+		{
+			name:     "a reorder wins for an item without a sortKey clock",
+			current:  Clocks{FieldName: newer, FieldList: newer},
+			incoming: Clocks{FieldSortKey: older},
+			want:     Clocks{FieldSortKey: older},
+		},
+		{
+			name:     "an equal sortKey clock does not win, so a repeated reorder does nothing",
+			current:  Clocks{FieldSortKey: same},
+			incoming: Clocks{FieldSortKey: same},
+			want:     Clocks{},
+		},
+		{
+			name:     "a reorder and a check of the same change both win",
+			current:  Clocks{FieldSortKey: older, FieldChecked: older},
+			incoming: Clocks{FieldSortKey: newer, FieldChecked: newer},
+			want:     Clocks{FieldSortKey: newer, FieldChecked: newer},
+		},
+		{
+			name:     "a deleted item accepts no reorder",
+			current:  Clocks{},
+			incoming: Clocks{FieldSortKey: newer},
+			deleted:  true,
+			want:     Clocks{},
 		},
 		{
 			name:     "a move wins for an item without a listId clock",
@@ -280,7 +305,7 @@ func TestMerge_invalidInput(t *testing.T) {
 }
 
 func TestField_Valid(t *testing.T) {
-	for _, f := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList} {
+	for _, f := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList, FieldSortKey} {
 		if !f.Valid() {
 			t.Errorf("%q is not valid, want valid", f)
 		}

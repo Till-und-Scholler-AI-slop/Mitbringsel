@@ -18,6 +18,13 @@ const (
 	MaxNoteLength = 500
 	// MaxQuantity is a sanity limit: nobody buys more than this of anything.
 	MaxQuantity = 100_000
+	// MinSortKeyHead and MaxSortKeyHead bound the first character of a sort
+	// key, so its integer part has at most 5 characters (ADR 0014). A key
+	// near the largest integer would leave appending only the fraction, which
+	// fills up after a few hundred items and then blocks every append to the
+	// list. 5 characters still take some 15 million appends.
+	MinSortKeyHead = 'W'
+	MaxSortKeyHead = 'd'
 	// MaxRemoveItems is how many items one RemoveChecked may name. It keeps
 	// the request and the statement small; no shopping trip checks more.
 	MaxRemoveItems = 500
@@ -60,6 +67,15 @@ var (
 	ErrListNotFound = errors.New("target list not found")
 	// ErrListArchived means the target list of a move is archived.
 	ErrListArchived = errors.New("target list archived")
+	// ErrInvalidSortKey means the sort key is not a valid fractional index
+	// key (see fracindex.Validate), for example too long, or its integer
+	// part is outside the range the server accepts (see MinSortKeyHead).
+	ErrInvalidSortKey = errors.New("invalid item sort key")
+	// ErrListOrderFull means the server cannot append an item to the end of
+	// the list: the next key would leave the accepted range or grow too long.
+	// The request itself is fine; a client that sends a key of its own still
+	// gets through.
+	ErrListOrderFull = errors.New("no room at the end of the list order")
 )
 
 // Unit is how a quantity is measured. The set is fixed (docs/data-model.md);
@@ -94,6 +110,9 @@ type Item struct {
 	Unit     *Unit
 	Note     *string
 	Checked  bool
+	// SortKey places the item in the shared order of its list: items are
+	// ordered by (SortKey, ID), byte by byte (ADR 0014).
+	SortKey string
 	// CheckedBy and CheckedAt are only set while the item is checked; the
 	// person is nil if they deleted their account.
 	CheckedBy *uuid.UUID
@@ -136,6 +155,9 @@ type NewItem struct {
 	Quantity *float64
 	Unit     *Unit
 	Note     *string
+	// SortKey is where the client placed the item. Left out (not Set), the
+	// server appends the item at the end of the list.
+	SortKey Optional[string]
 }
 
 // Optional is a value in a change that may be left out. The zero value means
@@ -161,6 +183,9 @@ type Change struct {
 	Checked  Optional[bool]
 	// ListID moves the item to another list. The service checks the target.
 	ListID Optional[uuid.UUID]
+	// SortKey moves the item within its list (or places it in the target
+	// list of a move).
+	SortKey Optional[string]
 }
 
 // clocks returns the clock for every field the change sets.
@@ -183,6 +208,9 @@ func (c Change) clocks(clock HLC) Clocks {
 	}
 	if c.ListID.Set {
 		out[FieldList] = clock
+	}
+	if c.SortKey.Set {
+		out[FieldSortKey] = clock
 	}
 	return out
 }
@@ -207,6 +235,9 @@ func (c Change) only(won Clocks) Change {
 	}
 	if _, ok := won[FieldList]; ok {
 		out.ListID = c.ListID
+	}
+	if _, ok := won[FieldSortKey]; ok {
+		out.SortKey = c.SortKey
 	}
 	return out
 }
@@ -239,11 +270,14 @@ type Repository interface {
 	// GetForUpdate is Get, and blocks other transactions that lock the same
 	// item until this one ends. Only meaningful inside InTx.
 	GetForUpdate(ctx context.Context, itemID uuid.UUID) (Item, error)
-	// ListForList returns the items of a list that are not deleted, oldest
-	// first.
+	// ListForList returns the items of a list that are not deleted, in the
+	// shared order (SortKey, ID).
 	ListForList(ctx context.Context, listID uuid.UUID) ([]Item, error)
 	// ListForLists does the same for several lists at once.
 	ListForLists(ctx context.Context, listIDs []uuid.UUID) ([]Item, error)
+	// MaxSortKey returns the largest sort key of the items of a list that
+	// are not deleted, checked ones included, or "" if there are none.
+	MaxSortKey(ctx context.Context, listID uuid.UUID) (string, error)
 	// Apply writes the update and draws a new server_seq. It returns
 	// ErrListNotFound if the target list of a move vanished meanwhile.
 	Apply(ctx context.Context, itemID uuid.UUID, update Update) (Item, error)
