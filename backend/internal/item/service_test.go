@@ -521,13 +521,15 @@ func TestService_Create(t *testing.T) {
 			{"unknown unit", NewItem{ID: uuid.New(), Name: "a", Unit: ptr(Unit("cup"))}, "", ErrInvalidUnit},
 			{"note over the limit", NewItem{ID: uuid.New(), Name: "a", Note: ptr(strings.Repeat("a", MaxNoteLength+1))}, "", ErrInvalidNote},
 			{"invalid clock", NewItem{ID: uuid.New(), Name: "a"}, "nonsense", ErrInvalidHLC},
-			{"invalid sort key", NewItem{ID: uuid.New(), Name: "a", SortKey: "a00"}, "", ErrInvalidSortKey},
-			{"sort key over the limit", NewItem{ID: uuid.New(), Name: "a", SortKey: "a0" + strings.Repeat("V", 127)}, "", ErrInvalidSortKey},
-			{"sort key with too long a positive integer", NewItem{ID: uuid.New(), Name: "a", SortKey: "e00000"}, "", ErrInvalidSortKey},
-			{"sort key at the largest integer", NewItem{ID: uuid.New(), Name: "a", SortKey: strings.Repeat("z", 27)}, "", ErrInvalidSortKey},
-			{"sort key with too long a negative integer", NewItem{ID: uuid.New(), Name: "a", SortKey: "V000000"}, "", ErrInvalidSortKey},
-			{"sort key at the largest accepted integer", NewItem{ID: uuid.New(), Name: "a", SortKey: "dzzzz"}, "", nil},
-			{"sort key at the smallest accepted integer", NewItem{ID: uuid.New(), Name: "a", SortKey: "W0001"}, "", nil},
+			{"invalid sort key", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("a00")}, "", ErrInvalidSortKey},
+			{"sort key over the limit", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("a0" + strings.Repeat("V", 127))}, "", ErrInvalidSortKey},
+			{"sort key with too long a positive integer", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("e00000")}, "", ErrInvalidSortKey},
+			{"sort key at the largest integer", NewItem{ID: uuid.New(), Name: "a", SortKey: Some(strings.Repeat("z", 27))}, "", ErrInvalidSortKey},
+			{"sort key with too long a negative integer", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("V000000")}, "", ErrInvalidSortKey},
+			{"sort key at the largest accepted integer", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("dzzzz")}, "", nil},
+			{"sort key at the smallest accepted integer", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("W0001")}, "", nil},
+			// Left out appends; sent but empty is invalid, as in an update.
+			{"empty sort key", NewItem{ID: uuid.New(), Name: "a", SortKey: Some("")}, "", ErrInvalidSortKey},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -2133,8 +2135,11 @@ func TestService_History(t *testing.T) {
 // by the server if key is "".
 func (f fixture) createKeyed(t *testing.T, listID uuid.UUID, name, key string) Item {
 	t.Helper()
-	it, err := f.svc.Create(context.Background(), f.member, listID,
-		NewItem{ID: uuid.New(), Name: name, SortKey: key}, f.clock(t, 0, "anna"))
+	n := NewItem{ID: uuid.New(), Name: name}
+	if key != "" {
+		n.SortKey = Some(key)
+	}
+	it, err := f.svc.Create(context.Background(), f.member, listID, n, f.clock(t, 0, "anna"))
 	if err != nil {
 		t.Fatalf("Create(%q) error = %v", name, err)
 	}
@@ -2462,7 +2467,7 @@ func TestService_ListOrderFull(t *testing.T) {
 		f.putKeyed(f.secondID, "dzzzz")
 		it := f.createItem(t)
 
-		created, err := f.svc.Create(ctx, f.member, f.secondID, NewItem{ID: uuid.New(), Name: "Brot", SortKey: "a0"}, f.clock(t, 0, "anna"))
+		created, err := f.svc.Create(ctx, f.member, f.secondID, NewItem{ID: uuid.New(), Name: "Brot", SortKey: Some("a0")}, f.clock(t, 0, "anna"))
 		if err != nil || created.SortKey != "a0" {
 			t.Errorf("Create() = %q, %v; want a0", created.SortKey, err)
 		}

@@ -155,9 +155,9 @@ type NewItem struct {
 	Quantity *float64
 	Unit     *Unit
 	Note     *string
-	// SortKey is where the client placed the item; "" appends it at the end
-	// of the list.
-	SortKey string
+	// SortKey is where the client placed the item. Left out (not Set), the
+	// server appends the item at the end of the list.
+	SortKey Optional[string]
 }
 
 // Optional is a value in a change that may be left out. The zero value means

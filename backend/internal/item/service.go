@@ -100,8 +100,8 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 	if err != nil {
 		return Item{}, err
 	}
-	if n.SortKey != "" {
-		if err := checkSortKey(n.SortKey); err != nil {
+	if n.SortKey.Set {
+		if err := checkSortKey(n.SortKey.Value); err != nil {
 			return Item{}, err
 		}
 	}
@@ -124,8 +124,8 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 		recorded activity.Entry
 	)
 	err = s.repo.InTx(ctx, func(tx Repository) error {
-		sortKey := n.SortKey
-		if sortKey == "" {
+		sortKey := n.SortKey.Value
+		if !n.SortKey.Set {
 			// Older clients send no key: append the item at the end. Two
 			// such creates at once may get the same key; then the ID
 			// decides their order (ADR 0014), which is fine.

@@ -178,9 +178,10 @@ func createItemHandler(items ItemService, clock ItemClock) http.HandlerFunc {
 			}
 		}
 		n := item.NewItem{ID: id, Name: req.Name, Quantity: req.Quantity, Note: req.Note}
-		// No key (or null) lets the server append the item.
+		// No key (or null) lets the server append the item. An empty key is
+		// sent and invalid, as in an update.
 		if req.SortKey != nil {
-			n.SortKey = *req.SortKey
+			n.SortKey = item.Some(*req.SortKey)
 		}
 		if req.Unit != nil {
 			u := item.Unit(*req.Unit)

@@ -1099,7 +1099,7 @@ func TestPostgresRepository(t *testing.T) {
 		keys := []string{"a1", "a0V", "Zz", "a0"}
 		byKey := map[string]uuid.UUID{}
 		for _, k := range keys {
-			it, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: k, SortKey: k}, clock(t, 0, "anna"))
+			it, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: k, SortKey: Some(k)}, clock(t, 0, "anna"))
 			if err != nil {
 				t.Fatalf("Create(%q) error = %v", k, err)
 			}
@@ -1109,7 +1109,7 @@ func TestPostgresRepository(t *testing.T) {
 		// compare.
 		tieA, tieB := newItemID(t), newItemID(t)
 		for _, id := range []uuid.UUID{tieB, tieA} {
-			if _, err := svc.Create(ctx, anna, listID, NewItem{ID: id, Name: "tie", SortKey: "b00"}, clock(t, 0, "anna")); err != nil {
+			if _, err := svc.Create(ctx, anna, listID, NewItem{ID: id, Name: "tie", SortKey: Some("b00")}, clock(t, 0, "anna")); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -1132,14 +1132,14 @@ func TestPostgresRepository(t *testing.T) {
 		if got, err := repo.MaxSortKey(ctx, listID); err != nil || got != "" {
 			t.Errorf("MaxSortKey(empty list) = %q, %v, want \"\"", got, err)
 		}
-		checked, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: "Brot", SortKey: "a5"}, clock(t, 0, "anna"))
+		checked, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: "Brot", SortKey: Some("a5")}, clock(t, 0, "anna"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := svc.Update(ctx, anna, checked.ID, Change{Checked: Some(true)}, clock(t, time.Minute, "anna")); err != nil {
 			t.Fatal(err)
 		}
-		gone, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: "Käse", SortKey: "b00"}, clock(t, 0, "anna"))
+		gone, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: "Käse", SortKey: Some("b00")}, clock(t, 0, "anna"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1166,7 +1166,7 @@ func TestPostgresRepository(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := svc.Create(ctx, anna, second.ID, NewItem{ID: newItemID(t), Name: "Nägel", SortKey: "a3"}, clock(t, 0, "anna")); err != nil {
+		if _, err := svc.Create(ctx, anna, second.ID, NewItem{ID: newItemID(t), Name: "Nägel", SortKey: Some("a3")}, clock(t, 0, "anna")); err != nil {
 			t.Fatal(err)
 		}
 		it, err := svc.Create(ctx, anna, first, NewItem{ID: newItemID(t), Name: "Schrauben"}, clock(t, 0, "anna"))

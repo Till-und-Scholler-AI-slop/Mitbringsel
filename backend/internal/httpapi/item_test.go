@@ -478,8 +478,18 @@ func TestCreateItem(t *testing.T) {
 
 		itemRequest(t, items, http.MethodPost, listItemsPathFor(), `{"name":"Mehl","sortKey":"a0V"}`)
 
-		if items.created.SortKey != "a0V" {
-			t.Errorf("NewItem.SortKey = %q, want a0V", items.created.SortKey)
+		if !items.created.SortKey.Set || items.created.SortKey.Value != "a0V" {
+			t.Errorf("NewItem.SortKey = %+v, want a0V", items.created.SortKey)
+		}
+	})
+
+	t.Run("an empty sort key reaches the service, which refuses it", func(t *testing.T) {
+		items := &fakeItems{items: []item.Item{testItem()}}
+
+		itemRequest(t, items, http.MethodPost, listItemsPathFor(), `{"name":"Mehl","sortKey":""}`)
+
+		if !items.created.SortKey.Set || items.created.SortKey.Value != "" {
+			t.Errorf("NewItem.SortKey = %+v, want an empty key that is set", items.created.SortKey)
 		}
 	})
 
@@ -489,8 +499,8 @@ func TestCreateItem(t *testing.T) {
 
 			rec := itemRequest(t, items, http.MethodPost, listItemsPathFor(), body)
 
-			if items.created.SortKey != "" {
-				t.Errorf("%s: NewItem.SortKey = %q, want empty (append)", body, items.created.SortKey)
+			if items.created.SortKey.Set {
+				t.Errorf("%s: NewItem.SortKey = %+v, want none (append)", body, items.created.SortKey)
 			}
 			var got apigen.Item
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.SortKey != "a0V" {
