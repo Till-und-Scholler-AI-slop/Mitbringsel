@@ -33,3 +33,4 @@ Status: vorgeschlagen | akzeptiert | ersetzt durch NNNN
 - [0011](0011-profil-einstellungen.md): Profil-Einstellungen: lokal zuerst, `PATCH /me` nachgesendet
 - [0012](0012-kontoloeschung.md): Konto löschen: echte Löschung mit Nachfolger-Ownern
 - [0013](0013-artikel-autovervollstaendigung.md): Artikel-Autovervollständigung aus der Haushalts-Historie
+- [0014](0014-sortieren-fractional-indexing.md): Sortieren per Drag & Drop: gemeinsame Reihenfolge mit Fractional Indexing
