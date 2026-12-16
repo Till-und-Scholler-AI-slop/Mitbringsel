@@ -13,11 +13,12 @@ import type { ActivityEntry } from '@/types/api'
 // label carries the text for screen readers, so this row is hidden from them.
 const props = defineProps<{ entry: ActivityEntry; now: Date }>()
 
-const { format } = useActivityText()
+const { format, actorOf } = useActivityText()
 const { locale } = useLocale()
 const auth = useAuthStore()
 
 const text = computed(() => format(props.entry))
+const who = computed(() => actorOf(props.entry))
 const when = computed(() =>
   timeAgo(new Date(props.entry.createdAt), props.now, locale.value, 'short'),
 )
@@ -26,7 +27,11 @@ const fresh = computed(() => isFreshActivity(props.entry, props.now, auth.user?.
 
 <template>
   <span class="activity" :class="{ 'activity--fresh': fresh }" aria-hidden="true">
-    <BaseAvatar :name="entry.actorName ?? ''" :src="entry.actorAvatarUrl" :size="28" />
+    <BaseAvatar
+      :name="who.kind === 'person' ? who.name : ''"
+      :src="who.kind === 'person' ? who.avatarUrl : null"
+      :size="28"
+    />
     <i18n-t :keypath="text.keypath" tag="span" class="sentence">
       <template #name>
         <strong>{{ text.params.name }}</strong>

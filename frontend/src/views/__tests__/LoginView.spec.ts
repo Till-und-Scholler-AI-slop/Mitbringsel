@@ -57,6 +57,8 @@ async function mountLogin({
     updateMe: vi.fn(() => Promise.reject(new ApiError('UNAUTHENTICATED', 401))),
     logout: vi.fn(() => Promise.resolve()),
     deleteMe: vi.fn(() => Promise.resolve()),
+    setDisplayName: vi.fn(() => Promise.reject(new ApiError('UNAUTHENTICATED', 401))),
+    resetDisplayName: vi.fn(() => Promise.reject(new ApiError('UNAUTHENTICATED', 401))),
   } satisfies AuthService
 
   const pinia = createPinia()

@@ -208,7 +208,21 @@
     "account": {
       "profile": {
         "title": "Profil",
-        "googleHint": "Name und Bild kommen aus deinem Google-Konto und werden bei der nächsten Anmeldung aktualisiert."
+        "hint": "Dein Name gilt in allen Haushalten. Das Bild kommt aus deinem Google-Konto.",
+        "edit": "Ändern",
+        "editAria": "Namen ändern",
+        "useGoogleName": "Google-Namen verwenden",
+        "offline": "Den Namen ändern geht nur mit Internetverbindung."
+      },
+      "nameDialog": {
+        "title": "Namen ändern",
+        "label": "Dein Name",
+        "hint": "Alle in deinen Haushalten sehen den neuen Namen sofort.",
+        "cancel": "Abbrechen",
+        "submit": "Speichern",
+        "tooLong": "Der Name darf höchstens {max} Zeichen haben. Bitte kürze ihn um ein Zeichen. | Der Name darf höchstens {max} Zeichen haben. Bitte kürze ihn um {n} Zeichen.",
+        "empty": "Gib einen Namen ein.",
+        "invalidChars": "Der Name enthält unsichtbare Zeichen oder Steuerzeichen. Bitte entferne sie."
       },
       "loading": "Profil wird geladen …",
       "loadFailed": "Dein Profil konnte nicht geladen werden.",

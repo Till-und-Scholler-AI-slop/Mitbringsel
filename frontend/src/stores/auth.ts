@@ -20,6 +20,12 @@ export type AuthStatus = 'unknown' | 'loading' | 'authenticated' | 'anonymous' |
 /** The part of the local data the store needs: the profile of the owner. */
 export type LocalProfile = Pick<LocalData, 'readMe' | 'claim' | 'clear'>
 
+// A profile stored by an app version before displayNameSet existed (ADR
+// 0015, R2): until the next GET /me the name counts as the Google name.
+function withDefaults(me: MeResponse): MeResponse {
+  return { ...me, displayNameSet: me.displayNameSet ?? false }
+}
+
 /**
  * Builds the store around a service and the dev user. Setup stores cannot
  * take parameters, so this factory is how tests inject fakes.
@@ -84,7 +90,7 @@ export function defineAuthStore(
           return
         }
         if (stored) {
-          user.value = stored
+          user.value = withDefaults(stored)
           fromCache.value = true
           status.value = 'authenticated'
           void check()
@@ -106,8 +112,10 @@ export function defineAuthStore(
 
     async function checkOnce() {
       const startedAt = signOuts
-      // A stored profile stays on screen while the server is asked.
-      if (!fromCache.value) {
+      // A profile on screen stays while the server is asked: one stored on
+      // the device, or the signed-in user asked again after an event.
+      const shown = user.value !== null
+      if (!shown) {
         status.value = 'loading'
       }
       errorCode.value = null
@@ -152,11 +160,29 @@ export function defineAuthStore(
         }
       } catch (err) {
         errorCode.value = apiErrorCode(err)
-        // Offline with a stored profile: the user stays signed in.
-        if (!fromCache.value) {
+        // Offline with a profile on screen: the user stays signed in.
+        if (!shown) {
           status.value = 'error'
         }
       }
+    }
+
+    // A check for an event must see the state after it. One that runs
+    // already may have asked before the change, so one more follows it; a
+    // burst of events (one groupChanged per household) shares that one.
+    let recheckQueued: Promise<void> | null = null
+
+    function recheck(): Promise<void> {
+      if (!checking) {
+        return check()
+      }
+      // Also after a failed check, or no event would ask again (as coalesce).
+      const after = () => {
+        recheckQueued = null
+        return check()
+      }
+      recheckQueued ??= checking.then(after, after)
+      return recheckQueued
     }
 
     // The socket only connects with a valid session: now the server can
@@ -164,6 +190,15 @@ export function defineAuthStore(
     events.on('ready', () => {
       if (fromCache.value) {
         void check()
+      }
+    })
+
+    // The user changed their display name on another device: the server
+    // tells every household of theirs, with them as the actor. Also comes
+    // for their own group renames; one more GET /me is harmless then.
+    events.on('groupChanged', ({ payload }) => {
+      if (status.value === 'authenticated' && payload.actorId === user.value?.id) {
+        void recheck()
       }
     })
 
@@ -255,6 +290,20 @@ export function defineAuthStore(
       await local.claim(me)
     }
 
+    /**
+     * Sets the user's own display name, already normalised by the caller
+     * (services/names.ts). Rejects with the ApiError, so the dialog can show
+     * it; the profile stays as it was then.
+     */
+    async function updateDisplayName(displayName: string): Promise<void> {
+      await applyProfile(await service.setDisplayName({ displayName }))
+    }
+
+    /** Goes back to the name from Google; rejects like updateDisplayName. */
+    async function resetDisplayName(): Promise<void> {
+      await applyProfile(await service.resetDisplayName())
+    }
+
     // Lets the login page offer the dev login again after a logout, without
     // a page reload. null outside development.
     const devUserEmail = devUser?.email ?? null
@@ -269,6 +318,8 @@ export function defineAuthStore(
       devUserEmail,
       load,
       applyProfile,
+      updateDisplayName,
+      resetDisplayName,
       expireSession,
       logout,
       deleteAccount,

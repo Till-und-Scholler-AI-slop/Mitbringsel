@@ -13,6 +13,8 @@ const props = defineProps<{
   hint?: string
   /** Shows a "length/max" counter. */
   maxLength?: number
+  /** What the counter shows; by default the characters as typed. */
+  count?: (value: string) => number
   /** A short word next to the label, e.g. "required" or "optional". */
   aside?: string
 }>()
@@ -28,7 +30,9 @@ const messageId = `${id}-message`
 
 // Counted in characters, not UTF-16 units, so an emoji counts once (like on
 // the server).
-const length = computed(() => Array.from(model.value).length)
+const length = computed(() =>
+  props.count ? props.count(model.value) : Array.from(model.value).length,
+)
 const overLimit = computed(() => props.maxLength !== undefined && length.value > props.maxLength)
 const describedBy = computed(() => (props.error || props.hint ? messageId : undefined))
 </script>

@@ -6,6 +6,7 @@ import {
   ApiError,
   apiDelete,
   apiDeleteJson,
+  apiDeleteWithResponse,
   apiErrorCode,
   apiGet,
   apiPatchJson,
@@ -172,6 +173,16 @@ describe('apiPostJson, apiPatchJson, apiPut, apiPutJson, apiDelete', () => {
 
     await expect(apiDelete('/groups/g1')).resolves.toBeUndefined()
     expect(fetch).toHaveBeenCalledWith('/api/v1/groups/g1', { method: 'DELETE' })
+  })
+
+  it('apiDeleteWithResponse sends no body and returns the parsed answer', async () => {
+    stubFetch(() => Promise.resolve(Response.json({ id: 'u1', displayNameSet: false })))
+
+    await expect(apiDeleteWithResponse('/me/display-name')).resolves.toEqual({
+      id: 'u1',
+      displayNameSet: false,
+    })
+    expect(fetch).toHaveBeenCalledWith('/api/v1/me/display-name', { method: 'DELETE' })
   })
 
   it('apiDelete maps the backend error code and status', async () => {

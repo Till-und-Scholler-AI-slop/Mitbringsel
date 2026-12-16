@@ -1,7 +1,9 @@
 import { useI18n } from 'vue-i18n'
 
 import { useQuantityText } from '@/composables/useQuantityText'
+import { activityActor, type ActivityActor } from '@/services/personName'
 import { useAuthStore } from '@/stores/auth'
+import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
 import type { ActivityEntry } from '@/types/api'
 
@@ -42,13 +44,23 @@ type KindVariant =
 /**
  * Turns an activity entry into `{ keypath, params }` for `<i18n-t>` (so `name`
  * and `item` can be bold slots while `quantity` and `list` stay plain text)
- * and a `plain()` helper for the collapsed overview bar.
+ * a `plain()` helper for the collapsed overview bar and `actorOf()` for the
+ * avatar next to it.
  */
 export function useActivityText() {
   const { t } = useI18n()
   const formatQuantity = useQuantityText()
   const auth = useAuthStore()
+  const groups = useGroupsStore()
   const lists = useListsStore()
+
+  /**
+   * Who did it, with the current name and picture of a member (ADR 0015,
+   * D8): someone who renamed themselves shows the new name in old entries too.
+   */
+  function actorOf(entry: ActivityEntry): ActivityActor {
+    return activityActor(entry, groups.byId(entry.groupId)?.members ?? [])
+  }
 
   function resolveChanged(entry: ActivityEntry): { variant: KindVariant; quantity?: string } {
     const fields = entry.detail?.fields ?? []
@@ -79,11 +91,12 @@ export function useActivityText() {
   function format(entry: ActivityEntry): ActivityText {
     const isSelf = entry.actorId !== null && entry.actorId === (auth.user?.id ?? null)
     const actor = isSelf ? 'self' : 'other'
+    const who = actorOf(entry)
     const name = isSelf
       ? t('list.context.activity.you')
-      : entry.actorId === null
+      : who.kind === 'deleted'
         ? t('list.context.activity.deletedAccount')
-        : (entry.actorName ?? '')
+        : who.name
 
     let variant: KindVariant
     let item = entry.itemName ?? ''
@@ -156,5 +169,5 @@ export function useActivityText() {
     return t(keypath, { ...params })
   }
 
-  return { format, plain }
+  return { format, plain, actorOf }
 }

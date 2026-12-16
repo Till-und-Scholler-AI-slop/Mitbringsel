@@ -6,8 +6,9 @@ import { ApiError } from '@/services/api/client'
 import type { FakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
+import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
-import { makeActivityEntry, makeList, makeUser } from '@/test/fixtures'
+import { makeActivityEntry, makeGroup, makeList, makeMember, makeUser } from '@/test/fixtures'
 import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { ActivityEntry, ActivityList, List } from '@/types/api'
 
@@ -16,6 +17,7 @@ import ActivityPanel from '../ActivityPanel.vue'
 let activityService: FakeServices['activity']
 let listsService: FakeServices['lists']
 let serverEvents: FakeServerEvents
+let fake: ReturnType<typeof createFakeStores>
 
 function entry(id: string, overrides: Partial<ActivityEntry> = {}): ActivityEntry {
   return makeActivityEntry({
@@ -46,7 +48,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date(2026, 11, 9, 14, 30))
   vi.clearAllMocks()
-  const fake = createFakeStores()
+  fake = createFakeStores()
   activityService = fake.services.activity
   listsService = fake.services.lists
   serverEvents = fake.events
@@ -80,6 +82,40 @@ describe('ActivityPanel', () => {
     await wrapper.get('[role="alert"] button').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Noch nichts passiert.')
+  })
+
+  it('shows a member with their current name and picture in old entries', async () => {
+    const { wrapper, activity } = mountPanel()
+    const groupsService = fake.services.groups
+    groupsService.list.mockResolvedValueOnce([
+      makeGroup({
+        id: 'g1',
+        members: [
+          makeMember({
+            userId: 'u2',
+            displayName: 'Benni',
+            avatarUrl: 'https://example.com/b.png',
+          }),
+        ],
+      }),
+    ])
+    await useGroupsStore().load()
+    activityService.list.mockResolvedValueOnce({
+      entries: [
+        entry('a1', {
+          actorId: 'u2',
+          actorName: 'Ben',
+          actorAvatarUrl: 'https://example.com/old.png',
+        }),
+      ],
+      nextCursor: null,
+    })
+
+    await activity.ensureLoaded('g1')
+    await flushPromises()
+
+    expect(wrapper.get('.sentence strong').text()).toBe('Benni')
+    expect(wrapper.get('li img').attributes('src')).toBe('https://example.com/b.png')
   })
 
   it('shows inline offline notice when offline and error without entries', async () => {

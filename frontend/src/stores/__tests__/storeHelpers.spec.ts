@@ -1,8 +1,11 @@
 import { effectScope } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 
+import { deferred } from '@/test/helpers'
+
 import {
   claimNewestLoad,
+  coalesce,
   compareCreatedAt,
   insertSorted,
   isOutdated,
@@ -149,5 +152,48 @@ describe('unsubscribeOnDispose', () => {
 
     expect(first).toHaveBeenCalledTimes(1)
     expect(second).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('coalesce', () => {
+  it('runs at once when nothing runs', async () => {
+    const run = vi.fn(() => Promise.resolve())
+    const call = coalesce(run)
+
+    await call()
+    await call()
+
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
+  it('runs once more after the running one for all calls in between', async () => {
+    const first = deferred<void>()
+    const run = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(undefined)
+    const call = coalesce(run)
+
+    void call()
+    const second = call()
+    const third = call()
+    expect(second).toBe(third)
+    expect(run).toHaveBeenCalledTimes(1)
+
+    first.resolve()
+    await third
+
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
+  it('still runs again after a failed run', async () => {
+    const first = deferred<void>()
+    const run = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(undefined)
+    const call = coalesce(run)
+
+    const failing = call()
+    const again = call()
+    first.reject(new Error('offline'))
+
+    await expect(failing).rejects.toThrow('offline')
+    await again
+    expect(run).toHaveBeenCalledTimes(2)
   })
 })

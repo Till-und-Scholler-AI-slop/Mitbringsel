@@ -10,7 +10,12 @@ import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
 import { useSuggestionsStore } from '@/stores/suggestions'
-import { claimNewestLoad, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
+import {
+  claimNewestLoad,
+  coalesce,
+  unsubscribeOnDispose,
+  type LoadStatus,
+} from '@/stores/storeHelpers'
 import type { Group, Role } from '@/types/api'
 
 // Groups load all at once, so appliedLoadStart holds one key; the shared helper expects a Map.
@@ -338,11 +343,15 @@ export function defineGroupsStore(
       }
     }
 
+    // A burst of groupChanged (a member in several households renamed
+    // themselves) shares the reloads.
+    const reload = coalesce(load)
+
     // Only reload what was loaded: a screen that needs the groups loads
     // them itself and then gets the current state anyway.
     function reloadIfLoaded() {
       if (status.value !== 'idle') {
-        void load()
+        void reload()
       }
     }
 

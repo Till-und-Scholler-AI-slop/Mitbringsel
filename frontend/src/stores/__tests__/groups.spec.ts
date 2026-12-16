@@ -392,6 +392,28 @@ describe('groups store: live events', () => {
     expect(store.byId('g1')).toMatchObject({ name: 'WG Kaiserstraße', role: 'admin' })
   })
 
+  it('shares the reloads of a burst of groupChanged', async () => {
+    const service = fakeService([group('g1', 'WG'), group('g2', 'Familie')])
+    const { store, events } = setup(service)
+    await store.load()
+    const reloading = deferred<Group[]>()
+    service.list.mockReturnValueOnce(reloading.promise)
+
+    // A member of both households renamed themselves: one event each, and
+    // a third from another change right after.
+    events.emit(changed('g1'))
+    events.emit(changed('g2'))
+    events.emit(changed('g1'))
+    await flushPromises()
+    expect(service.list).toHaveBeenCalledTimes(2)
+
+    reloading.resolve([group('g1', 'WG'), group('g2', 'Familie')])
+    await flushPromises()
+
+    // One more after the running reload, which may have asked too early.
+    expect(service.list).toHaveBeenCalledTimes(3)
+  })
+
   it('shows a group it was just added to after the reload', async () => {
     const service = fakeService([group('g1', 'WG')])
     const { store, events } = setup(service)

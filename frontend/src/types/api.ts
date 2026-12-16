@@ -7,8 +7,11 @@ import type { components } from './openapi.gen'
 
 type Schemas = components['schemas']
 
-/** Response of GET /api/v1/me and PATCH /api/v1/me. */
+/** Response of GET /api/v1/me, PATCH /api/v1/me and /api/v1/me/display-name. */
 export type MeResponse = Schemas['Me']
+
+/** Body of PUT /api/v1/me/display-name. */
+export type SetDisplayNameRequest = Schemas['SetDisplayNameRequest']
 
 /** Body of PATCH /api/v1/me: only the preferences to change. */
 export type UpdateMeRequest = Schemas['UpdateMeRequest']

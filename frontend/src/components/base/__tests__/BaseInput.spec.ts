@@ -79,6 +79,17 @@ describe('BaseInput', () => {
     expect(wrapper.get('.counter').text()).toBe('2/30')
   })
 
+  it('counts with the given function', () => {
+    const wrapper = mountInput({
+      modelValue: '  WG  ',
+      maxLength: 3,
+      count: (value: string) => value.trim().length,
+    })
+
+    expect(wrapper.get('.counter').text()).toBe('2/3')
+    expect(wrapper.get('.counter').classes()).not.toContain('counter--over')
+  })
+
   it('shows the suffix slot next to the input', () => {
     const wrapper = mount(BaseInput, {
       props: { label: 'Link', modelValue: '' },

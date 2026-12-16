@@ -5,13 +5,15 @@ import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupInvitesStore } from '@/stores/groupInvites'
-import { makeInvite, makeUser } from '@/test/fixtures'
+import { useGroupsStore } from '@/stores/groups'
+import { makeGroup, makeInvite, makeMember, makeUser } from '@/test/fixtures'
 import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { Invite } from '@/types/api'
 
 import OpenInvitesList from '../OpenInvitesList.vue'
 
 let service: FakeServices['groupInvites']
+let services: FakeServices
 
 // The creator's ID is made from the name; no name means a deleted account.
 function invite(id: string, name: string | null = 'Lena'): Invite {
@@ -24,7 +26,8 @@ function invite(id: string, name: string | null = 'Lena'): Invite {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  service = createFakeStores({ userId: 'user-1' }).services.groupInvites
+  services = createFakeStores({ userId: 'user-1' }).services
+  service = services.groupInvites
   useAuthStore().user = makeUser({
     id: 'u-jonas',
     email: 'jonas@example.com',
@@ -70,6 +73,23 @@ describe('OpenInvitesList', () => {
       'Created by Lena',
       'Created by a deleted account',
     ])
+  })
+
+  it('names the creator with their current name after they renamed themselves', async () => {
+    const groups = services.groups
+    groups.list.mockResolvedValueOnce([
+      makeGroup({ id: 'g1', members: [makeMember({ userId: 'u-lena', displayName: 'Leni' })] }),
+    ])
+    await useGroupsStore().load()
+
+    const wrapper = await mountList([invite('i1', 'Lena'), invite('i2', 'Mia')])
+
+    expect(wrapper.findAll('.created-by').map((e) => e.text())).toEqual([
+      'Created by Leni',
+      // Not a member any more: the name saved with the link.
+      'Created by Mia',
+    ])
+    expect(wrapper.find('button[aria-label="Revoke the link of Leni"]').exists()).toBe(true)
   })
 
   it('says so when there is no open link', async () => {
