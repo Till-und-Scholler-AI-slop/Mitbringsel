@@ -106,6 +106,11 @@ function seedStorage() {
   localStorage.setItem(LOCALE_STORAGE_KEY, 'de')
 }
 
+// What the server sends to every household of the user after a rename.
+function groupChanged(groupId: string, actorId: string): ServerMessage {
+  return { type: 'groupChanged', payload: { groupId, actorId } }
+}
+
 beforeEach(() => {
   setActivePinia(createPinia())
   localStorage.clear()
@@ -679,12 +684,6 @@ describe('display name', () => {
     return { store, service, local, events }
   }
 
-  // What the server sends to every household of the user after a rename.
-  const groupChanged = (groupId: string, actorId: string): ServerMessage => ({
-    type: 'groupChanged',
-    payload: { groupId, actorId },
-  })
-
   it('sets the own name and keeps the profile on the device', async () => {
     const { store, service, local } = setup()
     await store.load()
@@ -804,5 +803,136 @@ describe('display name', () => {
     await store.load()
 
     expect(store.user?.displayNameSet).toBe(false)
+  })
+})
+
+describe('stale /me answers', () => {
+  function setup() {
+    const service = fakeService('anna@example.com')
+    const local = fakeLocal()
+    const events = createFakeServerEvents()
+    const store = defineAuthStore(service, null, fakeMarker(), local, events)()
+    return { store, service, local, events }
+  }
+
+  function named(displayName: string): MeResponse {
+    return { ...me('anna@example.com'), displayName, displayNameSet: true }
+  }
+
+  // Loads the user, then starts a GET /me (another device renamed the user)
+  // that answers only when the test says so.
+  async function withOldAnswerRunning() {
+    const ctx = setup()
+    await ctx.store.load()
+    const old = deferred<MeResponse>()
+    ctx.service.getMe.mockReturnValueOnce(old.promise)
+    ctx.events.emit(groupChanged('g1', ANNA_ID))
+    await flushPromises()
+    expect(ctx.service.getMe).toHaveBeenCalledTimes(2)
+    return { ...ctx, old }
+  }
+
+  it('discards an answer that started before the own rename and asks again', async () => {
+    const { store, service, local, old } = await withOldAnswerRunning()
+    const loadsBefore = store.meLoads
+    const again = deferred<MeResponse>()
+    service.getMe.mockReturnValueOnce(again.promise)
+
+    await store.updateDisplayName('Anni')
+    old.resolve(me('anna@example.com'))
+    await flushPromises()
+
+    expect(store.user?.displayName).toBe('Anni')
+    expect(local.stored?.displayName).toBe('Anni')
+    expect(store.meLoads).toBe(loadsBefore)
+    expect(service.getMe).toHaveBeenCalledTimes(3)
+
+    again.resolve(named('Anni'))
+    await flushPromises()
+
+    expect(store.user?.displayName).toBe('Anni')
+    expect(store.meLoads).toBe(loadsBefore + 1)
+    expect(service.getMe).toHaveBeenCalledTimes(3)
+  })
+
+  it('takes a change from another device from the answer asked again', async () => {
+    const { store, service, local, old } = await withOldAnswerRunning()
+    service.getMe.mockResolvedValueOnce(named('Annika'))
+
+    await store.updateDisplayName('Anni')
+    old.resolve(named('Annika'))
+    await flushPromises()
+
+    expect(service.getMe).toHaveBeenCalledTimes(3)
+    expect(store.user?.displayName).toBe('Annika')
+    expect(local.stored?.displayName).toBe('Annika')
+  })
+
+  it('discards a stale 401 too and lets the answer asked again decide', async () => {
+    const { store, service, old } = await withOldAnswerRunning()
+    const again = deferred<MeResponse>()
+    service.getMe.mockReturnValueOnce(again.promise)
+
+    await store.updateDisplayName('Anni')
+    old.reject(new ApiError('UNAUTHENTICATED', 401))
+    await flushPromises()
+
+    expect(store.status).toBe('authenticated')
+    expect(store.sessionExpired).toBe(false)
+    expect(store.user?.displayName).toBe('Anni')
+    expect(service.getMe).toHaveBeenCalledTimes(3)
+
+    again.reject(new ApiError('UNAUTHENTICATED', 401))
+    await flushPromises()
+
+    expect(store.status).toBe('anonymous')
+    expect(store.sessionExpired).toBe(true)
+  })
+
+  it('keeps the answer when the profile write was ignored', async () => {
+    const { store, service, old } = await withOldAnswerRunning()
+    const loadsBefore = store.meLoads
+
+    // Another user's profile, e.g. a late answer after a user switch.
+    await store.applyProfile(me('ben@example.com', BEN_ID))
+    old.resolve(named('Annika'))
+    await flushPromises()
+
+    expect(store.user?.displayName).toBe('Annika')
+    expect(store.meLoads).toBe(loadsBefore + 1)
+    expect(service.getMe).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks again when the own rename lands while the answer is stored', async () => {
+    const { store, service, local, events } = setup()
+    await store.load()
+    const claim = local.claim.getMockImplementation()
+    if (!claim) {
+      throw new Error('fakeLocal.claim has no implementation')
+    }
+    const storing = deferred<void>()
+    local.claim.mockImplementationOnce(async (profile: MeResponse) => {
+      await storing.promise
+      return claim(profile)
+    })
+    service.getMe.mockResolvedValueOnce(me('anna@example.com'))
+    const again = deferred<MeResponse>()
+    service.getMe.mockReturnValueOnce(again.promise)
+
+    events.emit(groupChanged('g1', ANNA_ID))
+    await flushPromises()
+    await store.updateDisplayName('Anni')
+    // The old profile reaches the device after the new one.
+    storing.resolve()
+    await flushPromises()
+
+    expect(store.user?.displayName).toBe('Anni')
+    expect(service.getMe).toHaveBeenCalledTimes(3)
+
+    again.resolve(named('Anni'))
+    await flushPromises()
+
+    expect(store.user?.displayName).toBe('Anni')
+    expect(local.stored?.displayName).toBe('Anni')
   })
 })
