@@ -256,6 +256,51 @@ describe('reconciliation with /me', () => {
     expect(storage.pending).toBeNull()
   })
 
+  // #317: a GET /me that started before the own PATCH /me answers after it.
+  it('keeps a new theme when an older /me answers after the PATCH', async () => {
+    const { auth, prefs, authService, storage, events } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'light', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+    const old = deferred<MeResponse>()
+    authService.getMe.mockReturnValueOnce(old.promise)
+    events.emit({ type: 'groupChanged', payload: { groupId: 'g1', actorId: 'u1' } })
+    await flushPromises()
+
+    prefs.setTheme('dark')
+    await flushPromises()
+    old.resolve(makeUser({ id: 'u1', locale: 'de', theme: 'light', preferencesSet: true }))
+    await flushPromises()
+
+    expect(prefs.theme).toBe('dark')
+    expect(storage.storedTheme).toBe('dark')
+    expect(storage.pending).toBeNull()
+    expect(authService.getMe).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps a new locale when an older /me answers after the PATCH', async () => {
+    const { auth, prefs, authService, storage, events } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+    const old = deferred<MeResponse>()
+    authService.getMe.mockReturnValueOnce(old.promise)
+    events.emit({ type: 'groupChanged', payload: { groupId: 'g1', actorId: 'u1' } })
+    await flushPromises()
+
+    prefs.setLocale('en')
+    await flushPromises()
+    old.resolve(makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }))
+    await flushPromises()
+
+    expect(prefs.locale).toBe('en')
+    expect(storage.storedLocale).toBe('en')
+    expect(storage.pending).toBeNull()
+    expect(authService.getMe).toHaveBeenCalledTimes(3)
+  })
+
   it('discards pending preferences that belong to another user', async () => {
     const { auth, prefs, authService, storage } = setup({
       storedLocale: 'en',

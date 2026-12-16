@@ -56,13 +56,18 @@ export function defineAuthStore(
     // True while the user is the profile stored on this device and the
     // server has not confirmed it yet (started without a network).
     const fromCache = ref(false)
-    // Counts answers of GET /me. Unlike a profile from a server write
-    // (applyProfile), only these may overwrite local preferences.
+    // Counts answers of GET /me that started after the last applyProfile.
+    // Unlike a profile from a server write (applyProfile), only these may
+    // overwrite local preferences.
     const meLoads = ref(0)
 
     // Counts logouts and expired sessions. A check of /me that started
     // before one of them must not sign the user in again.
     let signOuts = 0
+
+    // Counts profiles applied from server writes (applyProfile). A GET /me that
+    // started before one of them may be older than the profile on screen.
+    let profileWrites = 0
 
     // The router guard and a view may both call load(); they share one run.
     let running: Promise<void> | null = null
@@ -112,6 +117,7 @@ export function defineAuthStore(
 
     async function checkOnce() {
       const startedAt = signOuts
+      const writesAtStart = profileWrites
       // A profile on screen stays while the server is asked: one stored on
       // the device, or the signed-in user asked again after an event.
       const shown = user.value !== null
@@ -130,6 +136,14 @@ export function defineAuthStore(
         if (startedAt !== signOuts) {
           return
         }
+        // A profile was written in the meantime: the answer (even a 401) may
+        // be older than it. Ask once more; that answer starts after the write
+        // and also sees changes from other devices. void, not await: recheck
+        // waits for this very check.
+        if (writesAtStart !== profileWrites) {
+          void recheck()
+          return
+        }
         if (me) {
           // Before the user changes, so the stores of a new user never find
           // the data of the previous one. claim wipes the device data of
@@ -140,6 +154,12 @@ export function defineAuthStore(
           }
           await local.claim(me)
           if (startedAt !== signOuts) {
+            return
+          }
+          // Written while claiming: the recheck puts the newer profile back
+          // on the device.
+          if (writesAtStart !== profileWrites) {
+            void recheck()
             return
           }
         }
@@ -280,13 +300,15 @@ export function defineAuthStore(
     /**
      * Replaces the current profile after a server write (e.g. PATCH /me) and
      * updates the device cache. Ignored if nobody is signed in or another user
-     * took over while the request was in flight.
+     * took over while the request was in flight. A GET /me still running is
+     * then discarded and asked again (checkOnce).
      */
     async function applyProfile(me: MeResponse): Promise<void> {
       if (status.value !== 'authenticated' || user.value?.id !== me.id) {
         return
       }
       user.value = me
+      profileWrites++
       await local.claim(me)
     }
 
