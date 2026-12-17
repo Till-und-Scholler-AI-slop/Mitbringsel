@@ -21,7 +21,7 @@ export const SORT_LONG_PRESS_TOLERANCE_PX = 8
 export const SORT_DROP_MS = 160
 /** Released further outside the open items, the row goes back. */
 export const SORT_OUTSIDE_MARGIN_PX = 48
-/** Moved further after the lift, the hint gives way to dragging. */
+/** Moved further after the lift, the row counts as moving. */
 const MOVE_THRESHOLD_PX = 4
 /** How long the click after a lift is kept from the row. */
 const SUPPRESS_CLICK_MS = 500
@@ -30,8 +30,6 @@ const MOVE_TRANSITION = '150ms'
 
 export interface SortLift {
   phase: 'lift' | 'move' | 'drop'
-  /** Lifted by a long press: shows "Zum Verschieben ziehen" while phase is 'lift'. */
-  hint: boolean
 }
 
 export interface SortDragOptions {
@@ -98,7 +96,6 @@ export function useSortDrag(options: SortDragOptions): {
   const dragging = ref(false)
   const liftedId = ref<string | null>(null)
   const phase = ref<SortLift['phase']>('lift')
-  const hint = ref(false)
   const dy = ref(0)
   const to = ref(0)
   const frozen = shallowRef<string[] | null>(null)
@@ -152,7 +149,7 @@ export function useSortDrag(options: SortDragOptions): {
       const press = pending
       if (!press) return
       cancelPending()
-      lift(press.pointerId, press.id, press.y, press.x, true)
+      lift(press.pointerId, press.id, press.y, press.x)
       if (!drag) return
       navigator.vibrate?.(10)
       try {
@@ -168,7 +165,7 @@ export function useSortDrag(options: SortDragOptions): {
 
   // --- Lift, move, drop ---
 
-  function lift(pointerId: number, id: string, clientY: number, clientX: number, byPress: boolean) {
+  function lift(pointerId: number, id: string, clientY: number, clientX: number) {
     const rows = measure()
     const from = rows.findIndex((r) => r.id === id)
     if (from < 0) return
@@ -185,7 +182,6 @@ export function useSortDrag(options: SortDragOptions): {
     frozen.value = rows.map((r) => r.id)
     liftedId.value = id
     phase.value = 'lift'
-    hint.value = byPress
     dy.value = 0
     to.value = from
     settling.value = false
@@ -325,7 +321,7 @@ export function useSortDrag(options: SortDragOptions): {
       // No text selection, no focus ring by the mouse; the grip has
       // touch-action: none, so a finger does not scroll either.
       event.preventDefault()
-      lift(event.pointerId, id, event.clientY, event.clientX, false)
+      lift(event.pointerId, id, event.clientY, event.clientX)
       try {
         grip.setPointerCapture(event.pointerId)
       } catch {
@@ -466,7 +462,7 @@ export function useSortDrag(options: SortDragOptions): {
 
   function liftOf(id: string): SortLift | null {
     if (liftedId.value !== id) return null
-    return { phase: phase.value, hint: hint.value }
+    return { phase: phase.value }
   }
 
   function styleOf(id: string): StyleValue {

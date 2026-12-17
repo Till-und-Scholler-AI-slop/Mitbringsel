@@ -130,6 +130,9 @@ const noteShown = computed(() => Boolean(props.item.note) && !props.done)
   font-weight: var(--font-weight-medium);
   line-height: 1.25rem;
   overflow-wrap: anywhere;
+  /* Keeps a single word from ending up alone on the last line of the note.
+     Firefox ignores it and wraps as before. */
+  text-wrap: pretty;
 }
 
 /* A flex row, so the name alone can shrink; pre keeps the spaces around
