@@ -374,17 +374,15 @@ describe('AppSidebar', () => {
     )
   })
 
-  it('names the open household in the pending sync hint, and stays neutral on the start page', async () => {
+  it('shows no sync status, as only the list view does (issue #318)', async () => {
     fakeStores.stores.sync.indicator = 'synced'
     outbox.fromOtherTab({ kind: 'remove', itemId: 'i1' })
     await flushPromises()
 
-    const inHousehold = await mountSidebar({ groupId: 'g1', listId: 'l1' })
-    expect(inHousehold.wrapper.get('.sync .hint').text()).toBe('Sending to WG Kaiserstraße …')
-    inHousehold.wrapper.unmount()
+    const { wrapper } = await mountSidebar({ groupId: 'g1', listId: 'l1' })
 
-    const onStart = await mountSidebar()
-    expect(onStart.wrapper.get('.sync .hint').text()).toBe('Sending changes …')
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.find('button.cloud').exists()).toBe(false)
   })
 
   it('disables creating a household and signing out with offline hints when offline', async () => {

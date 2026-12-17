@@ -62,7 +62,7 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | `BaseAvatar` | Profilbild mit Initialen-Fallback |
 | `BaseSticker` | Listen-Icon als ausgeschnittener Sticker (Daten in `stickers.ts`), immer `aria-hidden` |
 | `BaseEmptyState` | Leere Listen und Gruppen |
-| `BaseSyncIndicator` | Status online, offline, synchronisiert ausstehende Änderungen |
+| `BaseSyncButton` | Sync-Wolke: online, offline, ausstehende Änderungen, mit Erklär-Pop-up |
 | `BaseOfflineNotice` | Offline-Hinweis als gestrichelte Karte mit Badge (`card`) oder kompakte Zeile (`inline`, z.B. in Menüs und Dialogen) |
 
 - Props und Emits sind mit TypeScript typisiert (`defineProps<…>()`, `defineEmits<…>()`).

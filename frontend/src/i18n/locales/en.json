@@ -731,21 +731,19 @@
     "pinned": "pinned"
   },
   "sync": {
-    "synced": "Synced",
-    "syncedLong": "All synced",
-    "offline": "Offline",
-    "pending": "{count} pending",
-    "offlinePending": "Offline · {count} pending",
-    "syncedHint": "Everyone sees the same state.",
-    "offlineHint": "Changes stay on this device and go out as soon as you’re back online.",
-    "pendingHint": "Sending changes …",
-    "pendingHintIn": "Sending to {name} …",
-    "aria": {
-      "synced": "Sync status: All synced",
-      "offline": "Sync status: Offline",
-      "pending": "Sync status: {count} pending change | Sync status: {count} pending changes",
-      "offlinePending": "Sync status: Offline, {count} pending change | Sync status: Offline, {count} pending changes"
-    }
+    "title": {
+      "synced": "All synced",
+      "pending": "1 change is being sent | {n} changes are being sent",
+      "offline": "You’re offline",
+      "offlinePending": "Offline · 1 change waiting | Offline · {n} changes waiting"
+    },
+    "text": {
+      "synced": "Everyone in the household sees the same state. Your changes have arrived.",
+      "pending": "It’ll reach the others in a moment. You can just keep going. | They’ll reach the others in a moment. You can just keep going.",
+      "offline": "You can still tick off and add items. The others will see it as soon as you’re back online.",
+      "offlinePending": "It’s saved on this device and goes out by itself as soon as you’re back online. | They’re saved on this device and go out by themselves as soon as you’re back online."
+    },
+    "aria": "Sync status: {title}. Tap for an explanation."
   },
   "accountDeletion": {
     "title": "Delete account?",

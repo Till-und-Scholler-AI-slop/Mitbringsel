@@ -9,7 +9,6 @@ import BaseSticker from '@/components/base/BaseSticker.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
 import LogoutConfirmDialog from '@/components/layout/LogoutConfirmDialog.vue'
 import ProfileMenu from '@/components/start/ProfileMenu.vue'
-import SyncStatus from '@/components/layout/SyncStatus.vue'
 import { useLogout } from '@/composables/useLogout'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useOpenCounts } from '@/composables/useOpenCounts'
@@ -154,8 +153,6 @@ function onListKeydown(event: KeyboardEvent, list: List) {
     </div>
 
     <span class="spacer" aria-hidden="true" />
-
-    <SyncStatus class="sync" size="lg" hint :household-name="current?.name" />
 
     <div v-if="auth.user" class="profile">
       <ProfileMenu
@@ -367,10 +364,6 @@ function onListKeydown(event: KeyboardEvent, list: List) {
 
 .spacer {
   flex: 1;
-}
-
-.sync {
-  padding: 0 var(--space-1);
 }
 
 .profile {

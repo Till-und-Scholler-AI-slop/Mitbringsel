@@ -14,7 +14,7 @@ Diese Datei beschreibt die Grundlagen: Prinzipien, Konfliktauflösung und die Ab
 | [Client: Artikel-Store](sync/client-items.md) | Reihenfolge, Tombstones, ausstehende Änderungen, Laden, Entfernen, Bearbeiten |
 | [Client: Listen und Gruppen](sync/client-lists-groups.md) | Listen- und Gruppen-Store, Vorladen nach `ready` |
 | [Offline](sync/offline.md) | Speicher auf dem Gerät (IndexedDB), Outbox, PWA und Service Worker |
-| [Oberfläche](sync/ui.md) | Sync-Chip, Offline-Hinweise, „Gerade geändert“ |
+| [Oberfläche](sync/ui.md) | Sync-Wolke, Offline-Hinweise, „Gerade geändert“ |
 
 ## Überblick
 
