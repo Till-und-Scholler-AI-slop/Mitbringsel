@@ -289,6 +289,9 @@ type Repository interface {
 	// returns the new tombstones in no particular order; IDs it skips are
 	// not an error.
 	MarkCheckedDeleted(ctx context.Context, listID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error)
+	// Tombstones returns those of the given items that belong to the list
+	// and are deleted, in no particular order. Unknown IDs are skipped.
+	Tombstones(ctx context.Context, listID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error)
 	// DeleteTombstones removes the items deleted before cutoff for good and
 	// returns how many.
 	DeleteTombstones(ctx context.Context, cutoff time.Time) (int64, error)

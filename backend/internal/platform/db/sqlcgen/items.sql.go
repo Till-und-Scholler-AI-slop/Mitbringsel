@@ -240,6 +240,58 @@ func (q *Queries) GetItemForUpdate(ctx context.Context, id uuid.UUID) (Item, err
 	return i, err
 }
 
+const listItemTombstones = `-- name: ListItemTombstones :many
+SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key FROM items
+WHERE list_id = $1::uuid
+  AND id = ANY($2::uuid[])
+  AND deleted_at IS NOT NULL
+`
+
+type ListItemTombstonesParams struct {
+	ListID  uuid.UUID
+	ItemIds []uuid.UUID
+}
+
+// The tombstones among the given items of a list, so a repeated "remove
+// checked" can answer the items an earlier call already deleted.
+func (q *Queries) ListItemTombstones(ctx context.Context, arg ListItemTombstonesParams) ([]Item, error) {
+	rows, err := q.db.Query(ctx, listItemTombstones, arg.ListID, arg.ItemIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Item
+	for rows.Next() {
+		var i Item
+		if err := rows.Scan(
+			&i.ID,
+			&i.ListID,
+			&i.Name,
+			&i.Quantity,
+			&i.Unit,
+			&i.Note,
+			&i.Checked,
+			&i.CheckedBy,
+			&i.CheckedAt,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.DeletedAt,
+			&i.FieldClocks,
+			&i.ServerSeq,
+			&i.UpdatedBy,
+			&i.UpdatedAt,
+			&i.SortKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listItemsForList = `-- name: ListItemsForList :many
 SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key FROM items
 WHERE list_id = $1

@@ -2012,6 +2012,28 @@ describe('items store: removing checked items', () => {
     expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
   })
 
+  // A retried request also names the items an earlier try deleted (#338).
+  it('changes nothing for answered items that are tombstones already', async () => {
+    const { store, events, outbox } = setup(fakeService(shopping()))
+    await store.load('l1')
+
+    await store.startRemovingChecked('l1')?.commit()
+    events.emit(bulkDeleted('l1', ['i2', 10], ['i3', 11]))
+    outbox.answer({
+      kind: 'removeChecked',
+      deleted: [
+        { itemId: 'i2', serverSeq: 10 },
+        { itemId: 'i3', serverSeq: 11 },
+      ],
+    })
+    await flushPromises()
+    events.emit(changed(later(item('i3', 'Eier', 'l1', true), 20)))
+
+    expect(store.checkedItems('l1')).toEqual([])
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
+    expect(store.isDeleted('i2')).toBe(true)
+  })
+
   it('shows an item again that the server did not delete', async () => {
     const { store, events, outbox } = setup(fakeService(shopping()))
     await store.load('l1')

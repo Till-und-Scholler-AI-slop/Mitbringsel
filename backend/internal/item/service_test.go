@@ -223,6 +223,19 @@ func (r *fakeRepo) MarkCheckedDeleted(_ context.Context, listID uuid.UUID, itemI
 	return out, nil
 }
 
+func (r *fakeRepo) Tombstones(_ context.Context, listID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error) {
+	if r.fail {
+		return nil, errRepo
+	}
+	var out []Item
+	for _, id := range itemIDs {
+		if it, ok := r.items[id]; ok && it.ListID == listID && it.Deleted() {
+			out = append(out, it)
+		}
+	}
+	return out, nil
+}
+
 func (r *fakeRepo) RecordActivity(_ context.Context, entry activity.NewEntry) (activity.Entry, error) {
 	if r.fail || r.failActivity {
 		return activity.Entry{}, errRepo
@@ -1168,14 +1181,15 @@ func idsOf(items []Item) []uuid.UUID {
 func TestService_RemoveChecked(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("deletes the named items that are still checked and publishes them once", func(t *testing.T) {
+	t.Run("deletes the named items that are still checked, answers with all named tombstones and publishes the new ones", func(t *testing.T) {
 		f := newFixture()
 		milk := f.check(t, f.create(t))
 		bread := f.check(t, f.create(t))
 		open := f.create(t)                // named, but not checked
 		unnamed := f.check(t, f.create(t)) // checked, but not named
 		gone := f.check(t, f.create(t))    // named, but deleted already
-		if _, err := f.svc.Delete(ctx, f.member, gone.ID); err != nil {
+		goneTomb, err := f.svc.Delete(ctx, f.member, gone.ID)
+		if err != nil {
 			t.Fatal(err)
 		}
 		foreign := Item{ID: uuid.New(), ListID: f.otherID, Name: "Fremd", Checked: true}
@@ -1187,22 +1201,72 @@ func TestService_RemoveChecked(t *testing.T) {
 			t.Fatalf("RemoveChecked() error = %v", err)
 		}
 
-		if want := idsOf([]Item{milk, bread}); !slices.Equal(idsOf(got), want) {
-			t.Errorf("deleted %v, want %v", idsOf(got), want)
+		// The answer also names gone: it is a tombstone of this list, too.
+		if want := idsOf([]Item{milk, bread, gone}); !slices.Equal(idsOf(got), want) {
+			t.Errorf("answered %v, want %v", idsOf(got), want)
 		}
+		var fresh []Item
 		for _, it := range got {
-			if !it.Deleted() || it.ServerSeq <= milk.ServerSeq {
-				t.Errorf("%s = %+v, want a tombstone with a new serverSeq", it.Name, it)
+			if !it.Deleted() {
+				t.Errorf("%s = %+v, want a tombstone", it.Name, it)
 			}
+			if it.ID == gone.ID {
+				if it.ServerSeq != goneTomb.ServerSeq {
+					t.Errorf("gone = %+v, want its tombstone unchanged %+v", it, goneTomb)
+				}
+				continue
+			}
+			if it.ServerSeq <= goneTomb.ServerSeq {
+				t.Errorf("%s = %+v, want a new serverSeq", it.Name, it)
+			}
+			fresh = append(fresh, it)
 		}
 		for _, kept := range []Item{open, unnamed, foreign} {
 			if f.repo.items[kept.ID].Deleted() {
 				t.Errorf("%s was deleted", kept.ID)
 			}
 		}
-		want := []publishedBatch{{fakeGroupID, f.listID, f.member, got}}
+		// Event and activity only name what this call deleted.
+		if len(f.pub.batches) != 1 || !slices.Equal(idsOf(f.pub.batches[0].tombstones), idsOf(fresh)) {
+			t.Fatalf("published %+v, want one batch of %v", f.pub.batches, idsOf(fresh))
+		}
+		want := []publishedBatch{{fakeGroupID, f.listID, f.member, f.pub.batches[0].tombstones}}
 		if !reflect.DeepEqual(f.pub.batches, want) {
 			t.Errorf("published %+v, want %+v", f.pub.batches, want)
+		}
+		if n := len(f.repo.activities); n == 0 || *f.repo.activities[n-1].Detail.Count != 2 {
+			t.Errorf("activities = %+v, want the last one with count 2", f.repo.activities)
+		}
+	})
+
+	// The outbox sends the request again if the first answer got lost (#338).
+	t.Run("a retry answers the same tombstones and publishes nothing", func(t *testing.T) {
+		f := newFixture()
+		milk := f.check(t, f.create(t))
+		bread := f.check(t, f.create(t))
+		ids := []uuid.UUID{milk.ID, bread.ID}
+
+		first, err := f.svc.RemoveChecked(ctx, f.member, f.listID, ids)
+		if err != nil {
+			t.Fatalf("first RemoveChecked() error = %v", err)
+		}
+		activities := len(f.repo.activities)
+		f.pub.reset()
+
+		again, err := f.svc.RemoveChecked(ctx, f.member, f.listID, ids)
+		if err != nil {
+			t.Fatalf("second RemoveChecked() error = %v", err)
+		}
+		sortByID := func(items []Item) []Item {
+			out := slices.Clone(items)
+			slices.SortFunc(out, func(a, b Item) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+			return out
+		}
+		if !reflect.DeepEqual(sortByID(again), sortByID(first)) {
+			t.Errorf("second answer = %+v, want the first %+v", again, first)
+		}
+		if len(f.pub.calls) != 0 || len(f.repo.activities) != activities {
+			t.Errorf("the retry published %v and wrote %d activities, want nothing", f.pub.calls, len(f.repo.activities)-activities)
 		}
 	})
 

@@ -176,6 +176,17 @@ func (r *PostgresRepository) MarkCheckedDeleted(ctx context.Context, listID uuid
 	return fromRows(rows)
 }
 
+func (r *PostgresRepository) Tombstones(ctx context.Context, listID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error) {
+	rows, err := r.q.ListItemTombstones(ctx, sqlcgen.ListItemTombstonesParams{
+		ListID:  listID,
+		ItemIds: itemIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return fromRows(rows)
+}
+
 func (r *PostgresRepository) DeleteTombstones(ctx context.Context, cutoff time.Time) (int64, error) {
 	return r.q.DeleteItemTombstones(ctx, cutoff)
 }
