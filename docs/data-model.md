@@ -25,3 +25,37 @@ Alle Primärschlüssel sind UUIDs, alle Zeitstempel `timestamptz` in UTC. Das Sc
 - **Indizes:** Mindestens auf `items(list_id, server_seq)`, `lists(group_id, server_seq)`, `group_members(user_id)`, `activity_entries(group_id, created_at DESC, id DESC)`, `activity_entries(list_id)`, `activity_entries(created_at)` sowie `item_history(group_id, normalized_name)` (unique) und `item_history(group_id, last_used_at DESC)`.
 - **Änderungen an Mitgliedschaften** (austreten, entfernen, Rolle ändern) sperren zuerst die Zeile der Gruppe (`SELECT … FOR UPDATE`) und laufen in einer Transaktion. So können zwei gleichzeitige Änderungen nicht beide "es gibt noch einen anderen Owner" sehen und die Gruppe ohne Owner zurücklassen.
 - **Löschen von Gruppen und Listen:** Kaskadierend auf abhängige Daten, Account-Löschung entfernt Mitgliedschaften und anonymisiert `created_by`/`checked_by`/`updated_by`/`actor_id`. Dabei übergibt dieselbe Transaktion vorher die Gruppen, die der Nutzer mit anderen teilt, an einen Nachfolger (alter Owner raus, dann Nachfolger zum Owner, wegen des Unique-Index) und löscht die, die ihm allein gehören. Die Gruppen des Nutzers werden dafür mit `FOR UPDATE ... ORDER BY g.id` gesperrt, damit zwei Transaktionen gemeinsame Gruppen in derselben Reihenfolge sperren ([ADR 0012](adr/0012-kontoloeschung.md)).
+
+## Geplant: Rezepte (#285)
+
+Nur geplant, nicht umgesetzt ([#285](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/285), [ADR 0016](adr/0016-rezepte-neben-den-haushalten.md), Status „vorgeschlagen“). Kommt mit Schritt A1 als Migration `00014_recipes.sql`. Rezepte gehören einem Nutzer, nicht einer Gruppe. Punkte mit „An…“ sind Annahmen, die der Owner noch bestätigen muss (Liste im ADR).
+
+| Tabelle | Wichtige Spalten | Hinweise |
+| --- | --- | --- |
+| `recipes` | `id`, `author_id`, `visibility`, `title`, `description` (nullable), `servings`, `duration_minutes` (nullable), `source_url` (nullable), `steps` (`text[]`), `course`, `diets` (`text[]`), `difficulty`, `seasons` (`text[]`), `cuisine`, `locale`, `copied_from_id` (nullable), `hidden_at` (nullable), `created_at`, `updated_at`, `server_seq` | `id` per Default `uuidv7()`, der Client darf eine eigene UUIDv7 schicken (An7); fällt mit dem Autor weg (`ON DELETE CASCADE`, Konto löschen löscht alle Rezepte); `visibility` aus `private`, `households`, `public` (`public` lehnt der Service bis Phase B ab); Titel 1 bis 100, Beschreibung bis 1000 Zeichen, Portionen 1 bis 100; **eine** freiwillige Dauer in Minuten (1 bis 1440); Quell-Link bis 2000 Zeichen, nur `http`/`https`; höchstens 50 Schritte, jeder 1 bis 2000 Zeichen (prüft der Service); Einordnung siehe unten (An2, An3); `locale` (`de`, `en`) setzt der Server beim Anlegen aus dem Profil; `copied_from_id` zeigt auf das Original und wird `NULL`, wenn es gelöscht wird; `hidden_at` ist in Phase A immer `NULL` (An9); `server_seq` aus `change_seq`, neu bei jedem Speichern; Indizes auf `author_id` und `copied_from_id` |
+| `recipe_ingredients` | `recipe_id`, `position`, `name`, `quantity` (numeric, nullable), `unit` (nullable), `note` (nullable), `optional`, `section` (nullable), `step_no` (nullable) | Primärschlüssel `(recipe_id, position)`, keine eigene ID: Ein Speichern ersetzt alle Zutaten des Rezepts; höchstens 100 Zutaten (`position` 0 bis 99); Name 1 bis 100 Zeichen (jede Zutat ist ein gültiger Artikelname), Menge > 0, Notiz bis 200, Abschnitt (z.B. „Für den Teig“) bis 50 Zeichen; `unit` aus `IngredientUnit` (`piece`, `g`, `kg`, `ml`, `l`, `pack`, `tsp`, `tbsp`, `pinch`, `bunch`, `can`, `clove`, `slice`), eine Obermenge der Artikel-Einheiten, nur zusammen mit einer Menge; `step_no` ist der Schritt (ab 1), der die Zutat braucht (An5); fällt mit dem Rezept weg |
+| `recipe_saves` | `user_id`, `recipe_id`, `created_at` | „Merken“; Primärschlüssel `(user_id, recipe_id)`, Index auf `recipe_id`; fällt mit Nutzer oder Rezept weg; höchstens 500 pro Nutzer |
+
+**Einordnung (An2, An3):** Spalten mit festen Werten (`text` bzw. `text[]` mit `CHECK`), wie die übrigen festen Wertemengen. Englische Kennungen im Code, Anzeige über i18n. „Vegan“ schließt „Vegetarisch“ ein, der Service ergänzt es (An4).
+
+| Gruppe | Spalte | Im Rezept | Werte |
+| --- | --- | --- | --- |
+| Menüart | `course` | 0 oder 1 | `breakfast`, `starter`, `soup`, `salad`, `main`, `side`, `dessert`, `baking`, `snack`, `drink` |
+| Ernährung | `diets` | beliebig viele | `vegetarian`, `vegan`, `glutenFree`, `lactoseFree` |
+| Schwierigkeit | `difficulty` | 0 oder 1 | `easy`, `medium`, `elaborate` |
+| Saison | `seasons` | beliebig viele, keine = ganzjährig | `spring`, `summer`, `autumn`, `winter` |
+| Küche | `cuisine` | 0 oder 1 | `german`, `italian`, `mediterranean`, `middleEastern`, `indian`, `asian`, `mexican` |
+
+**Leseregel:** Eine SQL-Funktion `recipe_readable(author, visibility, hidden_at, viewer)` entscheidet, wer ein Rezept lesen darf; jede lesende Query ruft sie auf (Vorbild `item_history_key`). Schreiben darf nur der Autor.
+
+| Sichtbarkeit | Wer liest |
+| --- | --- |
+| `private` | nur der Autor |
+| `households` | der Autor und jeder, der **jetzt** mindestens einen Haushalt mit ihm teilt |
+| `public` (ab Phase B) | jeder angemeldete Nutzer, solange das Rezept nicht ausgeblendet ist |
+
+- Ausgeblendet (`hidden_at`) schlägt alles außer dem Autor.
+- Nicht lesbar sieht aus wie nicht vorhanden (`404 RECIPE_NOT_FOUND`).
+- Haushalt verlassen, entfernt werden oder Haushalt gelöscht ändert keine Zeile, nur das Ergebnis der Funktion. Merk-Einträge bleiben unsichtbar liegen.
+
+**Später, nicht in A1:** `items.recipe_id` für „Auf die Liste“ (Schritt A12, ADR 0017), eine Tabelle `recipe_images` (A19, ADR 0018) und die Spalten für den öffentlichen Katalog (Phase B). Alles nur hinzufügend.

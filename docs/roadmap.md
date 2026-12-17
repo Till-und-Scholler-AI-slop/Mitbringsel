@@ -10,6 +10,7 @@ Der Agent spricht sie an, sobald der betroffene Schritt ansteht, und hakt sie hi
 - [ ] Bestätigung der vorgeschlagenen Libraries aus dem [Tech-Stack](tech-stack.md); WebSocket: entschieden, [ADR 0005](adr/0005-live-sync-phase-5.md)
 - [x] Domain und VPS: bestehender eigener VPS hinter Traefik, Production unter `tuolino.de`, Staging unter `mitbringsel-dev.tinowolter.com` (siehe [ADR 0001](adr/0001-staging-und-production.md) und [ADR 0009](adr/0009-production-unter-tuolino-de.md))
 - [x] Große Bildschirme: Breakpoints, Aktivität auf dem Server, Verschieben per `listId` (siehe [ADR 0008](adr/0008-grosse-bildschirme.md))
+- [ ] Rezepte: Konzept v3 und die Annahmen in [ADR 0016](adr/0016-rezepte-neben-den-haushalten.md) bestätigen ([#285](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/285))
 - [ ] Datenschutzerklärung und Impressum, da die App öffentlich nutzbar ist und personenbezogene Daten (Google-Profil) verarbeitet ([#97](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/97))
 
 ## Roadmap
@@ -75,14 +76,39 @@ Jede Phase endet mit einem lauffähigen, getesteten Stand. Offene Schritte haben
     4. Einrichtung auf dem VPS, bei Google und GitHub, erster Release `v0.1.0` ([#200](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/200))
 
     2 und 3 können parallel laufen; 4 braucht alle drei und den Zugriff auf die Domain. Production startet nur für Google-Testnutzer; vor dem öffentlichen Start kommen [#97](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/97) und [#98](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/98).
+9. **Rezepte:** Rezepte gehören einem Nutzer und stehen neben den Haushalten, nicht in einem ([#285](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/285), [ADR 0016](adr/0016-rezepte-neben-den-haushalten.md), Status „vorgeschlagen“; Tabellen unter [Datenmodell](data-model.md#geplant-rezepte-285)). Kommt vor den [Anlass-Listen](#ausbaustufe-anlass-listen) (entschieden am 15.12.2026). Nur geplant: Milestone und Issues je Schritt folgen, wenn der Owner das Konzept angenommen hat. Phase A (privat und „Meine Haushalte“), Schritte, je ein PR; in Klammern, worauf ein Schritt wartet (ohne Klammer: auf nichts):
+    - **A0** Docs und ADR 0016
+    - **A1** Vertrag und Schema: OpenAPI, Migration `00014`, Fehlertexte (bis zur Antwort des Owners gelten die Annahmen An2 bis An5 und An7)
+    - **A2** Rezept-Service: anlegen, ersetzen, löschen, Prüfung des Rezepts, Leseregel mit Test-Matrix (Annahme An6)
+    - **A3** Sammlung, Sammelabruf, Merken, Kopier-Verweis
+    - **A4** Handler, Rate Limit, Seed-Daten
+    - **A5** Konto löschen: Vorschau mit Rezeptzahl, Nachtrag zu [ADR 0012](adr/0012-kontoloeschung.md)
+    - **A6** Store und Speicher im Client, nur eigene Rezepte offline
+    - **A7** Einstieg, Sammlung und Rezept lesen (Entscheidungen zu Bereich und Ansicht, danach das Design)
+    - **A8** Portionen umrechnen (Rechenfunktion: nichts; Bedienelement: Ansicht)
+    - **A9** Zutaten-Zeilen erkennen (Parser)
+    - **A10** Editor, Entwurf, Konflikt, Löschen (Entscheidungen zur Erstellung und zu Konflikt und Löschen)
+    - **A11** Merken und Kopieren in der Oberfläche (Bereich und Ansicht)
+    - **A12** „Auf die Liste“ im Backend: Batch, `items.recipe_id`, Aktivität (ADR 0017 freigeben; Frage „Aus Rezept“ mit Portionen, Annahme An17)
+    - **A13** „Auf die Liste“ im Client: Outbox-Typ `addBatch` (nur auf A12)
+    - **A14** Sheet „Auf die Liste“ (Entscheidung „Auf die Liste“)
+    - **A15** Zusammenführen mit vorhandenen Artikeln (Rechenfunktion: nichts; Hinweise im Sheet: wie A14)
+    - **A16** „Aus Rezept“ am Artikel und in der Aktivität (Entscheidung zu „Aus Rezept“, danach das Design)
+    - **A17** Prüfung auf Staging, Release des Kerns (Test und OK des Owners)
+    - **A18** Suchen, Sortieren, Filter (Rechenfunktionen: Wertelisten bestätigen; Oberfläche: Entscheidung Bereich)
+    - **A19** Bilder im Backend (ADR 0018 freigeben: Speicherort, Größe, Vorschaubild)
+    - **A20** Bilder im Editor und in der Anzeige (Erstellung und Ansicht; Bild offline wählen? Ausschnitt genug?)
+    - **A21** Prüfung auf Staging, Release mit Filter und Bildern (Test und OK des Owners)
+
+    Ohne Entscheidung zur Oberfläche baubar: A0 bis A6 und die reinen Rechenfunktionen aus A8, A9, A15 und A18. A2 und A3 laufen parallel, ebenso A8 und A9; A12 und A13 parallel zu A7 bis A11. Zwei Releases (nach A17 und A21) sind eine Annahme. Danach Phase B (öffentlicher Katalog mit Melden und Ausblenden, braucht [#97](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/97) und Nutzungsbedingungen, ADR 0019) und Phase C (Bewertung, Import, Kochmodus); beide werden erst geplant, wenn Phase A steht.
 
 ## Später
 
-Ideen ohne festen Zeitpunkt, je ein Issue mit dem Label `roadmap` im Status `Backlog`: Push-Benachrichtigungen ([#138](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/138)), Kategorien ([#139](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/139)), Sortieren per Drag & Drop ([#140](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/140)), Offline-Bearbeitung auch für Listen und Gruppen ([#142](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/142)), weitere Sprachen ([#143](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/143)), [Anlass-Listen](#ausbaustufe-anlass-listen) ([#144](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/144)). Erledigt: Autovervollständigung aus früheren Einkäufen ([#141](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/141), [ADR 0013](adr/0013-artikel-autovervollstaendigung.md)).
+Ideen ohne festen Zeitpunkt, je ein Issue mit dem Label `roadmap` im Status `Backlog`: Push-Benachrichtigungen ([#138](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/138)), Kategorien ([#139](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/139)), Sortieren per Drag & Drop ([#140](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/140)), Offline-Bearbeitung auch für Listen und Gruppen ([#142](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/142)), weitere Sprachen ([#143](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/143)), [Anlass-Listen](#ausbaustufe-anlass-listen) ([#144](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/144), nach den Rezepten). Erledigt: Autovervollständigung aus früheren Einkäufen ([#141](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/141), [ADR 0013](adr/0013-artikel-autovervollstaendigung.md)).
 
 ## Ausbaustufe: Anlass-Listen
 
-Nur geplant, nicht umgesetzt ([#144](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/144)). Listen für Anlässe, die anders funktionieren als normale Einkaufslisten, zum Beispiel Grillabend, Geburtstag, Party, Silvester, Weihnachten, Brunch mit Gästen, Picknick, Camping, Urlaub oder Umzug. Der App-Name „Mitbringsel“ passt genau zu diesem Fall; das Feature ist daher ein guter Kandidat für eine spätere Ausbaustufe.
+Nur geplant, nicht umgesetzt ([#144](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/144)); kommt nach den Rezepten (Phase 9). Listen für Anlässe, die anders funktionieren als normale Einkaufslisten, zum Beispiel Grillabend, Geburtstag, Party, Silvester, Weihnachten, Brunch mit Gästen, Picknick, Camping, Urlaub oder Umzug. Der App-Name „Mitbringsel“ passt genau zu diesem Fall; das Feature ist daher ein guter Kandidat für eine spätere Ausbaustufe.
 
 **Unterschiede zur normalen Einkaufsliste**
 

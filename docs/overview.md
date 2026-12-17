@@ -1,6 +1,6 @@
 # Projektüberblick und Funktionsumfang
 
-Stand: 26.10.2026
+Stand: 17.12.2026
 
 ## Überblick
 
@@ -13,7 +13,7 @@ Web-App für digitale Einkaufslisten, die in Echtzeit zwischen mehreren Personen
 
 ## Funktionsumfang
 
-Die Hierarchie ist: Nutzer gehören zu Gruppen, Gruppen haben mehrere Listen, Listen enthalten Artikel.
+Die Hierarchie ist: Nutzer gehören zu Gruppen, Gruppen haben mehrere Listen, Listen enthalten Artikel. Rezepte (geplant, siehe unten) stehen daneben: Sie gehören einem Nutzer, nicht einer Gruppe.
 
 **Begriffe:** In der Oberfläche heißt eine Gruppe **Haushalt** (englisch *household*), so wie im Design. Code, API, Datenbank und diese Dokumentation bleiben bei **Gruppe** (`group`).
 
@@ -47,12 +47,26 @@ Die Hierarchie ist: Nutzer gehören zu Gruppen, Gruppen haben mehrere Listen, Li
 - Abgehakte Artikel sind optisch getrennt und können gesammelt entfernt werden
 - Sichtbar, wer einen Artikel hinzugefügt und wer ihn abgehakt hat
 
+**Rezepte** (geplant, Phase 9 der [Roadmap](roadmap.md), [ADR 0016](adr/0016-rezepte-neben-den-haushalten.md) „vorgeschlagen“, [#285](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/285))
+
+- Ein Rezept gehört dem Nutzer, der es anlegt (Autor), nicht einem Haushalt. Nur der Autor bearbeitet und löscht es.
+- Sichtbarkeit pro Rezept: privat, für alle Haushalte des Autors (Vorauswahl) oder später öffentlich. „Meine Haushalte“ heißt alle Haushalte, in denen der Autor gerade Mitglied ist; wer keinen Haushalt mehr mit dem Autor teilt, sieht dessen Rezepte nicht mehr.
+- Inhalt: Titel, Portionen, Zutaten mit Menge und Einheit, Schritte, freiwillig Beschreibung, eine Dauer, Quell-Link und eine Einordnung (Menüart, Ernährung, Schwierigkeit, Saison, Küche). Später ein Bild pro Rezept.
+- Fremde Rezepte merken oder als eigene Kopie übernehmen.
+- Eine Sammlung aus eigenen, gemerkten und den Rezepten der Mitbewohner, mit Suchen, Sortieren und Filtern.
+- „Auf die Liste“: Zutaten für eine gewählte Portionenzahl auf eine Einkaufsliste übernehmen; gleiche Artikel werden zusammengeführt.
+- Schreiben nur online. Ohne Netz sind nur die eigenen Rezepte lesbar; keine Live-Synchronisation für Rezepte.
+- Konto löschen löscht alle eigenen Rezepte, auch öffentliche.
+- Später (Phase B): öffentlicher Katalog „Entdecken“ mit Melden und Ausblenden.
+
+Die Einordnung der Rezepte ist nicht dasselbe wie die Kategorien für Artikel ([#139](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/139)).
+
 **Querschnitt**
 
-- Live-Synchronisation aller Änderungen innerhalb einer Gruppe
+- Live-Synchronisation aller Änderungen innerhalb einer Gruppe (Rezepte ausgenommen)
 - Offline-Nutzung mit automatischer Nachsynchronisation
 - Installierbar als PWA, responsiv für Smartphone und Desktop
 - Mehrsprachig (Deutsch und Englisch zum Start)
 - Hell- und Dunkelmodus
 
-**Bewusst nicht im ersten Release:** Push-Benachrichtigungen, Kategorien, Sortieren per Drag & Drop, Autovervollständigung aus früheren Einkäufen, Anlass-Listen (Grillabend, Geburtstag, „wer bringt was mit“). Diese Punkte stehen in der [Roadmap](roadmap.md).
+**Bewusst nicht im ersten Release:** Push-Benachrichtigungen, Kategorien, Sortieren per Drag & Drop, Autovervollständigung aus früheren Einkäufen, Rezepte, Anlass-Listen (Grillabend, Geburtstag, „wer bringt was mit“; nach den Rezepten). Diese Punkte stehen in der [Roadmap](roadmap.md).
