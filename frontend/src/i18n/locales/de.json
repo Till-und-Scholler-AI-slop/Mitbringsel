@@ -732,21 +732,19 @@
     "pinned": "angepinnt"
   },
   "sync": {
-    "synced": "Synchron",
-    "syncedLong": "Alles synchron",
-    "offline": "Offline",
-    "pending": "{count} ausstehend",
-    "offlinePending": "Offline · {count} ausstehend",
-    "syncedHint": "Alle sehen denselben Stand.",
-    "offlineHint": "Änderungen bleiben auf diesem Gerät und gehen raus, sobald du wieder online bist.",
-    "pendingHint": "Wird gerade übertragen …",
-    "pendingHintIn": "Wird gerade an {name} übertragen …",
-    "aria": {
-      "synced": "Sync-Status: Alles synchron",
-      "offline": "Sync-Status: Offline",
-      "pending": "Sync-Status: {count} Änderung ausstehend | Sync-Status: {count} Änderungen ausstehend",
-      "offlinePending": "Sync-Status: Offline, {count} Änderung ausstehend | Sync-Status: Offline, {count} Änderungen ausstehend"
-    }
+    "title": {
+      "synced": "Alles synchron",
+      "pending": "1 Änderung wird gesendet | {n} Änderungen werden gesendet",
+      "offline": "Du bist offline",
+      "offlinePending": "Offline · 1 Änderung wartet | Offline · {n} Änderungen warten"
+    },
+    "text": {
+      "synced": "Alle im Haushalt sehen denselben Stand. Deine Änderungen sind angekommen.",
+      "pending": "Sie ist gleich bei den anderen. Du kannst einfach weitermachen. | Sie sind gleich bei den anderen. Du kannst einfach weitermachen.",
+      "offline": "Du kannst trotzdem abhaken und eintragen. Die anderen sehen es, sobald du wieder online bist.",
+      "offlinePending": "Sie ist auf diesem Gerät gespeichert und geht von selbst raus, sobald du wieder online bist. | Sie sind auf diesem Gerät gespeichert und gehen von selbst raus, sobald du wieder online bist."
+    },
+    "aria": "Sync-Status: {title}. Antippen für eine Erklärung."
   },
   "accountDeletion": {
     "title": "Konto löschen?",

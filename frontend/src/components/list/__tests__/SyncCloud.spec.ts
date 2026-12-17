@@ -1,0 +1,47 @@
+import { ref, type Ref } from 'vue'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+
+import BaseSyncButton from '@/components/base/BaseSyncButton.vue'
+import { createAppI18n } from '@/i18n'
+import { createFakeStores, type FakeSyncStore } from '@/test/stores'
+
+import SyncCloud from '../SyncCloud.vue'
+
+let sync: FakeSyncStore
+let pendingCount: Ref<number>
+
+beforeEach(() => {
+  pendingCount = ref(0)
+  const fake = createFakeStores({ overrides: { items: { pendingCount } } })
+  sync = fake.stores.sync
+})
+
+function mountCloud() {
+  return mount(SyncCloud, { global: { plugins: [createAppI18n(['en'], null)] } })
+}
+
+describe('SyncCloud', () => {
+  it('renders nothing while nobody is signed in', () => {
+    sync.indicator = 'hidden'
+
+    const wrapper = mountCloud()
+
+    expect(wrapper.findComponent(BaseSyncButton).exists()).toBe(false)
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  })
+
+  it('passes the indicator and the pending count of the stores on', async () => {
+    sync.indicator = 'offline'
+    pendingCount.value = 3
+
+    const wrapper = mountCloud()
+    const button = wrapper.getComponent(BaseSyncButton)
+    expect(button.props()).toMatchObject({ state: 'offline', pendingCount: 3 })
+
+    sync.indicator = 'synced'
+    pendingCount.value = 0
+    await wrapper.vm.$nextTick()
+    expect(button.props()).toMatchObject({ state: 'synced', pendingCount: 0 })
+  })
+})

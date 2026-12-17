@@ -14,7 +14,6 @@ import MemberActionsDialog from '@/components/settings/MemberActionsDialog.vue'
 import MemberRow from '@/components/settings/MemberRow.vue'
 import RenameGroupDialog from '@/components/settings/RenameGroupDialog.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
-import SyncStatus from '@/components/layout/SyncStatus.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useLeaveRemovedGroup } from '@/composables/useLeaveRemovedGroup'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
@@ -104,7 +103,6 @@ function goBack() {
           <button type="button" class="back" :aria-label="t('settings.back')" @click="goBack">
             <BaseIcon name="arrowLeft" :size="24" :stroke-width="2.75" />
           </button>
-          <SyncStatus />
         </div>
         <h1 class="title">{{ t('settings.title') }}</h1>
       </div>
@@ -233,7 +231,7 @@ function goBack() {
 .top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: var(--space-3);
   align-self: stretch;
 }

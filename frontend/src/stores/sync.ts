@@ -13,11 +13,11 @@ const SESSION_CHECK_EVERY_FAILURES = 3
 
 /**
  * How long connecting may take before the indicator says offline. Without
- * it the chip would flash at every page load and every short reconnect.
+ * it the cloud would flash at every page load and every short reconnect.
  */
 export const CONNECTING_GRACE_MS = 2000
 
-/** What the sync chip shows; hidden while nobody is signed in. */
+/** What the sync cloud shows; hidden while nobody is signed in. */
 export type SyncIndicator = 'synced' | 'offline' | 'hidden'
 
 /**
@@ -29,7 +29,7 @@ export type SyncIndicator = 'synced' | 'offline' | 'hidden'
  * sign-in, stops on logout or an expired session, and restarts for another
  * user, so a connection never outlives its session. The store has no actions.
  *
- * `indicator` is what the sync chip shows (BaseSyncIndicator): connected is
+ * `indicator` is what the sync cloud shows (BaseSyncButton): connected is
  * synced, offline is offline, and connecting counts as synced for
  * CONNECTING_GRACE_MS, then as offline.
  */
@@ -41,7 +41,7 @@ export function defineSyncStore(
   return defineStore('sync', () => {
     const status = ref(socket.status)
 
-    // Lives in the store, not in the chip: a new page must not restart it
+    // Lives in the store, not in the cloud: a new page must not restart it
     // and show "synced" for a moment while the connection is down.
     const connectingTooLong = ref(false)
     let graceTimer: ReturnType<typeof setTimeout> | undefined

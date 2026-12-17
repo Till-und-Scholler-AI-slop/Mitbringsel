@@ -6,8 +6,8 @@ import { RouterLink, useRouter } from 'vue-router'
 import BaseAvatar from '@/components/base/BaseAvatar.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
-import SyncStatus from '@/components/layout/SyncStatus.vue'
 import HouseholdSwitcher from '@/components/list/HouseholdSwitcher.vue'
+import SyncCloud from '@/components/list/SyncCloud.vue'
 import CreateGroupDialog from '@/components/start/CreateGroupDialog.vue'
 import JoinGroupDialog from '@/components/start/JoinGroupDialog.vue'
 import { CONTEXT_COLUMN_QUERY } from '@/components/list/contextColumn'
@@ -20,14 +20,18 @@ const AVATAR_SIZE = 30
 const AVATAR_SIZE_LARGE = 34
 
 // The head of the list view: on the phone a green bar with the way home and
-// the sync state; then the household with its members. The default slot
-// holds the list chips, which the view wires to its own dialogs.
+// the sync cloud; then the household with its members (on the desktop with
+// the sync cloud at the right end). The default slot holds the list chips,
+// which the view wires to its own dialogs.
 // Without `group` (still loading) only the top row shows.
 const props = defineProps<{ group?: Group }>()
 
 const { t } = useI18n()
 // Larger avatars once the header spans the context column too.
 const large = useMediaQuery(CONTEXT_COLUMN_QUERY)
+// The cloud is rendered once, in the row that shows: two copies hidden by
+// CSS would be two status regions for screen readers.
+const desktop = useMediaQuery('(min-width: 48rem)')
 const router = useRouter()
 const groups = useGroupsStore()
 
@@ -53,7 +57,7 @@ function openCreatedGroup(created: Group) {
         <span class="home-icon" aria-hidden="true"><BaseIcon name="home" :size="20" /></span>
         <BrandLogo small aria-hidden="true" />
       </RouterLink>
-      <SyncStatus />
+      <SyncCloud v-if="!desktop" />
     </div>
 
     <div v-if="group" class="household">
@@ -73,6 +77,10 @@ function openCreatedGroup(created: Group) {
           :size="large ? AVATAR_SIZE_LARGE : AVATAR_SIZE"
         />
       </span>
+      <template v-if="desktop">
+        <span class="spacer" aria-hidden="true" />
+        <SyncCloud />
+      </template>
     </div>
 
     <slot />
@@ -124,6 +132,10 @@ function openCreatedGroup(created: Group) {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+}
+
+.spacer {
+  flex: 1;
 }
 
 .members {

@@ -1,0 +1,240 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+
+import { ICONS } from '@/components/base/icons'
+import { createAppI18n } from '@/i18n'
+
+import BaseSyncButton from '../BaseSyncButton.vue'
+
+type Props = { state: 'synced' | 'offline'; pendingCount: number }
+
+function mountButton(props: Props, locale: 'de' | 'en' = 'en') {
+  return mount(BaseSyncButton, {
+    props,
+    global: { plugins: [createAppI18n([locale], null)] },
+    attachTo: document.body,
+  })
+}
+
+type Mounted = ReturnType<typeof mountButton>
+const cloud = (w: Mounted) => w.get('button.cloud')
+const popup = (w: Mounted) => w.find('[role="dialog"]')
+const iconPaths = (w: Mounted) =>
+  cloud(w)
+    .findAll('svg path')
+    .map((p) => p.attributes('d'))
+
+async function openPopup(w: Mounted) {
+  await cloud(w).trigger('click')
+  return popup(w)
+}
+
+describe('BaseSyncButton', () => {
+  it.each([
+    ['synced', 0, 'sync--online', 'cloudCheck', null],
+    ['synced', 2, 'sync--online', 'cloudUpload', '2'],
+    ['offline', 0, 'sync--offline', 'cloudOff', null],
+    ['offline', 3, 'sync--offline', 'cloudOff', '3'],
+  ] as const)(
+    '%s with %i pending: %s, icon %s, badge %s',
+    (state, pendingCount, colors, icon, badge) => {
+      const wrapper = mountButton({ state, pendingCount })
+
+      expect(wrapper.classes()).toContain(colors)
+      expect(iconPaths(wrapper)).toEqual([...ICONS[icon]])
+      expect(cloud(wrapper).text()).toBe(badge ?? '')
+      expect(wrapper.find('.badge').exists()).toBe(badge !== null)
+    },
+  )
+
+  it('caps the badge at 99+', () => {
+    expect(mountButton({ state: 'synced', pendingCount: 99 }).get('.badge').text()).toBe('99')
+    expect(mountButton({ state: 'synced', pendingCount: 100 }).get('.badge').text()).toBe('99+')
+  })
+
+  it.each([
+    ['en', 'synced', 0, 'Sync status: All synced. Tap for an explanation.'],
+    ['en', 'synced', 1, 'Sync status: 1 change is being sent. Tap for an explanation.'],
+    ['en', 'offline', 0, 'Sync status: You’re offline. Tap for an explanation.'],
+    ['en', 'offline', 4, 'Sync status: Offline · 4 changes waiting. Tap for an explanation.'],
+    ['de', 'synced', 0, 'Sync-Status: Alles synchron. Antippen für eine Erklärung.'],
+    ['de', 'synced', 2, 'Sync-Status: 2 Änderungen werden gesendet. Antippen für eine Erklärung.'],
+    ['de', 'offline', 0, 'Sync-Status: Du bist offline. Antippen für eine Erklärung.'],
+    ['de', 'offline', 1, 'Sync-Status: Offline · 1 Änderung wartet. Antippen für eine Erklärung.'],
+  ] as const)('%s, %s with %i pending: names the state in its label', (locale, state, n, label) => {
+    const wrapper = mountButton({ state, pendingCount: n }, locale)
+
+    expect(cloud(wrapper).attributes('aria-label')).toBe(label)
+  })
+
+  it('opens the pop-up on a press and closes it on the next', async () => {
+    const wrapper = mountButton({ state: 'synced', pendingCount: 0 })
+    expect(cloud(wrapper).attributes('aria-expanded')).toBe('false')
+    expect(popup(wrapper).exists()).toBe(false)
+
+    const opened = await openPopup(wrapper)
+    expect(cloud(wrapper).attributes('aria-expanded')).toBe('true')
+    expect(cloud(wrapper).attributes('aria-controls')).toBe(opened.attributes('id'))
+    const titleId = opened.attributes('aria-labelledby')
+    expect(opened.get(`#${titleId}`).text()).toBe('All synced')
+    expect(opened.attributes('aria-modal')).toBeUndefined()
+
+    await cloud(wrapper).trigger('click')
+    expect(popup(wrapper).exists()).toBe(false)
+    expect(cloud(wrapper).attributes('aria-expanded')).toBe('false')
+  })
+
+  it('closes on Escape and puts focus back on the cloud', async () => {
+    const wrapper = mountButton({ state: 'synced', pendingCount: 0 })
+    await openPopup(wrapper)
+    ;(document.body as HTMLElement).focus()
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await wrapper.vm.$nextTick()
+
+    expect(popup(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(cloud(wrapper).element)
+  })
+
+  it('closes on a press outside, but not on a press inside the pop-up', async () => {
+    const wrapper = mountButton({ state: 'offline', pendingCount: 0 })
+    const opened = await openPopup(wrapper)
+
+    opened.element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(popup(wrapper).exists()).toBe(true)
+
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(popup(wrapper).exists()).toBe(false)
+  })
+
+  it.each([
+    [
+      'en',
+      'synced',
+      0,
+      'All synced',
+      'Everyone in the household sees the same state. Your changes have arrived.',
+    ],
+    [
+      'en',
+      'synced',
+      1,
+      '1 change is being sent',
+      'It’ll reach the others in a moment. You can just keep going.',
+    ],
+    [
+      'en',
+      'synced',
+      5,
+      '5 changes are being sent',
+      'They’ll reach the others in a moment. You can just keep going.',
+    ],
+    [
+      'en',
+      'offline',
+      0,
+      'You’re offline',
+      'You can still tick off and add items. The others will see it as soon as you’re back online.',
+    ],
+    [
+      'en',
+      'offline',
+      1,
+      'Offline · 1 change waiting',
+      'It’s saved on this device and goes out by itself as soon as you’re back online.',
+    ],
+    [
+      'en',
+      'offline',
+      2,
+      'Offline · 2 changes waiting',
+      'They’re saved on this device and go out by themselves as soon as you’re back online.',
+    ],
+    [
+      'de',
+      'synced',
+      0,
+      'Alles synchron',
+      'Alle im Haushalt sehen denselben Stand. Deine Änderungen sind angekommen.',
+    ],
+    [
+      'de',
+      'synced',
+      1,
+      '1 Änderung wird gesendet',
+      'Sie ist gleich bei den anderen. Du kannst einfach weitermachen.',
+    ],
+    [
+      'de',
+      'synced',
+      3,
+      '3 Änderungen werden gesendet',
+      'Sie sind gleich bei den anderen. Du kannst einfach weitermachen.',
+    ],
+    [
+      'de',
+      'offline',
+      0,
+      'Du bist offline',
+      'Du kannst trotzdem abhaken und eintragen. Die anderen sehen es, sobald du wieder online bist.',
+    ],
+    [
+      'de',
+      'offline',
+      1,
+      'Offline · 1 Änderung wartet',
+      'Sie ist auf diesem Gerät gespeichert und geht von selbst raus, sobald du wieder online bist.',
+    ],
+    [
+      'de',
+      'offline',
+      7,
+      'Offline · 7 Änderungen warten',
+      'Sie sind auf diesem Gerät gespeichert und gehen von selbst raus, sobald du wieder online bist.',
+    ],
+  ] as const)(
+    '%s, %s with %i pending: explains the state',
+    async (locale, state, n, title, text) => {
+      const wrapper = mountButton({ state, pendingCount: n }, locale)
+      const opened = await openPopup(wrapper)
+
+      expect(opened.get('h2').text()).toBe(title)
+      expect(opened.get('.text').text()).toBe(text)
+    },
+  )
+
+  it('updates the open pop-up when the state changes', async () => {
+    const wrapper = mountButton({ state: 'synced', pendingCount: 0 })
+    await openPopup(wrapper)
+
+    await wrapper.setProps({ state: 'offline', pendingCount: 2 })
+
+    expect(popup(wrapper).get('h2').text()).toBe('Offline · 2 changes waiting')
+  })
+
+  it('announces every change of state in a status line, also while closed', async () => {
+    const wrapper = mountButton({ state: 'synced', pendingCount: 0 })
+    const status = () => wrapper.get('[role="status"]')
+    expect(status().text()).toBe('All synced')
+    expect(status().classes()).toContain('sr-only')
+
+    await wrapper.setProps({ state: 'offline' })
+    expect(status().text()).toBe('You’re offline')
+
+    await wrapper.setProps({ pendingCount: 1 })
+    expect(status().text()).toBe('Offline · 1 change waiting')
+    expect(popup(wrapper).exists()).toBe(false)
+  })
+
+  it('can be opened and closed by the parent through v-model:open', async () => {
+    const wrapper = mountButton({ state: 'synced', pendingCount: 0 })
+
+    await wrapper.setProps({ open: true } as Partial<Props>)
+    expect(popup(wrapper).exists()).toBe(true)
+
+    await cloud(wrapper).trigger('click')
+    expect(wrapper.emitted('update:open')).toEqual([[false]])
+  })
+})

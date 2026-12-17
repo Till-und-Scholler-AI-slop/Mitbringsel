@@ -1,0 +1,256 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, useId, useTemplateRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import BaseIcon from '@/components/base/BaseIcon.vue'
+import type { IconName } from '@/components/base/icons'
+
+/** From here on the badge says "99+", so it stays a small circle. */
+const MAX_BADGE_COUNT = 99
+
+/**
+ * The sync cloud of the list header: only an icon, white while online and
+ * dark while offline, with a yellow badge for the changes still in the
+ * outbox. A press opens a small non-modal pop-up that says what the state
+ * means. It only shows what its props say, so it can be tested without the
+ * stores (SyncCloud wires it to them).
+ *
+ * `open` is a model, so a parent may control it (e.g. to close the pop-up
+ * when another menu opens); without v-model:open the button keeps it itself.
+ */
+const props = defineProps<{
+  state: 'synced' | 'offline'
+  pendingCount: number
+}>()
+
+const open = defineModel<boolean>('open', { default: false })
+
+const { t } = useI18n()
+const root = useTemplateRef<HTMLElement>('root')
+const button = useTemplateRef<HTMLButtonElement>('button')
+const popupId = useId()
+const titleId = useId()
+
+const pending = computed(() => Math.max(0, props.pendingCount))
+const hasPending = computed(() => pending.value > 0)
+const offline = computed(() => props.state === 'offline')
+
+// One key per state for both the title and the text below it.
+const stateKey = computed(() => {
+  if (offline.value) return hasPending.value ? 'offlinePending' : 'offline'
+  return hasPending.value ? 'pending' : 'synced'
+})
+
+const icon = computed<IconName>(() => {
+  if (offline.value) return 'cloudOff'
+  return hasPending.value ? 'cloudUpload' : 'cloudCheck'
+})
+
+// t(key, n) picks the singular or plural form and fills in {n}.
+const title = computed(() => t(`sync.title.${stateKey.value}`, pending.value))
+const text = computed(() => t(`sync.text.${stateKey.value}`, pending.value))
+const ariaLabel = computed(() => t('sync.aria', { title: title.value }))
+const badge = computed(() =>
+  pending.value > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(pending.value),
+)
+
+function close() {
+  open.value = false
+}
+
+// Escape anywhere closes the pop-up, as focus may not be on the button
+// (Safari does not focus a button on click). Focus then goes to the cloud.
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    close()
+    button.value?.focus()
+  }
+}
+
+// A press anywhere outside closes the pop-up, without a scrim: the press
+// still reaches what is below, like in ProfileMenu.
+function onPointerDown(event: PointerEvent) {
+  if (event.target instanceof Node && !root.value?.contains(event.target)) {
+    close()
+  }
+}
+
+// Listen on the document only while the pop-up is open.
+function listen(on: boolean) {
+  if (on) {
+    document.addEventListener('keydown', onKeydown)
+    document.addEventListener('pointerdown', onPointerDown)
+  } else {
+    document.removeEventListener('keydown', onKeydown)
+    document.removeEventListener('pointerdown', onPointerDown)
+  }
+}
+
+watch(open, listen, { immediate: true })
+onBeforeUnmount(() => listen(false))
+</script>
+
+<template>
+  <div ref="root" :class="['sync', offline ? 'sync--offline' : 'sync--online']">
+    <button
+      ref="button"
+      type="button"
+      class="cloud"
+      :aria-label="ariaLabel"
+      :aria-expanded="open"
+      :aria-controls="popupId"
+      @click="open = !open"
+    >
+      <BaseIcon :name="icon" :size="20" :stroke-width="2.5" />
+      <span v-if="hasPending" class="badge" aria-hidden="true">{{ badge }}</span>
+    </button>
+
+    <!-- Replaces the role="status" of the old chip: screen readers hear every
+         change of state, whether the pop-up is open or not. -->
+    <span class="sr-only" role="status">{{ title }}</span>
+
+    <div v-if="open" :id="popupId" class="popup" role="dialog" :aria-labelledby="titleId">
+      <span class="arrow" aria-hidden="true" />
+      <div class="head">
+        <span class="head-icon" aria-hidden="true">
+          <BaseIcon :name="icon" :size="17" :stroke-width="2.5" />
+        </span>
+        <h2 :id="titleId" class="title">{{ title }}</h2>
+      </div>
+      <p class="text">{{ text }}</p>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.sync {
+  position: relative;
+  flex: none;
+}
+
+/* White sticker while online, dark while offline, in both themes; the
+   colors are shared by the button and the icon circle of the pop-up. */
+.sync--online {
+  --sync-bg: var(--color-accent-white);
+  --sync-fg: var(--color-on-accent);
+  --sync-border: var(--color-on-accent);
+}
+
+.sync--offline {
+  --sync-bg: var(--color-offline-bg);
+  --sync-fg: var(--color-offline-text);
+  --sync-border: var(--color-offline-border);
+}
+
+.cloud {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  padding: 0;
+  box-sizing: border-box;
+  border: var(--border-width-sm) solid var(--sync-border);
+  border-radius: var(--radius-full);
+  background: var(--sync-bg);
+  color: var(--sync-fg);
+  cursor: pointer;
+}
+
+/* The only yellow left: the number of changes still waiting. */
+.badge {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border: var(--border-width-sm) solid var(--color-on-accent);
+  border-radius: var(--radius-full);
+  background: var(--color-accent-sun);
+  color: var(--color-on-accent);
+  font-size: 0.75rem;
+  line-height: 1;
+  font-weight: var(--font-weight-black);
+}
+
+/* Right-aligned below the cloud, 6px past its right edge. Above the list
+   and above the household name below it, whose switcher sits at 11. */
+.popup {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: -6px;
+  z-index: 12;
+  width: 18rem;
+  max-width: calc(100vw - 2 * var(--space-3));
+  box-sizing: border-box;
+  padding: 0.875rem var(--space-4) var(--space-4);
+  border: var(--border-width-md) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-menu);
+  text-align: left;
+}
+
+/* A square turned by 45° with two borders: the tip points at the middle of
+   the cloud (22px from its right edge, plus the 6px overhang). */
+.arrow {
+  position: absolute;
+  top: -9px;
+  right: calc(var(--size-touch) / 2 + 6px - 7px);
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border-top: var(--border-width-md) solid var(--color-border);
+  border-left: var(--border-width-md) solid var(--color-border);
+  border-radius: 3px 0 0 0;
+  background: var(--color-surface);
+  transform: rotate(45deg);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.head-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
+  border: var(--border-width-sm) solid var(--sync-border);
+  border-radius: var(--radius-full);
+  background: var(--sync-bg);
+  color: var(--sync-fg);
+}
+
+/* The light edge of the offline button suits the green header; on the
+   white pop-up of the light theme it would vanish, so it takes the border
+   color here. */
+.sync--offline .head-icon {
+  border-color: var(--color-border);
+}
+
+.title {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  font-weight: var(--font-weight-black);
+  letter-spacing: -0.01em;
+}
+
+.text {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+  line-height: 1.3125rem;
+  font-weight: var(--font-weight-medium);
+}
+</style>

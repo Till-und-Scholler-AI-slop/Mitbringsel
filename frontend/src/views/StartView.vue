@@ -9,7 +9,6 @@ import BaseSpinner from '@/components/base/BaseSpinner.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import LogoutConfirmDialog from '@/components/layout/LogoutConfirmDialog.vue'
-import SyncStatus from '@/components/layout/SyncStatus.vue'
 import CreateGroupDialog from '@/components/start/CreateGroupDialog.vue'
 import GroupCard from '@/components/start/GroupCard.vue'
 import JoinGroupDialog from '@/components/start/JoinGroupDialog.vue'
@@ -98,7 +97,6 @@ watch(online, (isOnline) => {
       <header class="bar">
         <BrandLogo />
         <div class="bar-actions">
-          <SyncStatus />
           <ProfileMenu
             v-if="auth.user"
             :name="auth.user.displayName"
