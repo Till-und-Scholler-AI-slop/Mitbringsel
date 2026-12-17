@@ -1185,7 +1185,10 @@ func TestService_RemoveChecked(t *testing.T) {
 		f := newFixture()
 		milk := f.check(t, f.create(t))
 		bread := f.check(t, f.create(t))
-		open := f.create(t)                // named, but not checked
+		open := f.check(t, f.create(t)) // named, but unchecked again
+		if _, err := f.svc.Update(ctx, f.member, open.ID, Change{Checked: Some(false)}, f.clock(t, 2, "ben")); err != nil {
+			t.Fatalf("uncheck: %v", err)
+		}
 		unnamed := f.check(t, f.create(t)) // checked, but not named
 		gone := f.check(t, f.create(t))    // named, but deleted already
 		goneTomb, err := f.svc.Delete(ctx, f.member, gone.ID)
@@ -1230,7 +1233,7 @@ func TestService_RemoveChecked(t *testing.T) {
 		if len(f.pub.batches) != 1 || !slices.Equal(idsOf(f.pub.batches[0].tombstones), idsOf(fresh)) {
 			t.Fatalf("published %+v, want one batch of %v", f.pub.batches, idsOf(fresh))
 		}
-		want := []publishedBatch{{fakeGroupID, f.listID, f.member, f.pub.batches[0].tombstones}}
+		want := []publishedBatch{{fakeGroupID, f.listID, f.member, fresh}}
 		if !reflect.DeepEqual(f.pub.batches, want) {
 			t.Errorf("published %+v, want %+v", f.pub.batches, want)
 		}
