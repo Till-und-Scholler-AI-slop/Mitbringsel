@@ -5,8 +5,8 @@ import { useRouter } from 'vue-router'
 
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
-import BaseSpinner from '@/components/base/BaseSpinner.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
 import InviteCard from '@/components/invite/InviteCard.vue'
 import InviteNotice from '@/components/invite/InviteNotice.vue'
@@ -169,9 +169,7 @@ async function retry() {
     </header>
 
     <main class="content">
-      <p v-if="state === 'loading'" class="loading" role="status">
-        <BaseSpinner /> {{ t('invite.loadingText') }}
-      </p>
+      <BaseLoadingState v-if="state === 'loading'" :text="t('invite.loadingText')" />
 
       <template v-else-if="state === 'ready' && invites.preview">
         <InviteCard :preview="invites.preview" />
@@ -301,14 +299,6 @@ async function retry() {
 
 .action {
   width: 100%;
-}
-
-.loading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  color: var(--color-text-muted);
 }
 
 .problem {

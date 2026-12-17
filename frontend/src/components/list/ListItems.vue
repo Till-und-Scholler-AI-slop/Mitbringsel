@@ -2,10 +2,10 @@
 import { type ComponentPublicInstance, computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import BaseButton from '@/components/base/BaseButton.vue'
 import BaseEmptyState from '@/components/base/BaseEmptyState.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import BaseSpinner from '@/components/base/BaseSpinner.vue'
+import BaseLoadError from '@/components/base/BaseLoadError.vue'
+import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import DoneSection from '@/components/list/DoneSection.vue'
 import ItemRow from '@/components/list/ItemRow.vue'
 import QuickAddBar from '@/components/list/QuickAddBar.vue'
@@ -147,17 +147,14 @@ const displayedOpen = computed(() => {
       <BaseIcon name="archive" :size="18" /> {{ t('list.archivedBadge') }}
     </p>
 
-    <p v-if="itemsLoading" class="loading" role="status">
-      <BaseSpinner /> {{ t('list.items.loading') }}
-    </p>
+    <BaseLoadingState v-if="itemsLoading" :text="t('list.items.loading')" />
 
-    <div v-else-if="itemsFailed" class="failed" role="alert">
-      <p class="failed-title">{{ t('list.items.loadFailed') }}</p>
-      <p>{{ itemsError }}</p>
-      <BaseButton variant="secondary" @click="items.load(list.id)">
-        <BaseIcon name="retry" /> {{ t('common.retry') }}
-      </BaseButton>
-    </div>
+    <BaseLoadError
+      v-else-if="itemsFailed"
+      :title="t('list.items.loadFailed')"
+      :message="itemsError"
+      @retry="items.load(list.id)"
+    />
 
     <BaseEmptyState
       v-else-if="isEmpty"
@@ -268,35 +265,6 @@ const displayedOpen = computed(() => {
   border-radius: var(--radius-full);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-heavy);
-}
-
-.loading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  color: var(--color-text-muted);
-}
-
-.failed {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
-  margin: 0;
-  padding: var(--space-4);
-  border: var(--border-width-md) solid var(--color-danger);
-  border-radius: var(--radius-lg);
-  background: var(--color-danger-surface);
-  color: var(--color-danger-text);
-}
-
-.failed p {
-  margin: 0;
-}
-
-.failed-title {
-  font-weight: var(--font-weight-black);
 }
 
 /* Large screens: the gap between quick-add, list and done section, as between
