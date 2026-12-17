@@ -219,11 +219,14 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
     transform var(--sort-move, 0s) ease-out;
 }
 
-/* "Zum Verschieben ziehen" above the row lifted by a long press; below the
-   first row, where the space above may be cut off. */
+/* "Zum Verschieben ziehen" on the top edge of the row lifted by a long press;
+   below the first row, where the space above may be cut off. The design puts
+   it 36px above the row, but there it hides the quantity chip of a two-line
+   row above (#311). On the edge it only covers the gap and that row's bottom
+   padding; -16px keeps both that chip and the lifted row's name clear. */
 .lift-hint {
   position: absolute;
-  top: -36px;
+  top: -16px;
   left: 50%;
   padding: 5px var(--space-3);
   border: var(--border-width-sm) solid var(--color-on-accent);
