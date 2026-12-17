@@ -89,6 +89,47 @@ type List struct {
 	Icon       string
 }
 
+type Recipe struct {
+	ID              uuid.UUID
+	AuthorID        uuid.UUID
+	Visibility      string
+	Title           string
+	Description     *string
+	Servings        int32
+	DurationMinutes *int32
+	SourceURL       *string
+	Steps           []string
+	Course          *string
+	Diets           []string
+	Difficulty      *string
+	Seasons         []string
+	Cuisine         *string
+	Locale          string
+	CopiedFromID    *uuid.UUID
+	HiddenAt        *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	ServerSeq       int64
+}
+
+type RecipeIngredient struct {
+	RecipeID uuid.UUID
+	Position int32
+	Name     string
+	Quantity *float64
+	Unit     *string
+	Note     *string
+	Optional bool
+	Section  *string
+	StepNo   *int32
+}
+
+type RecipeSave struct {
+	UserID    uuid.UUID
+	RecipeID  uuid.UUID
+	CreatedAt time.Time
+}
+
 type Session struct {
 	IDHash     []byte
 	UserID     uuid.UUID

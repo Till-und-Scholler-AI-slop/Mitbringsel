@@ -1153,6 +1153,280 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
 
+  # Recipes (#285). Contract first: the server does not route these paths
+  # yet, they answer 404 until the handlers land (step A4). Recipes belong to
+  # their author, not to a household; who may read one follows from its
+  # visibility (see recipe_readable in backend/db/migrations/00014_recipes.sql). A recipe that is
+  # not readable looks like one that does not exist (RECIPE_NOT_FOUND).
+  /me/recipes:
+    get:
+      operationId: listMyRecipes
+      summary: List the recipe collection of the logged-in user
+      description: |
+        The user's own recipes, the recipes they saved, and the recipes of
+        everyone they share a household with, as far as each is readable
+        right now. Complete, without paging. Each entry says in `relations`
+        why it is part of the collection; a recipe can be in it for more
+        than one reason. Saved recipes that are no longer readable are left
+        out (and stay saved).
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The collection, in no particular order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeCollection"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+
+  /recipes:
+    get:
+      operationId: getRecipes
+      summary: Get several recipes at once
+      description: |
+        Full recipes for up to 50 IDs, for example to refresh the ones a
+        collection shows as changed. IDs that are unknown or not readable are
+        left out without an error; duplicates count once.
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: ids
+          in: query
+          required: true
+          description: |
+            Comma-separated recipe IDs, 1 to 50. None, more than 50 or an
+            invalid ID is `INVALID_REQUEST`.
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 50
+            items:
+              type: string
+              format: uuid
+              x-go-type: uuid.UUID
+              x-go-type-import:
+                path: github.com/google/uuid
+      responses:
+        "200":
+          description: The readable recipes among the IDs, in no particular order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createRecipe
+      summary: Create a recipe
+      description: |
+        The logged-in user becomes the author. The language (`locale`) comes
+        from the author's profile. `public` is `403`
+        `RECIPE_PUBLIC_DISABLED` as long as public recipes are switched off.
+        A user has at most 200 recipes, otherwise `409` `TOO_MANY_RECIPES`.
+
+        The `id` is optional: without it the server picks one. Sending an
+        `id` of a recipe this user already created returns that recipe
+        unchanged with `200` instead of creating a second one, so repeating
+        a create is harmless. An `id` of someone else's recipe is `409`
+        `RECIPE_ID_TAKEN`.
+
+        Copying: send `copiedFromId` together with the content the user
+        wants to keep. If the original is readable, the new recipe points to
+        it (`copiedFrom`); if it is not (any more), the recipe is created
+        without that pointer instead of failing.
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRecipeRequest"
+      responses:
+        "200":
+          description: A recipe with this `id` exists already; it is returned unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipe"
+        "201":
+          description: The new recipe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipe"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+
+  /recipes/{recipeId}:
+    parameters:
+      - $ref: "#/components/parameters/RecipeId"
+    get:
+      operationId: getRecipe
+      summary: Get a recipe
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The recipe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipe"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: replaceRecipe
+      summary: Replace the content of a recipe
+      description: |
+        Only the author may do this; someone else who can read the recipe
+        gets `403` `FORBIDDEN`. The content replaces everything the author
+        can edit, ingredients and steps included. `baseSeq` is the
+        `serverSeq` the edit started from: if the recipe was saved again
+        since (for example from another device), the answer is `409`
+        `RECIPE_OUTDATED` and nothing changes. A successful save gives the
+        recipe a new `serverSeq`. Fields added to `RecipeContent` later are
+        optional: leaving one out keeps the stored value, `null` clears it.
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceRecipeRequest"
+      responses:
+        "200":
+          description: The recipe as it is stored now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipe"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteRecipe
+      summary: Delete a recipe
+      description: |
+        Only the author may do this; someone else who can read the recipe
+        gets `403` `FORBIDDEN`. Deleting is final. Other users' saves of the
+        recipe go with it; copies stay and lose their `copiedFrom`.
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      responses:
+        "204":
+          description: The recipe is deleted.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+
+  /recipes/{recipeId}/save:
+    parameters:
+      - $ref: "#/components/parameters/RecipeId"
+    put:
+      operationId: saveRecipe
+      summary: Save someone else's recipe to the own collection
+      description: |
+        Saving a recipe that is saved already is fine and answers 204, too.
+        The user's own recipe is `400` `INVALID_REQUEST`. A user saves at
+        most 500 recipes, otherwise `409` `TOO_MANY_RECIPE_SAVES`.
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      responses:
+        "204":
+          description: The recipe is saved.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: unsaveRecipe
+      summary: Remove a recipe from the saved ones
+      description: |
+        Always answers 204: also if the recipe was not saved, no longer
+        exists or is no longer readable, so a user can clean up a save they
+        cannot see any more.
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      responses:
+        "204":
+          description: The recipe is not saved (any more).
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+
   /invites/{token}:
     parameters:
       - $ref: "#/components/parameters/InviteToken"
@@ -1315,6 +1589,17 @@ components:
           path: github.com/google/uuid
     SuggestionId:
       name: suggestionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        x-go-type: uuid.UUID
+        x-go-type-import:
+          path: github.com/google/uuid
+
+    RecipeId:
+      name: recipeId
       in: path
       required: true
       schema:
@@ -2004,6 +2289,518 @@ components:
       description: How a quantity is measured; the frontend translates it.
       enum: [piece, g, kg, ml, l, pack]
 
+    # Recipes (#285). An editor, whatever it looks like, produces one
+    # RecipeContent; the server checks it and replaces the recipe with it.
+    # Fields that come later are only added: image, hidden, publishedAt.
+
+    RecipeContent:
+      type: object
+      description: |
+        Everything the author edits, sent as a whole on create and replace.
+        A field of this first version that is left out or `null` is empty
+        afterwards. Fields added later are optional: leaving one out keeps
+        the stored value, `null` clears it. So an older app that does not
+        know a newer field cannot clear it by saving.
+      required: [title, servings, visibility, ingredients]
+      properties:
+        title:
+          type: string
+          description: |
+            1 to 100 characters after trimming whitespace, otherwise
+            `RECIPE_TITLE_INVALID`.
+        servings:
+          type: integer
+          description: 1 to 100, otherwise `RECIPE_SERVINGS_INVALID`.
+        visibility:
+          $ref: "#/components/schemas/RecipeVisibility"
+        description:
+          type: string
+          nullable: true
+          description: |
+            At most 1000 characters after trimming; blank counts as none.
+            Otherwise `RECIPE_FIELD_INVALID`.
+        durationMinutes:
+          type: integer
+          nullable: true
+          description: |
+            How long the recipe takes in all, 1 to 1440 minutes. Otherwise
+            `RECIPE_FIELD_INVALID`.
+        sourceUrl:
+          type: string
+          nullable: true
+          description: |
+            Where the recipe comes from: an `http` or `https` link of at most
+            2000 characters. Otherwise `RECIPE_FIELD_INVALID`.
+        course:
+          allOf:
+            - $ref: "#/components/schemas/RecipeCourse"
+          nullable: true
+        diets:
+          type: array
+          description: |
+            Optional, empty if left out. `vegan` includes `vegetarian`: the
+            server adds it. An unknown value is `RECIPE_FIELD_INVALID`.
+          items:
+            $ref: "#/components/schemas/RecipeDiet"
+          # Left out is the same as empty, so Go gets a plain slice.
+          x-go-type-skip-optional-pointer: true
+        difficulty:
+          allOf:
+            - $ref: "#/components/schemas/RecipeDifficulty"
+          nullable: true
+        seasons:
+          type: array
+          description: Optional, empty if left out (all year round).
+          items:
+            $ref: "#/components/schemas/RecipeSeason"
+          x-go-type-skip-optional-pointer: true
+        cuisine:
+          allOf:
+            - $ref: "#/components/schemas/RecipeCuisine"
+          nullable: true
+        ingredients:
+          type: array
+          maxItems: 100
+          description: |
+            In order, 0 to 100. Otherwise, or if one of them is invalid,
+            `RECIPE_INGREDIENTS_INVALID`.
+          items:
+            $ref: "#/components/schemas/RecipeIngredientInput"
+        steps:
+          type: array
+          maxItems: 50
+          description: |
+            Optional, in order, 0 to 50, each 1 to 2000 characters after
+            trimming. Otherwise `RECIPE_STEPS_INVALID`.
+          items:
+            type: string
+          x-go-type-skip-optional-pointer: true
+
+    RecipeIngredientInput:
+      type: object
+      description: |
+        One line of the ingredient list as the client sends it. Only `name`
+        is required; a field that is left out or `null` is empty, `optional`
+        left out is `false`. The rules of each field are the same as in
+        `RecipeIngredient`.
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters after trimming whitespace.
+        quantity:
+          type: number
+          format: double
+          nullable: true
+          description: Above 0 and at most 100000.
+        unit:
+          allOf:
+            - $ref: "#/components/schemas/IngredientUnit"
+          nullable: true
+          description: Only together with a `quantity`.
+        note:
+          type: string
+          nullable: true
+          description: At most 200 characters after trimming; blank counts as none.
+        optional:
+          type: boolean
+          description: Optional ingredient ("if you like"); `false` if left out.
+        section:
+          type: string
+          nullable: true
+          description: |
+            A heading such as "For the dough", at most 50 characters after
+            trimming.
+        step:
+          type: integer
+          nullable: true
+          description: |
+            The step that needs this ingredient, as a 1-based index into
+            `steps`. Must point at an existing step.
+
+    RecipeIngredient:
+      type: object
+      description: |
+        One line of the ingredient list as the server answers it. Every
+        field is always sent; empty ones are `null`. Every ingredient name
+        is a valid item name, so it can go onto a shopping list as it is.
+      required: [name, quantity, unit, note, optional, section, step]
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters after trimming whitespace.
+        quantity:
+          type: number
+          format: double
+          nullable: true
+          description: Above 0 and at most 100000.
+        unit:
+          allOf:
+            - $ref: "#/components/schemas/IngredientUnit"
+          nullable: true
+          description: Only together with a `quantity`.
+        note:
+          type: string
+          nullable: true
+          description: At most 200 characters after trimming; blank counts as none.
+        optional:
+          type: boolean
+          description: Optional ingredient ("if you like").
+        section:
+          type: string
+          nullable: true
+          description: |
+            A heading such as "For the dough", at most 50 characters after
+            trimming. Neighbouring ingredients with the same heading form a
+            group.
+        step:
+          type: integer
+          nullable: true
+          description: |
+            The step that needs this ingredient, as a 1-based index into
+            `steps`. Must point at an existing step.
+
+    Recipe:
+      type: object
+      description: |
+        A recipe as the server stores it: the content of `RecipeContent` plus
+        what the server keeps. Every field is always sent; empty ones are
+        `null` or `[]`.
+      required:
+        - id
+        - author
+        - visibility
+        - title
+        - servings
+        - description
+        - durationMinutes
+        - sourceUrl
+        - course
+        - diets
+        - difficulty
+        - seasons
+        - cuisine
+        - ingredients
+        - steps
+        - locale
+        - saved
+        - copiedFrom
+        - createdAt
+        - updatedAt
+        - serverSeq
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        author:
+          $ref: "#/components/schemas/RecipeAuthor"
+        visibility:
+          $ref: "#/components/schemas/RecipeVisibility"
+        title:
+          type: string
+        servings:
+          type: integer
+        description:
+          type: string
+          nullable: true
+        durationMinutes:
+          type: integer
+          nullable: true
+        sourceUrl:
+          type: string
+          nullable: true
+        course:
+          allOf:
+            - $ref: "#/components/schemas/RecipeCourse"
+          nullable: true
+        diets:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipeDiet"
+        difficulty:
+          allOf:
+            - $ref: "#/components/schemas/RecipeDifficulty"
+          nullable: true
+        seasons:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipeSeason"
+        cuisine:
+          allOf:
+            - $ref: "#/components/schemas/RecipeCuisine"
+          nullable: true
+        ingredients:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipeIngredient"
+        steps:
+          type: array
+          items:
+            type: string
+        locale:
+          $ref: "#/components/schemas/Locale"
+        saved:
+          type: boolean
+          description: Whether the logged-in user saved this recipe.
+        copiedFrom:
+          allOf:
+            - $ref: "#/components/schemas/RecipeOrigin"
+          nullable: true
+          description: |
+            The recipe this one was copied from; null if it is no copy, or if
+            the original is deleted or not readable for the logged-in user.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        serverSeq:
+          type: integer
+          format: int64
+          description: |
+            New on every save. Send it as `baseSeq` when replacing the
+            recipe; clients compare it to tell an outdated copy.
+
+    RecipeAuthor:
+      type: object
+      required: [id, displayName, avatarUrl]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        displayName:
+          type: string
+          description: The author's current display name (ADR 0015).
+        avatarUrl:
+          type: string
+          nullable: true
+          description: null if the author has no avatar.
+
+    RecipeOrigin:
+      type: object
+      required: [recipeId, authorName]
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        authorName:
+          type: string
+          description: The current display name of the original's author.
+
+    RecipeSummary:
+      type: object
+      description: |
+        One entry of the collection: what a card, search, sorting and the
+        filter need, without the details of the ingredients and the steps.
+      required:
+        - id
+        - serverSeq
+        - relations
+        - author
+        - visibility
+        - title
+        - servings
+        - durationMinutes
+        - course
+        - diets
+        - difficulty
+        - seasons
+        - cuisine
+        - ingredientNames
+        - saved
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        serverSeq:
+          type: integer
+          format: int64
+          description: Same as `Recipe.serverSeq`; a different value means the full recipe changed.
+        relations:
+          type: array
+          minItems: 1
+          description: Why the recipe is in the collection; at least one reason.
+          items:
+            $ref: "#/components/schemas/RecipeRelation"
+        author:
+          $ref: "#/components/schemas/RecipeAuthor"
+        visibility:
+          $ref: "#/components/schemas/RecipeVisibility"
+        title:
+          type: string
+        servings:
+          type: integer
+        durationMinutes:
+          type: integer
+          nullable: true
+        course:
+          allOf:
+            - $ref: "#/components/schemas/RecipeCourse"
+          nullable: true
+        diets:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipeDiet"
+        difficulty:
+          allOf:
+            - $ref: "#/components/schemas/RecipeDifficulty"
+          nullable: true
+        seasons:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipeSeason"
+        cuisine:
+          allOf:
+            - $ref: "#/components/schemas/RecipeCuisine"
+          nullable: true
+        ingredientNames:
+          type: array
+          description: The ingredient names in order, for search and the ingredient filter.
+          items:
+            type: string
+        saved:
+          type: boolean
+          description: Whether the logged-in user saved this recipe.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    RecipeCollection:
+      type: object
+      required: [recipes]
+      properties:
+        recipes:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipeSummary"
+
+    RecipeList:
+      type: object
+      required: [recipes]
+      properties:
+        recipes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Recipe"
+
+    CreateRecipeRequest:
+      type: object
+      required: [recipe]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: |
+            Optional. A UUID chosen by the client (UUIDv7); the server picks
+            one if it is left out.
+        copiedFromId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: |
+            Optional. The recipe this one is a copy of; ignored if it is not
+            readable.
+        recipe:
+          $ref: "#/components/schemas/RecipeContent"
+
+    ReplaceRecipeRequest:
+      type: object
+      required: [baseSeq, recipe]
+      properties:
+        baseSeq:
+          type: integer
+          format: int64
+          description: The `serverSeq` of the recipe the edit started from.
+        recipe:
+          $ref: "#/components/schemas/RecipeContent"
+
+    RecipeVisibility:
+      type: string
+      description: |
+        Who may read the recipe besides the author: nobody (`private`),
+        everyone who shares a household with the author right now
+        (`households`), or every signed-in user (`public`, not yet
+        available). Only the author edits.
+      enum: [private, households, public]
+
+    RecipeRelation:
+      type: string
+      description: |
+        Why a recipe is in the collection: the user wrote it (`mine`), saved
+        it (`saved`), or its author shares a household with the user
+        (`household`).
+      enum: [mine, saved, household]
+
+    RecipeCourse:
+      type: string
+      description: The course of the meal; the frontend translates it.
+      enum: [breakfast, starter, soup, salad, main, side, dessert, baking, snack, drink]
+
+    RecipeDiet:
+      type: string
+      description: A diet the recipe suits; the frontend translates it.
+      enum: [vegetarian, vegan, glutenFree, lactoseFree]
+      x-enum-varnames:
+        - Vegetarian
+        - Vegan
+        - GlutenFree
+        - LactoseFree
+
+    RecipeDifficulty:
+      type: string
+      description: How hard the recipe is; the frontend translates it.
+      enum: [easy, medium, elaborate]
+
+    RecipeSeason:
+      type: string
+      description: A season the recipe suits; the frontend translates it.
+      enum: [spring, summer, autumn, winter]
+
+    RecipeCuisine:
+      type: string
+      description: |
+        The cuisine of the recipe; the frontend translates it
+        (`middleEastern` is shown as "Orientalisch" in German).
+      enum: [german, italian, mediterranean, middleEastern, indian, asian, mexican]
+      x-enum-varnames:
+        - German
+        - Italian
+        - Mediterranean
+        - MiddleEastern
+        - Indian
+        - Asian
+        - Mexican
+
+    IngredientUnit:
+      type: string
+      description: |
+        How an ingredient's quantity is measured: every `Unit` of an item,
+        plus units that only recipes need. The frontend translates it.
+      enum: [piece, g, kg, ml, l, pack, tsp, tbsp, pinch, bunch, can, clove, slice]
+
     ActivityList:
       type: object
       required: [entries, nextCursor]
@@ -2398,6 +3195,18 @@ components:
         - ITEM_SORT_KEY_INVALID
         - LIST_ORDER_FULL
         - DISPLAY_NAME_INVALID
+        - RECIPE_NOT_FOUND
+        - RECIPE_TITLE_INVALID
+        - RECIPE_SERVINGS_INVALID
+        - RECIPE_INGREDIENTS_INVALID
+        - RECIPE_STEPS_INVALID
+        - RECIPE_FIELD_INVALID
+        - RECIPE_VISIBILITY_INVALID
+        - RECIPE_PUBLIC_DISABLED
+        - RECIPE_OUTDATED
+        - RECIPE_ID_TAKEN
+        - TOO_MANY_RECIPES
+        - TOO_MANY_RECIPE_SAVES
       # Go constant names; without them oapi-codegen would turn NOT_FOUND
       # into NOTFOUND.
       x-enum-varnames:
@@ -2434,6 +3243,18 @@ components:
         - ItemSortKeyInvalid
         - ListOrderFull
         - DisplayNameInvalid
+        - RecipeNotFound
+        - RecipeTitleInvalid
+        - RecipeServingsInvalid
+        - RecipeIngredientsInvalid
+        - RecipeStepsInvalid
+        - RecipeFieldInvalid
+        - RecipeVisibilityInvalid
+        - RecipePublicDisabled
+        - RecipeOutdated
+        - RecipeIDTaken
+        - TooManyRecipes
+        - TooManyRecipeSaves
 
     # WebSocket messages (see GET /ws). Every message has a `type` with a
     # single allowed value, so the TypeScript types narrow on it and the

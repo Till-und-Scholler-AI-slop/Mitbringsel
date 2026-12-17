@@ -98,39 +98,51 @@ func (e ActivityKind) Valid() bool {
 
 // Defines values for ErrorCode.
 const (
-	ErrorCodeAccountDeletionOutdated ErrorCode = "ACCOUNT_DELETION_OUTDATED"
-	ErrorCodeCrossOrigin             ErrorCode = "CROSS_ORIGIN_REQUEST"
-	ErrorCodeDBUnavailable           ErrorCode = "DB_UNAVAILABLE"
-	ErrorCodeDisplayNameInvalid      ErrorCode = "DISPLAY_NAME_INVALID"
-	ErrorCodeForbidden               ErrorCode = "FORBIDDEN"
-	ErrorCodeGroupNameInvalid        ErrorCode = "GROUP_NAME_INVALID"
-	ErrorCodeGroupNotFound           ErrorCode = "GROUP_NOT_FOUND"
-	ErrorCodeInternal                ErrorCode = "INTERNAL_ERROR"
-	ErrorCodeInvalidIdentity         ErrorCode = "INVALID_IDENTITY"
-	ErrorCodeInvalidRequest          ErrorCode = "INVALID_REQUEST"
-	ErrorCodeInvalidRole             ErrorCode = "INVALID_ROLE"
-	ErrorCodeInviteExpired           ErrorCode = "INVITE_EXPIRED"
-	ErrorCodeInviteNotFound          ErrorCode = "INVITE_NOT_FOUND"
-	ErrorCodeItemIDTaken             ErrorCode = "ITEM_ID_TAKEN"
-	ErrorCodeItemNameInvalid         ErrorCode = "ITEM_NAME_INVALID"
-	ErrorCodeItemNotFound            ErrorCode = "ITEM_NOT_FOUND"
-	ErrorCodeItemNoteInvalid         ErrorCode = "ITEM_NOTE_INVALID"
-	ErrorCodeItemQuantityInvalid     ErrorCode = "ITEM_QUANTITY_INVALID"
-	ErrorCodeItemSortKeyInvalid      ErrorCode = "ITEM_SORT_KEY_INVALID"
-	ErrorCodeItemUnitInvalid         ErrorCode = "ITEM_UNIT_INVALID"
-	ErrorCodeListArchived            ErrorCode = "LIST_ARCHIVED"
-	ErrorCodeListIconInvalid         ErrorCode = "LIST_ICON_INVALID"
-	ErrorCodeListNameInvalid         ErrorCode = "LIST_NAME_INVALID"
-	ErrorCodeListNotFound            ErrorCode = "LIST_NOT_FOUND"
-	ErrorCodeListOrderFull           ErrorCode = "LIST_ORDER_FULL"
-	ErrorCodeMethodNotAllowed        ErrorCode = "METHOD_NOT_ALLOWED"
-	ErrorCodeNotFound                ErrorCode = "NOT_FOUND"
-	ErrorCodeOwnerImmutable          ErrorCode = "OWNER_IMMUTABLE"
-	ErrorCodeRateLimited             ErrorCode = "RATE_LIMITED"
-	ErrorCodeTooManyGroups           ErrorCode = "TOO_MANY_GROUPS"
-	ErrorCodeTooManyInvites          ErrorCode = "TOO_MANY_INVITES"
-	ErrorCodeTooManyLists            ErrorCode = "TOO_MANY_LISTS"
-	ErrorCodeUnauthenticated         ErrorCode = "UNAUTHENTICATED"
+	ErrorCodeAccountDeletionOutdated  ErrorCode = "ACCOUNT_DELETION_OUTDATED"
+	ErrorCodeCrossOrigin              ErrorCode = "CROSS_ORIGIN_REQUEST"
+	ErrorCodeDBUnavailable            ErrorCode = "DB_UNAVAILABLE"
+	ErrorCodeDisplayNameInvalid       ErrorCode = "DISPLAY_NAME_INVALID"
+	ErrorCodeForbidden                ErrorCode = "FORBIDDEN"
+	ErrorCodeGroupNameInvalid         ErrorCode = "GROUP_NAME_INVALID"
+	ErrorCodeGroupNotFound            ErrorCode = "GROUP_NOT_FOUND"
+	ErrorCodeInternal                 ErrorCode = "INTERNAL_ERROR"
+	ErrorCodeInvalidIdentity          ErrorCode = "INVALID_IDENTITY"
+	ErrorCodeInvalidRequest           ErrorCode = "INVALID_REQUEST"
+	ErrorCodeInvalidRole              ErrorCode = "INVALID_ROLE"
+	ErrorCodeInviteExpired            ErrorCode = "INVITE_EXPIRED"
+	ErrorCodeInviteNotFound           ErrorCode = "INVITE_NOT_FOUND"
+	ErrorCodeItemIDTaken              ErrorCode = "ITEM_ID_TAKEN"
+	ErrorCodeItemNameInvalid          ErrorCode = "ITEM_NAME_INVALID"
+	ErrorCodeItemNotFound             ErrorCode = "ITEM_NOT_FOUND"
+	ErrorCodeItemNoteInvalid          ErrorCode = "ITEM_NOTE_INVALID"
+	ErrorCodeItemQuantityInvalid      ErrorCode = "ITEM_QUANTITY_INVALID"
+	ErrorCodeItemSortKeyInvalid       ErrorCode = "ITEM_SORT_KEY_INVALID"
+	ErrorCodeItemUnitInvalid          ErrorCode = "ITEM_UNIT_INVALID"
+	ErrorCodeListArchived             ErrorCode = "LIST_ARCHIVED"
+	ErrorCodeListIconInvalid          ErrorCode = "LIST_ICON_INVALID"
+	ErrorCodeListNameInvalid          ErrorCode = "LIST_NAME_INVALID"
+	ErrorCodeListNotFound             ErrorCode = "LIST_NOT_FOUND"
+	ErrorCodeListOrderFull            ErrorCode = "LIST_ORDER_FULL"
+	ErrorCodeMethodNotAllowed         ErrorCode = "METHOD_NOT_ALLOWED"
+	ErrorCodeNotFound                 ErrorCode = "NOT_FOUND"
+	ErrorCodeOwnerImmutable           ErrorCode = "OWNER_IMMUTABLE"
+	ErrorCodeRateLimited              ErrorCode = "RATE_LIMITED"
+	ErrorCodeRecipeFieldInvalid       ErrorCode = "RECIPE_FIELD_INVALID"
+	ErrorCodeRecipeIDTaken            ErrorCode = "RECIPE_ID_TAKEN"
+	ErrorCodeRecipeIngredientsInvalid ErrorCode = "RECIPE_INGREDIENTS_INVALID"
+	ErrorCodeRecipeNotFound           ErrorCode = "RECIPE_NOT_FOUND"
+	ErrorCodeRecipeOutdated           ErrorCode = "RECIPE_OUTDATED"
+	ErrorCodeRecipePublicDisabled     ErrorCode = "RECIPE_PUBLIC_DISABLED"
+	ErrorCodeRecipeServingsInvalid    ErrorCode = "RECIPE_SERVINGS_INVALID"
+	ErrorCodeRecipeStepsInvalid       ErrorCode = "RECIPE_STEPS_INVALID"
+	ErrorCodeRecipeTitleInvalid       ErrorCode = "RECIPE_TITLE_INVALID"
+	ErrorCodeRecipeVisibilityInvalid  ErrorCode = "RECIPE_VISIBILITY_INVALID"
+	ErrorCodeTooManyGroups            ErrorCode = "TOO_MANY_GROUPS"
+	ErrorCodeTooManyInvites           ErrorCode = "TOO_MANY_INVITES"
+	ErrorCodeTooManyLists             ErrorCode = "TOO_MANY_LISTS"
+	ErrorCodeTooManyRecipeSaves       ErrorCode = "TOO_MANY_RECIPE_SAVES"
+	ErrorCodeTooManyRecipes           ErrorCode = "TOO_MANY_RECIPES"
+	ErrorCodeUnauthenticated          ErrorCode = "UNAUTHENTICATED"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -194,11 +206,35 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeRateLimited:
 		return true
+	case ErrorCodeRecipeFieldInvalid:
+		return true
+	case ErrorCodeRecipeIDTaken:
+		return true
+	case ErrorCodeRecipeIngredientsInvalid:
+		return true
+	case ErrorCodeRecipeNotFound:
+		return true
+	case ErrorCodeRecipeOutdated:
+		return true
+	case ErrorCodeRecipePublicDisabled:
+		return true
+	case ErrorCodeRecipeServingsInvalid:
+		return true
+	case ErrorCodeRecipeStepsInvalid:
+		return true
+	case ErrorCodeRecipeTitleInvalid:
+		return true
+	case ErrorCodeRecipeVisibilityInvalid:
+		return true
 	case ErrorCodeTooManyGroups:
 		return true
 	case ErrorCodeTooManyInvites:
 		return true
 	case ErrorCodeTooManyLists:
+		return true
+	case ErrorCodeTooManyRecipeSaves:
+		return true
+	case ErrorCodeTooManyRecipes:
 		return true
 	case ErrorCodeUnauthenticated:
 		return true
@@ -264,6 +300,57 @@ const (
 func (e HealthStatus) Valid() bool {
 	switch e {
 	case HealthStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IngredientUnit.
+const (
+	IngredientUnitBunch IngredientUnit = "bunch"
+	IngredientUnitCan   IngredientUnit = "can"
+	IngredientUnitClove IngredientUnit = "clove"
+	IngredientUnitG     IngredientUnit = "g"
+	IngredientUnitKg    IngredientUnit = "kg"
+	IngredientUnitL     IngredientUnit = "l"
+	IngredientUnitMl    IngredientUnit = "ml"
+	IngredientUnitPack  IngredientUnit = "pack"
+	IngredientUnitPiece IngredientUnit = "piece"
+	IngredientUnitPinch IngredientUnit = "pinch"
+	IngredientUnitSlice IngredientUnit = "slice"
+	IngredientUnitTbsp  IngredientUnit = "tbsp"
+	IngredientUnitTsp   IngredientUnit = "tsp"
+)
+
+// Valid indicates whether the value is a known member of the IngredientUnit enum.
+func (e IngredientUnit) Valid() bool {
+	switch e {
+	case IngredientUnitBunch:
+		return true
+	case IngredientUnitCan:
+		return true
+	case IngredientUnitClove:
+		return true
+	case IngredientUnitG:
+		return true
+	case IngredientUnitKg:
+		return true
+	case IngredientUnitL:
+		return true
+	case IngredientUnitMl:
+		return true
+	case IngredientUnitPack:
+		return true
+	case IngredientUnitPiece:
+		return true
+	case IngredientUnitPinch:
+		return true
+	case IngredientUnitSlice:
+		return true
+	case IngredientUnitTbsp:
+		return true
+	case IngredientUnitTsp:
 		return true
 	default:
 		return false
@@ -468,6 +555,192 @@ const (
 func (e ReadyMessageType) Valid() bool {
 	switch e {
 	case ReadyMessageTypeReady:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecipeCourse.
+const (
+	RecipeCourseBaking    RecipeCourse = "baking"
+	RecipeCourseBreakfast RecipeCourse = "breakfast"
+	RecipeCourseDessert   RecipeCourse = "dessert"
+	RecipeCourseDrink     RecipeCourse = "drink"
+	RecipeCourseMain      RecipeCourse = "main"
+	RecipeCourseSalad     RecipeCourse = "salad"
+	RecipeCourseSide      RecipeCourse = "side"
+	RecipeCourseSnack     RecipeCourse = "snack"
+	RecipeCourseSoup      RecipeCourse = "soup"
+	RecipeCourseStarter   RecipeCourse = "starter"
+)
+
+// Valid indicates whether the value is a known member of the RecipeCourse enum.
+func (e RecipeCourse) Valid() bool {
+	switch e {
+	case RecipeCourseBaking:
+		return true
+	case RecipeCourseBreakfast:
+		return true
+	case RecipeCourseDessert:
+		return true
+	case RecipeCourseDrink:
+		return true
+	case RecipeCourseMain:
+		return true
+	case RecipeCourseSalad:
+		return true
+	case RecipeCourseSide:
+		return true
+	case RecipeCourseSnack:
+		return true
+	case RecipeCourseSoup:
+		return true
+	case RecipeCourseStarter:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecipeCuisine.
+const (
+	RecipeCuisineAsian         RecipeCuisine = "asian"
+	RecipeCuisineGerman        RecipeCuisine = "german"
+	RecipeCuisineIndian        RecipeCuisine = "indian"
+	RecipeCuisineItalian       RecipeCuisine = "italian"
+	RecipeCuisineMediterranean RecipeCuisine = "mediterranean"
+	RecipeCuisineMexican       RecipeCuisine = "mexican"
+	RecipeCuisineMiddleEastern RecipeCuisine = "middleEastern"
+)
+
+// Valid indicates whether the value is a known member of the RecipeCuisine enum.
+func (e RecipeCuisine) Valid() bool {
+	switch e {
+	case RecipeCuisineAsian:
+		return true
+	case RecipeCuisineGerman:
+		return true
+	case RecipeCuisineIndian:
+		return true
+	case RecipeCuisineItalian:
+		return true
+	case RecipeCuisineMediterranean:
+		return true
+	case RecipeCuisineMexican:
+		return true
+	case RecipeCuisineMiddleEastern:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecipeDiet.
+const (
+	RecipeDietGlutenFree  RecipeDiet = "glutenFree"
+	RecipeDietLactoseFree RecipeDiet = "lactoseFree"
+	RecipeDietVegan       RecipeDiet = "vegan"
+	RecipeDietVegetarian  RecipeDiet = "vegetarian"
+)
+
+// Valid indicates whether the value is a known member of the RecipeDiet enum.
+func (e RecipeDiet) Valid() bool {
+	switch e {
+	case RecipeDietGlutenFree:
+		return true
+	case RecipeDietLactoseFree:
+		return true
+	case RecipeDietVegan:
+		return true
+	case RecipeDietVegetarian:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecipeDifficulty.
+const (
+	RecipeDifficultyEasy      RecipeDifficulty = "easy"
+	RecipeDifficultyElaborate RecipeDifficulty = "elaborate"
+	RecipeDifficultyMedium    RecipeDifficulty = "medium"
+)
+
+// Valid indicates whether the value is a known member of the RecipeDifficulty enum.
+func (e RecipeDifficulty) Valid() bool {
+	switch e {
+	case RecipeDifficultyEasy:
+		return true
+	case RecipeDifficultyElaborate:
+		return true
+	case RecipeDifficultyMedium:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecipeRelation.
+const (
+	RecipeRelationHousehold RecipeRelation = "household"
+	RecipeRelationMine      RecipeRelation = "mine"
+	RecipeRelationSaved     RecipeRelation = "saved"
+)
+
+// Valid indicates whether the value is a known member of the RecipeRelation enum.
+func (e RecipeRelation) Valid() bool {
+	switch e {
+	case RecipeRelationHousehold:
+		return true
+	case RecipeRelationMine:
+		return true
+	case RecipeRelationSaved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecipeSeason.
+const (
+	RecipeSeasonAutumn RecipeSeason = "autumn"
+	RecipeSeasonSpring RecipeSeason = "spring"
+	RecipeSeasonSummer RecipeSeason = "summer"
+	RecipeSeasonWinter RecipeSeason = "winter"
+)
+
+// Valid indicates whether the value is a known member of the RecipeSeason enum.
+func (e RecipeSeason) Valid() bool {
+	switch e {
+	case RecipeSeasonAutumn:
+		return true
+	case RecipeSeasonSpring:
+		return true
+	case RecipeSeasonSummer:
+		return true
+	case RecipeSeasonWinter:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecipeVisibility.
+const (
+	RecipeVisibilityHouseholds RecipeVisibility = "households"
+	RecipeVisibilityPrivate    RecipeVisibility = "private"
+	RecipeVisibilityPublic     RecipeVisibility = "public"
+)
+
+// Valid indicates whether the value is a known member of the RecipeVisibility enum.
+func (e RecipeVisibility) Valid() bool {
+	switch e {
+	case RecipeVisibilityHouseholds:
+		return true
+	case RecipeVisibilityPrivate:
+		return true
+	case RecipeVisibilityPublic:
 		return true
 	default:
 		return false
@@ -685,6 +958,24 @@ type CreateItemRequest struct {
 	Unit *Unit `json:"unit,omitempty"`
 }
 
+// CreateRecipeRequest defines model for CreateRecipeRequest.
+type CreateRecipeRequest struct {
+	// CopiedFromID Optional. The recipe this one is a copy of; ignored if it is not
+	// readable.
+	CopiedFromID *uuid.UUID `json:"copiedFromId,omitempty"`
+
+	// ID Optional. A UUID chosen by the client (UUIDv7); the server picks
+	// one if it is left out.
+	ID *uuid.UUID `json:"id,omitempty"`
+
+	// Recipe Everything the author edits, sent as a whole on create and replace.
+	// A field of this first version that is left out or `null` is empty
+	// afterwards. Fields added later are optional: leaving one out keeps
+	// the stored value, `null` clears it. So an older app that does not
+	// know a newer field cannot clear it by saving.
+	Recipe RecipeContent `json:"recipe"`
+}
+
 // DeleteMeRequest defines model for DeleteMeRequest.
 type DeleteMeRequest struct {
 	// DeleteGroupIds Exactly the groups in `deletions` of the preview.
@@ -856,6 +1147,10 @@ type Health struct {
 
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
+
+// IngredientUnit How an ingredient's quantity is measured: every `Unit` of an item,
+// plus units that only recipes need. The frontend translates it.
+type IngredientUnit string
 
 // Invite defines model for Invite.
 type Invite struct {
@@ -1191,6 +1486,244 @@ type ReadyMessage struct {
 // ReadyMessageType defines model for ReadyMessage.Type.
 type ReadyMessageType string
 
+// Recipe A recipe as the server stores it: the content of `RecipeContent` plus
+// what the server keeps. Every field is always sent; empty ones are
+// `null` or `[]`.
+type Recipe struct {
+	Author RecipeAuthor `json:"author"`
+
+	// CopiedFrom The recipe this one was copied from; null if it is no copy, or if
+	// the original is deleted or not readable for the logged-in user.
+	CopiedFrom      *RecipeOrigin      `json:"copiedFrom"`
+	Course          *RecipeCourse      `json:"course"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	Cuisine         *RecipeCuisine     `json:"cuisine"`
+	Description     *string            `json:"description"`
+	Diets           []RecipeDiet       `json:"diets"`
+	Difficulty      *RecipeDifficulty  `json:"difficulty"`
+	DurationMinutes *int               `json:"durationMinutes"`
+	ID              uuid.UUID          `json:"id"`
+	Ingredients     []RecipeIngredient `json:"ingredients"`
+	Locale          Locale             `json:"locale"`
+
+	// Saved Whether the logged-in user saved this recipe.
+	Saved   bool           `json:"saved"`
+	Seasons []RecipeSeason `json:"seasons"`
+
+	// ServerSeq New on every save. Send it as `baseSeq` when replacing the
+	// recipe; clients compare it to tell an outdated copy.
+	ServerSeq int64     `json:"serverSeq"`
+	Servings  int       `json:"servings"`
+	SourceURL *string   `json:"sourceUrl"`
+	Steps     []string  `json:"steps"`
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// Visibility Who may read the recipe besides the author: nobody (`private`),
+	// everyone who shares a household with the author right now
+	// (`households`), or every signed-in user (`public`, not yet
+	// available). Only the author edits.
+	Visibility RecipeVisibility `json:"visibility"`
+}
+
+// RecipeAuthor defines model for RecipeAuthor.
+type RecipeAuthor struct {
+	// AvatarURL null if the author has no avatar.
+	AvatarURL *string `json:"avatarUrl"`
+
+	// DisplayName The author's current display name (ADR 0015).
+	DisplayName string    `json:"displayName"`
+	ID          uuid.UUID `json:"id"`
+}
+
+// RecipeCollection defines model for RecipeCollection.
+type RecipeCollection struct {
+	Recipes []RecipeSummary `json:"recipes"`
+}
+
+// RecipeContent Everything the author edits, sent as a whole on create and replace.
+// A field of this first version that is left out or `null` is empty
+// afterwards. Fields added later are optional: leaving one out keeps
+// the stored value, `null` clears it. So an older app that does not
+// know a newer field cannot clear it by saving.
+type RecipeContent struct {
+	Course  *RecipeCourse  `json:"course,omitempty"`
+	Cuisine *RecipeCuisine `json:"cuisine,omitempty"`
+
+	// Description At most 1000 characters after trimming; blank counts as none.
+	// Otherwise `RECIPE_FIELD_INVALID`.
+	Description *string `json:"description,omitempty"`
+
+	// Diets Optional, empty if left out. `vegan` includes `vegetarian`: the
+	// server adds it. An unknown value is `RECIPE_FIELD_INVALID`.
+	Diets      []RecipeDiet      `json:"diets,omitempty"`
+	Difficulty *RecipeDifficulty `json:"difficulty,omitempty"`
+
+	// DurationMinutes How long the recipe takes in all, 1 to 1440 minutes. Otherwise
+	// `RECIPE_FIELD_INVALID`.
+	DurationMinutes *int `json:"durationMinutes,omitempty"`
+
+	// Ingredients In order, 0 to 100. Otherwise, or if one of them is invalid,
+	// `RECIPE_INGREDIENTS_INVALID`.
+	Ingredients []RecipeIngredientInput `json:"ingredients"`
+
+	// Seasons Optional, empty if left out (all year round).
+	Seasons []RecipeSeason `json:"seasons,omitempty"`
+
+	// Servings 1 to 100, otherwise `RECIPE_SERVINGS_INVALID`.
+	Servings int `json:"servings"`
+
+	// SourceURL Where the recipe comes from: an `http` or `https` link of at most
+	// 2000 characters. Otherwise `RECIPE_FIELD_INVALID`.
+	SourceURL *string `json:"sourceUrl,omitempty"`
+
+	// Steps Optional, in order, 0 to 50, each 1 to 2000 characters after
+	// trimming. Otherwise `RECIPE_STEPS_INVALID`.
+	Steps []string `json:"steps,omitempty"`
+
+	// Title 1 to 100 characters after trimming whitespace, otherwise
+	// `RECIPE_TITLE_INVALID`.
+	Title string `json:"title"`
+
+	// Visibility Who may read the recipe besides the author: nobody (`private`),
+	// everyone who shares a household with the author right now
+	// (`households`), or every signed-in user (`public`, not yet
+	// available). Only the author edits.
+	Visibility RecipeVisibility `json:"visibility"`
+}
+
+// RecipeCourse The course of the meal; the frontend translates it.
+type RecipeCourse string
+
+// RecipeCuisine The cuisine of the recipe; the frontend translates it
+// (`middleEastern` is shown as "Orientalisch" in German).
+type RecipeCuisine string
+
+// RecipeDiet A diet the recipe suits; the frontend translates it.
+type RecipeDiet string
+
+// RecipeDifficulty How hard the recipe is; the frontend translates it.
+type RecipeDifficulty string
+
+// RecipeIngredient One line of the ingredient list as the server answers it. Every
+// field is always sent; empty ones are `null`. Every ingredient name
+// is a valid item name, so it can go onto a shopping list as it is.
+type RecipeIngredient struct {
+	// Name 1 to 100 characters after trimming whitespace.
+	Name string `json:"name"`
+
+	// Note At most 200 characters after trimming; blank counts as none.
+	Note *string `json:"note"`
+
+	// Optional Optional ingredient ("if you like").
+	Optional bool `json:"optional"`
+
+	// Quantity Above 0 and at most 100000.
+	Quantity *float64 `json:"quantity"`
+
+	// Section A heading such as "For the dough", at most 50 characters after
+	// trimming. Neighbouring ingredients with the same heading form a
+	// group.
+	Section *string `json:"section"`
+
+	// Step The step that needs this ingredient, as a 1-based index into
+	// `steps`. Must point at an existing step.
+	Step *int `json:"step"`
+
+	// Unit Only together with a `quantity`.
+	Unit *IngredientUnit `json:"unit"`
+}
+
+// RecipeIngredientInput One line of the ingredient list as the client sends it. Only `name`
+// is required; a field that is left out or `null` is empty, `optional`
+// left out is `false`. The rules of each field are the same as in
+// `RecipeIngredient`.
+type RecipeIngredientInput struct {
+	// Name 1 to 100 characters after trimming whitespace.
+	Name string `json:"name"`
+
+	// Note At most 200 characters after trimming; blank counts as none.
+	Note *string `json:"note,omitempty"`
+
+	// Optional Optional ingredient ("if you like"); `false` if left out.
+	Optional *bool `json:"optional,omitempty"`
+
+	// Quantity Above 0 and at most 100000.
+	Quantity *float64 `json:"quantity,omitempty"`
+
+	// Section A heading such as "For the dough", at most 50 characters after
+	// trimming.
+	Section *string `json:"section,omitempty"`
+
+	// Step The step that needs this ingredient, as a 1-based index into
+	// `steps`. Must point at an existing step.
+	Step *int `json:"step,omitempty"`
+
+	// Unit Only together with a `quantity`.
+	Unit *IngredientUnit `json:"unit,omitempty"`
+}
+
+// RecipeList defines model for RecipeList.
+type RecipeList struct {
+	Recipes []Recipe `json:"recipes"`
+}
+
+// RecipeOrigin defines model for RecipeOrigin.
+type RecipeOrigin struct {
+	// AuthorName The current display name of the original's author.
+	AuthorName string    `json:"authorName"`
+	RecipeID   uuid.UUID `json:"recipeId"`
+}
+
+// RecipeRelation Why a recipe is in the collection: the user wrote it (`mine`), saved
+// it (`saved`), or its author shares a household with the user
+// (`household`).
+type RecipeRelation string
+
+// RecipeSeason A season the recipe suits; the frontend translates it.
+type RecipeSeason string
+
+// RecipeSummary One entry of the collection: what a card, search, sorting and the
+// filter need, without the details of the ingredients and the steps.
+type RecipeSummary struct {
+	Author          RecipeAuthor      `json:"author"`
+	Course          *RecipeCourse     `json:"course"`
+	CreatedAt       time.Time         `json:"createdAt"`
+	Cuisine         *RecipeCuisine    `json:"cuisine"`
+	Diets           []RecipeDiet      `json:"diets"`
+	Difficulty      *RecipeDifficulty `json:"difficulty"`
+	DurationMinutes *int              `json:"durationMinutes"`
+	ID              uuid.UUID         `json:"id"`
+
+	// IngredientNames The ingredient names in order, for search and the ingredient filter.
+	IngredientNames []string `json:"ingredientNames"`
+
+	// Relations Why the recipe is in the collection; at least one reason.
+	Relations []RecipeRelation `json:"relations"`
+
+	// Saved Whether the logged-in user saved this recipe.
+	Saved   bool           `json:"saved"`
+	Seasons []RecipeSeason `json:"seasons"`
+
+	// ServerSeq Same as `Recipe.serverSeq`; a different value means the full recipe changed.
+	ServerSeq int64     `json:"serverSeq"`
+	Servings  int       `json:"servings"`
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// Visibility Who may read the recipe besides the author: nobody (`private`),
+	// everyone who shares a household with the author right now
+	// (`households`), or every signed-in user (`public`, not yet
+	// available). Only the author edits.
+	Visibility RecipeVisibility `json:"visibility"`
+}
+
+// RecipeVisibility Who may read the recipe besides the author: nobody (`private`),
+// everyone who shares a household with the author right now
+// (`households`), or every signed-in user (`public`, not yet
+// available). Only the author edits.
+type RecipeVisibility string
+
 // RemoveCheckedItemsRequest defines model for RemoveCheckedItemsRequest.
 type RemoveCheckedItemsRequest struct {
 	// ItemIds At most 500 items, otherwise `INVALID_REQUEST`. An empty array deletes nothing.
@@ -1201,6 +1734,19 @@ type RemoveCheckedItemsRequest struct {
 // before.
 type RemovedItems struct {
 	Items []DeletedItem `json:"items"`
+}
+
+// ReplaceRecipeRequest defines model for ReplaceRecipeRequest.
+type ReplaceRecipeRequest struct {
+	// BaseSeq The `serverSeq` of the recipe the edit started from.
+	BaseSeq int64 `json:"baseSeq"`
+
+	// Recipe Everything the author edits, sent as a whole on create and replace.
+	// A field of this first version that is left out or `null` is empty
+	// afterwards. Fields added later are optional: leaving one out keeps
+	// the stored value, `null` clears it. So an older app that does not
+	// know a newer field cannot clear it by saving.
+	Recipe RecipeContent `json:"recipe"`
 }
 
 // Role The owner created the group and is the only one. Admins help run
@@ -1299,6 +1845,9 @@ type ItemID = uuid.UUID
 // ListID defines model for ListId.
 type ListID = uuid.UUID
 
+// RecipeID defines model for RecipeId.
+type RecipeID = uuid.UUID
+
 // SuggestionID defines model for SuggestionId.
 type SuggestionID = uuid.UUID
 
@@ -1342,6 +1891,13 @@ type ListListsParams struct {
 	IncludeArchived *bool `form:"includeArchived,omitempty" json:"includeArchived,omitempty"`
 }
 
+// GetRecipesParams defines parameters for GetRecipes.
+type GetRecipesParams struct {
+	// Ids Comma-separated recipe IDs, 1 to 50. None, more than 50 or an
+	// invalid ID is `INVALID_REQUEST`.
+	Ids []uuid.UUID `form:"ids" json:"ids"`
+}
+
 // DevLoginJSONRequestBody defines body for DevLogin for application/json ContentType.
 type DevLoginJSONRequestBody = DevLoginRequest
 
@@ -1380,3 +1936,9 @@ type UpdateMeJSONRequestBody = UpdateMeRequest
 
 // SetDisplayNameJSONRequestBody defines body for SetDisplayName for application/json ContentType.
 type SetDisplayNameJSONRequestBody = SetDisplayNameRequest
+
+// CreateRecipeJSONRequestBody defines body for CreateRecipe for application/json ContentType.
+type CreateRecipeJSONRequestBody = CreateRecipeRequest
+
+// ReplaceRecipeJSONRequestBody defines body for ReplaceRecipe for application/json ContentType.
+type ReplaceRecipeJSONRequestBody = ReplaceRecipeRequest

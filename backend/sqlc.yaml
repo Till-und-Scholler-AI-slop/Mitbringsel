@@ -17,6 +17,9 @@ sql:
         rename:
           avatar_url: AvatarURL
           actor_avatar_url: ActorAvatarURL
+          source_url: SourceURL
+          # sqlc singularises recipe_saves to "RecipeSafe".
+          recipe_safe: RecipeSave
         # Plain Go types instead of pgx's pgtype wrappers.
         overrides:
           - db_type: uuid

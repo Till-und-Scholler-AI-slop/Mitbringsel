@@ -668,6 +668,137 @@ export interface paths {
         patch: operations["updateItem"];
         trace?: never;
     };
+    "/me/recipes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the recipe collection of the logged-in user
+         * @description The user's own recipes, the recipes they saved, and the recipes of
+         *     everyone they share a household with, as far as each is readable
+         *     right now. Complete, without paging. Each entry says in `relations`
+         *     why it is part of the collection; a recipe can be in it for more
+         *     than one reason. Saved recipes that are no longer readable are left
+         *     out (and stay saved).
+         */
+        get: operations["listMyRecipes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/recipes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get several recipes at once
+         * @description Full recipes for up to 50 IDs, for example to refresh the ones a
+         *     collection shows as changed. IDs that are unknown or not readable are
+         *     left out without an error; duplicates count once.
+         */
+        get: operations["getRecipes"];
+        put?: never;
+        /**
+         * Create a recipe
+         * @description The logged-in user becomes the author. The language (`locale`) comes
+         *     from the author's profile. `public` is `403`
+         *     `RECIPE_PUBLIC_DISABLED` as long as public recipes are switched off.
+         *     A user has at most 200 recipes, otherwise `409` `TOO_MANY_RECIPES`.
+         *
+         *     The `id` is optional: without it the server picks one. Sending an
+         *     `id` of a recipe this user already created returns that recipe
+         *     unchanged with `200` instead of creating a second one, so repeating
+         *     a create is harmless. An `id` of someone else's recipe is `409`
+         *     `RECIPE_ID_TAKEN`.
+         *
+         *     Copying: send `copiedFromId` together with the content the user
+         *     wants to keep. If the original is readable, the new recipe points to
+         *     it (`copiedFrom`); if it is not (any more), the recipe is created
+         *     without that pointer instead of failing.
+         */
+        post: operations["createRecipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/recipes/{recipeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        /** Get a recipe */
+        get: operations["getRecipe"];
+        /**
+         * Replace the content of a recipe
+         * @description Only the author may do this; someone else who can read the recipe
+         *     gets `403` `FORBIDDEN`. The content replaces everything the author
+         *     can edit, ingredients and steps included. `baseSeq` is the
+         *     `serverSeq` the edit started from: if the recipe was saved again
+         *     since (for example from another device), the answer is `409`
+         *     `RECIPE_OUTDATED` and nothing changes. A successful save gives the
+         *     recipe a new `serverSeq`. Fields added to `RecipeContent` later are
+         *     optional: leaving one out keeps the stored value, `null` clears it.
+         */
+        put: operations["replaceRecipe"];
+        post?: never;
+        /**
+         * Delete a recipe
+         * @description Only the author may do this; someone else who can read the recipe
+         *     gets `403` `FORBIDDEN`. Deleting is final. Other users' saves of the
+         *     recipe go with it; copies stay and lose their `copiedFrom`.
+         */
+        delete: operations["deleteRecipe"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/recipes/{recipeId}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save someone else's recipe to the own collection
+         * @description Saving a recipe that is saved already is fine and answers 204, too.
+         *     The user's own recipe is `400` `INVALID_REQUEST`. A user saves at
+         *     most 500 recipes, otherwise `409` `TOO_MANY_RECIPE_SAVES`.
+         */
+        put: operations["saveRecipe"];
+        post?: never;
+        /**
+         * Remove a recipe from the saved ones
+         * @description Always answers 204: also if the recipe was not saved, no longer
+         *     exists or is no longer readable, so a user can clean up a save they
+         *     cannot see any more.
+         */
+        delete: operations["unsaveRecipe"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invites/{token}": {
         parameters: {
             query?: never;
@@ -1102,6 +1233,284 @@ export interface components {
          * @enum {string}
          */
         Unit: "piece" | "g" | "kg" | "ml" | "l" | "pack";
+        /**
+         * @description Everything the author edits, sent as a whole on create and replace.
+         *     A field of this first version that is left out or `null` is empty
+         *     afterwards. Fields added later are optional: leaving one out keeps
+         *     the stored value, `null` clears it. So an older app that does not
+         *     know a newer field cannot clear it by saving.
+         */
+        RecipeContent: {
+            /**
+             * @description 1 to 100 characters after trimming whitespace, otherwise
+             *     `RECIPE_TITLE_INVALID`.
+             */
+            title: string;
+            /** @description 1 to 100, otherwise `RECIPE_SERVINGS_INVALID`. */
+            servings: number;
+            visibility: components["schemas"]["RecipeVisibility"];
+            /**
+             * @description At most 1000 characters after trimming; blank counts as none.
+             *     Otherwise `RECIPE_FIELD_INVALID`.
+             */
+            description?: string | null;
+            /**
+             * @description How long the recipe takes in all, 1 to 1440 minutes. Otherwise
+             *     `RECIPE_FIELD_INVALID`.
+             */
+            durationMinutes?: number | null;
+            /**
+             * @description Where the recipe comes from: an `http` or `https` link of at most
+             *     2000 characters. Otherwise `RECIPE_FIELD_INVALID`.
+             */
+            sourceUrl?: string | null;
+            course?: components["schemas"]["RecipeCourse"] | null;
+            /**
+             * @description Optional, empty if left out. `vegan` includes `vegetarian`: the
+             *     server adds it. An unknown value is `RECIPE_FIELD_INVALID`.
+             */
+            diets?: components["schemas"]["RecipeDiet"][];
+            difficulty?: components["schemas"]["RecipeDifficulty"] | null;
+            /** @description Optional, empty if left out (all year round). */
+            seasons?: components["schemas"]["RecipeSeason"][];
+            cuisine?: components["schemas"]["RecipeCuisine"] | null;
+            /**
+             * @description In order, 0 to 100. Otherwise, or if one of them is invalid,
+             *     `RECIPE_INGREDIENTS_INVALID`.
+             */
+            ingredients: components["schemas"]["RecipeIngredientInput"][];
+            /**
+             * @description Optional, in order, 0 to 50, each 1 to 2000 characters after
+             *     trimming. Otherwise `RECIPE_STEPS_INVALID`.
+             */
+            steps?: string[];
+        };
+        /**
+         * @description One line of the ingredient list as the client sends it. Only `name`
+         *     is required; a field that is left out or `null` is empty, `optional`
+         *     left out is `false`. The rules of each field are the same as in
+         *     `RecipeIngredient`.
+         */
+        RecipeIngredientInput: {
+            /** @description 1 to 100 characters after trimming whitespace. */
+            name: string;
+            /**
+             * Format: double
+             * @description Above 0 and at most 100000.
+             */
+            quantity?: number | null;
+            /** @description Only together with a `quantity`. */
+            unit?: components["schemas"]["IngredientUnit"] | null;
+            /** @description At most 200 characters after trimming; blank counts as none. */
+            note?: string | null;
+            /** @description Optional ingredient ("if you like"); `false` if left out. */
+            optional?: boolean;
+            /**
+             * @description A heading such as "For the dough", at most 50 characters after
+             *     trimming.
+             */
+            section?: string | null;
+            /**
+             * @description The step that needs this ingredient, as a 1-based index into
+             *     `steps`. Must point at an existing step.
+             */
+            step?: number | null;
+        };
+        /**
+         * @description One line of the ingredient list as the server answers it. Every
+         *     field is always sent; empty ones are `null`. Every ingredient name
+         *     is a valid item name, so it can go onto a shopping list as it is.
+         */
+        RecipeIngredient: {
+            /** @description 1 to 100 characters after trimming whitespace. */
+            name: string;
+            /**
+             * Format: double
+             * @description Above 0 and at most 100000.
+             */
+            quantity: number | null;
+            /** @description Only together with a `quantity`. */
+            unit: components["schemas"]["IngredientUnit"] | null;
+            /** @description At most 200 characters after trimming; blank counts as none. */
+            note: string | null;
+            /** @description Optional ingredient ("if you like"). */
+            optional: boolean;
+            /**
+             * @description A heading such as "For the dough", at most 50 characters after
+             *     trimming. Neighbouring ingredients with the same heading form a
+             *     group.
+             */
+            section: string | null;
+            /**
+             * @description The step that needs this ingredient, as a 1-based index into
+             *     `steps`. Must point at an existing step.
+             */
+            step: number | null;
+        };
+        /**
+         * @description A recipe as the server stores it: the content of `RecipeContent` plus
+         *     what the server keeps. Every field is always sent; empty ones are
+         *     `null` or `[]`.
+         */
+        Recipe: {
+            /** Format: uuid */
+            id: string;
+            author: components["schemas"]["RecipeAuthor"];
+            visibility: components["schemas"]["RecipeVisibility"];
+            title: string;
+            servings: number;
+            description: string | null;
+            durationMinutes: number | null;
+            sourceUrl: string | null;
+            course: components["schemas"]["RecipeCourse"] | null;
+            diets: components["schemas"]["RecipeDiet"][];
+            difficulty: components["schemas"]["RecipeDifficulty"] | null;
+            seasons: components["schemas"]["RecipeSeason"][];
+            cuisine: components["schemas"]["RecipeCuisine"] | null;
+            ingredients: components["schemas"]["RecipeIngredient"][];
+            steps: string[];
+            locale: components["schemas"]["Locale"];
+            /** @description Whether the logged-in user saved this recipe. */
+            saved: boolean;
+            /**
+             * @description The recipe this one was copied from; null if it is no copy, or if
+             *     the original is deleted or not readable for the logged-in user.
+             */
+            copiedFrom: components["schemas"]["RecipeOrigin"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /**
+             * Format: int64
+             * @description New on every save. Send it as `baseSeq` when replacing the
+             *     recipe; clients compare it to tell an outdated copy.
+             */
+            serverSeq: number;
+        };
+        RecipeAuthor: {
+            /** Format: uuid */
+            id: string;
+            /** @description The author's current display name (ADR 0015). */
+            displayName: string;
+            /** @description null if the author has no avatar. */
+            avatarUrl: string | null;
+        };
+        RecipeOrigin: {
+            /** Format: uuid */
+            recipeId: string;
+            /** @description The current display name of the original's author. */
+            authorName: string;
+        };
+        /**
+         * @description One entry of the collection: what a card, search, sorting and the
+         *     filter need, without the details of the ingredients and the steps.
+         */
+        RecipeSummary: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description Same as `Recipe.serverSeq`; a different value means the full recipe changed.
+             */
+            serverSeq: number;
+            /** @description Why the recipe is in the collection; at least one reason. */
+            relations: components["schemas"]["RecipeRelation"][];
+            author: components["schemas"]["RecipeAuthor"];
+            visibility: components["schemas"]["RecipeVisibility"];
+            title: string;
+            servings: number;
+            durationMinutes: number | null;
+            course: components["schemas"]["RecipeCourse"] | null;
+            diets: components["schemas"]["RecipeDiet"][];
+            difficulty: components["schemas"]["RecipeDifficulty"] | null;
+            seasons: components["schemas"]["RecipeSeason"][];
+            cuisine: components["schemas"]["RecipeCuisine"] | null;
+            /** @description The ingredient names in order, for search and the ingredient filter. */
+            ingredientNames: string[];
+            /** @description Whether the logged-in user saved this recipe. */
+            saved: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        RecipeCollection: {
+            recipes: components["schemas"]["RecipeSummary"][];
+        };
+        RecipeList: {
+            recipes: components["schemas"]["Recipe"][];
+        };
+        CreateRecipeRequest: {
+            /**
+             * Format: uuid
+             * @description Optional. A UUID chosen by the client (UUIDv7); the server picks
+             *     one if it is left out.
+             */
+            id?: string;
+            /**
+             * Format: uuid
+             * @description Optional. The recipe this one is a copy of; ignored if it is not
+             *     readable.
+             */
+            copiedFromId?: string;
+            recipe: components["schemas"]["RecipeContent"];
+        };
+        ReplaceRecipeRequest: {
+            /**
+             * Format: int64
+             * @description The `serverSeq` of the recipe the edit started from.
+             */
+            baseSeq: number;
+            recipe: components["schemas"]["RecipeContent"];
+        };
+        /**
+         * @description Who may read the recipe besides the author: nobody (`private`),
+         *     everyone who shares a household with the author right now
+         *     (`households`), or every signed-in user (`public`, not yet
+         *     available). Only the author edits.
+         * @enum {string}
+         */
+        RecipeVisibility: "private" | "households" | "public";
+        /**
+         * @description Why a recipe is in the collection: the user wrote it (`mine`), saved
+         *     it (`saved`), or its author shares a household with the user
+         *     (`household`).
+         * @enum {string}
+         */
+        RecipeRelation: "mine" | "saved" | "household";
+        /**
+         * @description The course of the meal; the frontend translates it.
+         * @enum {string}
+         */
+        RecipeCourse: "breakfast" | "starter" | "soup" | "salad" | "main" | "side" | "dessert" | "baking" | "snack" | "drink";
+        /**
+         * @description A diet the recipe suits; the frontend translates it.
+         * @enum {string}
+         */
+        RecipeDiet: "vegetarian" | "vegan" | "glutenFree" | "lactoseFree";
+        /**
+         * @description How hard the recipe is; the frontend translates it.
+         * @enum {string}
+         */
+        RecipeDifficulty: "easy" | "medium" | "elaborate";
+        /**
+         * @description A season the recipe suits; the frontend translates it.
+         * @enum {string}
+         */
+        RecipeSeason: "spring" | "summer" | "autumn" | "winter";
+        /**
+         * @description The cuisine of the recipe; the frontend translates it
+         *     (`middleEastern` is shown as "Orientalisch" in German).
+         * @enum {string}
+         */
+        RecipeCuisine: "german" | "italian" | "mediterranean" | "middleEastern" | "indian" | "asian" | "mexican";
+        /**
+         * @description How an ingredient's quantity is measured: every `Unit` of an item,
+         *     plus units that only recipes need. The frontend translates it.
+         * @enum {string}
+         */
+        IngredientUnit: "piece" | "g" | "kg" | "ml" | "l" | "pack" | "tsp" | "tbsp" | "pinch" | "bunch" | "can" | "clove" | "slice";
         ActivityList: {
             entries: components["schemas"]["ActivityEntry"][];
             /** @description Pass as `before` to load older entries; null on the last page. */
@@ -1250,7 +1659,7 @@ export interface components {
          * @description Machine-readable error; the frontend translates it.
          * @enum {string}
          */
-        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID" | "LIST_ORDER_FULL" | "DISPLAY_NAME_INVALID";
+        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID" | "LIST_ORDER_FULL" | "DISPLAY_NAME_INVALID" | "RECIPE_NOT_FOUND" | "RECIPE_TITLE_INVALID" | "RECIPE_SERVINGS_INVALID" | "RECIPE_INGREDIENTS_INVALID" | "RECIPE_STEPS_INVALID" | "RECIPE_FIELD_INVALID" | "RECIPE_VISIBILITY_INVALID" | "RECIPE_PUBLIC_DISABLED" | "RECIPE_OUTDATED" | "RECIPE_ID_TAKEN" | "TOO_MANY_RECIPES" | "TOO_MANY_RECIPE_SAVES";
         /** @description Client to server: keeps the connection alive. Sent every 25 seconds; the server disconnects after 60 seconds of silence. */
         PingMessage: {
             /**
@@ -1497,6 +1906,7 @@ export interface components {
         ListId: string;
         ItemId: string;
         SuggestionId: string;
+        RecipeId: string;
         /** @description The secret from the invite link. */
         InviteToken: string;
     };
@@ -2514,6 +2924,233 @@ export interface operations {
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listMyRecipes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The collection, in no particular order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeCollection"];
+                };
+            };
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getRecipes: {
+        parameters: {
+            query: {
+                /**
+                 * @description Comma-separated recipe IDs, 1 to 50. None, more than 50 or an
+                 *     invalid ID is `INVALID_REQUEST`.
+                 */
+                ids: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The readable recipes among the IDs, in no particular order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    createRecipe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRecipeRequest"];
+            };
+        };
+        responses: {
+            /** @description A recipe with this `id` exists already; it is returned unchanged. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipe"];
+                };
+            };
+            /** @description The new recipe. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipe"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getRecipe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recipe. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipe"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    replaceRecipe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceRecipeRequest"];
+            };
+        };
+        responses: {
+            /** @description The recipe as it is stored now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipe"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteRecipe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recipe is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+        };
+    };
+    saveRecipe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recipe is saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+        };
+    };
+    unsaveRecipe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recipe is not saved (any more). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
             500: components["responses"]["Error"];
         };
     };
