@@ -345,8 +345,7 @@
       "grip": "{name} verschieben",
       "place": "{name}, Platz {place} von {count}",
       "atTop": "{name}, Platz 1 von {count}, ganz oben",
-      "atBottom": "{name}, Platz {count} von {count}, ganz unten",
-      "hint": "Zum Verschieben ziehen"
+      "atBottom": "{name}, Platz {count} von {count}, ganz unten"
     },
     "done": {
       "title": "Erledigt ({count})",

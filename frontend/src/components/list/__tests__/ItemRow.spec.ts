@@ -343,32 +343,20 @@ describe('ItemRow: sortable', () => {
     expect(wrapper.classes()).not.toContain('row--sortable')
   })
 
-  it.each([
-    { name: 'held by a finger', lift: { phase: 'lift', hint: true }, hint: true },
-    { name: 'moving after the hold', lift: { phase: 'move', hint: true }, hint: false },
-    { name: 'lifted by the grip', lift: { phase: 'lift', hint: false }, hint: false },
-  ])('is lifted and shows the hint only $name', ({ lift, hint }) => {
-    const wrapper = mountDe(item({ name: 'Mehl' }), { sortable: true, lift })
+  it.each([{ phase: 'lift' as const }, { phase: 'move' as const }])(
+    'is lifted in phase $phase, without a visible hint',
+    (lift) => {
+      const wrapper = mountDe(item({ name: 'Mehl' }), { sortable: true, lift })
 
-    expect(wrapper.classes()).toContain('row--lifted')
-    expect(wrapper.get('[data-sort-grip]').classes()).toContain('grip--lifted')
-    expect(wrapper.find('.lift-hint').exists()).toBe(hint)
-  })
-
-  it('says "Zum Verschieben ziehen" in the hint, hidden from screen readers', () => {
-    const wrapper = mountDe(item({ name: 'Mehl' }), {
-      sortable: true,
-      lift: { phase: 'lift', hint: true },
-    })
-
-    expect(wrapper.get('.lift-hint').text()).toBe('Zum Verschieben ziehen')
-    expect(wrapper.get('.lift-hint').attributes('aria-hidden')).toBe('true')
-  })
+      expect(wrapper.classes()).toContain('row--lifted')
+      expect(wrapper.get('[data-sort-grip]').classes()).toContain('grip--lifted')
+      expect(wrapper.text()).not.toContain('Zum Verschieben ziehen')
+    },
+  )
 
   it('is not lifted without lift', () => {
     const wrapper = mountDe(item({ name: 'Mehl' }), { sortable: true })
 
     expect(wrapper.classes()).not.toContain('row--lifted')
-    expect(wrapper.find('.lift-hint').exists()).toBe(false)
   })
 })

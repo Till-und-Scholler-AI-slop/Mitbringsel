@@ -27,8 +27,8 @@ const AVATAR_SIZE_SELECTABLE = 28
 // sortable: the row is in the open items of the list and gets a grip at the
 // left to sort it (issue #140); done items never do. The <li> then carries
 // data-sort-id for the list's sort handlers (useSortKeyboard, useSortDrag).
-// lift: the row is being dragged (useSortDrag); a long press shows a hint
-// above it until it moves. The list sets the transforms as style.
+// lift: the row is being dragged (useSortDrag). The list sets the transforms
+// as style.
 const props = withDefaults(
   defineProps<{
     item: Item
@@ -70,7 +70,6 @@ const selectableShown = computed(() => props.selectable && !done.value)
 // Only open items are sorted.
 const sortableShown = computed(() => props.sortable && !done.value)
 const lifted = computed(() => sortableShown.value && props.lift !== null)
-const hintShown = computed(() => props.lift?.hint === true && props.lift.phase === 'lift')
 const avatarSize = computed(() => {
   if (selectableShown.value) return AVATAR_SIZE_SELECTABLE
   return done.value ? AVATAR_SIZE_DONE : AVATAR_SIZE
@@ -167,9 +166,6 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
         <BaseIcon class="edit-desktop" name="pencil" :size="20" />
       </button>
     </template>
-    <span v-if="lifted && hintShown" class="lift-hint" aria-hidden="true">
-      {{ t('list.sort.hint') }}
-    </span>
   </li>
 </template>
 
@@ -217,33 +213,6 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
   transition:
     box-shadow 0.15s ease-out,
     transform var(--sort-move, 0s) ease-out;
-}
-
-/* "Zum Verschieben ziehen" on the top edge of the row lifted by a long press;
-   below the first row, where the space above may be cut off. The design puts
-   it 36px above the row, but there it hides the quantity chip of a two-line
-   row above (#311). On the edge it only covers the gap and that row's bottom
-   padding; -16px keeps both that chip and the lifted row's name clear. */
-.lift-hint {
-  position: absolute;
-  top: -16px;
-  left: 50%;
-  padding: 5px var(--space-3);
-  border: var(--border-width-sm) solid var(--color-on-accent);
-  border-radius: var(--radius-full);
-  background: var(--color-accent-sun);
-  color: var(--color-on-accent);
-  font-size: 13px;
-  font-weight: var(--font-weight-heavy);
-  line-height: 16px;
-  white-space: nowrap;
-  box-shadow: var(--shadow-sticker);
-  transform: translateX(-50%) rotate(1.5deg);
-  pointer-events: none;
-}
-
-.row:first-child .lift-hint {
-  top: calc(100% + 10px);
 }
 
 @media (prefers-reduced-motion: reduce) {

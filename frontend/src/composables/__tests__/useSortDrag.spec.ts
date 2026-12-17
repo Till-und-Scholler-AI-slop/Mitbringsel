@@ -113,7 +113,7 @@ afterEach(() => {
 })
 
 describe('useSortDrag: lifting', () => {
-  it('lifts a row after a finger rests on it, with the hint', () => {
+  it('lifts a row after a finger rests on it', () => {
     const { drag, part } = setup()
 
     pointer(part('b', '.toggle'), 'pointerdown', 100)
@@ -121,7 +121,7 @@ describe('useSortDrag: lifting', () => {
     expect(drag.liftOf('b')).toBeNull()
 
     vi.advanceTimersByTime(1)
-    expect(drag.liftOf('b')).toEqual({ phase: 'lift', hint: true })
+    expect(drag.liftOf('b')).toEqual({ phase: 'lift' })
     expect(drag.dragging.value).toBe(true)
     expect(document.documentElement.classList.contains('sort-dragging')).toBe(true)
   })
@@ -157,14 +157,14 @@ describe('useSortDrag: lifting', () => {
     expect(drag.liftOf('b')).toBeNull()
   })
 
-  it('lifts at once by the grip, without the hint, for any pointer', () => {
+  it('lifts at once by the grip, for any pointer', () => {
     const { drag, part } = setup()
 
     const down = pointer(part('b', '[data-sort-grip]'), 'pointerdown', 100, {
       pointerType: 'mouse',
     })
 
-    expect(drag.liftOf('b')).toEqual({ phase: 'lift', hint: false })
+    expect(drag.liftOf('b')).toEqual({ phase: 'lift' })
     expect(down.defaultPrevented).toBe(true)
   })
 
@@ -239,7 +239,7 @@ describe('useSortDrag: dragging and dropping', () => {
     expect(drag.slot.value).toBeNull()
     pointer(grip, 'pointermove', 159) // 130px down: past b and c, not d
 
-    expect(drag.liftOf('a')).toEqual({ phase: 'move', hint: false })
+    expect(drag.liftOf('a')).toEqual({ phase: 'move' })
     // The gap sits where the row lands, b and c move up by a's height + gap.
     expect(drag.slot.value).toEqual({ top: 146, height: 58 })
     expect(drag.styleOf('b')).toMatchObject({ transform: 'translateY(-64px)' })
