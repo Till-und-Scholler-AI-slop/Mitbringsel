@@ -101,3 +101,11 @@ SET deleted_at = now(),
 FROM target
 WHERE items.id = target.id
 RETURNING items.*;
+
+-- name: ListItemTombstones :many
+-- The tombstones among the given items of a list, so a repeated "remove
+-- checked" can answer the items an earlier call already deleted.
+SELECT * FROM items
+WHERE list_id = sqlc.arg(list_id)::uuid
+  AND id = ANY(sqlc.arg(item_ids)::uuid[])
+  AND deleted_at IS NOT NULL;

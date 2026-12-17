@@ -193,17 +193,22 @@ func itemPathFor() string { return "/api/v1/items/" + testItemID.String() }
 func removeCheckedPathFor() string { return listPathFor("/items/remove-checked") }
 
 func TestRemoveCheckedItems(t *testing.T) {
-	t.Run("passes the IDs on and answers the deleted items", func(t *testing.T) {
+	t.Run("passes the IDs on and answers the tombstones, also those deleted before", func(t *testing.T) {
 		other := uuid.MustParse("0190a8c4-0000-7000-8000-0000000000f2")
 		tombstone := testItem()
 		tombstone.DeletedAt = ptr(itemTime)
 		tombstone.ServerSeq = 43
-		items := &fakeItems{items: []item.Item{tombstone}}
+		// Deleted by an earlier call whose answer got lost (#338).
+		earlier := testItem()
+		earlier.ID = other
+		earlier.DeletedAt = ptr(itemTime)
+		earlier.ServerSeq = 17
+		items := &fakeItems{items: []item.Item{tombstone, earlier}}
 		body := fmt.Sprintf(`{"itemIds":[%q,%q]}`, testItemID, other)
 
 		rec := itemRequest(t, items, http.MethodPost, removeCheckedPathFor(), body)
 
-		want := fmt.Sprintf(`{"items":[{"itemId":%q,"serverSeq":43}]}`, testItemID)
+		want := fmt.Sprintf(`{"items":[{"itemId":%q,"serverSeq":43},{"itemId":%q,"serverSeq":17}]}`, testItemID, other)
 		if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != want {
 			t.Errorf("status = %d, body = %s, want 200 %s", rec.Code, got, want)
 		}

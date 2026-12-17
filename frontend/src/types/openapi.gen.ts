@@ -602,9 +602,12 @@ export interface paths {
          *     the items it shows as checked; the server deletes those that belong
          *     to the list and are still checked. An item that someone unchecked
          *     meanwhile stays, and so does one checked after the client looked.
-         *     IDs of other lists, unknown or deleted items are skipped without an
-         *     error. The answer lists what was deleted; the group gets one
-         *     `itemsDeleted` event, none if nothing was deleted.
+         *     IDs of other lists and unknown items are skipped without an error.
+         *     The answer lists all named items of the list that are deleted now,
+         *     also those deleted before, so a retried request (its first answer
+         *     got lost) gets the same answer. The group gets one `itemsDeleted`
+         *     event for the items this request deleted, none if it deleted
+         *     nothing.
          */
         post: operations["removeCheckedItems"];
         delete?: never;
@@ -1048,6 +1051,10 @@ export interface components {
             /** @description At most 500 items, otherwise `INVALID_REQUEST`. An empty array deletes nothing. */
             itemIds: string[];
         };
+        /**
+         * @description The named items of the list that are deleted, by this request or
+         *     before.
+         */
         RemovedItems: {
             items: components["schemas"]["DeletedItem"][];
         };
@@ -2411,7 +2418,10 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The items that were deleted, in no particular order. */
+            /**
+             * @description The tombstones among the named items of the list, in no
+             *     particular order: deleted now or before.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;

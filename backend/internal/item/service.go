@@ -454,8 +454,12 @@ func (s *Service) Delete(ctx context.Context, actor, itemID uuid.UUID) (Item, er
 // items"). The client names the items it showed as checked, so an item that
 // someone checked while the request was on its way stays. Only items that
 // are still checked are deleted: one unchecked meanwhile is needed again.
-// IDs of other lists, unknown or deleted items are skipped. It returns the
-// new tombstones, in no particular order; none if nothing was deleted.
+// IDs of other lists and unknown items are skipped.
+//
+// It returns all tombstones among the given items of the list, in no
+// particular order: the new ones and those deleted before. So a retried
+// call, whose first answer got lost, answers the same as the first one.
+// The event and the activity name only the items this call deleted.
 func (s *Service) RemoveChecked(ctx context.Context, actor, listID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error) {
 	// Access first: an outsider must not learn anything about the rules.
 	l, err := s.requireList(ctx, actor, listID)
@@ -467,12 +471,18 @@ func (s *Service) RemoveChecked(ctx context.Context, actor, listID uuid.UUID, it
 	}
 
 	var (
-		deleted  []Item
-		recorded activity.Entry
+		deleted    []Item // deleted by this call
+		tombstones []Item // all named tombstones, deleted included
+		recorded   activity.Entry
 	)
 	err = s.repo.InTx(ctx, func(tx Repository) error {
 		var err error
 		deleted, err = tx.MarkCheckedDeleted(ctx, listID, itemIDs)
+		if err != nil {
+			return err
+		}
+		// In the same transaction, so this sees the new tombstones, too.
+		tombstones, err = tx.Tombstones(ctx, listID, itemIDs)
 		if err != nil {
 			return err
 		}
@@ -498,7 +508,7 @@ func (s *Service) RemoveChecked(ctx context.Context, actor, listID uuid.UUID, it
 		s.pub.ItemsDeleted(ctx, l.GroupID, listID, actor, deleted)
 		s.pub.ActivityCreated(ctx, recorded)
 	}
-	return deleted, nil
+	return tombstones, nil
 }
 
 // find loads an item and checks that the actor may see its list. It returns

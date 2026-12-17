@@ -111,6 +111,29 @@ func (p *storedSeqPublisher) record(ctx context.Context, it Item) {
 	}
 }
 
+// deletedPublisher collects the tombstones of ItemsDeleted.
+type deletedPublisher struct {
+	noPublisher
+
+	mu      sync.Mutex
+	deleted []Item
+}
+
+func (p *deletedPublisher) ItemsDeleted(_ context.Context, _, _, _ uuid.UUID, tombstones []Item) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.deleted = append(p.deleted, tombstones...)
+}
+
+// take returns the tombstones collected so far and starts over.
+func (p *deletedPublisher) take() []Item {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := p.deleted
+	p.deleted = nil
+	return out
+}
+
 // itemsWithIDs returns items that only carry the IDs, for idsOf.
 func itemsWithIDs(ids []uuid.UUID) []Item {
 	items := make([]Item, len(ids))
@@ -455,9 +478,48 @@ func TestPostgresRepository(t *testing.T) {
 			t.Errorf("item of another list = %+v, %v, want it kept", f, err)
 		}
 
+		// A retry deletes nothing new but answers the same tombstones (#338).
 		again, err := svc.RemoveChecked(ctx, anna, listID, []uuid.UUID{milk.ID, bread.ID})
-		if err != nil || len(again) != 0 {
-			t.Errorf("second RemoveChecked() = %+v, %v, want nothing", again, err)
+		if err != nil || !slices.Equal(idsOf(again), idsOf(got)) {
+			t.Fatalf("second RemoveChecked() = %v, %v, want %v", idsOf(again), err, idsOf(got))
+		}
+		for _, it := range again {
+			if i := slices.IndexFunc(got, func(g Item) bool { return g.ID == it.ID }); it.ServerSeq != got[i].ServerSeq {
+				t.Errorf("%s: server_seq %d on the retry, want %d unchanged", it.Name, it.ServerSeq, got[i].ServerSeq)
+			}
+		}
+	})
+
+	t.Run("tombstones are the deleted items of the list among the given IDs", func(t *testing.T) {
+		_, listID := newList(t, "named-tombstones-anna")
+		_, otherList := newList(t, "named-tombstones-ben")
+		create := func(list uuid.UUID, name string, deleted bool) Item {
+			t.Helper()
+			it, err := repo.Create(ctx, Item{ID: newItemID(t), ListID: list, Name: name, SortKey: "a0", Clocks: Clocks{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if deleted {
+				if it, err = repo.MarkDeleted(ctx, it.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return it
+		}
+		gone := create(listID, "Weg", true)
+		alive := create(listID, "Da", false)
+		unnamed := create(listID, "Nicht genannt", true)
+		foreign := create(otherList, "Fremd", true)
+
+		got, err := repo.Tombstones(ctx, listID, []uuid.UUID{gone.ID, alive.ID, foreign.ID, newItemID(t)})
+		if err != nil {
+			t.Fatalf("Tombstones() error = %v", err)
+		}
+		if len(got) != 1 || got[0].ID != gone.ID || got[0].ServerSeq != gone.ServerSeq || !got[0].Deleted() {
+			t.Errorf("Tombstones() = %+v, want only %s (not the alive, unnamed %s or foreign one)", got, gone.ID, unnamed.ID)
+		}
+		if got, err := repo.Tombstones(ctx, listID, nil); err != nil || len(got) != 0 {
+			t.Errorf("Tombstones(no IDs) = %+v, %v, want nothing", got, err)
 		}
 	})
 
@@ -466,6 +528,8 @@ func TestPostgresRepository(t *testing.T) {
 	// fail one of them), and each item is deleted exactly once.
 	t.Run("concurrent remove checked deletes every item once", func(t *testing.T) {
 		anna, listID := newList(t, "remove-race-anna")
+		pub := &deletedPublisher{}
+		pubSvc := NewService(repo, lists, pub)
 		for round := range 10 {
 			var ids []uuid.UUID
 			for range 20 {
@@ -489,7 +553,7 @@ func TestPostgresRepository(t *testing.T) {
 				go func() {
 					defer wg.Done()
 					<-start
-					got, err := svc.RemoveChecked(ctx, anna, listID, order)
+					got, err := pubSvc.RemoveChecked(ctx, anna, listID, order)
 					if err != nil {
 						t.Errorf("round %d: RemoveChecked() error = %v", round, err)
 					}
@@ -499,8 +563,15 @@ func TestPostgresRepository(t *testing.T) {
 			close(start)
 			wg.Wait()
 
-			if all := idsOf(append(results[0], results[1]...)); !slices.Equal(all, idsOf(itemsWithIDs(ids))) {
-				t.Fatalf("round %d: deleted %d items in total, want each of the %d once", round, len(all), len(ids))
+			// Each call answers all tombstones; the events name each once.
+			want := idsOf(itemsWithIDs(ids))
+			for i, got := range results {
+				if !slices.Equal(idsOf(got), want) {
+					t.Fatalf("round %d: call %d answered %d items, want all %d", round, i, len(got), len(ids))
+				}
+			}
+			if all := idsOf(pub.take()); !slices.Equal(all, want) {
+				t.Fatalf("round %d: published %d deletions in total, want each of the %d once", round, len(all), len(ids))
 			}
 		}
 	})

@@ -1197,7 +1197,8 @@ type RemoveCheckedItemsRequest struct {
 	ItemIds []uuid.UUID `json:"itemIds"`
 }
 
-// RemovedItems defines model for RemovedItems.
+// RemovedItems The named items of the list that are deleted, by this request or
+// before.
 type RemovedItems struct {
 	Items []DeletedItem `json:"items"`
 }
