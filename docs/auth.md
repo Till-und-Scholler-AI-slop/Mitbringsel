@@ -47,7 +47,7 @@ Damit die App offline startet ([ADR 0006](adr/0006-offline-phase-6.md)), speiche
 
 ### Eigener Anzeigename
 
-Jeder kann statt des Google-Namens einen eigenen Anzeigenamen wählen, einen für alle Haushalte ([ADR 0015](adr/0015-eigener-anzeigename.md)). `PUT /api/v1/me/display-name` setzt ihn, `DELETE /api/v1/me/display-name` kehrt zum Google-Namen zurück; beide antworten mit `Me`, das in `displayNameSet` sagt, ob ein eigener Name gilt. Der Server fasst Whitespace zusammen, prüft 1 bis 40 Zeichen und lehnt unsichtbare Zeichen ab (`400 DISPLAY_NAME_INVALID`), dann speichert er in NFC. Logins ersetzen einen eigenen Namen nicht mehr, sie merken sich nur den neuen Google-Namen für ein späteres Zurücksetzen. Umbenennen geht nur online. Alle Haushalte des Nutzers bekommen danach `groupChanged`.
+Jeder kann statt des Google-Namens einen eigenen Anzeigenamen wählen, einen für alle Haushalte ([ADR 0015](adr/0015-eigener-anzeigename.md)). `PUT /api/v1/me/display-name` setzt ihn, `DELETE /api/v1/me/display-name` kehrt zum Google-Namen zurück; beide antworten mit `Me`, das in `displayNameSet` sagt, ob ein eigener Name gilt. Der Server fasst Whitespace zusammen, prüft 1 bis 40 Zeichen und lehnt unsichtbare Zeichen ab (`400 DISPLAY_NAME_INVALID`), dann speichert er in NFC. Logins ersetzen einen eigenen Namen nicht mehr, sie merken sich nur den neuen Google-Namen für ein späteres Zurücksetzen. Umbenennen geht nur online. Alle Haushalte des Nutzers bekommen danach `groupChanged`. Die Antwort eines Profil-Schreibzugriffs (`PUT`/`DELETE /me/display-name`, `PATCH /me`) verwirft der Store, wenn während des Requests ein `GET /me` ankam, und fragt `/me` einmal neu (#319).
 
 ### Einstellungen im Profil
 

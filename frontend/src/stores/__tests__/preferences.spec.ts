@@ -400,6 +400,39 @@ describe('changing preferences', () => {
     expect(authService.updateMe).toHaveBeenCalledTimes(2)
   })
 
+  // #319: a GET /me with a newer display name lands while PATCH /me runs.
+  it('keeps a newer display name when the own PATCH answers after a /me', async () => {
+    const { auth, prefs, authService, storage, events } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'light', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+    const request = deferred<MeResponse>()
+    authService.updateMe.mockImplementationOnce(() => request.promise)
+    const renamed = makeUser({
+      id: 'u1',
+      locale: 'de',
+      theme: 'dark',
+      preferencesSet: true,
+      displayName: 'Lena B.',
+      displayNameSet: true,
+    })
+    authService.getMe.mockResolvedValue(renamed)
+
+    prefs.setTheme('dark')
+    events.emit({ type: 'groupChanged', payload: { groupId: 'g1', actorId: 'u1' } })
+    await flushPromises()
+    expect(auth.user?.displayName).toBe('Lena B.')
+
+    request.resolve(makeUser({ id: 'u1', locale: 'de', theme: 'dark', preferencesSet: true }))
+    await flushPromises()
+
+    expect(auth.user?.displayName).toBe('Lena B.')
+    expect(storage.pending).toBeNull()
+    expect(prefs.theme).toBe('dark')
+    expect(authService.getMe).toHaveBeenCalledTimes(3)
+  })
+
   it('does not let a late own PATCH response overwrite a newer change from another tab', async () => {
     const { auth, prefs, authService, storage } = setup({
       serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),

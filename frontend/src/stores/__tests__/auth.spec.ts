@@ -587,7 +587,7 @@ describe('local profile', () => {
     expect(store.meLoads).toBe(1)
 
     const updated = { ...me('anna@example.com'), locale: 'en' as const, theme: 'dark' as const }
-    await store.applyProfile(updated)
+    await store.applyProfile(updated, store.meLoads)
 
     expect(store.user).toEqual(updated)
     expect(store.meLoads).toBe(1)
@@ -599,14 +599,14 @@ describe('local profile', () => {
     await store.load()
     local.claim.mockClear()
 
-    await store.applyProfile(me('ben@example.com', BEN_ID))
+    await store.applyProfile(me('ben@example.com', BEN_ID), store.meLoads)
     expect(store.user?.id).toBe(ANNA_ID)
     expect(local.claim).not.toHaveBeenCalled()
 
     await store.logout()
     local.claim.mockClear()
 
-    await store.applyProfile({ ...me('anna@example.com'), locale: 'en' })
+    await store.applyProfile({ ...me('anna@example.com'), locale: 'en' }, store.meLoads)
     expect(store.user).toBeNull()
     expect(local.claim).not.toHaveBeenCalled()
   })
@@ -894,7 +894,7 @@ describe('stale /me answers', () => {
     const loadsBefore = store.meLoads
 
     // Another user's profile, e.g. a late answer after a user switch.
-    await store.applyProfile(me('ben@example.com', BEN_ID))
+    await store.applyProfile(me('ben@example.com', BEN_ID), store.meLoads)
     old.resolve(named('Annika'))
     await flushPromises()
 
@@ -934,5 +934,132 @@ describe('stale /me answers', () => {
 
     expect(store.user?.displayName).toBe('Anni')
     expect(local.stored?.displayName).toBe('Anni')
+  })
+})
+
+// #319: a profile write that answers after a newer GET /me.
+describe('stale write answers', () => {
+  function setup() {
+    const service = fakeService('anna@example.com')
+    const local = fakeLocal()
+    const events = createFakeServerEvents()
+    const store = defineAuthStore(service, null, fakeMarker(), local, events)()
+    return { store, service, local, events }
+  }
+
+  function named(displayName: string): MeResponse {
+    return { ...me('anna@example.com'), displayName, displayNameSet: true }
+  }
+
+  // Loads the user, then starts a rename or reset whose answer waits until
+  // the test resolves it.
+  async function withWriteRunning(write: 'update' | 'reset') {
+    const ctx = setup()
+    await ctx.store.load()
+    const answer = deferred<MeResponse>()
+    let writing: Promise<void>
+    if (write === 'update') {
+      ctx.service.setDisplayName.mockReturnValueOnce(answer.promise)
+      writing = ctx.store.updateDisplayName('Anni')
+    } else {
+      ctx.service.resetDisplayName.mockReturnValueOnce(answer.promise)
+      writing = ctx.store.resetDisplayName()
+    }
+    return { ...ctx, answer, writing }
+  }
+
+  // Another device renames the user while the write is in flight.
+  async function loadNewerName(
+    ctx: Awaited<ReturnType<typeof withWriteRunning>>,
+    displayName: string,
+  ) {
+    ctx.service.getMe.mockResolvedValueOnce(named(displayName))
+    ctx.events.emit(groupChanged('g1', ANNA_ID))
+    await flushPromises()
+    expect(ctx.store.user?.displayName).toBe(displayName)
+  }
+
+  it.each([
+    ['update', named('Anni')],
+    ['reset', me('anna@example.com')],
+  ] as const)('discards a late %s answer after a newer /me and asks again', async (write, late) => {
+    const ctx = await withWriteRunning(write)
+    const { store, service, local, answer, writing } = ctx
+    await loadNewerName(ctx, 'Annika')
+    const loadsBefore = store.meLoads
+    const again = deferred<MeResponse>()
+    service.getMe.mockReturnValueOnce(again.promise)
+
+    answer.resolve(late)
+    await writing
+    await flushPromises()
+
+    expect(store.user?.displayName).toBe('Annika')
+    expect(local.stored?.displayName).toBe('Annika')
+    expect(service.getMe).toHaveBeenCalledTimes(3)
+
+    again.resolve(named('Annika'))
+    await flushPromises()
+
+    expect(store.user?.displayName).toBe('Annika')
+    expect(store.meLoads).toBe(loadsBefore + 1)
+    expect(service.getMe).toHaveBeenCalledTimes(3)
+  })
+
+  it('takes the answer asked again, also when it holds the written name', async () => {
+    const ctx = await withWriteRunning('update')
+    const { store, service, local, answer, writing } = ctx
+    // The /me in between was older than the write after all.
+    await loadNewerName(ctx, 'Annika')
+    service.getMe.mockResolvedValueOnce(named('Anni'))
+
+    answer.resolve(named('Anni'))
+    await writing
+    await flushPromises()
+
+    expect(store.user?.displayName).toBe('Anni')
+    expect(local.stored?.displayName).toBe('Anni')
+  })
+
+  it('takes the answer and asks nothing when no /me came in between', async () => {
+    const { store, service, local, answer, writing } = await withWriteRunning('update')
+
+    answer.resolve(named('Anni'))
+    await writing
+    await flushPromises()
+
+    expect(store.user?.displayName).toBe('Anni')
+    expect(local.stored?.displayName).toBe('Anni')
+    expect(service.getMe).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a late answer after logout without asking again', async () => {
+    const { store, service, local, answer, writing } = await withWriteRunning('update')
+    await store.logout()
+    local.claim.mockClear()
+
+    answer.resolve(named('Anni'))
+    await writing
+    await flushPromises()
+
+    expect(store.user).toBeNull()
+    expect(local.claim).not.toHaveBeenCalled()
+    expect(service.getMe).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a late answer for another user without asking again', async () => {
+    const { store, service, local, answer, writing } = await withWriteRunning('update')
+    await store.logout()
+    service.getMe.mockResolvedValueOnce(me('ben@example.com', BEN_ID))
+    await store.load()
+    local.claim.mockClear()
+
+    answer.resolve(named('Anni'))
+    await writing
+    await flushPromises()
+
+    expect(store.user?.id).toBe(BEN_ID)
+    expect(local.claim).not.toHaveBeenCalled()
+    expect(service.getMe).toHaveBeenCalledTimes(2)
   })
 })

@@ -154,13 +154,14 @@ export function definePreferencesStore(
       sending = true
       let resend = false
       try {
+        const since = auth.meLoads
         const me = await service.updateMe(body)
         resend = true
 
         removeSnapshotFromPending(snapshot)
         // Keep `sending` true while updating auth.user so the watcher below
         // cannot start a concurrent request; any remaining diff flushes next.
-        await auth.applyProfile(me)
+        await auth.applyProfile(me, since)
       } catch (err) {
         resend = handleError(err, snapshot)
       } finally {
