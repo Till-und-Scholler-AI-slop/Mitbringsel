@@ -18,10 +18,17 @@ permissions:
 # The names of the jobs Backend, Frontend, Deploy config, Image (backend) and
 # Image (web) are required status checks in the ruleset "protection" of the
 # repository (docs/deployment.md). Renaming one needs the ruleset changed too.
+#
+# Each job has a timeout-minutes of about three times its usual duration
+# (#333), so a hanging step fails within minutes instead of after GitHub's
+# default of 6 hours. The deploy limit is in deploy.yml: a job that calls a
+# reusable workflow cannot set its own.
 jobs:
   backend:
     name: Backend
     runs-on: ubuntu-latest
+    # Usually under 2 minutes; the slowest recent run took 4.
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend
@@ -62,6 +69,9 @@ jobs:
   frontend:
     name: Frontend
     runs-on: ubuntu-latest
+    # Usually 2-3 minutes. A hanging Vitest run once kept it busy for over
+    # 10 minutes (#333).
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: frontend
@@ -109,6 +119,7 @@ jobs:
   deploy-config:
     name: Deploy config
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: deploy
@@ -126,6 +137,9 @@ jobs:
     name: Image (${{ matrix.image }})
     needs: [backend, frontend]
     runs-on: ubuntu-latest
+    # Usually 1 minute with the layer cache; a cold cache rebuilds Go modules
+    # and node_modules, so more headroom than three times the usual.
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write

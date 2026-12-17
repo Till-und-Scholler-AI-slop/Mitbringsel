@@ -45,6 +45,10 @@ jobs:
   deploy:
     name: Deploy (${{ inputs.environment }})
     runs-on: ubuntu-latest
+    # Usually under 1 minute, but deploy.sh may wait 120 s for healthy
+    # containers and, on failure, as long again for the rollback. Generous,
+    # because stopping a deploy halfway is worse than waiting longer.
+    timeout-minutes: 15
     environment:
       name: ${{ inputs.environment }}
       url: ${{ vars.APP_URL }}
