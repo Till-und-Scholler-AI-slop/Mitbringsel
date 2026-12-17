@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, useId, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -53,6 +53,15 @@ const ariaLabel = computed(() => t('sync.aria', { title: title.value }))
 const badge = computed(() =>
   pending.value > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(pending.value),
 )
+
+// Text of the hidden status line. It starts empty, so inserting the cloud
+// (opening the list page, signing in) announces nothing; the aria-label
+// still names the state. Only a real change of state fills it. It watches
+// the state, not the title, as the title also changes with the language.
+const announcement = ref('')
+watch([stateKey, pending], () => {
+  announcement.value = title.value
+})
 
 function close() {
   open.value = false
@@ -122,8 +131,9 @@ onBeforeUnmount(() => listen(false))
     </button>
 
     <!-- Replaces the role="status" of the old chip: screen readers hear every
-         change of state, whether the pop-up is open or not. -->
-    <span class="sr-only" role="status">{{ title }}</span>
+         change of state, whether the pop-up is open or not, but not the
+         insertion of the cloud itself (see announcement). -->
+    <span class="sr-only" role="status">{{ announcement }}</span>
 
     <div v-if="open" :id="popupId" class="popup" role="dialog" :aria-labelledby="titleId">
       <span class="arrow" aria-hidden="true" />
