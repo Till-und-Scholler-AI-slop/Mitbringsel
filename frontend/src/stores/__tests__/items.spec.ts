@@ -9,6 +9,7 @@ import { createClock, formatHLC } from '@/services/sync/hlc'
 import {
   createOutbox,
   ERROR_CODE_OUTBOX_EXPIRED,
+  MAX_AGE_MS,
   type OutboxChange,
   type OutboxEntry,
 } from '@/services/sync/outbox'
@@ -4363,6 +4364,164 @@ describe('items store: shared order', () => {
       'i4',
       'i3',
     ])
+  })
+
+  describe('a reorder with several keys', () => {
+    // Milch a0, Brot a1, Eier a1, Käse a2: moving Käse between Brot and Eier
+    // needs a new key for Eier too.
+    const tied = () =>
+      fakeService([
+        { ...item('i1', 'Milch'), sortKey: 'a0' },
+        { ...item('i2', 'Brot'), sortKey: 'a1' },
+        { ...item('i3', 'Eier'), sortKey: 'a1' },
+        { ...item('i4', 'Käse'), sortKey: 'a2' },
+      ])
+
+    function rejectAll(outbox: FakeOutbox, code: string) {
+      while (outbox.entries().length > 0) outbox.reject(new ApiError(code, 409))
+    }
+
+    it('puts the updates under one released hold', async () => {
+      const { store, outbox } = setup(tied())
+      await store.load('l1')
+
+      await store.reorder('l1', 'i4', 2)
+
+      const holds = outbox.entries().map((entry) => entry.hold)
+      expect(holds).toHaveLength(2)
+      expect(holds[0]).toBeDefined()
+      expect(holds[1]).toBe(holds[0])
+      expect(outbox.released(holds[0] ?? '')).toBe(true)
+      expect(store.pendingCount).toBe(2)
+    })
+
+    it('reports a refusal once and rolls every key back', async () => {
+      const { store, outbox } = setup(tied())
+      const rejections: ItemRejection[] = []
+      store.onRejected((r) => rejections.push(r))
+      await store.load('l1')
+
+      await store.reorder('l1', 'i4', 2)
+      rejectAll(outbox, 'LIST_ORDER_FULL')
+      await flushPromises()
+
+      expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot', 'Eier', 'Käse'])
+      expect(store.isPending('i3')).toBe(false)
+      expect(store.isPending('i4')).toBe(false)
+      expect(rejections).toEqual([{ kind: 'reorder', name: 'Käse', code: 'LIST_ORDER_FULL' }])
+    })
+
+    it('reports expired entries of one reorder once after a reload', async () => {
+      const outbox = createFakeOutbox()
+      const queuedAt = NOW - MAX_AGE_MS - 1
+      // Stored by the tab before the reload, under one hold.
+      for (const [itemId, sortKey] of [
+        ['i4', 'a1V'],
+        ['i3', 'a1k'],
+      ] as const) {
+        outbox.fromOtherTab(
+          { kind: 'update', itemId, change: { sortKey, clock: formatHLC(NOW, 0, 'tab') } },
+          queuedAt,
+          'hold-before-reload',
+        )
+      }
+      const { store } = setup(tied(), ANNA, fakeStorage(), outbox)
+      const rejections: ItemRejection[] = []
+      store.onRejected((r) => rejections.push(r))
+      await store.load('l1')
+
+      rejectAll(outbox, ERROR_CODE_OUTBOX_EXPIRED)
+      await flushPromises()
+
+      expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot', 'Eier', 'Käse'])
+      expect(rejections).toEqual([
+        { kind: 'reorder', name: 'Käse', code: ERROR_CODE_OUTBOX_EXPIRED },
+      ])
+    })
+
+    it('reports each of two refused reorders', async () => {
+      const { store, outbox } = setup(tied())
+      const rejections: ItemRejection[] = []
+      store.onRejected((r) => rejections.push(r))
+      await store.load('l1')
+
+      for (let n = 0; n < 2; n++) {
+        await store.reorder('l1', 'i4', 2)
+        expect(outbox.entries()).toHaveLength(2)
+        rejectAll(outbox, 'LIST_ORDER_FULL')
+        await flushPromises()
+      }
+
+      expect(rejections).toHaveLength(2)
+    })
+
+    it('reports the refusal when the first item is gone meanwhile', async () => {
+      const { store, outbox } = setup(tied())
+      const rejections: ItemRejection[] = []
+      store.onRejected((r) => rejections.push(r))
+      await store.load('l1')
+
+      await store.reorder('l1', 'i4', 2)
+      outbox.reject(new ApiError('ITEM_NOT_FOUND', 404))
+      outbox.reject(new ApiError('LIST_ORDER_FULL', 409))
+      await flushPromises()
+
+      expect(rejections).toEqual([{ kind: 'reorder', name: 'Eier', code: 'LIST_ORDER_FULL' }])
+    })
+
+    it('shows every new key at once, before the outbox stored them', async () => {
+      const fake = createFakeOutbox()
+      const gate = deferred<void>()
+      const store = defineItemsStore(tied(), () => ANNA, createFakeServerEvents(), fakeStorage(), {
+        openOutbox(options) {
+          const box = fake.open(options)
+          return {
+            ...box,
+            // Stores only when the gate opens, like a slow IndexedDB.
+            enqueueHeld(changes) {
+              let released = false
+              const stored = gate.promise.then(() => {
+                const held = box.enqueueHeld(changes)
+                if (released) held.release()
+              })
+              return {
+                holdId: 'slow-hold',
+                stored,
+                release: () => {
+                  released = true
+                },
+                cancel: () => Promise.resolve(),
+              }
+            },
+          }
+        },
+        clock: createClock('tab', () => NOW),
+      })()
+      await store.load('l1')
+
+      const done = store.reorder('l1', 'i4', 2)
+
+      expect(fake.entries()).toEqual([])
+      expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot', 'Käse', 'Eier'])
+      expect(store.isPending('i3')).toBe(true)
+      expect(store.isPending('i4')).toBe(true)
+
+      gate.resolve()
+      await done
+
+      expect(fake.entries()).toHaveLength(2)
+      expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot', 'Käse', 'Eier'])
+      expect(store.pendingCount).toBe(2)
+    })
+  })
+
+  it('writes a reorder with one key without a hold', async () => {
+    const { store, outbox } = await keyed()
+
+    await store.reorder('l1', 'i4', 0)
+
+    expect(outbox.entries()).toHaveLength(1)
+    expect(outbox.entries()[0]?.hold).toBeUndefined()
   })
 
   it('brings an unchecked item back to its old place after a reorder across it', async () => {

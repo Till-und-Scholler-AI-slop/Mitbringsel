@@ -282,8 +282,8 @@ export function defineItemsStore(
     // Holds this tab already undid: filtered from stored so an in-flight
     // read does not make the items flicker while cancel() removes them.
     const ignoredHolds = shallowRef<ReadonlySet<string>>(new Set())
-    // Holds whose refusal was already reported, so multi-block removals
-    // produce at most one error toast.
+    // Holds whose refusal was already reported, so a removal in blocks or a
+    // reorder with several keys produces at most one error toast.
     const reportedHolds = new Set<string>()
     // Reads of the outbox answer in any order: only the newest one counts.
     let readCounter = 0
@@ -916,6 +916,47 @@ export function defineItemsStore(
       }
     }
 
+    // Puts changes into the outbox under one hold. Like write(), they show at
+    // once (local), all together as `local` is filled before the first await,
+    // and until the read after storing lists them. The caller releases or
+    // cancels the hold.
+    function enqueueHeldShown(box: Outbox, changes: OutboxChange[]) {
+      const started = generation
+      const current = () => started === generation
+      const queuedAt = Date.now()
+      const held = box.enqueueHeld(changes)
+      const queued: LocalChange[] = changes.map((change) => ({
+        change,
+        queuedAt,
+        hold: held.holdId,
+      }))
+      const queuedSet = new Set(queued)
+      local.value = [...local.value, ...queued]
+      const dropLocal = () => {
+        if (current()) local.value = local.value.filter((q) => !queuedSet.has(q))
+      }
+      const storing = (async () => {
+        try {
+          await held.stored
+          if (current()) await refresh()
+        } finally {
+          dropLocal()
+        }
+      })()
+      return { held, current, dropLocal, storing }
+    }
+
+    // Puts changes into the outbox that go out in their turn, but share one
+    // hold, so a refusal of them is reported once (takeRejection). The hold
+    // is released at once; the outbox lets it go as soon as they are stored.
+    async function writeTogether(changes: OutboxChange[]) {
+      const box = outbox
+      if (!box) return
+      const { held, storing } = enqueueHeldShown(box, changes)
+      held.release()
+      await storing
+    }
+
     function settle(seq: number) {
       settled.value = new Set(settled.value).add(seq)
     }
@@ -999,6 +1040,12 @@ export function defineItemsStore(
       const kind = rejectionKindOf(change)
       const name = change.kind === 'create' ? change.item.name : server?.name
       if (kind === 'removeChecked' || name === undefined) return
+      // Checked only now, so an entry dropped silently above does not keep
+      // a later one of the same hold from being reported.
+      if (entry.hold) {
+        if (reportedHolds.has(entry.hold)) return
+        reportedHolds.add(entry.hold)
+      }
       for (const listener of [...rejectionListeners]) {
         listener({ kind, name, code: error.code })
       }
@@ -1112,18 +1159,24 @@ export function defineItemsStore(
      * list, counted without the item (the index where a drag ends). Shows
      * at once. Usually one update with only sortKey and clock; after
      * concurrent moves that left equal keys, the tied neighbours get new
-     * keys too (keysForMove). Nothing happens if the item stays where it is
-     * or no key fits.
+     * keys too (keysForMove). These updates share one hold, so a refusal
+     * of them is reported once. Nothing happens if the item stays where it
+     * is or no key fits.
      */
     async function reorder(listId: string, itemId: string, toIndex: number): Promise<void> {
-      const changes = keysForMove(itemsOf(listId), itemId, toIndex)
-      // All at once, so every key shows together: write() fills `local` before
-      // its first await, in this order.
-      await Promise.all(
-        changes.map(({ itemId: id, sortKey }) =>
-          write({ kind: 'update', itemId: id, change: { sortKey, clock: hlc.next() } }),
-        ),
+      const changes: OutboxChange[] = keysForMove(itemsOf(listId), itemId, toIndex).map(
+        ({ itemId: id, sortKey }) => ({
+          kind: 'update',
+          itemId: id,
+          change: { sortKey, clock: hlc.next() },
+        }),
       )
+      const [only] = changes
+      if (changes.length > 1) {
+        await writeTogether(changes)
+      } else if (only) {
+        await write(only)
+      }
     }
 
     /**
@@ -1143,28 +1196,7 @@ export function defineItemsStore(
       if (items.length === 0 || changes.length === 0 || !box) {
         return null
       }
-      const started = generation
-      const current = () => started === generation
-      const queuedAt = Date.now()
-      const held = box.enqueueHeld(changes)
-      const queued: LocalChange[] = changes.map((change) => ({
-        change,
-        queuedAt,
-        hold: held.holdId,
-      }))
-      const queuedSet = new Set(queued)
-      local.value = [...local.value, ...queued]
-      const dropLocal = () => {
-        if (current()) local.value = local.value.filter((q) => !queuedSet.has(q))
-      }
-      const storing = (async () => {
-        try {
-          await held.stored
-          if (current()) await refresh()
-        } finally {
-          dropLocal()
-        }
-      })()
+      const { held, current, dropLocal, storing } = enqueueHeldShown(box, changes)
 
       let done = false
 
