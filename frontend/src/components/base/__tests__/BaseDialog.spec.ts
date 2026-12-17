@@ -42,7 +42,8 @@ describe('BaseDialog', () => {
     })
 
     expect(wrapper.get('.panel').classes()).toContain('panel--inner-scroll')
-    expect(wrapper.get('.panel > .body > .content').text()).toBe('Hello')
+    expect(wrapper.find('.body').exists()).toBe(false)
+    expect(wrapper.get('.panel > .content').text()).toBe('Hello')
   })
 
   it('keeps its usual layout without leading slot and innerScroll', () => {
