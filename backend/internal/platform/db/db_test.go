@@ -49,7 +49,7 @@ func TestMigrate_downAndUp(t *testing.T) {
 		t.Fatalf("create migration provider: %v", err)
 	}
 
-	tables := []string{"users", "sessions"}
+	tables := []string{"users", "sessions", "recipes", "recipe_ingredients", "recipe_saves"}
 
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("first Up: %v", err)
