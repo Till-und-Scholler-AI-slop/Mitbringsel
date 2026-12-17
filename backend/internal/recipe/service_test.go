@@ -36,6 +36,10 @@ type fakeRepo struct {
 	// deleteMisses makes Delete find no row, as if a request at the same
 	// moment deleted the recipe first.
 	deleteMisses bool
+	// deleteAfterAuthorCheck deletes the recipe right after
+	// ReadableAuthorOf, as if another device deleted it between the check
+	// and the update.
+	deleteAfterAuthorCheck bool
 }
 
 func newFakeRepo() *fakeRepo {
@@ -75,6 +79,17 @@ func (r *fakeRepo) AuthorOf(_ context.Context, id uuid.UUID) (uuid.UUID, error) 
 	rec, ok := r.recipes[id]
 	if !ok {
 		return uuid.Nil, ErrNotFound
+	}
+	return rec.author, nil
+}
+
+func (r *fakeRepo) ReadableAuthorOf(_ context.Context, viewer, id uuid.UUID) (uuid.UUID, error) {
+	rec, ok := r.recipes[id]
+	if !ok || (rec.author != viewer && !r.readers[id][viewer]) {
+		return uuid.Nil, ErrNotFound
+	}
+	if r.deleteAfterAuthorCheck {
+		delete(r.recipes, id)
 	}
 	return rec.author, nil
 }
@@ -375,6 +390,19 @@ func TestService_Replace(t *testing.T) {
 				t.Errorf("ServerSeq = %d, want more than %d", rec.ServerSeq, before.seq)
 			}
 		})
+	}
+}
+
+// TestService_Replace_deletedMeanwhile: deleted between the author check and
+// the update, the recipe is gone, not outdated, so the client gets 404 and
+// not the conflict dialog.
+func TestService_Replace_deletedMeanwhile(t *testing.T) {
+	f := newFixture(t)
+	f.repo.deleteAfterAuthorCheck = true
+
+	_, err := f.svc.Replace(context.Background(), f.author, f.recipe.ID, f.recipe.ServerSeq, validContent())
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Replace() error = %v, want %v", err, ErrNotFound)
 	}
 }
 

@@ -157,6 +157,20 @@ func TestPostgresRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("ReadableAuthorOf applies the read rule", func(t *testing.T) {
+		id := uuid.Must(uuid.NewV7())
+		insert(t, repo, id, author, minimalContent())
+		if got, err := repo.ReadableAuthorOf(ctx, author, id); err != nil || got != author {
+			t.Errorf("ReadableAuthorOf() by the author = %v, %v; want %v", got, err, author)
+		}
+		if _, err := repo.ReadableAuthorOf(ctx, other, id); !errors.Is(err, recipe.ErrNotFound) {
+			t.Errorf("private recipe of someone else: error = %v, want %v", err, recipe.ErrNotFound)
+		}
+		if _, err := repo.ReadableAuthorOf(ctx, author, uuid.New()); !errors.Is(err, recipe.ErrNotFound) {
+			t.Errorf("unknown ID: error = %v, want %v", err, recipe.ErrNotFound)
+		}
+	})
+
 	t.Run("GetReadable of an unreadable or unknown recipe is ErrNotFound", func(t *testing.T) {
 		id := uuid.Must(uuid.NewV7())
 		insert(t, repo, id, author, minimalContent())
@@ -245,7 +259,15 @@ func TestPostgresRepository(t *testing.T) {
 		}
 		first, second := make(chan result, 1), make(chan result, 1)
 		go func() { first <- update("Erster", true) }()
-		<-updated
+		// If the first transaction fails before its update, updated is never
+		// closed: stop with its error instead of waiting forever.
+		select {
+		case <-updated:
+		case r := <-first:
+			t.Fatalf("first transaction ended before its update: ok %t, error %v", r.ok, r.err)
+		case <-time.After(txTimeout):
+			t.Fatalf("the first transaction did not reach its update")
+		}
 		go func() { second <- update("Zweiter", false) }()
 		time.Sleep(lockWaitCheck)
 		releaseFirst()
@@ -267,6 +289,27 @@ func TestPostgresRepository(t *testing.T) {
 		}
 		if got := get(t, repo, author, id); got.Title != "Erster" {
 			t.Errorf("Title = %q, want the first save", got.Title)
+		}
+	})
+
+	t.Run("an update of a deleted recipe changes nothing, and AuthorOf then says so", func(t *testing.T) {
+		id := uuid.Must(uuid.NewV7())
+		insert(t, repo, id, author, minimalContent())
+		seq := get(t, repo, author, id).ServerSeq
+		exec(t, pool, `DELETE FROM recipes WHERE id = $1`, id)
+
+		// The same two calls in one transaction as in Service.Replace.
+		err := repo.InTx(ctx, func(tx recipe.Repository) error {
+			if ok, err := tx.UpdateIfCurrent(ctx, id, author, seq, minimalContent()); err != nil || ok {
+				t.Errorf("UpdateIfCurrent() = %t, %v; want false", ok, err)
+			}
+			if _, err := tx.AuthorOf(ctx, id); !errors.Is(err, recipe.ErrNotFound) {
+				t.Errorf("AuthorOf() error = %v, want %v", err, recipe.ErrNotFound)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("InTx() error = %v", err)
 		}
 	})
 
@@ -325,6 +368,19 @@ func TestPostgresRepository_savedAndCopiedFrom(t *testing.T) {
 	exec(t, pool, `UPDATE recipes SET visibility = 'private' WHERE id = $1`, original)
 	if got := get(t, repo, mate, cp); got.CopiedFrom != nil {
 		t.Errorf("CopiedFrom of a now private original = %+v, want nil", got.CopiedFrom)
+	}
+
+	// Public, the original shows to everyone; hidden by the operator, only
+	// its author may read it, so the JOIN must apply the whole rule.
+	exec(t, pool, `UPDATE recipes SET visibility = 'public' WHERE id = $1`, original)
+	if got := get(t, repo, stranger, cp); !reflect.DeepEqual(got.CopiedFrom, want) {
+		t.Errorf("CopiedFrom of a public original = %+v, want %+v", got.CopiedFrom, want)
+	}
+	exec(t, pool, `UPDATE recipes SET hidden_at = now() WHERE id = $1`, original)
+	for _, viewer := range []uuid.UUID{mate, stranger} {
+		if got := get(t, repo, viewer, cp); got.CopiedFrom != nil {
+			t.Errorf("CopiedFrom of a hidden original = %+v, want nil", got.CopiedFrom)
+		}
 	}
 
 	exec(t, pool, `DELETE FROM recipes WHERE id = $1`, original)

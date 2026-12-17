@@ -69,16 +69,25 @@ ORDER BY recipe_id, position;
 
 -- name: GetRecipeAuthor :one
 -- Who wrote a recipe, without the read rule. Only for a repeated create, to
--- tell the author's own recipe from an ID someone else already uses; never
--- return anything from it to a reader.
+-- tell the author's own recipe from an ID someone else already uses, and
+-- after an update that changed nothing, to tell a deleted recipe from an
+-- outdated one; never return anything from it to a reader.
 SELECT author_id FROM recipes
 WHERE id = $1;
 
+-- name: GetReadableRecipeAuthor :one
+-- Who wrote a recipe, or no row if it does not exist or the viewer may not
+-- read it: the check before a replace or delete, without reading the whole
+-- recipe. Uses the primary key.
+SELECT author_id FROM recipes
+WHERE id = sqlc.arg(id)
+  AND recipe_readable(author_id, visibility, hidden_at, sqlc.arg(viewer));
+
 -- name: UpdateRecipeIfCurrent :execrows
 -- Replaces the content if the author is right and nobody saved in between
--- (server_seq still base_seq). 0 rows: outdated, or not the author's. Two
--- saves from the same base: PostgreSQL re-checks the WHERE after waiting
--- for the row lock, so the second one updates nothing.
+-- (server_seq still base_seq). 0 rows: outdated, deleted, or not the
+-- author's. Two saves from the same base: PostgreSQL re-checks the WHERE
+-- after waiting for the row lock, so the second one updates nothing.
 UPDATE recipes
 SET visibility       = sqlc.arg(visibility),
     title            = sqlc.arg(title),

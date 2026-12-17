@@ -325,8 +325,12 @@ type Repository interface {
 	// with this ID exists, whoever wrote it.
 	Insert(ctx context.Context, id, author uuid.UUID, c Content) error
 	// AuthorOf returns who wrote the recipe, without the read rule, or
-	// ErrNotFound. Only for telling a repeated create from a taken ID.
+	// ErrNotFound. Only for telling a repeated create from a taken ID and a
+	// deleted recipe from an outdated one.
 	AuthorOf(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// ReadableAuthorOf returns who wrote the recipe, or ErrNotFound if it
+	// does not exist or viewer may not read it.
+	ReadableAuthorOf(ctx context.Context, viewer, id uuid.UUID) (uuid.UUID, error)
 	// GetReadable returns the recipe with its ingredients as viewer sees
 	// it, or ErrNotFound if it does not exist or viewer may not read it.
 	GetReadable(ctx context.Context, viewer, id uuid.UUID) (Recipe, error)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"tuolino/internal/platform/db/dbtest"
@@ -24,13 +25,17 @@ import (
 //
 // Who may read is the matrix of TestRecipeReadable (schema_test.go).
 
-// seqOf returns the stored server_seq, or false if the recipe is gone.
+// seqOf returns the stored server_seq, or false if the recipe is gone. Any
+// other error stops the test, so a failed query never counts as a delete.
 func seqOf(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) (int64, bool) {
 	t.Helper()
 	var seq int64
 	err := pool.QueryRow(context.Background(), `SELECT server_seq FROM recipes WHERE id = $1`, id).Scan(&seq)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false
+	}
+	if err != nil {
+		t.Fatalf("read server_seq: %v", err)
 	}
 	return seq, true
 }

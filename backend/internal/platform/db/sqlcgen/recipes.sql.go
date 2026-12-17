@@ -132,14 +132,36 @@ func (q *Queries) GetReadableRecipe(ctx context.Context, arg GetReadableRecipePa
 	return i, err
 }
 
+const getReadableRecipeAuthor = `-- name: GetReadableRecipeAuthor :one
+SELECT author_id FROM recipes
+WHERE id = $1
+  AND recipe_readable(author_id, visibility, hidden_at, $2)
+`
+
+type GetReadableRecipeAuthorParams struct {
+	ID     uuid.UUID
+	Viewer uuid.UUID
+}
+
+// Who wrote a recipe, or no row if it does not exist or the viewer may not
+// read it: the check before a replace or delete, without reading the whole
+// recipe. Uses the primary key.
+func (q *Queries) GetReadableRecipeAuthor(ctx context.Context, arg GetReadableRecipeAuthorParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getReadableRecipeAuthor, arg.ID, arg.Viewer)
+	var author_id uuid.UUID
+	err := row.Scan(&author_id)
+	return author_id, err
+}
+
 const getRecipeAuthor = `-- name: GetRecipeAuthor :one
 SELECT author_id FROM recipes
 WHERE id = $1
 `
 
 // Who wrote a recipe, without the read rule. Only for a repeated create, to
-// tell the author's own recipe from an ID someone else already uses; never
-// return anything from it to a reader.
+// tell the author's own recipe from an ID someone else already uses, and
+// after an update that changed nothing, to tell a deleted recipe from an
+// outdated one; never return anything from it to a reader.
 func (q *Queries) GetRecipeAuthor(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, getRecipeAuthor, id)
 	var author_id uuid.UUID
@@ -294,9 +316,9 @@ type UpdateRecipeIfCurrentParams struct {
 }
 
 // Replaces the content if the author is right and nobody saved in between
-// (server_seq still base_seq). 0 rows: outdated, or not the author's. Two
-// saves from the same base: PostgreSQL re-checks the WHERE after waiting
-// for the row lock, so the second one updates nothing.
+// (server_seq still base_seq). 0 rows: outdated, deleted, or not the
+// author's. Two saves from the same base: PostgreSQL re-checks the WHERE
+// after waiting for the row lock, so the second one updates nothing.
 func (q *Queries) UpdateRecipeIfCurrent(ctx context.Context, arg UpdateRecipeIfCurrentParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateRecipeIfCurrent,
 		arg.Visibility,

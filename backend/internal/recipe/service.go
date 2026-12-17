@@ -71,6 +71,10 @@ func (s *Service) Create(ctx context.Context, actor uuid.UUID, in NewRecipe) (re
 	if err != nil {
 		return Recipe{}, false, fmt.Errorf("insert recipe: %w", err)
 	}
+	// The read runs after the commit, in a transaction of its own. If
+	// another device deletes the recipe in between, it answers ErrNotFound
+	// although the create succeeded; that is rare, and the end state is
+	// right: the recipe is gone.
 	rec, err = s.repo.GetReadable(ctx, actor, id)
 	if err != nil {
 		return Recipe{}, false, fmt.Errorf("read new recipe: %w", err)
@@ -128,7 +132,7 @@ func (s *Service) Replace(ctx context.Context, actor, id uuid.UUID, baseSeq int6
 			return fmt.Errorf("update recipe: %w", err)
 		}
 		if !ok {
-			return ErrOutdated
+			return s.whyNotUpdated(ctx, tx, id)
 		}
 		if err := tx.ReplaceIngredients(ctx, id, content.Ingredients); err != nil {
 			return fmt.Errorf("replace ingredients: %w", err)
@@ -138,11 +142,29 @@ func (s *Service) Replace(ctx context.Context, actor, id uuid.UUID, baseSeq int6
 	if err != nil {
 		return Recipe{}, err
 	}
+	// As in Create: if another device deletes the recipe right after the
+	// commit, this read answers ErrNotFound although the replace succeeded.
 	rec, err := s.repo.GetReadable(ctx, actor, id)
 	if err != nil {
 		return Recipe{}, fmt.Errorf("read replaced recipe: %w", err)
 	}
 	return rec, nil
+}
+
+// whyNotUpdated tells why UpdateIfCurrent changed no row. requireAuthor
+// already checked the author, so the recipe was either deleted after that
+// check (ErrNotFound) or saved by someone else since baseSeq (ErrOutdated).
+// It asks in the same transaction, so a client whose recipe was deleted
+// gets 404 and not the conflict dialog.
+func (s *Service) whyNotUpdated(ctx context.Context, tx Repository, id uuid.UUID) error {
+	_, err := tx.AuthorOf(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("author of recipe: %w", err)
+	}
+	return ErrOutdated
 }
 
 // Delete removes the actor's recipe with its ingredients and saves. Copies
@@ -163,13 +185,17 @@ func (s *Service) Delete(ctx context.Context, actor, id uuid.UUID) error {
 }
 
 // requireAuthor returns ErrNotFound if the actor may not read the recipe and
-// ErrForbidden if they may read it but did not write it.
+// ErrForbidden if they may read it but did not write it. It reads only the
+// author, still through the read rule, so 404 comes before 403.
 func (s *Service) requireAuthor(ctx context.Context, actor, id uuid.UUID) error {
-	rec, err := s.Get(ctx, actor, id)
-	if err != nil {
-		return err
+	author, err := s.repo.ReadableAuthorOf(ctx, actor, id)
+	if errors.Is(err, ErrNotFound) {
+		return ErrNotFound
 	}
-	if rec.Author.ID != actor {
+	if err != nil {
+		return fmt.Errorf("author of recipe: %w", err)
+	}
+	if author != actor {
 		return ErrForbidden
 	}
 	return nil

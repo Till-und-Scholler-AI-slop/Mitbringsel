@@ -66,7 +66,7 @@ func (r *PostgresRepository) Insert(ctx context.Context, id, author uuid.UUID, c
 		Servings:        int32(c.Servings),
 		DurationMinutes: toInt32(c.DurationMinutes),
 		SourceURL:       c.SourceURL,
-		Steps:           c.Steps,
+		Steps:           fromValues(c.Steps),
 		Course:          fromValue(c.Course),
 		Diets:           fromValues(c.Diets),
 		Difficulty:      fromValue(c.Difficulty),
@@ -82,6 +82,14 @@ func (r *PostgresRepository) Insert(ctx context.Context, id, author uuid.UUID, c
 
 func (r *PostgresRepository) AuthorOf(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	author, err := r.q.GetRecipeAuthor(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrNotFound
+	}
+	return author, err
+}
+
+func (r *PostgresRepository) ReadableAuthorOf(ctx context.Context, viewer, id uuid.UUID) (uuid.UUID, error) {
+	author, err := r.q.GetReadableRecipeAuthor(ctx, sqlcgen.GetReadableRecipeAuthorParams{ID: id, Viewer: viewer})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrNotFound
 	}
@@ -121,7 +129,7 @@ func (r *PostgresRepository) UpdateIfCurrent(ctx context.Context, id, author uui
 		Servings:        int32(c.Servings),
 		DurationMinutes: toInt32(c.DurationMinutes),
 		SourceURL:       c.SourceURL,
-		Steps:           c.Steps,
+		Steps:           fromValues(c.Steps),
 		Course:          fromValue(c.Course),
 		Diets:           fromValues(c.Diets),
 		Difficulty:      fromValue(c.Difficulty),
