@@ -2,8 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import BaseButton from '@/components/base/BaseButton.vue'
-import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import BaseSpinner from '@/components/base/BaseSpinner.vue'
 import OpenInviteRow from '@/components/settings/OpenInviteRow.vue'
@@ -81,13 +80,12 @@ async function revoke(inviteId: string) {
 
     <p v-else-if="loading" class="status" role="status"><BaseSpinner /></p>
 
-    <div v-else-if="failed" class="failed" role="alert">
-      <p class="failed-title">{{ t('settings.invites.open.loadFailed') }}</p>
-      <p>{{ loadError }}</p>
-      <BaseButton variant="secondary" @click="invites.load(groupId)">
-        <BaseIcon name="retry" /> {{ t('common.retry') }}
-      </BaseButton>
-    </div>
+    <BaseLoadError
+      v-else-if="failed"
+      :title="t('settings.invites.open.loadFailed')"
+      :message="loadError"
+      @retry="invites.load(groupId)"
+    />
 
     <p v-else-if="invites.invites.length === 0" class="status">
       {{ t('settings.invites.open.empty') }}
@@ -148,26 +146,6 @@ async function revoke(inviteId: string) {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
-}
-
-.failed {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: var(--border-width-md) solid var(--color-danger);
-  border-radius: var(--radius-lg);
-  background: var(--color-danger-surface);
-  color: var(--color-danger-text);
-}
-
-.failed p {
-  margin: 0;
-}
-
-.failed-title {
-  font-weight: var(--font-weight-black);
 }
 
 .rows {

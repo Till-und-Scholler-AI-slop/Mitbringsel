@@ -5,8 +5,9 @@ import { useRouter } from 'vue-router'
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseEmptyState from '@/components/base/BaseEmptyState.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseLoadError from '@/components/base/BaseLoadError.vue'
+import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
-import BaseSpinner from '@/components/base/BaseSpinner.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useListsStore } from '@/stores/lists'
@@ -28,17 +29,14 @@ const listsError = useErrorMessage(() => lists.errorCodeOf(props.groupId))
 </script>
 
 <template>
-  <p v-if="state === 'loading'" class="loading" role="status">
-    <BaseSpinner /> {{ t('list.loading') }}
-  </p>
+  <BaseLoadingState v-if="state === 'loading'" :text="t('list.loading')" />
 
-  <div v-else-if="state === 'failed'" class="failed" role="alert">
-    <p class="failed-title">{{ t('list.loadFailed') }}</p>
-    <p>{{ listsError }}</p>
-    <BaseButton variant="secondary" @click="lists.load(groupId)">
-      <BaseIcon name="retry" /> {{ t('common.retry') }}
-    </BaseButton>
-  </div>
+  <BaseLoadError
+    v-else-if="state === 'failed'"
+    :title="t('list.loadFailed')"
+    :message="listsError"
+    @retry="lists.load(groupId)"
+  />
 
   <BaseEmptyState
     v-else-if="state === 'missing'"
@@ -63,34 +61,3 @@ const listsError = useErrorMessage(() => lists.errorCodeOf(props.groupId))
     <BaseOfflineNotice v-if="!online" variant="inline" :text="t('offline.listHint')" />
   </BaseEmptyState>
 </template>
-
-<style scoped>
-.loading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  color: var(--color-text-muted);
-}
-
-.failed {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
-  margin: 0;
-  padding: var(--space-4);
-  border: var(--border-width-md) solid var(--color-danger);
-  border-radius: var(--radius-lg);
-  background: var(--color-danger-surface);
-  color: var(--color-danger-text);
-}
-
-.failed p {
-  margin: 0;
-}
-
-.failed-title {
-  font-weight: var(--font-weight-black);
-}
-</style>

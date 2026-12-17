@@ -4,8 +4,9 @@ import { useI18n } from 'vue-i18n'
 
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseLoadError from '@/components/base/BaseLoadError.vue'
+import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
-import BaseSpinner from '@/components/base/BaseSpinner.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import LogoutConfirmDialog from '@/components/layout/LogoutConfirmDialog.vue'
@@ -118,17 +119,14 @@ watch(online, (isOnline) => {
         <section class="groups" aria-labelledby="groups-title">
           <h2 id="groups-title" class="section-title">{{ t('start.groups.title') }}</h2>
 
-          <p v-if="loading" class="loading" role="status">
-            <BaseSpinner /> {{ t('start.groups.loading') }}
-          </p>
+          <BaseLoadingState v-if="loading" :text="t('start.groups.loading')" />
 
-          <div v-else-if="failed" class="failed" role="alert">
-            <p class="failed-title">{{ t('start.groups.loadFailed') }}</p>
-            <p>{{ loadError }}</p>
-            <BaseButton variant="secondary" @click="groups.load()">
-              <BaseIcon name="retry" /> {{ t('common.retry') }}
-            </BaseButton>
-          </div>
+          <BaseLoadError
+            v-else-if="failed"
+            :title="t('start.groups.loadFailed')"
+            :message="loadError"
+            @retry="groups.load()"
+          />
 
           <StartEmpty
             v-else-if="empty"
@@ -251,34 +249,6 @@ watch(online, (isOnline) => {
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-black);
   line-height: var(--line-height-heading);
-}
-
-.loading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  color: var(--color-text-muted);
-}
-
-.failed {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  border: var(--border-width-md) solid var(--color-danger);
-  border-radius: var(--radius-lg);
-  background: var(--color-danger-surface);
-  color: var(--color-danger-text);
-}
-
-.failed p {
-  margin: 0;
-}
-
-.failed-title {
-  font-weight: var(--font-weight-black);
 }
 
 /* minmax(0, 1fr), not the default auto column: an auto column is at least as
