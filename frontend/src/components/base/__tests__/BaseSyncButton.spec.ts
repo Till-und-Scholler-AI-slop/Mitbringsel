@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 
 import { ICONS } from '@/components/base/icons'
 import { createAppI18n } from '@/i18n'
@@ -263,11 +264,22 @@ describe('BaseSyncButton', () => {
     expect(popup(wrapper).get('h2').text()).toBe('Offline · 2 changes waiting')
   })
 
+  it.each([
+    ['synced', 0],
+    ['offline', 3],
+  ] as const)(
+    'keeps the status line empty when inserted (%s, %i pending)',
+    (state, pendingCount) => {
+      const status = mountButton({ state, pendingCount }).get('[role="status"]')
+
+      expect(status.classes()).toContain('sr-only')
+      expect(status.text()).toBe('')
+    },
+  )
+
   it('announces every change of state in a status line, also while closed', async () => {
     const wrapper = mountButton({ state: 'synced', pendingCount: 0 })
     const status = () => wrapper.get('[role="status"]')
-    expect(status().text()).toBe('All synced')
-    expect(status().classes()).toContain('sr-only')
 
     await wrapper.setProps({ state: 'offline' })
     expect(status().text()).toBe('You’re offline')
@@ -275,6 +287,21 @@ describe('BaseSyncButton', () => {
     await wrapper.setProps({ pendingCount: 1 })
     expect(status().text()).toBe('Offline · 1 change waiting')
     expect(popup(wrapper).exists()).toBe(false)
+  })
+
+  it('does not announce a change of language without a change of state', async () => {
+    const i18n = createAppI18n(['en'], null)
+    const wrapper = mount(BaseSyncButton, {
+      props: { state: 'synced', pendingCount: 0 },
+      global: { plugins: [i18n] },
+      attachTo: document.body,
+    })
+
+    i18n.global.locale.value = 'de'
+    await nextTick()
+
+    expect(cloud(wrapper).attributes('aria-label')).toContain('Alles synchron')
+    expect(wrapper.get('[role="status"]').text()).toBe('')
   })
 
   it('can be opened and closed by the parent through v-model:open', async () => {
