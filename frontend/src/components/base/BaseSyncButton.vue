@@ -59,12 +59,24 @@ function close() {
 }
 
 // Escape anywhere closes the pop-up, as focus may not be on the button
-// (Safari does not focus a button on click). Focus then goes to the cloud.
+// (Safari does not focus a button on click). An Escape another component
+// already handled (defaultPrevented) is left alone. Focus only goes back to
+// the cloud when it was in here or nowhere (body), so an Escape meant for
+// e.g. an input elsewhere does not take its focus away.
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    close()
-    button.value?.focus()
-  }
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  const active = document.activeElement
+  const focusHere = !active || active === document.body || !!root.value?.contains(active)
+  close()
+  if (focusHere) button.value?.focus()
+}
+
+// Like a disclosure: when focus leaves the cloud for an element outside
+// (e.g. by Tab), the pop-up closes. Focus going nowhere (relatedTarget null,
+// e.g. a press on the pop-up text) keeps it open.
+function onFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget
+  if (next instanceof Node && !root.value?.contains(next)) close()
 }
 
 // A press anywhere outside closes the pop-up, without a scrim: the press
@@ -91,14 +103,18 @@ onBeforeUnmount(() => listen(false))
 </script>
 
 <template>
-  <div ref="root" :class="['sync', offline ? 'sync--offline' : 'sync--online']">
+  <div
+    ref="root"
+    :class="['sync', offline ? 'sync--offline' : 'sync--online']"
+    @focusout="onFocusOut"
+  >
     <button
       ref="button"
       type="button"
       class="cloud"
       :aria-label="ariaLabel"
       :aria-expanded="open"
-      :aria-controls="popupId"
+      :aria-controls="open ? popupId : undefined"
       @click="open = !open"
     >
       <BaseIcon :name="icon" :size="20" :stroke-width="2.5" />

@@ -70,6 +70,7 @@ describe('BaseSyncButton', () => {
   it('opens the pop-up on a press and closes it on the next', async () => {
     const wrapper = mountButton({ state: 'synced', pendingCount: 0 })
     expect(cloud(wrapper).attributes('aria-expanded')).toBe('false')
+    expect(cloud(wrapper).attributes('aria-controls')).toBeUndefined()
     expect(popup(wrapper).exists()).toBe(false)
 
     const opened = await openPopup(wrapper)
@@ -82,6 +83,7 @@ describe('BaseSyncButton', () => {
     await cloud(wrapper).trigger('click')
     expect(popup(wrapper).exists()).toBe(false)
     expect(cloud(wrapper).attributes('aria-expanded')).toBe('false')
+    expect(cloud(wrapper).attributes('aria-controls')).toBeUndefined()
   })
 
   it('closes on Escape and puts focus back on the cloud', async () => {
@@ -94,6 +96,53 @@ describe('BaseSyncButton', () => {
 
     expect(popup(wrapper).exists()).toBe(false)
     expect(document.activeElement).toBe(cloud(wrapper).element)
+  })
+
+  it('leaves focus on another element when Escape is pressed there', async () => {
+    const wrapper = mountButton({ state: 'synced', pendingCount: 0 })
+    const input = document.body.appendChild(document.createElement('input'))
+    // Opened by a press that did not focus the cloud (as in Safari), then
+    // focus moved on to an input elsewhere.
+    await openPopup(wrapper)
+    input.focus()
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await wrapper.vm.$nextTick()
+
+    expect(popup(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(input)
+    input.remove()
+  })
+
+  it('ignores an Escape another component already handled', async () => {
+    const wrapper = mountButton({ state: 'synced', pendingCount: 0 })
+    await openPopup(wrapper)
+
+    const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+    event.preventDefault()
+    document.dispatchEvent(event)
+    await wrapper.vm.$nextTick()
+
+    expect(popup(wrapper).exists()).toBe(true)
+  })
+
+  it('closes when focus leaves the cloud by Tab, but not when it goes nowhere', async () => {
+    const wrapper = mountButton({ state: 'synced', pendingCount: 0 })
+    const input = document.body.appendChild(document.createElement('input'))
+    await openPopup(wrapper)
+    ;(cloud(wrapper).element as HTMLButtonElement).focus()
+
+    // A press on the pop-up text blurs the cloud without a new target.
+    ;(cloud(wrapper).element as HTMLButtonElement).blur()
+    await wrapper.vm.$nextTick()
+    expect(popup(wrapper).exists()).toBe(true)
+
+    ;(cloud(wrapper).element as HTMLButtonElement).focus()
+    input.focus()
+    await wrapper.vm.$nextTick()
+    expect(popup(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(input)
+    input.remove()
   })
 
   it('closes on a press outside, but not on a press inside the pop-up', async () => {
