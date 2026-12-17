@@ -264,8 +264,9 @@ onBeforeUnmount(() => listen(false))
 }
 
 /* Below the name, 400px wide; only its member list scrolls when the window
-   is low. Should even that not be enough, the popover itself scrolls. Above
-   the list, the context column and the sync pop-up's 12. */
+   is low. Should even that not be enough, the popover itself scrolls. The
+   menu's parts are its flex items (HouseholdMenuContent has no box of its
+   own). Above the list, the context column and the sync pop-up's 12. */
 .popover {
   position: absolute;
   top: calc(100% + var(--space-3));
@@ -275,6 +276,7 @@ onBeforeUnmount(() => listen(false))
   max-height: min(47.5rem, 100vh - 8.75rem);
   display: flex;
   flex-direction: column;
+  gap: 0.875rem;
   overflow-y: auto;
   padding: var(--space-4);
   box-sizing: border-box;

@@ -108,7 +108,7 @@ async function done() {
 </script>
 
 <template>
-  <div :class="['content', `content--${variant}`]">
+  <div class="content">
     <div v-if="variant === 'popover'" class="head">
       <HouseholdMenuHouse />
       <span class="head-text">
@@ -196,20 +196,15 @@ async function done() {
 </template>
 
 <style scoped>
-/* A flex column that may shrink, so only the member list scrolls when the
-   screen is short (BaseDialog innerScroll, the popover's max-height). */
+/* No box of its own: its parts are flex items of the sheet's panel
+   (BaseDialog innerScroll) or the popover, which set the gap. So only the
+   member list shrinks and scrolls when the screen is short, and should the
+   panel or popover scroll as well, its bottom padding stays below the last
+   part. A box in between would get shorter than its parts and let them run
+   over that padding. */
 .content {
-  flex: 0 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+  display: contents;
 }
-
-.content--popover {
-  gap: 0.875rem;
-}
-
 .head {
   display: flex;
   align-items: center;

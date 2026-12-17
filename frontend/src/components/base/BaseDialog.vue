@@ -12,10 +12,12 @@ import BaseIconButton from './BaseIconButton.vue'
 // inert and closes it on Escape.
 // locked: a request is running and the dialog must stay (account deletion):
 // Escape and a click on the dimmed area do nothing, the close button is off.
-// innerScroll: its content is a flex column that may shrink, so a part of
-// it can scroll on its own while the title and the rest stay in view (the
-// household menu: only the members). The panel scrolls only when even that
-// is not enough.
+// innerScroll: the content's parts are flex items of the panel itself, so
+// one of them may shrink and scroll on its own while the title and the rest
+// stay in view (the household menu: only the members). The panel scrolls
+// only when even that is not enough, and then keeps its bottom padding
+// below the last part, because nothing in between is shorter than what it
+// holds.
 const props = withDefaults(
   defineProps<{ title: string; locked?: boolean; innerScroll?: boolean }>(),
   { locked: false, innerScroll: false },
@@ -98,8 +100,7 @@ function onClose() {
           @click="dialog?.close()"
         />
       </header>
-      <div v-if="innerScroll" class="body"><slot /></div>
-      <slot v-else />
+      <slot />
     </div>
   </dialog>
 </template>
@@ -147,11 +148,9 @@ function onClose() {
   overflow-y: auto;
 }
 
-.body {
-  flex: 0 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+/* The empty handle would shrink with the rest when the screen is low. */
+.panel--inner-scroll .handle {
+  flex: none;
 }
 
 .handle {
