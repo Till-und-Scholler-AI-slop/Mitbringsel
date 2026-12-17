@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { makeActivityEntry } from '@/test/fixtures'
-import { stubFetch } from '@/test/helpers'
+import { stubFetch, withSignal } from '@/test/helpers'
 import type { ActivityEntry, ActivityList } from '@/types/api'
 
 import { activityService } from '../activity'
@@ -26,7 +26,7 @@ describe('activityService', () => {
     stubFetch(() => Response.json(page))
 
     await expect(activityService.list('g1')).resolves.toEqual(page)
-    expect(fetch).toHaveBeenCalledWith('/api/v1/groups/g1/activity', undefined)
+    expect(fetch).toHaveBeenCalledWith('/api/v1/groups/g1/activity', withSignal())
   })
 
   it('passes before and limit as query parameters', async () => {
@@ -36,13 +36,13 @@ describe('activityService', () => {
     await activityService.list('g1', { before: 'cur-1', limit: 20 })
     expect(fetch).toHaveBeenLastCalledWith(
       '/api/v1/groups/g1/activity?before=cur-1&limit=20',
-      undefined,
+      withSignal(),
     )
 
     await activityService.list('g1', { before: 'cur-2' })
-    expect(fetch).toHaveBeenLastCalledWith('/api/v1/groups/g1/activity?before=cur-2', undefined)
+    expect(fetch).toHaveBeenLastCalledWith('/api/v1/groups/g1/activity?before=cur-2', withSignal())
 
     await activityService.list('g1', { limit: 10 })
-    expect(fetch).toHaveBeenLastCalledWith('/api/v1/groups/g1/activity?limit=10', undefined)
+    expect(fetch).toHaveBeenLastCalledWith('/api/v1/groups/g1/activity?limit=10', withSignal())
   })
 })

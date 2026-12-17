@@ -4,6 +4,7 @@ import { nextTick, ref } from 'vue'
 
 import { authService, type AuthService } from '@/services/api/auth'
 import { setUnauthenticatedHandler } from '@/services/api/client'
+import { withSignal } from '@/test/helpers'
 import type { LiveSocket, ServerMessageHandler, SyncStatus } from '@/services/sync/socket'
 import type { ServerMessage, ServerMessageType } from '@/types/api'
 
@@ -246,6 +247,6 @@ describe('sync store: session check', () => {
     socket.failAttempt(3)
 
     await vi.waitFor(() => expect(onUnauthenticated).toHaveBeenCalledTimes(1))
-    expect(fetch).toHaveBeenCalledWith('/api/v1/me', undefined)
+    expect(fetch).toHaveBeenCalledWith('/api/v1/me', withSignal())
   })
 })

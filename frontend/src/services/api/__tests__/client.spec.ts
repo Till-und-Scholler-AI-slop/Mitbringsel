@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { stubFetch } from '@/test/helpers'
+import { stubFetch, withSignal } from '@/test/helpers'
 
 import {
   ApiError,
@@ -15,6 +15,7 @@ import {
   apiPut,
   apiPutJson,
   ERROR_CODE_UNKNOWN,
+  REQUEST_TIMEOUT_MS,
   setUnauthenticatedHandler,
 } from '../client'
 
@@ -28,7 +29,7 @@ describe('apiGet', () => {
     stubFetch(() => Promise.resolve(Response.json({ status: 'ok' })))
 
     await expect(apiGet('/health')).resolves.toEqual({ status: 'ok' })
-    expect(fetch).toHaveBeenCalledWith('/api/v1/health', undefined)
+    expect(fetch).toHaveBeenCalledWith('/api/v1/health', withSignal())
   })
 
   it('maps the backend error code and status', async () => {
@@ -70,11 +71,14 @@ describe('apiPost', () => {
     stubFetch(() => Promise.resolve(new Response(null, { status: 204 })))
 
     await expect(apiPost('/auth/dev/login', { email: 'anna@example.com' })).resolves.toBeUndefined()
-    expect(fetch).toHaveBeenCalledWith('/api/v1/auth/dev/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{"email":"anna@example.com"}',
-    })
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/auth/dev/login',
+      withSignal({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"email":"anna@example.com"}',
+      }),
+    )
   })
 
   it('sends no body and no content type without a body', async () => {
@@ -82,7 +86,17 @@ describe('apiPost', () => {
 
     await apiPost('/auth/logout')
 
-    expect(fetch).toHaveBeenCalledWith('/api/v1/auth/logout', { method: 'POST' })
+    expect(fetch).toHaveBeenCalledWith('/api/v1/auth/logout', withSignal({ method: 'POST' }))
+  })
+
+  it('rejects instead of throwing when the body cannot be sent as json', async () => {
+    stubFetch(() => Promise.resolve(new Response(null, { status: 204 })))
+
+    // A BigInt makes JSON.stringify throw.
+    const call = apiPost('/auth/logout', { n: 1n })
+
+    await expect(call).rejects.toBeInstanceOf(TypeError)
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('maps the backend error code and status', async () => {
@@ -102,18 +116,21 @@ describe('apiPostJson, apiPatchJson, apiPut, apiPutJson, apiDelete', () => {
     stubFetch(() => Promise.resolve(Response.json({ id: 'g1' }, { status: 201 })))
 
     await expect(apiPostJson('/groups', { name: 'WG' })).resolves.toEqual({ id: 'g1' })
-    expect(fetch).toHaveBeenCalledWith('/api/v1/groups', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{"name":"WG"}',
-    })
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/groups',
+      withSignal({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"name":"WG"}',
+      }),
+    )
   })
 
   it('apiPostJson works without a body', async () => {
     stubFetch(() => Promise.resolve(Response.json({ groupId: 'g1' })))
 
     await expect(apiPostJson('/invites/t/accept')).resolves.toEqual({ groupId: 'g1' })
-    expect(fetch).toHaveBeenCalledWith('/api/v1/invites/t/accept', { method: 'POST' })
+    expect(fetch).toHaveBeenCalledWith('/api/v1/invites/t/accept', withSignal({ method: 'POST' }))
   })
 
   it('apiPatchJson sends the body and returns the parsed answer', async () => {
@@ -123,22 +140,28 @@ describe('apiPostJson, apiPatchJson, apiPut, apiPutJson, apiDelete', () => {
       id: 'g1',
       name: 'Büro',
     })
-    expect(fetch).toHaveBeenCalledWith('/api/v1/groups/g1', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{"name":"Büro"}',
-    })
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/groups/g1',
+      withSignal({
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"name":"Büro"}',
+      }),
+    )
   })
 
   it('apiPut sends the body and resolves without a value', async () => {
     stubFetch(() => Promise.resolve(new Response(null, { status: 204 })))
 
     await expect(apiPut('/groups/g1/members/u1/role', { role: 'admin' })).resolves.toBeUndefined()
-    expect(fetch).toHaveBeenCalledWith('/api/v1/groups/g1/members/u1/role', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{"role":"admin"}',
-    })
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/groups/g1/members/u1/role',
+      withSignal({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"role":"admin"}',
+      }),
+    )
   })
 
   it('apiPutJson sends the body and returns the parsed answer', async () => {
@@ -150,29 +173,35 @@ describe('apiPostJson, apiPatchJson, apiPut, apiPutJson, apiDelete', () => {
       id: 'l1',
       archivedAt: '2026-01-01T10:00:00Z',
     })
-    expect(fetch).toHaveBeenCalledWith('/api/v1/lists/l1/archived', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{"archived":true}',
-    })
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/lists/l1/archived',
+      withSignal({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"archived":true}',
+      }),
+    )
   })
 
   it('apiDeleteJson sends the body with DELETE and resolves without a value', async () => {
     stubFetch(() => Promise.resolve(new Response(null, { status: 204 })))
 
     await expect(apiDeleteJson('/me', { deleteGroupIds: [] })).resolves.toBeUndefined()
-    expect(fetch).toHaveBeenCalledWith('/api/v1/me', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{"deleteGroupIds":[]}',
-    })
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/me',
+      withSignal({
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"deleteGroupIds":[]}',
+      }),
+    )
   })
 
   it('apiDelete sends no body and resolves without a value', async () => {
     stubFetch(() => Promise.resolve(new Response(null, { status: 204 })))
 
     await expect(apiDelete('/groups/g1')).resolves.toBeUndefined()
-    expect(fetch).toHaveBeenCalledWith('/api/v1/groups/g1', { method: 'DELETE' })
+    expect(fetch).toHaveBeenCalledWith('/api/v1/groups/g1', withSignal({ method: 'DELETE' }))
   })
 
   it('apiDeleteWithResponse sends no body and returns the parsed answer', async () => {
@@ -182,7 +211,7 @@ describe('apiPostJson, apiPatchJson, apiPut, apiPutJson, apiDelete', () => {
       id: 'u1',
       displayNameSet: false,
     })
-    expect(fetch).toHaveBeenCalledWith('/api/v1/me/display-name', { method: 'DELETE' })
+    expect(fetch).toHaveBeenCalledWith('/api/v1/me/display-name', withSignal({ method: 'DELETE' }))
   })
 
   it('apiDelete maps the backend error code and status', async () => {
@@ -246,6 +275,147 @@ describe('unauthenticated handler', () => {
     await apiGet('/me').catch(() => undefined)
 
     expect(handler).not.toHaveBeenCalled()
+  })
+})
+
+describe('timeout', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // The error a browser rejects with when the signal of a request aborts.
+  function abortError() {
+    return new DOMException('The operation was aborted.', 'AbortError')
+  }
+
+  // A server that never answers: the request only ends when it is aborted.
+  function stubHangingFetch() {
+    stubFetch(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(abortError()))
+        }),
+    )
+  }
+
+  // Records how a promise settles, so a test can check that it is still open.
+  function track(promise: Promise<unknown>) {
+    const state: { settled: boolean; value?: unknown; error?: unknown } = { settled: false }
+    promise.then(
+      (value) => Object.assign(state, { settled: true, value }),
+      (error: unknown) => Object.assign(state, { settled: true, error }),
+    )
+    return state
+  }
+
+  it('gives up with NETWORK when there is no answer', async () => {
+    stubHangingFetch()
+
+    const call = track(apiGet('/me'))
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)
+
+    expect(call.error).toBeInstanceOf(ApiError)
+    expect(call.error).toMatchObject({ code: 'NETWORK', status: undefined })
+  })
+
+  it('still waits just before the timeout', async () => {
+    stubHangingFetch()
+
+    const call = track(apiGet('/me'))
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1)
+
+    expect(call.settled).toBe(false)
+  })
+
+  it('clears its timer after a normal answer', async () => {
+    stubFetch(() => Response.json({ id: 'u1' }))
+
+    await expect(apiGet('/me')).resolves.toEqual({ id: 'u1' })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('gives up with NETWORK when the answer body hangs', async () => {
+    // Like a browser, the body stream fails once the request is aborted.
+    stubFetch(
+      (_input, init) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              init?.signal?.addEventListener('abort', () => controller.error(abortError()))
+            },
+          }),
+        ),
+    )
+
+    const call = track(apiGet('/me'))
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)
+
+    expect(call.error).toBeInstanceOf(ApiError)
+    expect(call.error).toMatchObject({ code: 'NETWORK', status: undefined })
+  })
+
+  it('gives up with NETWORK when the body of an error answer hangs', async () => {
+    stubFetch(
+      (_input, init) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              init?.signal?.addEventListener('abort', () => controller.error(abortError()))
+            },
+          }),
+          { status: 404 },
+        ),
+    )
+
+    const call = track(apiDelete('/items/i1'))
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)
+
+    expect(call.error).toBeInstanceOf(ApiError)
+    expect(call.error).toMatchObject({ code: 'NETWORK', status: undefined })
+  })
+
+  it('clears its timer after an error answer', async () => {
+    stubFetch(() => new Response(null, { status: 500 }))
+
+    await expect(apiGet('/me')).rejects.toMatchObject({ code: 'UNKNOWN', status: 500 })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('clears its timer when fetch rejects', async () => {
+    stubFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+
+    await expect(apiGet('/me')).rejects.toMatchObject({ code: 'NETWORK', status: undefined })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keeps the error of a broken body that arrives in time', async () => {
+    stubFetch(() => new Response('not json'))
+
+    const err: unknown = await apiGet('/me').catch((e: unknown) => e)
+
+    expect(err).toBeInstanceOf(SyntaxError)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('also applies to writes', async () => {
+    stubHangingFetch()
+
+    const call = track(apiPutJson('/lists/l1/archived', { archived: true }))
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)
+
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/lists/l1/archived',
+      withSignal({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"archived":true}',
+      }),
+    )
+    expect(call.error).toMatchObject({ code: 'NETWORK', status: undefined })
   })
 })
 

@@ -74,31 +74,72 @@ async function readErrorCode(response: Response): Promise<string> {
   }
 }
 
-// Sends the request and turns every failure into an ApiError: no response
-// at all (NETWORK) and non-2xx responses with the backend's error code.
-async function request(path: string, init?: RequestInit): Promise<Response> {
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE}${path}`, init)
-  } catch {
-    throw new ApiError(ERROR_CODE_NETWORK)
-  }
+/**
+ * How long a request may take, reading the answer included, before it is
+ * aborted and fails as NETWORK. Slow mobile networks need some room; nobody
+ * waits longer in front of a spinner. The outbox and the profile settings
+ * send again later, so a timed-out write is not lost.
+ */
+export const REQUEST_TIMEOUT_MS = 15_000
 
-  if (!response.ok) {
-    if (response.status === HTTP_STATUS_UNAUTHORIZED) {
-      unauthenticatedHandler?.()
+// Reads the answer of a successful request.
+type ResponseReader<T> = (response: Response) => Promise<T>
+
+const readJson = <T>(response: Response) => response.json() as Promise<T>
+const noBody = () => Promise.resolve()
+
+// Sends the request, reads the answer with `read` and turns every failure
+// into an ApiError: no response at all (NETWORK), non-2xx responses with the
+// backend's error code, and the timeout (NETWORK as well).
+//
+// The timer covers reading the body too, since an answer can stall halfway.
+// AbortController with setTimeout instead of AbortSignal.timeout(): Vitest's
+// fake timers control setTimeout, and older Safari versions lack the latter.
+async function request<T>(
+  path: string,
+  init: RequestInit | undefined,
+  read: ResponseReader<T>,
+): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  try {
+    let response: Response
+    try {
+      response = await fetch(`${API_BASE}${path}`, { ...init, signal: controller.signal })
+    } catch {
+      throw new ApiError(ERROR_CODE_NETWORK)
     }
-    throw new ApiError(await readErrorCode(response), response.status, readRetryAfter(response))
+
+    if (!response.ok) {
+      if (response.status === HTTP_STATUS_UNAUTHORIZED) {
+        unauthenticatedHandler?.()
+      }
+      const code = await readErrorCode(response)
+      // A body that hung until the timeout is a network problem, like a
+      // hanging success body: the status alone must not decide what happens.
+      if (controller.signal.aborted) throw new ApiError(ERROR_CODE_NETWORK)
+      throw new ApiError(code, response.status, readRetryAfter(response))
+    }
+
+    try {
+      return await read(response)
+    } catch (err) {
+      if (controller.signal.aborted) throw new ApiError(ERROR_CODE_NETWORK)
+      // A broken body that arrived in time stays what it was.
+      throw err
+    }
+  } finally {
+    clearTimeout(timer)
   }
-  return response
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  const response = await request(path)
-  return (await response.json()) as T
+  return request(path, undefined, readJson<T>)
 }
 
 // The request options for `method`, with `body` sent as JSON if there is one.
+// The helpers below stay async so that a throwing JSON.stringify rejects
+// their promise instead of throwing at the call.
 function jsonInit(method: string, body?: unknown): RequestInit {
   return {
     method,
@@ -113,44 +154,40 @@ function jsonInit(method: string, body?: unknown): RequestInit {
  * for endpoints that answer 204 No Content; see apiPostJson for the others.
  */
 export async function apiPost(path: string, body?: unknown): Promise<void> {
-  await request(path, jsonInit('POST', body))
+  return request(path, jsonInit('POST', body), noBody)
 }
 
 /** Like apiPost, for endpoints that answer with a JSON body (e.g. 201 Created). */
 export async function apiPostJson<T>(path: string, body?: unknown): Promise<T> {
-  const response = await request(path, jsonInit('POST', body))
-  return (await response.json()) as T
+  return request(path, jsonInit('POST', body), readJson<T>)
 }
 
 /** PATCHes `body` as JSON and returns the JSON the endpoint answers with. */
 export async function apiPatchJson<T>(path: string, body: unknown): Promise<T> {
-  const response = await request(path, jsonInit('PATCH', body))
-  return (await response.json()) as T
+  return request(path, jsonInit('PATCH', body), readJson<T>)
 }
 
 /** PUTs `body` as JSON. Resolves without a value (204 No Content). */
 export async function apiPut(path: string, body: unknown): Promise<void> {
-  await request(path, jsonInit('PUT', body))
+  return request(path, jsonInit('PUT', body), noBody)
 }
 
 /** Like apiPut, for endpoints that answer with a JSON body. */
 export async function apiPutJson<T>(path: string, body: unknown): Promise<T> {
-  const response = await request(path, jsonInit('PUT', body))
-  return (await response.json()) as T
+  return request(path, jsonInit('PUT', body), readJson<T>)
 }
 
 /** Sends DELETE. Resolves without a value (204 No Content). */
 export async function apiDelete(path: string): Promise<void> {
-  await request(path, jsonInit('DELETE'))
+  return request(path, jsonInit('DELETE'), noBody)
 }
 
 /** Sends DELETE without a body, for endpoints that answer with JSON (unlike apiDeleteJson, which sends JSON). */
 export async function apiDeleteWithResponse<T>(path: string): Promise<T> {
-  const response = await request(path, jsonInit('DELETE'))
-  return (await response.json()) as T
+  return request(path, jsonInit('DELETE'), readJson<T>)
 }
 
 /** DELETEs with `body` as JSON. Resolves without a value (204 No Content). */
 export async function apiDeleteJson(path: string, body: unknown): Promise<void> {
-  await request(path, jsonInit('DELETE', body))
+  return request(path, jsonInit('DELETE', body), noBody)
 }
