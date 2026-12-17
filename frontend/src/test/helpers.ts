@@ -1,4 +1,4 @@
-import { vi } from 'vitest'
+import { expect, vi } from 'vitest'
 import type { ComponentPublicInstance } from 'vue'
 import { mount, type ComponentMountingOptions, type VueWrapper } from '@vue/test-utils'
 import {
@@ -105,11 +105,27 @@ export function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-/** Stub `globalThis.fetch` with a factory returning a `Response` or `Promise<Response>`. */
-export function stubFetch(makeResponse: () => Response | Promise<Response>) {
-  const fn = vi.fn(() => Promise.resolve(makeResponse()))
+/**
+ * Stub `globalThis.fetch` with a factory returning a `Response` or
+ * `Promise<Response>`. The factory gets the arguments of the call, e.g. to
+ * react to `init.signal`.
+ */
+export function stubFetch(
+  makeResponse: (input: string, init?: RequestInit) => Response | Promise<Response>,
+) {
+  const fn = vi.fn((input: string, init?: RequestInit) =>
+    Promise.resolve(makeResponse(input, init)),
+  )
   vi.stubGlobal('fetch', fn)
   return fn
+}
+
+/**
+ * The `init` the API client passes to `fetch` for `init`: the same options
+ * plus the abort signal of its request timeout.
+ */
+export function withSignal(init?: RequestInit) {
+  return { ...init, signal: expect.any(AbortSignal) as AbortSignal }
 }
 
 /**
