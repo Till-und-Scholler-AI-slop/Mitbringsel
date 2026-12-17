@@ -1310,7 +1310,8 @@ paths:
         `serverSeq` the edit started from: if the recipe was saved again
         since (for example from another device), the answer is `409`
         `RECIPE_OUTDATED` and nothing changes. A successful save gives the
-        recipe a new `serverSeq`.
+        recipe a new `serverSeq`. Fields added to `RecipeContent` later are
+        optional: leaving one out keeps the stored value, `null` clears it.
       tags: [recipes]
       security:
         - sessionCookie: []
@@ -2288,7 +2289,10 @@ components:
       type: object
       description: |
         Everything the author edits, sent as a whole on create and replace.
-        A field that is left out or `null` is empty afterwards.
+        A field of this first version that is left out or `null` is empty
+        afterwards. Fields added later are optional: leaving one out keeps
+        the stored value, `null` clears it. So an older app that does not
+        know a newer field cannot clear it by saving.
       required: [title, servings, visibility, ingredients]
       properties:
         title:
@@ -2353,7 +2357,7 @@ components:
             In order, 0 to 100. Otherwise, or if one of them is invalid,
             `RECIPE_INGREDIENTS_INVALID`.
           items:
-            $ref: "#/components/schemas/RecipeIngredient"
+            $ref: "#/components/schemas/RecipeIngredientInput"
         steps:
           type: array
           maxItems: 50
@@ -2364,13 +2368,54 @@ components:
             type: string
           x-go-type-skip-optional-pointer: true
 
+    RecipeIngredientInput:
+      type: object
+      description: |
+        One line of the ingredient list as the client sends it. Only `name`
+        is required; a field that is left out or `null` is empty, `optional`
+        left out is `false`. The rules of each field are the same as in
+        `RecipeIngredient`.
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters after trimming whitespace.
+        quantity:
+          type: number
+          format: double
+          nullable: true
+          description: Above 0 and at most 100000.
+        unit:
+          allOf:
+            - $ref: "#/components/schemas/IngredientUnit"
+          nullable: true
+          description: Only together with a `quantity`.
+        note:
+          type: string
+          nullable: true
+          description: At most 200 characters after trimming; blank counts as none.
+        optional:
+          type: boolean
+          description: Optional ingredient ("if you like"); `false` if left out.
+        section:
+          type: string
+          nullable: true
+          description: |
+            A heading such as "For the dough", at most 50 characters after
+            trimming.
+        step:
+          type: integer
+          nullable: true
+          description: |
+            The step that needs this ingredient, as a 1-based index into
+            `steps`. Must point at an existing step.
+
     RecipeIngredient:
       type: object
       description: |
-        One line of the ingredient list, the same in requests and answers.
-        Every field is always sent; empty ones are `null`. Every ingredient
-        name is a valid item name, so it can go onto a shopping list as it
-        is.
+        One line of the ingredient list as the server answers it. Every
+        field is always sent; empty ones are `null`. Every ingredient name
+        is a valid item name, so it can go onto a shopping list as it is.
       required: [name, quantity, unit, note, optional, section, step]
       properties:
         name:

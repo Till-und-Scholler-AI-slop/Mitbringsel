@@ -97,7 +97,7 @@ type Recipe struct {
 	Description     *string
 	Servings        int32
 	DurationMinutes *int32
-	SourceUrl       *string
+	SourceURL       *string
 	Steps           []string
 	Course          *string
 	Diets           []string
@@ -124,7 +124,7 @@ type RecipeIngredient struct {
 	StepNo   *int32
 }
 
-type RecipeSafe struct {
+type RecipeSave struct {
 	UserID    uuid.UUID
 	RecipeID  uuid.UUID
 	CreatedAt time.Time

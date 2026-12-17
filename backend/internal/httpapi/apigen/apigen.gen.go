@@ -969,7 +969,10 @@ type CreateRecipeRequest struct {
 	ID *uuid.UUID `json:"id,omitempty"`
 
 	// Recipe Everything the author edits, sent as a whole on create and replace.
-	// A field that is left out or `null` is empty afterwards.
+	// A field of this first version that is left out or `null` is empty
+	// afterwards. Fields added later are optional: leaving one out keeps
+	// the stored value, `null` clears it. So an older app that does not
+	// know a newer field cannot clear it by saving.
 	Recipe RecipeContent `json:"recipe"`
 }
 
@@ -1539,7 +1542,10 @@ type RecipeCollection struct {
 }
 
 // RecipeContent Everything the author edits, sent as a whole on create and replace.
-// A field that is left out or `null` is empty afterwards.
+// A field of this first version that is left out or `null` is empty
+// afterwards. Fields added later are optional: leaving one out keeps
+// the stored value, `null` clears it. So an older app that does not
+// know a newer field cannot clear it by saving.
 type RecipeContent struct {
 	Course  *RecipeCourse  `json:"course,omitempty"`
 	Cuisine *RecipeCuisine `json:"cuisine,omitempty"`
@@ -1559,7 +1565,7 @@ type RecipeContent struct {
 
 	// Ingredients In order, 0 to 100. Otherwise, or if one of them is invalid,
 	// `RECIPE_INGREDIENTS_INVALID`.
-	Ingredients []RecipeIngredient `json:"ingredients"`
+	Ingredients []RecipeIngredientInput `json:"ingredients"`
 
 	// Seasons Optional, empty if left out (all year round).
 	Seasons []RecipeSeason `json:"seasons,omitempty"`
@@ -1599,10 +1605,9 @@ type RecipeDiet string
 // RecipeDifficulty How hard the recipe is; the frontend translates it.
 type RecipeDifficulty string
 
-// RecipeIngredient One line of the ingredient list, the same in requests and answers.
-// Every field is always sent; empty ones are `null`. Every ingredient
-// name is a valid item name, so it can go onto a shopping list as it
-// is.
+// RecipeIngredient One line of the ingredient list as the server answers it. Every
+// field is always sent; empty ones are `null`. Every ingredient name
+// is a valid item name, so it can go onto a shopping list as it is.
 type RecipeIngredient struct {
 	// Name 1 to 100 characters after trimming whitespace.
 	Name string `json:"name"`
@@ -1627,6 +1632,35 @@ type RecipeIngredient struct {
 
 	// Unit Only together with a `quantity`.
 	Unit *IngredientUnit `json:"unit"`
+}
+
+// RecipeIngredientInput One line of the ingredient list as the client sends it. Only `name`
+// is required; a field that is left out or `null` is empty, `optional`
+// left out is `false`. The rules of each field are the same as in
+// `RecipeIngredient`.
+type RecipeIngredientInput struct {
+	// Name 1 to 100 characters after trimming whitespace.
+	Name string `json:"name"`
+
+	// Note At most 200 characters after trimming; blank counts as none.
+	Note *string `json:"note,omitempty"`
+
+	// Optional Optional ingredient ("if you like"); `false` if left out.
+	Optional *bool `json:"optional,omitempty"`
+
+	// Quantity Above 0 and at most 100000.
+	Quantity *float64 `json:"quantity,omitempty"`
+
+	// Section A heading such as "For the dough", at most 50 characters after
+	// trimming.
+	Section *string `json:"section,omitempty"`
+
+	// Step The step that needs this ingredient, as a 1-based index into
+	// `steps`. Must point at an existing step.
+	Step *int `json:"step,omitempty"`
+
+	// Unit Only together with a `quantity`.
+	Unit *IngredientUnit `json:"unit,omitempty"`
 }
 
 // RecipeList defines model for RecipeList.
@@ -1707,7 +1741,10 @@ type ReplaceRecipeRequest struct {
 	BaseSeq int64 `json:"baseSeq"`
 
 	// Recipe Everything the author edits, sent as a whole on create and replace.
-	// A field that is left out or `null` is empty afterwards.
+	// A field of this first version that is left out or `null` is empty
+	// afterwards. Fields added later are optional: leaving one out keeps
+	// the stored value, `null` clears it. So an older app that does not
+	// know a newer field cannot clear it by saving.
 	Recipe RecipeContent `json:"recipe"`
 }
 

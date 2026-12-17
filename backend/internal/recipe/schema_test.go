@@ -284,10 +284,13 @@ func TestRecipeConstraints(t *testing.T) {
 		{"recipes", "duration_minutes", 0, checkViolation},
 		{"recipes", "duration_minutes", 1440, ""},
 		{"recipes", "duration_minutes", 1441, checkViolation},
+		{"recipes", "source_url", "", checkViolation},
+		{"recipes", "source_url", strings.Repeat("x", 2000), ""},
 		{"recipes", "source_url", strings.Repeat("x", 2001), checkViolation},
 		{"recipes", "steps", steps(50), ""},
 		{"recipes", "steps", steps(51), checkViolation},
 		{"recipes", "steps", nil, notNullViolation},
+		{"recipes", "steps", []*string{ptr("Rühren."), nil}, checkViolation},
 		{"recipes", "course", "brunch", checkViolation},
 		{"recipes", "diets", []string{"vegan", "vegetarian", "glutenFree", "lactoseFree"}, ""},
 		{"recipes", "diets", []string{"vegan", "keto"}, checkViolation},
@@ -308,6 +311,8 @@ func TestRecipeConstraints(t *testing.T) {
 		{"recipe_ingredients", "unit", nil, ""},
 		{"recipe_ingredients", "note", "", checkViolation},
 		{"recipe_ingredients", "note", strings.Repeat("x", 201), checkViolation},
+		{"recipe_ingredients", "section", "", checkViolation},
+		{"recipe_ingredients", "section", strings.Repeat("x", 50), ""},
 		{"recipe_ingredients", "section", strings.Repeat("x", 51), checkViolation},
 		{"recipe_ingredients", "step_no", 0, checkViolation},
 		{"recipe_ingredients", "step_no", 50, ""},
@@ -346,11 +351,10 @@ func TestRecipeConstraints(t *testing.T) {
 	t.Run("defaults", func(t *testing.T) {
 		var steps, diets, seasons []string
 		var optional bool
-		var seq int64
 		err := pool.QueryRow(ctx, `
-			SELECT r.steps, r.diets, r.seasons, i.optional, r.server_seq
+			SELECT r.steps, r.diets, r.seasons, i.optional
 			FROM recipes r JOIN recipe_ingredients i ON i.recipe_id = r.id
-			WHERE r.id = $1`, recipe).Scan(&steps, &diets, &seasons, &optional, &seq)
+			WHERE r.id = $1`, recipe).Scan(&steps, &diets, &seasons, &optional)
 		if err != nil {
 			t.Fatalf("read defaults: %v", err)
 		}
@@ -358,20 +362,75 @@ func TestRecipeConstraints(t *testing.T) {
 			t.Errorf("defaults = steps %v, diets %v, seasons %v, optional %t; want empty and false",
 				steps, diets, seasons, optional)
 		}
-		// server_seq comes from change_seq, the counter of lists and items.
-		var next int64
-		if err := pool.QueryRow(ctx, `SELECT nextval('change_seq')`).Scan(&next); err != nil {
-			t.Fatalf("nextval: %v", err)
+	})
+
+	// server_seq comes from change_seq, the one counter of lists, items and
+	// recipes: a list, a recipe and another list created in this order get
+	// rising values.
+	t.Run("server_seq shares the counter of lists", func(t *testing.T) {
+		group := newGroup(t, pool, "WG", author)
+		newList := func() int64 {
+			t.Helper()
+			var seq int64
+			if err := pool.QueryRow(ctx, `INSERT INTO lists (group_id, name) VALUES ($1, 'Einkauf') RETURNING server_seq`,
+				group).Scan(&seq); err != nil {
+				t.Fatalf("insert list: %v", err)
+			}
+			return seq
 		}
-		if next <= seq {
-			t.Errorf("nextval('change_seq') = %d, want above the recipe's server_seq %d", next, seq)
+		first := newList()
+		var middle int64
+		if err := pool.QueryRow(ctx, `SELECT server_seq FROM recipes WHERE id = $1`,
+			newRecipe(t, pool, author, "private", false)).Scan(&middle); err != nil {
+			t.Fatalf("read server_seq: %v", err)
+		}
+		last := newList()
+		if first >= middle || middle >= last {
+			t.Errorf("server_seq of list, recipe, list = %d, %d, %d; want rising", first, middle, last)
 		}
 	})
 }
 
-// TestRecipeContractValues stores every value the API contract allows, so
-// the contract never accepts what the database would reject. Renaming or
-// dropping a value in api/openapi.yaml breaks the build here.
+// TestRecipeReadable_nullInputs: NULL in any input gives false, never NULL,
+// so a LEFT JOIN on a missing recipe can read the answer into a Go bool.
+func TestRecipeReadable_nullInputs(t *testing.T) {
+	pool := dbtest.NewPool(t)
+	ctx := context.Background()
+	author := newUser(t, pool, "author")
+
+	cases := []struct {
+		name string
+		sql  string
+		args []any
+	}{
+		{"missing recipe", `SELECT recipe_readable(NULL, NULL, NULL, $1)`, []any{author}},
+		{"no viewer, private", `SELECT recipe_readable($1, 'private', NULL, NULL)`, []any{author}},
+		{"no viewer, households", `SELECT recipe_readable($1, 'households', NULL, NULL)`, []any{author}},
+		{"no visibility", `SELECT recipe_readable($1, NULL, NULL, $2)`, []any{author, uuid.New()}},
+		{"LEFT JOIN on a deleted original", `
+			SELECT recipe_readable(o.author_id, o.visibility, o.hidden_at, $1)
+			FROM (SELECT NULL::uuid AS copied_from_id) c
+			LEFT JOIN recipes o ON o.id = c.copied_from_id`, []any{author}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// A plain bool fails to scan NULL, so this also checks "never NULL".
+			var ok bool
+			if err := pool.QueryRow(ctx, tc.sql, tc.args...).Scan(&ok); err != nil {
+				t.Fatalf("recipe_readable: %v", err)
+			}
+			if ok {
+				t.Error("recipe_readable = true, want false")
+			}
+		})
+	}
+}
+
+// TestRecipeContractValues stores every value of the API contract listed
+// below. Renaming or dropping a value in api/openapi.yaml breaks the build
+// here. It does NOT notice a value added to the contract: the list is
+// written by hand, so a new value needs a new line here and a new CHECK in a
+// migration.
 func TestRecipeContractValues(t *testing.T) {
 	pool := dbtest.NewPool(t)
 	author := newUser(t, pool, "author")
@@ -485,6 +544,25 @@ func TestRecipeCascades(t *testing.T) {
 		}
 	})
 
+	t.Run("deleting the original keeps the copy and clears its pointer", func(t *testing.T) {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatalf("begin: %v", err)
+		}
+		// Rolled back, so the next subtest still finds the original.
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `DELETE FROM recipes WHERE id = $1`, original); err != nil {
+			t.Fatalf("delete original: %v", err)
+		}
+		var from *uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT copied_from_id FROM recipes WHERE id = $1`, copied).Scan(&from); err != nil {
+			t.Fatalf("the copy is gone: %v", err)
+		}
+		if from != nil {
+			t.Errorf("copied_from_id = %v, want NULL", *from)
+		}
+	})
+
 	t.Run("deleting the author's account", func(t *testing.T) {
 		if _, err := pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, author); err != nil {
 			t.Fatalf("delete user: %v", err)
@@ -522,6 +600,8 @@ func execRolledBack(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) e
 	_, err = tx.Exec(ctx, sql, args...)
 	return err
 }
+
+func ptr(s string) *string { return &s }
 
 // shorten keeps subtest names readable for long values.
 func shorten(v any) string {

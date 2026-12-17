@@ -23,8 +23,11 @@ CREATE TABLE recipes (
     duration_minutes integer     CHECK (duration_minutes BETWEEN 1 AND 1440),
     source_url       text        CHECK (char_length(source_url) BETWEEN 1 AND 2000),
     -- Each step is 1 to 2000 characters; the service checks that, because a
-    -- CHECK cannot loop over the elements.
-    steps            text[]      NOT NULL DEFAULT '{}' CHECK (cardinality(steps) <= 50),
+    -- CHECK cannot loop over the elements. No NULL element: Go reads the
+    -- steps as []string and would fail on one.
+    steps            text[]      NOT NULL DEFAULT '{}'
+                                 CHECK (cardinality(steps) <= 50)
+                                 CHECK (array_position(steps, NULL) IS NULL),
     -- Classification: fixed sets, displayed via i18n. A new value needs a
     -- migration that replaces the CHECK (like 00009). "<@" means "is
     -- contained in": every element must be one of the listed values.
@@ -108,19 +111,29 @@ CREATE INDEX recipe_saves_recipe_id_idx ON recipe_saves (recipe_id);
 --     with the author right now.
 -- Leaving or deleting a household changes no row, only this answer. STABLE
 -- because it reads group_members: the answer may change between statements,
--- never within one.
+-- never within one. NULL inputs (such as the missing original of a LEFT
+-- JOIN) give false, never NULL.
+--
+-- Performance: PostgreSQL does not inline this function (its body has a
+-- sub-query), so the planner sees a call per row and no index inside it.
+-- Never use it as the only filter: first narrow the candidates by indexed
+-- columns (author_id via recipes_author_id_idx, the user's recipe_saves,
+-- later the public recipes), then apply the function to those rows. Check
+-- the plan with EXPLAIN against test data.
 -- +goose StatementBegin
 CREATE FUNCTION recipe_readable(recipe_author uuid, recipe_visibility text,
                                 recipe_hidden_at timestamptz, viewer uuid) RETURNS boolean
     LANGUAGE sql STABLE PARALLEL SAFE
-    RETURN recipe_author = viewer
+    RETURN COALESCE(
+           recipe_author = viewer
         OR (recipe_hidden_at IS NULL AND (
                recipe_visibility = 'public'
             OR (recipe_visibility = 'households' AND EXISTS (
                     SELECT 1
                     FROM group_members a
                     JOIN group_members v ON v.group_id = a.group_id
-                    WHERE a.user_id = recipe_author AND v.user_id = viewer))));
+                    WHERE a.user_id = recipe_author AND v.user_id = viewer)))),
+           false);
 -- +goose StatementEnd
 
 -- +goose Down

@@ -749,7 +749,8 @@ export interface paths {
          *     `serverSeq` the edit started from: if the recipe was saved again
          *     since (for example from another device), the answer is `409`
          *     `RECIPE_OUTDATED` and nothing changes. A successful save gives the
-         *     recipe a new `serverSeq`.
+         *     recipe a new `serverSeq`. Fields added to `RecipeContent` later are
+         *     optional: leaving one out keeps the stored value, `null` clears it.
          */
         put: operations["replaceRecipe"];
         post?: never;
@@ -1227,7 +1228,10 @@ export interface components {
         Unit: "piece" | "g" | "kg" | "ml" | "l" | "pack";
         /**
          * @description Everything the author edits, sent as a whole on create and replace.
-         *     A field that is left out or `null` is empty afterwards.
+         *     A field of this first version that is left out or `null` is empty
+         *     afterwards. Fields added later are optional: leaving one out keeps
+         *     the stored value, `null` clears it. So an older app that does not
+         *     know a newer field cannot clear it by saving.
          */
         RecipeContent: {
             /**
@@ -1267,7 +1271,7 @@ export interface components {
              * @description In order, 0 to 100. Otherwise, or if one of them is invalid,
              *     `RECIPE_INGREDIENTS_INVALID`.
              */
-            ingredients: components["schemas"]["RecipeIngredient"][];
+            ingredients: components["schemas"]["RecipeIngredientInput"][];
             /**
              * @description Optional, in order, 0 to 50, each 1 to 2000 characters after
              *     trimming. Otherwise `RECIPE_STEPS_INVALID`.
@@ -1275,10 +1279,40 @@ export interface components {
             steps?: string[];
         };
         /**
-         * @description One line of the ingredient list, the same in requests and answers.
-         *     Every field is always sent; empty ones are `null`. Every ingredient
-         *     name is a valid item name, so it can go onto a shopping list as it
-         *     is.
+         * @description One line of the ingredient list as the client sends it. Only `name`
+         *     is required; a field that is left out or `null` is empty, `optional`
+         *     left out is `false`. The rules of each field are the same as in
+         *     `RecipeIngredient`.
+         */
+        RecipeIngredientInput: {
+            /** @description 1 to 100 characters after trimming whitespace. */
+            name: string;
+            /**
+             * Format: double
+             * @description Above 0 and at most 100000.
+             */
+            quantity?: number | null;
+            /** @description Only together with a `quantity`. */
+            unit?: components["schemas"]["IngredientUnit"] | null;
+            /** @description At most 200 characters after trimming; blank counts as none. */
+            note?: string | null;
+            /** @description Optional ingredient ("if you like"); `false` if left out. */
+            optional?: boolean;
+            /**
+             * @description A heading such as "For the dough", at most 50 characters after
+             *     trimming.
+             */
+            section?: string | null;
+            /**
+             * @description The step that needs this ingredient, as a 1-based index into
+             *     `steps`. Must point at an existing step.
+             */
+            step?: number | null;
+        };
+        /**
+         * @description One line of the ingredient list as the server answers it. Every
+         *     field is always sent; empty ones are `null`. Every ingredient name
+         *     is a valid item name, so it can go onto a shopping list as it is.
          */
         RecipeIngredient: {
             /** @description 1 to 100 characters after trimming whitespace. */
