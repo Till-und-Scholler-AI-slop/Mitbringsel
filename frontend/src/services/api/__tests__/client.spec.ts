@@ -89,6 +89,16 @@ describe('apiPost', () => {
     expect(fetch).toHaveBeenCalledWith('/api/v1/auth/logout', withSignal({ method: 'POST' }))
   })
 
+  it('rejects instead of throwing when the body cannot be sent as json', async () => {
+    stubFetch(() => Promise.resolve(new Response(null, { status: 204 })))
+
+    // A BigInt makes JSON.stringify throw.
+    const call = apiPost('/auth/logout', { n: 1n })
+
+    await expect(call).rejects.toBeInstanceOf(TypeError)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('maps the backend error code and status', async () => {
     stubFetch(() =>
       Promise.resolve(Response.json({ error: { code: 'CROSS_ORIGIN_REQUEST' } }, { status: 403 })),
@@ -346,6 +356,40 @@ describe('timeout', () => {
 
     expect(call.error).toBeInstanceOf(ApiError)
     expect(call.error).toMatchObject({ code: 'NETWORK', status: undefined })
+  })
+
+  it('gives up with NETWORK when the body of an error answer hangs', async () => {
+    stubFetch(
+      (_input, init) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              init?.signal?.addEventListener('abort', () => controller.error(abortError()))
+            },
+          }),
+          { status: 404 },
+        ),
+    )
+
+    const call = track(apiDelete('/items/i1'))
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)
+
+    expect(call.error).toBeInstanceOf(ApiError)
+    expect(call.error).toMatchObject({ code: 'NETWORK', status: undefined })
+  })
+
+  it('clears its timer after an error answer', async () => {
+    stubFetch(() => new Response(null, { status: 500 }))
+
+    await expect(apiGet('/me')).rejects.toMatchObject({ code: 'UNKNOWN', status: 500 })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('clears its timer when fetch rejects', async () => {
+    stubFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+
+    await expect(apiGet('/me')).rejects.toMatchObject({ code: 'NETWORK', status: undefined })
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('keeps the error of a broken body that arrives in time', async () => {

@@ -114,7 +114,11 @@ async function request<T>(
       if (response.status === HTTP_STATUS_UNAUTHORIZED) {
         unauthenticatedHandler?.()
       }
-      throw new ApiError(await readErrorCode(response), response.status, readRetryAfter(response))
+      const code = await readErrorCode(response)
+      // A body that hung until the timeout is a network problem, like a
+      // hanging success body: the status alone must not decide what happens.
+      if (controller.signal.aborted) throw new ApiError(ERROR_CODE_NETWORK)
+      throw new ApiError(code, response.status, readRetryAfter(response))
     }
 
     try {
@@ -129,11 +133,13 @@ async function request<T>(
   }
 }
 
-export function apiGet<T>(path: string): Promise<T> {
+export async function apiGet<T>(path: string): Promise<T> {
   return request(path, undefined, readJson<T>)
 }
 
 // The request options for `method`, with `body` sent as JSON if there is one.
+// The helpers below stay async so that a throwing JSON.stringify rejects
+// their promise instead of throwing at the call.
 function jsonInit(method: string, body?: unknown): RequestInit {
   return {
     method,
@@ -147,41 +153,41 @@ function jsonInit(method: string, body?: unknown): RequestInit {
  * POSTs `body` as JSON, or nothing if it is omitted. Resolves without a value,
  * for endpoints that answer 204 No Content; see apiPostJson for the others.
  */
-export function apiPost(path: string, body?: unknown): Promise<void> {
+export async function apiPost(path: string, body?: unknown): Promise<void> {
   return request(path, jsonInit('POST', body), noBody)
 }
 
 /** Like apiPost, for endpoints that answer with a JSON body (e.g. 201 Created). */
-export function apiPostJson<T>(path: string, body?: unknown): Promise<T> {
+export async function apiPostJson<T>(path: string, body?: unknown): Promise<T> {
   return request(path, jsonInit('POST', body), readJson<T>)
 }
 
 /** PATCHes `body` as JSON and returns the JSON the endpoint answers with. */
-export function apiPatchJson<T>(path: string, body: unknown): Promise<T> {
+export async function apiPatchJson<T>(path: string, body: unknown): Promise<T> {
   return request(path, jsonInit('PATCH', body), readJson<T>)
 }
 
 /** PUTs `body` as JSON. Resolves without a value (204 No Content). */
-export function apiPut(path: string, body: unknown): Promise<void> {
+export async function apiPut(path: string, body: unknown): Promise<void> {
   return request(path, jsonInit('PUT', body), noBody)
 }
 
 /** Like apiPut, for endpoints that answer with a JSON body. */
-export function apiPutJson<T>(path: string, body: unknown): Promise<T> {
+export async function apiPutJson<T>(path: string, body: unknown): Promise<T> {
   return request(path, jsonInit('PUT', body), readJson<T>)
 }
 
 /** Sends DELETE. Resolves without a value (204 No Content). */
-export function apiDelete(path: string): Promise<void> {
+export async function apiDelete(path: string): Promise<void> {
   return request(path, jsonInit('DELETE'), noBody)
 }
 
 /** Sends DELETE without a body, for endpoints that answer with JSON (unlike apiDeleteJson, which sends JSON). */
-export function apiDeleteWithResponse<T>(path: string): Promise<T> {
+export async function apiDeleteWithResponse<T>(path: string): Promise<T> {
   return request(path, jsonInit('DELETE'), readJson<T>)
 }
 
 /** DELETEs with `body` as JSON. Resolves without a value (204 No Content). */
-export function apiDeleteJson(path: string, body: unknown): Promise<void> {
+export async function apiDeleteJson(path: string, body: unknown): Promise<void> {
   return request(path, jsonInit('DELETE', body), noBody)
 }
