@@ -4455,6 +4455,76 @@ describe('items store: shared order', () => {
       expect(rejections).toHaveLength(2)
     })
 
+    it('reports each of two reorders refused while both wait', async () => {
+      // Two ties: Brot and Eier share a1, Obst and Salz share a3.
+      const { store, outbox } = setup(
+        fakeService([
+          { ...item('i1', 'Milch'), sortKey: 'a0' },
+          { ...item('i2', 'Brot'), sortKey: 'a1' },
+          { ...item('i3', 'Eier'), sortKey: 'a1' },
+          { ...item('i4', 'Käse'), sortKey: 'a2' },
+          { ...item('i5', 'Obst'), sortKey: 'a3' },
+          { ...item('i6', 'Salz'), sortKey: 'a3' },
+          { ...item('i7', 'Tee'), sortKey: 'a4' },
+        ]),
+      )
+      const rejections: ItemRejection[] = []
+      store.onRejected((r) => rejections.push(r))
+      await store.load('l1')
+
+      await store.reorder('l1', 'i4', 2)
+      await store.reorder('l1', 'i7', 5)
+      const holds = outbox.entries().map((entry) => entry.hold)
+      expect(holds).toHaveLength(4)
+      expect(new Set(holds).size).toBe(2)
+
+      rejectAll(outbox, 'LIST_ORDER_FULL')
+      await flushPromises()
+
+      expect(names(store.openItems('l1'))).toEqual([
+        'Milch',
+        'Brot',
+        'Eier',
+        'Käse',
+        'Obst',
+        'Salz',
+        'Tee',
+      ])
+      expect(rejections).toEqual([
+        { kind: 'reorder', name: 'Käse', code: 'LIST_ORDER_FULL' },
+        { kind: 'reorder', name: 'Tee', code: 'LIST_ORDER_FULL' },
+      ])
+    })
+
+    it('reports a refusal after a sent key once and rolls back only that item', async () => {
+      const { store, outbox } = setup(tied())
+      const rejections: ItemRejection[] = []
+      store.onRejected((r) => rejections.push(r))
+      await store.load('l1')
+
+      await store.reorder('l1', 'i4', 2)
+      const [first] = outbox.changes()
+      if (first?.kind !== 'update') throw new Error('expected the update of Käse')
+      const sortKey = first.change.sortKey ?? ''
+      outbox.answer({
+        kind: 'update',
+        item: later({ ...item('i4', 'Käse'), sortKey: 'a2' }, 2, { sortKey }),
+      })
+      outbox.reject(new ApiError('LIST_ORDER_FULL', 409))
+      await flushPromises()
+
+      expect(store.openItems('l1').map((i) => [i.name, i.sortKey])).toEqual([
+        ['Milch', 'a0'],
+        ['Brot', 'a1'],
+        ['Eier', 'a1'],
+        ['Käse', sortKey],
+      ])
+      expect(sortKey > 'a1').toBe(true)
+      expect(store.isPending('i3')).toBe(false)
+      expect(store.isPending('i4')).toBe(false)
+      expect(rejections).toEqual([{ kind: 'reorder', name: 'Eier', code: 'LIST_ORDER_FULL' }])
+    })
+
     it('reports the refusal when the first item is gone meanwhile', async () => {
       const { store, outbox } = setup(tied())
       const rejections: ItemRejection[] = []
@@ -4471,27 +4541,23 @@ describe('items store: shared order', () => {
 
     it('shows every new key at once, before the outbox stored them', async () => {
       const fake = createFakeOutbox()
-      const gate = deferred<void>()
+      const written = deferred<void>()
+      const reported = deferred<void>()
       const store = defineItemsStore(tied(), () => ANNA, createFakeServerEvents(), fakeStorage(), {
         openOutbox(options) {
           const box = fake.open(options)
           return {
             ...box,
-            // Stores only when the gate opens, like a slow IndexedDB.
+            // Like a slow IndexedDB: the entries appear under the hold only
+            // when `written` resolves, and `stored` follows after `reported`.
+            // In between, the store lists them while `local` still has them.
             enqueueHeld(changes) {
-              let released = false
-              const stored = gate.promise.then(() => {
-                const held = box.enqueueHeld(changes)
-                if (released) held.release()
+              const holdId = 'slow-hold'
+              const stored = written.promise.then(() => {
+                for (const change of changes) fake.fromOtherTab(change, Date.now(), holdId)
+                return reported.promise
               })
-              return {
-                holdId: 'slow-hold',
-                stored,
-                release: () => {
-                  released = true
-                },
-                cancel: () => Promise.resolve(),
-              }
+              return { holdId, stored, release: () => {}, cancel: () => Promise.resolve() }
             },
           }
         },
@@ -4505,11 +4571,19 @@ describe('items store: shared order', () => {
       expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot', 'Käse', 'Eier'])
       expect(store.isPending('i3')).toBe(true)
       expect(store.isPending('i4')).toBe(true)
+      expect(store.pendingCount).toBe(2)
 
-      gate.resolve()
+      written.resolve()
+      await flushPromises()
+
+      // Stored and still local: counted once.
+      expect(fake.entries().map((entry) => entry.hold)).toEqual(['slow-hold', 'slow-hold'])
+      expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot', 'Käse', 'Eier'])
+      expect(store.pendingCount).toBe(2)
+
+      reported.resolve()
       await done
 
-      expect(fake.entries()).toHaveLength(2)
       expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot', 'Käse', 'Eier'])
       expect(store.pendingCount).toBe(2)
     })
