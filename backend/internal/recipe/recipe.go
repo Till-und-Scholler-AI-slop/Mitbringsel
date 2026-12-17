@@ -1,0 +1,285 @@
+package recipe
+
+import (
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Limits of a recipe. Lengths are in characters, not bytes. Migration 00014
+// checks the same limits as a safety net.
+const (
+	MaxTitleLength       = 100
+	MinServings          = 1
+	MaxServings          = 100
+	MaxDescriptionLength = 1000
+	MaxSourceURLLength   = 2000
+	MaxDurationMinutes   = 1440
+	MaxSteps             = 50
+	MaxStepLength        = 2000
+	// MinIngredients is an assumption of the concept (#285, not confirmed
+	// by the owner): only the title is required, so a recipe may have no
+	// ingredients yet. Setting it to 1 makes ingredients required; the
+	// contract (RecipeContent.ingredients) and the case "no ingredients" in
+	// api/testdata/recipe_content.json change with it.
+	MinIngredients = 0
+	MaxIngredients = 100
+	// MaxIngredientNameLength and MaxQuantity are the limits of an item
+	// (item.MaxNameLength, item.MaxQuantity), so every ingredient can go
+	// onto a shopping list as it is. A test keeps them equal.
+	MaxIngredientNameLength = 100
+	MaxQuantity             = 100_000
+	MaxIngredientNoteLength = 200
+	MaxSectionLength        = 50
+)
+
+// Errors of the validation. Each one stands for one error code of the API
+// (mapped in httpapi); the wrapped text names the field and the problem.
+var (
+	// ErrInvalidTitle means the title is empty or too long after trimming.
+	ErrInvalidTitle = errors.New("invalid recipe title")
+	// ErrInvalidServings means the servings are outside MinServings to
+	// MaxServings.
+	ErrInvalidServings = errors.New("invalid recipe servings")
+	// ErrInvalidVisibility means the visibility is not one of the fixed set.
+	ErrInvalidVisibility = errors.New("invalid recipe visibility")
+	// ErrPublicDisabled means the visibility is public, which is not
+	// available until the public phase of #285.
+	ErrPublicDisabled = errors.New("public recipes are disabled")
+	// ErrInvalidField means one of the optional fields is invalid: the
+	// description, the source link, the duration or one of the
+	// classifications (course, diets, difficulty, seasons, cuisine).
+	ErrInvalidField = errors.New("invalid recipe field")
+	// ErrInvalidSteps means there are too many steps or one of them is
+	// empty or too long.
+	ErrInvalidSteps = errors.New("invalid recipe steps")
+	// ErrInvalidIngredients means there are too many ingredients or one of
+	// them is invalid.
+	ErrInvalidIngredients = errors.New("invalid recipe ingredients")
+)
+
+// Visibility says who may read a recipe besides its author.
+type Visibility string
+
+const (
+	// VisibilityPrivate: only the author.
+	VisibilityPrivate Visibility = "private"
+	// VisibilityHouseholds: everyone who shares a household with the author
+	// right now (recipe_readable in migration 00014).
+	VisibilityHouseholds Visibility = "households"
+	// VisibilityPublic: every signed-in user. Rejected with
+	// ErrPublicDisabled until the public phase.
+	VisibilityPublic Visibility = "public"
+)
+
+// Course is the course of the meal.
+type Course string
+
+const (
+	CourseBreakfast Course = "breakfast"
+	CourseStarter   Course = "starter"
+	CourseSoup      Course = "soup"
+	CourseSalad     Course = "salad"
+	CourseMain      Course = "main"
+	CourseSide      Course = "side"
+	CourseDessert   Course = "dessert"
+	CourseBaking    Course = "baking"
+	CourseSnack     Course = "snack"
+	CourseDrink     Course = "drink"
+)
+
+// Diet is a diet the recipe suits. A recipe has any number of them.
+type Diet string
+
+const (
+	DietVegetarian  Diet = "vegetarian"
+	DietVegan       Diet = "vegan"
+	DietGlutenFree  Diet = "glutenFree"
+	DietLactoseFree Diet = "lactoseFree"
+)
+
+// Difficulty is how hard the recipe is.
+type Difficulty string
+
+const (
+	DifficultyEasy      Difficulty = "easy"
+	DifficultyMedium    Difficulty = "medium"
+	DifficultyElaborate Difficulty = "elaborate"
+)
+
+// Season is a season the recipe suits. No season means all year round.
+type Season string
+
+const (
+	SeasonSpring Season = "spring"
+	SeasonSummer Season = "summer"
+	SeasonAutumn Season = "autumn"
+	SeasonWinter Season = "winter"
+)
+
+// Cuisine is the cuisine of the recipe.
+type Cuisine string
+
+const (
+	CuisineGerman        Cuisine = "german"
+	CuisineItalian       Cuisine = "italian"
+	CuisineMediterranean Cuisine = "mediterranean"
+	CuisineMiddleEastern Cuisine = "middleEastern"
+	CuisineIndian        Cuisine = "indian"
+	CuisineAsian         Cuisine = "asian"
+	CuisineMexican       Cuisine = "mexican"
+)
+
+// IngredientUnit is how an ingredient's quantity is measured: every
+// item.Unit, plus units only recipes need.
+type IngredientUnit string
+
+const (
+	IngredientUnitPiece      IngredientUnit = "piece"
+	IngredientUnitGram       IngredientUnit = "g"
+	IngredientUnitKilogram   IngredientUnit = "kg"
+	IngredientUnitMilliliter IngredientUnit = "ml"
+	IngredientUnitLiter      IngredientUnit = "l"
+	IngredientUnitPack       IngredientUnit = "pack"
+	IngredientUnitTeaspoon   IngredientUnit = "tsp"
+	IngredientUnitTablespoon IngredientUnit = "tbsp"
+	IngredientUnitPinch      IngredientUnit = "pinch"
+	IngredientUnitBunch      IngredientUnit = "bunch"
+	IngredientUnitCan        IngredientUnit = "can"
+	IngredientUnitClove      IngredientUnit = "clove"
+	IngredientUnitSlice      IngredientUnit = "slice"
+)
+
+// The value sets, each in one list. Valid looks a value up here, and the
+// order of diets and seasons is the order they are stored in. A new value
+// goes into the contract (api/openapi.yaml), the CHECK of a new migration
+// and this list; a test compares the lists with the contract.
+var (
+	visibilities = []Visibility{VisibilityPrivate, VisibilityHouseholds, VisibilityPublic}
+	courses      = []Course{
+		CourseBreakfast, CourseStarter, CourseSoup, CourseSalad, CourseMain,
+		CourseSide, CourseDessert, CourseBaking, CourseSnack, CourseDrink,
+	}
+	diets        = []Diet{DietVegetarian, DietVegan, DietGlutenFree, DietLactoseFree}
+	difficulties = []Difficulty{DifficultyEasy, DifficultyMedium, DifficultyElaborate}
+	seasons      = []Season{SeasonSpring, SeasonSummer, SeasonAutumn, SeasonWinter}
+	cuisines     = []Cuisine{
+		CuisineGerman, CuisineItalian, CuisineMediterranean, CuisineMiddleEastern,
+		CuisineIndian, CuisineAsian, CuisineMexican,
+	}
+	ingredientUnits = []IngredientUnit{
+		IngredientUnitPiece, IngredientUnitGram, IngredientUnitKilogram,
+		IngredientUnitMilliliter, IngredientUnitLiter, IngredientUnitPack,
+		IngredientUnitTeaspoon, IngredientUnitTablespoon, IngredientUnitPinch,
+		IngredientUnitBunch, IngredientUnitCan, IngredientUnitClove, IngredientUnitSlice,
+	}
+)
+
+// Valid reports whether v is one of the visibilities above.
+func (v Visibility) Valid() bool { return slices.Contains(visibilities, v) }
+
+// Valid reports whether c is one of the courses above.
+func (c Course) Valid() bool { return slices.Contains(courses, c) }
+
+// Valid reports whether d is one of the diets above.
+func (d Diet) Valid() bool { return slices.Contains(diets, d) }
+
+// Valid reports whether d is one of the difficulties above.
+func (d Difficulty) Valid() bool { return slices.Contains(difficulties, d) }
+
+// Valid reports whether s is one of the seasons above.
+func (s Season) Valid() bool { return slices.Contains(seasons, s) }
+
+// Valid reports whether c is one of the cuisines above.
+func (c Cuisine) Valid() bool { return slices.Contains(cuisines, c) }
+
+// Valid reports whether u is one of the units above.
+func (u IngredientUnit) Valid() bool { return slices.Contains(ingredientUnits, u) }
+
+// Content is everything the author edits, sent as a whole on create and
+// replace. Optional fields are nil (or empty) if not given.
+type Content struct {
+	Title      string
+	Servings   int
+	Visibility Visibility
+	// Description and SourceURL are nil if not given; blank counts as not
+	// given.
+	Description *string
+	SourceURL   *string
+	// DurationMinutes is preparation and cooking together.
+	DurationMinutes *int
+	Course          *Course
+	Difficulty      *Difficulty
+	Cuisine         *Cuisine
+	// Diets and Seasons are sets: after validation each value occurs once,
+	// in the order of the value set. No season means all year round.
+	Diets       []Diet
+	Seasons     []Season
+	Ingredients []Ingredient
+	Steps       []string
+}
+
+// Ingredient is one line of the ingredient list.
+type Ingredient struct {
+	Name string
+	// Quantity, Unit, Note and Section are nil if not given. A unit needs a
+	// quantity.
+	Quantity *float64
+	Unit     *IngredientUnit
+	Note     *string
+	// Optional marks an ingredient "if you like".
+	Optional bool
+	// Section is a heading such as "For the dough"; neighbours with the same
+	// heading form a group.
+	Section *string
+	// Step is the step that needs the ingredient, a 1-based index into
+	// Content.Steps; nil if not given.
+	Step *int
+}
+
+// Author is the author of a recipe as readers see them.
+type Author struct {
+	ID uuid.UUID
+	// DisplayName is the author's current display name (ADR 0015).
+	DisplayName string
+	// AvatarURL is nil if the author has no avatar.
+	AvatarURL *string
+}
+
+// Origin is the recipe a copy was made from.
+type Origin struct {
+	RecipeID uuid.UUID
+	// AuthorName is the current display name of the original's author.
+	AuthorName string
+}
+
+// Recipe is a stored recipe as one reader sees it.
+type Recipe struct {
+	ID     uuid.UUID
+	Author Author
+	// Content is embedded: its fields are fields of Recipe, so r.Title works.
+	Content
+	// Locale is the language of the text, taken from the author's profile
+	// on create.
+	Locale string
+	// Saved says whether the reader saved the recipe.
+	Saved bool
+	// CopiedFrom is nil if the recipe is no copy, or if the original is
+	// deleted or not readable for the reader.
+	CopiedFrom *Origin
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	// ServerSeq is new on every save; a replace names the one it started
+	// from, so an outdated edit is noticed.
+	ServerSeq int64
+}
+
+// NewRecipe is what a client sends to create a recipe.
+type NewRecipe struct {
+	// ID is chosen by the client (a UUIDv7), so a repeated create finds the
+	// first one. The zero UUID means the server picks one.
+	ID      uuid.UUID
+	Content Content
+}
