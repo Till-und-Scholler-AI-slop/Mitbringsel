@@ -8,6 +8,7 @@ import HouseholdMenuHouse from '@/components/household-menu/HouseholdMenuHouse.v
 import { useViewerLine } from '@/components/household-menu/useViewerLine'
 import RenameGroupDialog from '@/components/settings/RenameGroupDialog.vue'
 import { useMediaQuery } from '@/composables/useMediaQuery'
+import { canManage } from '@/services/groupRoles'
 import type { Group } from '@/types/api'
 
 /**
@@ -18,8 +19,8 @@ import type { Group } from '@/types/api'
  * sidebar (desktop) do that.
  *
  * The sheet is a modal BaseDialog (focus trap, Escape, close button, scrim).
- * The popover is not modal: Tab goes on through the page, Escape or a press
- * next to it closes it.
+ * The popover is not modal: Escape, a press next to it or focus leaving it
+ * (e.g. by Tab) closes it.
  *
  * `open` is a model, so the list header can close the sync pop-up when the
  * menu opens and the other way round.
@@ -50,14 +51,41 @@ function close() {
   open.value = false
 }
 
-// A sheet that turns into a popover (or back) would lose its place, and a
-// menu about another household would show the wrong one: close it.
-watch(desktop, close)
+// Whether focus is in the menu or nowhere (body). Only then does closing
+// hand it back to the name, so e.g. an input elsewhere keeps its focus.
+function focusIsHere() {
+  const active = document.activeElement
+  return !active || active === document.body || !!root.value?.contains(active)
+}
+
+// A sheet that turns into a popover (or back) would lose its place: close
+// it. The open sheet goes away with it (v-if), so focus goes back to the
+// name once the DOM has caught up (the name is inert until the modal sheet
+// is gone).
+watch(desktop, async () => {
+  if (!open.value) return
+  const refocus = focusIsHere()
+  close()
+  if (!refocus) return
+  await nextTick()
+  toggle.value?.focus()
+})
+
+// A menu about another household would show the wrong one: close it.
 watch(
   () => props.group.id,
   () => {
     close()
     renameOpen.value = false
+  },
+)
+
+// The menu falls back to the member view by itself; the rename dialog
+// opened from it would only fail with FORBIDDEN, so it closes.
+watch(
+  () => canManage(props.group.role),
+  (manager) => {
+    if (!manager) renameOpen.value = false
   },
 )
 
@@ -71,13 +99,10 @@ async function startRename() {
   renameOpen.value = true
 }
 
-// Focus goes back to the name only when it was in the menu or nowhere
-// (body), so a press on e.g. an input elsewhere keeps its focus.
 function closeAndRefocus() {
-  const active = document.activeElement
-  const focusHere = !active || active === document.body || !!root.value?.contains(active)
+  const refocus = focusIsHere()
   close()
-  if (focusHere) toggle.value?.focus()
+  if (refocus) toggle.value?.focus()
 }
 
 // The popover's Escape; the sheet handles its own. An Escape another
@@ -88,11 +113,10 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 // A press anywhere outside closes the popover, without a scrim: the press
-// still reaches what is below, like in ProfileMenu.
+// still reaches what is below, like in ProfileMenu. Focus is left alone:
+// the browser moves it to what was pressed (like BaseSyncButton).
 function onPointerDown(event: PointerEvent) {
-  if (event.target instanceof Node && !root.value?.contains(event.target)) {
-    closeAndRefocus()
-  }
+  if (event.target instanceof Node && !root.value?.contains(event.target)) close()
 }
 
 // Like a disclosure: when focus leaves name and popover for an element
@@ -139,24 +163,27 @@ onBeforeUnmount(() => listen(false))
       <BaseIcon :name="open ? 'chevronUp' : 'chevronDown'" :size="20" :stroke-width="2.75" />
     </button>
 
-    <div
-      v-if="popoverOpen"
-      :id="menuId"
-      ref="popover"
-      class="popover"
-      role="dialog"
-      :aria-labelledby="titleId"
-      tabindex="-1"
-    >
+    <template v-if="popoverOpen">
+      <!-- Outside the popover, which scrolls on a very low window and
+           would cut it off. -->
       <span class="arrow" aria-hidden="true" />
-      <HouseholdMenuContent
-        :group="group"
-        variant="popover"
-        :title-id="titleId"
-        @rename="startRename"
-        @close="close"
-      />
-    </div>
+      <div
+        :id="menuId"
+        ref="popover"
+        class="popover"
+        role="dialog"
+        :aria-labelledby="titleId"
+        tabindex="-1"
+      >
+        <HouseholdMenuContent
+          :group="group"
+          variant="popover"
+          :title-id="titleId"
+          @rename="startRename"
+          @close="close"
+        />
+      </div>
+    </template>
 
     <BaseDialog
       v-if="!desktop"
@@ -237,7 +264,8 @@ onBeforeUnmount(() => listen(false))
 }
 
 /* Below the name, 400px wide; only its member list scrolls when the window
-   is low. Above the list, the context column and the sync pop-up's 12. */
+   is low. Should even that not be enough, the popover itself scrolls. Above
+   the list, the context column and the sync pop-up's 12. */
 .popover {
   position: absolute;
   top: calc(100% + var(--space-3));
@@ -247,6 +275,7 @@ onBeforeUnmount(() => listen(false))
   max-height: min(47.5rem, 100vh - 8.75rem);
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
   padding: var(--space-4);
   box-sizing: border-box;
   border: var(--border-width-md) solid var(--color-border);
@@ -257,11 +286,13 @@ onBeforeUnmount(() => listen(false))
   text-align: left;
 }
 
-/* A square turned by 45° with two borders, pointing up at the name. */
+/* A square turned by 45° with two borders, pointing up at the name. It
+   sits 9px above the popover's inner edge and 40px in, over its border. */
 .arrow {
   position: absolute;
-  top: -9px;
-  left: 40px;
+  top: calc(100% + var(--space-3) + var(--border-width-md) - 9px);
+  left: calc(34px + var(--border-width-md));
+  z-index: 14;
   width: 14px;
   height: 14px;
   box-sizing: border-box;

@@ -93,6 +93,26 @@ describe('HouseholdMenuContent', () => {
       expect(wrapper.get('a.action').attributes('href')).toBe('/groups/g1/settings')
     })
 
+    it('locks and unlocks inviting and renaming live when the connection drops and returns', async () => {
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+      const wrapper = await mountContent(household('owner'))
+      expect(inviteButton(wrapper).attributes('disabled')).toBeUndefined()
+
+      onLine.mockReturnValue(false)
+      window.dispatchEvent(new Event('offline'))
+      await flushPromises()
+      expect(inviteButton(wrapper).attributes('disabled')).toBeDefined()
+      expect(renameButton(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).toContain('Inviting and renaming only work online.')
+
+      onLine.mockReturnValue(true)
+      window.dispatchEvent(new Event('online'))
+      await flushPromises()
+      expect(inviteButton(wrapper).attributes('disabled')).toBeUndefined()
+      expect(renameButton(wrapper).attributes('disabled')).toBeUndefined()
+      expect(renameButton(wrapper).attributes('aria-describedby')).toBeUndefined()
+    })
+
     it('creates a link for this household and shows it in place of the actions', async () => {
       const invites = useGroupInvitesStore()
       const select = vi.spyOn(invites, 'select')
@@ -155,6 +175,18 @@ describe('HouseholdMenuContent', () => {
       expect(wrapper.get('[role="alert"]').text()).toBe('You are not allowed to do this.')
     })
 
+    it('shows no link that belongs to another household', async () => {
+      const wrapper = await mountContent(household('owner'))
+      await inviteButton(wrapper).trigger('click')
+      await flushPromises()
+      expect(wrapper.find('.link').exists()).toBe(true)
+
+      await wrapper.setProps({ group: { ...household('owner'), id: 'g2' } })
+
+      expect(wrapper.find('.link').exists()).toBe(false)
+      expect(wrapper.find('button.invite-button').exists()).toBe(true)
+    })
+
     it('falls back to the member view when the admin role goes away while the link shows', async () => {
       const wrapper = await mountContent(household('admin'))
       await inviteButton(wrapper).trigger('click')
@@ -177,6 +209,14 @@ describe('HouseholdMenuContent', () => {
       expect(link.text()).toBe('Haushalt & Mitglieder')
       expect(link.attributes('href')).toBe('/groups/g1/settings')
       expect(wrapper.get('.managers').text()).toBe('Einladen und Umbenennen darf Mehmet.')
+    })
+
+    it('does not touch the invite links', async () => {
+      await mountContent(household('member'))
+
+      expect(service.list).not.toHaveBeenCalled()
+      expect(service.create).not.toHaveBeenCalled()
+      expect(service.revoke).not.toHaveBeenCalled()
     })
 
     it('names several owners and admins in the order of their roles', async () => {
@@ -205,6 +245,13 @@ describe('HouseholdMenuContent', () => {
       expect(title.text()).toBe('WG Kaiserstraße')
       expect(title.attributes('id')).toBe('title')
       expect(wrapper.get('.viewer').text()).toBe('4 Mitglieder · du bist Admin')
+    })
+
+    it('counts a household of one in the singular', async () => {
+      const wrapper = await mountContent(household('owner', 1), 'popover')
+
+      expect(wrapper.get('.viewer').text()).toBe('1 member · you are Founder')
+      expect(wrapper.findAll('li')).toHaveLength(1)
     })
 
     it('leaves the head to the dialog in the sheet', async () => {

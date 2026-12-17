@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseAvatar from '@/components/base/BaseAvatar.vue'
@@ -11,16 +11,17 @@ import type { GroupMember } from '@/types/api'
 const VISIBLE_MEMBERS = 8
 /** How close to the end of the list counts as "scrolled to the end". */
 const END_TOLERANCE_PX = 4
-/** One entry below the avatar: 2px margin, 4px gap, name 18px, 4px gap, role 16px. */
-const ENTRY_TEXT_PX = 44
-/** The space above the first row and between the rows (padding, gap). */
-const PADDING_TOP_PX = 12
-const ROW_GAP_PX = 6
+/**
+ * One entry below the avatar, in rem so it grows with the root font size:
+ * 2px margin, 4px gap, name 18px, 4px gap, role 16px.
+ */
+const ENTRY_TEXT = '2px + 2 * var(--space-1) + 1.125rem + 1rem'
 
 // The members of a household in rows of four, owner first, then admins,
 // then members. Up to eight all show; with more the list scrolls inside its
 // box (and only the list: the menu around it stays in view), its third row
-// cut off under a fade that says how many more there are.
+// cut off under a fade that says how many more there are. On a low screen
+// the box shrinks and the list scrolls with any number of members.
 const props = defineProps<{
   members: GroupMember[]
   currentUserId: string | null
@@ -28,33 +29,47 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const list = useTemplateRef<HTMLElement>('list')
 
 const sorted = computed(() => sortMembers(props.members))
 const scrolls = computed(() => props.members.length > VISIBLE_MEMBERS)
 const atEnd = ref(false)
 
 // Two full rows and half of the third, so the cut shows there is more:
-// 254px with 48px avatars (sheet), 244px with 44px (popover).
+// 254px with 48px avatars (sheet), 244px with 44px (popover), at a 16px
+// root font size. The text part is in rem, the avatar in px (BaseAvatar).
 const maxHeight = computed(() => {
-  const row = props.avatarSize + ENTRY_TEXT_PX
-  return `${PADDING_TOP_PX + 2 * (row + ROW_GAP_PX) + row / 2}px`
+  const row = `(${props.avatarSize}px + ${ENTRY_TEXT})`
+  return `calc(var(--space-3) + 2 * (${row} + var(--space-1-5)) + ${row} / 2)`
 })
 
-function onScroll(event: Event) {
-  const list = event.target as HTMLElement
-  atEnd.value = list.scrollTop + list.clientHeight >= list.scrollHeight - END_TOLERANCE_PX
+function updateAtEnd() {
+  const el = list.value
+  if (!el) return
+  atEnd.value = el.scrollTop + el.clientHeight >= el.scrollHeight - END_TOLERANCE_PX
 }
+
+// Members that join (or leave) live change how far the end is, without a
+// scroll event: measure again once the list has its new rows.
+watch(
+  () => props.members.length,
+  async () => {
+    await nextTick()
+    updateAtEnd()
+  },
+)
 </script>
 
 <template>
   <div :class="['grid-box', { 'grid-box--scrolls': scrolls }]">
     <!-- tabindex: a list that scrolls must be reachable by keyboard to scroll it. -->
     <ul
+      ref="list"
       class="grid"
       :aria-label="t('householdMenu.membersLabel', { count: members.length }, members.length)"
       :tabindex="scrolls ? 0 : undefined"
       :style="scrolls ? { maxHeight } : undefined"
-      @scroll.passive="onScroll"
+      @scroll.passive="updateAtEnd"
     >
       <li v-for="member in sorted" :key="member.userId" class="member">
         <BaseAvatar
@@ -63,19 +78,13 @@ function onScroll(event: Event) {
           :src="member.avatarUrl"
           :size="avatarSize"
         />
-        <!-- Only the name shortens with "…": "(du)" always stays in view. -->
-        <i18n-t
-          v-if="member.userId === currentUserId"
-          keypath="householdMenu.you"
-          tag="span"
-          class="name name--you"
-        >
-          <template #name>
-            <span class="you-name">{{ member.displayName }}</span>
-          </template>
-        </i18n-t>
-        <span v-else class="name">{{ member.displayName }}</span>
-        <span class="role">{{ t(`settings.roles.${member.role}`) }}</span>
+        <span class="name">{{ member.displayName }}</span>
+        <!-- The viewer's own role is in the menu's head already. -->
+        <span class="role">{{
+          member.userId === currentUserId
+            ? t('householdMenu.you')
+            : t(`settings.roles.${member.role}`)
+        }}</span>
       </li>
     </ul>
     <!-- Screen readers read the whole list, so "n more" is for the eye only. -->
@@ -112,13 +121,12 @@ function onScroll(event: Event) {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-1-5);
   margin: 0;
+  box-sizing: border-box;
+  /* Always a scroll container, so the list can scroll when the box shrinks
+     on a low screen, not only from nine members on. */
+  overflow-y: auto;
   padding: var(--space-3) var(--space-1-5);
   list-style: none;
-}
-
-.grid-box--scrolls .grid {
-  box-sizing: border-box;
-  overflow-y: auto;
   scrollbar-width: thin;
 }
 
@@ -142,17 +150,6 @@ function onScroll(event: Event) {
   line-height: 1.125rem;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.name--you {
-  display: flex;
-  white-space: pre;
-}
-
-.you-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .role {

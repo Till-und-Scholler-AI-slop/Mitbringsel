@@ -12,9 +12,10 @@ import BaseIconButton from './BaseIconButton.vue'
 // inert and closes it on Escape.
 // locked: a request is running and the dialog must stay (account deletion):
 // Escape and a click on the dimmed area do nothing, the close button is off.
-// innerScroll: the panel does not scroll itself; its content is a flex
-// column that may shrink, so a part of it can scroll on its own while the
-// title and the rest stay in view (the household menu: only the members).
+// innerScroll: its content is a flex column that may shrink, so a part of
+// it can scroll on its own while the title and the rest stay in view (the
+// household menu: only the members). The panel scrolls only when even that
+// is not enough.
 const props = withDefaults(
   defineProps<{ title: string; locked?: boolean; innerScroll?: boolean }>(),
   { locked: false, innerScroll: false },
@@ -138,10 +139,12 @@ function onClose() {
   background: var(--color-surface);
 }
 
-/* Taller sheets keep 88px of the page above them (design "hmenue-b2"). */
+/* Taller sheets keep 88px of the page above them (design "hmenue-b2").
+   The part inside scrolls first; on a very low screen (phone turned) the
+   panel scrolls as well, so nothing is out of reach. */
 .panel--inner-scroll {
   max-height: calc(100% - 5.5rem);
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .body {

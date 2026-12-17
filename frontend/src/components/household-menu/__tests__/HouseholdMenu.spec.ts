@@ -50,12 +50,10 @@ describe('HouseholdMenu', () => {
     expect(toggle(wrapper).text()).toBe('WG Kaiserstraße')
     expect(toggle(wrapper).attributes('aria-haspopup')).toBe('dialog')
     expect(toggle(wrapper).attributes('aria-expanded')).toBe('false')
-    expect(toggle(wrapper).find('path').attributes('d')).toBe('m6 9 6 6 6-6')
 
     await toggle(wrapper).trigger('click')
 
     expect(toggle(wrapper).attributes('aria-expanded')).toBe('true')
-    expect(toggle(wrapper).find('path').attributes('d')).toBe('m18 15-6-6-6 6')
   })
 
   describe('on the phone', () => {
@@ -138,7 +136,19 @@ describe('HouseholdMenu', () => {
       document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
       await flushPromises()
       expect(popover(wrapper).exists()).toBe(false)
-      expect(document.activeElement).toBe(toggle(wrapper).element)
+    })
+
+    it('closes the rename dialog when the admin role goes away', async () => {
+      const { wrapper } = await mountMenu(true)
+      await toggle(wrapper).trigger('click')
+      await popover(wrapper).get('button.action').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('dialog[open]').exists()).toBe(true)
+
+      await wrapper.setProps({ group: { ...GROUP, role: 'member' } })
+      await flushPromises()
+
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
     })
 
     it('closes when "Manage" is used', async () => {
@@ -166,11 +176,15 @@ describe('HouseholdMenu', () => {
     const { wrapper, media } = await mountMenu(true)
     await toggle(wrapper).trigger('click')
 
+    await flushPromises()
+    expect(popover(wrapper).element.contains(document.activeElement)).toBe(true)
+
     media.change(false)
     await flushPromises()
 
     expect(wrapper.props('open')).toBe(false)
     expect(sheet(wrapper).attributes('open')).toBeUndefined()
+    expect(document.activeElement).toBe(toggle(wrapper).element)
   })
 
   it('closes when it shows another household', async () => {

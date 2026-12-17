@@ -605,7 +605,7 @@
   "householdMenu": {
     "viewer": "{count} member · you are {role} | {count} members · you are {role}",
     "membersLabel": "{count} member | {count} members",
-    "you": "{name} (you)",
+    "you": "you",
     "more": "{count} more",
     "invite": "Invite people",
     "inviteHint": "Creates an invite link to share right away.",
