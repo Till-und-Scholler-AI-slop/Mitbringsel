@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { makeActivityEntry } from '@/test/fixtures'
 import type { GroupMember, Item } from '@/types/api'
 
-import { activityActor, createdOf, currentName, personOf, updatedOf } from '../personName'
+import {
+  activityActor,
+  createdOf,
+  currentName,
+  firstName,
+  personOf,
+  updatedOf,
+} from '../personName'
 
 const members = [{ userId: 'u1', displayName: 'Sophie' }] as GroupMember[]
 
@@ -96,5 +103,21 @@ describe('activityActor', () => {
     const entry = makeActivityEntry({ actorId: null, actorName: null })
 
     expect(activityActor(entry, sophie)).toEqual({ kind: 'deleted' })
+  })
+})
+
+describe('firstName', () => {
+  it('takes the first word of a full name', () => {
+    expect(firstName('Lena Hoffmann')).toBe('Lena')
+    expect(firstName('  Anna   Maria Schmidt ')).toBe('Anna')
+  })
+
+  it('keeps a name of one word, trimmed', () => {
+    expect(firstName(' Jonas ')).toBe('Jonas')
+  })
+
+  it('gives an empty name back empty', () => {
+    expect(firstName('')).toBe('')
+    expect(firstName('   ')).toBe('')
   })
 })

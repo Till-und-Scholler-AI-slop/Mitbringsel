@@ -65,3 +65,11 @@ export function activityActor(entry: ActivityEntry, members: GroupMember[]): Act
   if (member) return { kind: 'person', name: member.displayName, avatarUrl: member.avatarUrl }
   return { kind: 'person', name: entry.actorName ?? '', avatarUrl: entry.actorAvatarUrl }
 }
+
+/**
+ * The first word of a display name ("Lena" for "Lena Hoffmann"); a name of
+ * one word, or none, comes back trimmed and otherwise unchanged.
+ */
+export function firstName(displayName: string): string {
+  return displayName.trim().split(/\s+/)[0] ?? ''
+}

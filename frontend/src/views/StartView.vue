@@ -19,6 +19,7 @@ import { useLogout } from '@/composables/useLogout'
 import { useNow } from '@/composables/useNow'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useOpenCounts } from '@/composables/useOpenCounts'
+import { firstName } from '@/services/personName'
 import { useActivityStore } from '@/stores/activity'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupsStore } from '@/stores/groups'
@@ -39,7 +40,7 @@ const createOpen = ref(false)
 const joinOpen = ref(false)
 
 // "Hallo Lena": the first word of the display name.
-const firstName = computed(() => auth.user?.displayName.trim().split(/\s+/)[0] ?? '')
+const greetingName = computed(() => (auth.user ? firstName(auth.user.displayName) : ''))
 
 const loading = computed(() => groups.status === 'loading' && groups.groups.length === 0)
 const failed = computed(() => groups.status === 'error' && groups.groups.length === 0)
@@ -108,7 +109,9 @@ watch(online, (isOnline) => {
       </header>
 
       <main class="content">
-        <h1 v-if="firstName" class="greeting">{{ t('start.greeting', { name: firstName }) }}</h1>
+        <h1 v-if="greetingName" class="greeting">
+          {{ t('start.greeting', { name: greetingName }) }}
+        </h1>
 
         <BaseOfflineNotice v-if="!online" class="offline" :text="offlineText" />
 
