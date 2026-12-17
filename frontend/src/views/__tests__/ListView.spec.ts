@@ -111,7 +111,7 @@ describe('ListView: loading', () => {
     expect(listsService.list).toHaveBeenCalledWith('g1', { includeArchived: true })
     expect(itemsService.list).toHaveBeenCalledWith('l1')
     expect(wrapper.get('h1').text()).toBe('Supermarkt')
-    expect(wrapper.get('.switcher .toggle').text()).toBe('WG Kaiserstraße')
+    expect(wrapper.get('.household-menu .toggle').text()).toBe('WG Kaiserstraße')
     expect(openNames(wrapper)).toEqual(['Milch', 'Brot'])
   })
 
@@ -274,7 +274,18 @@ describe('ListView: header', () => {
     expect(home.attributes('aria-label')).toBe('To the start page')
   })
 
-  it('switches the household with the menu at its name', async () => {
+  it('opens the menu of this household at its name', async () => {
+    const { wrapper } = await mountView()
+
+    await wrapper.get('.household-menu .toggle').trigger('click')
+
+    const sheet = wrapper.get('dialog[open]')
+    expect(sheet.get('h2').text()).toBe('WG Kaiserstraße')
+    expect(sheet.text()).toContain('2 members · you are Member')
+    expect(sheet.get('a.action').attributes('href')).toBe('/groups/g1/settings')
+  })
+
+  it('shows the other household when the URL switches to it', async () => {
     groupsService.list.mockResolvedValue([GROUP, { ...GROUP, id: 'g2', name: 'Familie' }])
     listsService.list.mockImplementation(async (groupId) =>
       groupId === 'g2'
@@ -283,30 +294,11 @@ describe('ListView: header', () => {
     )
     const { wrapper, router } = await mountView()
 
-    await wrapper.get('.switcher .toggle').trigger('click')
-    await wrapper.findAll('.switcher .group')[1]!.trigger('click')
+    await router.push('/groups/g2')
     await flushPromises()
 
     expect(router.currentRoute.value.fullPath).toBe('/groups/g2/lists/l5')
-    expect(wrapper.get('.switcher .toggle').text()).toBe('Familie')
-  })
-
-  it('founds a household from the menu and opens it', async () => {
-    groupsService.create.mockResolvedValue({ ...GROUP, id: 'g9', name: 'Familie' })
-    listsService.list.mockImplementation(async (groupId) =>
-      groupId === 'g9' ? [] : [list('l1', 'Supermarkt'), list('l2', 'Baumarkt')],
-    )
-    const { wrapper, router } = await mountView()
-
-    await wrapper.get('.switcher .toggle').trigger('click')
-    await wrapper.get('.switcher button.action').trigger('click')
-    await wrapper.get('dialog[open] input').setValue('Familie')
-    await wrapper.get('dialog[open] form').trigger('submit')
-    await flushPromises()
-
-    expect(groupsService.create).toHaveBeenCalledWith('Familie')
-    expect(router.currentRoute.value.fullPath).toBe('/groups/g9')
-    expect(wrapper.text()).toContain('No list yet')
+    expect(wrapper.get('.household-menu .toggle').text()).toBe('Familie')
   })
 
   it('shows the active lists as chips and the open count only on the current one below 80rem', async () => {

@@ -25,6 +25,35 @@ describe('BaseDialog', () => {
     expect(wrapper.get('.heading h2 + .chip').text()).toBe('Admin')
   })
 
+  it('shows the leading slot in front of the title', () => {
+    const wrapper = mountWithDialog(BaseDialog, {
+      props: { title: 'WG Kaiserstraße', 'onUpdate:open': vi.fn() },
+      slots: { leading: '<span class="house">H</span>' },
+    })
+
+    expect(wrapper.get('.header > .house + .heading h2').text()).toBe('WG Kaiserstraße')
+    expect(wrapper.get('.header').classes()).toContain('header--leading')
+  })
+
+  it('lets only a part of the content scroll with innerScroll', () => {
+    const wrapper = mountWithDialog(BaseDialog, {
+      props: { title: 'WG Kaiserstraße', innerScroll: true, 'onUpdate:open': vi.fn() },
+      slots: { default: '<p class="content">Hello</p>' },
+    })
+
+    expect(wrapper.get('.panel').classes()).toContain('panel--inner-scroll')
+    expect(wrapper.get('.panel > .body > .content').text()).toBe('Hello')
+  })
+
+  it('keeps its usual layout without leading slot and innerScroll', () => {
+    const wrapper = mountDialog(true)
+
+    expect(wrapper.get('.panel').classes()).not.toContain('panel--inner-scroll')
+    expect(wrapper.get('.header').classes()).not.toContain('header--leading')
+    expect(wrapper.find('.body').exists()).toBe(false)
+    expect(wrapper.get('.panel > .content').text()).toBe('Hello')
+  })
+
   it('is closed while open is false', () => {
     const wrapper = mountDialog(false)
 

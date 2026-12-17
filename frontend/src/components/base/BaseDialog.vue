@@ -12,7 +12,14 @@ import BaseIconButton from './BaseIconButton.vue'
 // inert and closes it on Escape.
 // locked: a request is running and the dialog must stay (account deletion):
 // Escape and a click on the dimmed area do nothing, the close button is off.
-const props = withDefaults(defineProps<{ title: string; locked?: boolean }>(), { locked: false })
+// innerScroll: its content is a flex column that may shrink, so a part of
+// it can scroll on its own while the title and the rest stay in view (the
+// household menu: only the members). The panel scrolls only when even that
+// is not enough.
+const props = withDefaults(
+  defineProps<{ title: string; locked?: boolean; innerScroll?: boolean }>(),
+  { locked: false, innerScroll: false },
+)
 
 // The parent decides when it is open; every way of closing (close button,
 // Escape, click on the dimmed area) sets this back to false.
@@ -74,9 +81,11 @@ function onClose() {
     @click="onClick"
     @pointercancel="onPointerCancel"
   >
-    <div class="panel">
+    <div :class="['panel', { 'panel--inner-scroll': innerScroll }]">
       <span class="handle" aria-hidden="true" />
-      <header class="header">
+      <header :class="['header', { 'header--leading': $slots.leading }]">
+        <!-- e.g. the house in front of a household's name -->
+        <slot name="leading" />
         <div class="heading">
           <h2 :id="titleId" class="title">{{ title }}</h2>
           <!-- e.g. the role chip under a member's name -->
@@ -89,7 +98,8 @@ function onClose() {
           @click="dialog?.close()"
         />
       </header>
-      <slot />
+      <div v-if="innerScroll" class="body"><slot /></div>
+      <slot v-else />
     </div>
   </dialog>
 </template>
@@ -129,6 +139,21 @@ function onClose() {
   background: var(--color-surface);
 }
 
+/* Taller sheets keep 88px of the page above them (design "hmenue-b2").
+   The part inside scrolls first; on a very low screen (phone turned) the
+   panel scrolls as well, so nothing is out of reach. */
+.panel--inner-scroll {
+  max-height: calc(100% - 5.5rem);
+  overflow-y: auto;
+}
+
+.body {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .handle {
   align-self: center;
   width: 2.75rem;
@@ -142,6 +167,16 @@ function onClose() {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
+}
+
+.header--leading {
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.header--leading .heading {
+  flex: 1;
+  gap: 0;
 }
 
 .heading {
@@ -165,6 +200,10 @@ function onClose() {
   .dialog[open] {
     align-items: center;
     padding: var(--space-6);
+  }
+
+  .panel--inner-scroll {
+    max-height: 100%;
   }
 
   .panel {

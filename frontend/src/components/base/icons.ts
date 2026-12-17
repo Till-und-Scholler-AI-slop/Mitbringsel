@@ -115,6 +115,16 @@ export const ICONS = {
     'M22 21v-2a4 4 0 0 0-3-3.87',
     'M16 3.13a4 4 0 0 1 0 7.75',
   ],
+  userPlus: [
+    'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2',
+    'M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
+    'M19 8v6',
+    'M22 11h-6',
+  ],
+  lock: [
+    'M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z',
+    'M7 11V7a5 5 0 0 1 10 0v4',
+  ],
   userMinus: ['M2 21a8 8 0 0 1 13.292-6', 'M10 3a5 5 0 1 0 0 10a5 5 0 1 0 0-10', 'M22 19h-6'],
   // Lucide's "info" without the circle: it sits on a round badge.
   info: ['M12 16v-4', 'M12 8h.01'],

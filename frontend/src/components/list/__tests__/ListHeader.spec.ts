@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
 import { makeGroup, makeMember } from '@/test/fixtures'
@@ -31,8 +31,42 @@ async function mountHeader(desktop: boolean, group: Group | null = makeGroup()) 
   return mount(ListHeader, {
     props: group ? { group } : {},
     global: { plugins: [createAppI18n(['en'], null), router] },
+    attachTo: document.body,
   })
 }
+
+describe('ListHeader: household menu', () => {
+  it('opens the household menu at the name, with no founding or joining', async () => {
+    const wrapper = await mountHeader(false)
+
+    await wrapper.get('.household-menu button.toggle').trigger('click')
+
+    const dialogs = wrapper.findAll('dialog')
+    expect(dialogs.filter((d) => d.attributes('open') !== undefined)).toHaveLength(1)
+    expect(wrapper.get('dialog[open] h2').text()).toBe('WG Kaiserstraße')
+    expect(wrapper.text()).not.toContain('Create household')
+    expect(wrapper.text()).not.toContain('Paste invite link')
+  })
+
+  it('closes the sync pop-up when the menu opens, and the other way round', async () => {
+    const wrapper = await mountHeader(true)
+    const cloud = () => wrapper.get('button.cloud')
+    const name = () => wrapper.get('.household-menu button.toggle')
+
+    await cloud().trigger('click')
+    expect(cloud().attributes('aria-expanded')).toBe('true')
+
+    await name().trigger('click')
+    await flushPromises()
+    expect(name().attributes('aria-expanded')).toBe('true')
+    expect(cloud().attributes('aria-expanded')).toBe('false')
+
+    await cloud().trigger('click')
+    await flushPromises()
+    expect(cloud().attributes('aria-expanded')).toBe('true')
+    expect(name().attributes('aria-expanded')).toBe('false')
+  })
+})
 
 describe('ListHeader', () => {
   describe('on the phone', () => {
