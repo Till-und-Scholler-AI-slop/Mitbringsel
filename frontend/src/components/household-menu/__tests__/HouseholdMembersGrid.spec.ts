@@ -90,6 +90,30 @@ describe('HouseholdMembersGrid', () => {
     expect(wrapper.get('ul').attributes('aria-label')).toBe('2 Mitglieder')
   })
 
+  it('shows first names, with the full name in the title', () => {
+    const wrapper = mountGrid([
+      makeMember({ userId: 'u1', displayName: 'Lena Hoffmann', role: 'owner' }),
+      makeMember({ userId: 'u2', displayName: ' Jonas ', role: 'member' }),
+    ])
+
+    expect(names(wrapper)).toEqual(['Lena', 'Jonas'])
+    expect(wrapper.findAll('li').map((e) => e.attributes('title'))).toEqual([
+      'Lena Hoffmann',
+      ' Jonas ',
+    ])
+  })
+
+  it('adds the initial of the last name when a first name occurs twice', () => {
+    const wrapper = mountGrid([
+      makeMember({ userId: 'u1', displayName: 'Anna Schmidt', role: 'owner' }),
+      makeMember({ userId: 'u2', displayName: 'anna Maria Müller', role: 'admin' }),
+      makeMember({ userId: 'u3', displayName: 'Anna', role: 'member' }),
+      makeMember({ userId: 'u4', displayName: 'Jonas Weber', role: 'member' }),
+    ])
+
+    expect(names(wrapper)).toEqual(['Anna S.', 'anna M.', 'Anna', 'Jonas'])
+  })
+
   it('shows up to eight members without scrolling', () => {
     const wrapper = mountGrid(membersOf(8))
 

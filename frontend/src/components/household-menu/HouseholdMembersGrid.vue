@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseAvatar from '@/components/base/BaseAvatar.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import { sortMembers } from '@/services/groupRoles'
+import { firstName } from '@/services/personName'
 import type { GroupMember } from '@/types/api'
 
 /** Two full rows of four; from one more on, the list scrolls. */
@@ -32,6 +33,30 @@ const { t } = useI18n()
 const list = useTemplateRef<HTMLElement>('list')
 
 const sorted = computed(() => sortMembers(props.members))
+
+// The tiles are narrow, so they show first names: "Anna". Members who share
+// a first name (ignoring case) add the initial of their last word,
+// "Anna S."; if that is still the same, or there is no last word, it stays
+// so. The full name is in the tile's title.
+const shortNames = computed(() => {
+  const key = (member: GroupMember) => firstName(member.displayName).toLocaleLowerCase()
+  const counts = new Map<string, number>()
+  for (const member of props.members) {
+    counts.set(key(member), (counts.get(key(member)) ?? 0) + 1)
+  }
+  const names = new Map<string, string>()
+  for (const member of props.members) {
+    const first = firstName(member.displayName)
+    const words = member.displayName.trim().split(/\s+/)
+    const initial = words.length > 1 ? Array.from(words[words.length - 1]!)[0] : undefined
+    names.set(
+      member.userId,
+      (counts.get(key(member)) ?? 0) > 1 && initial ? `${first} ${initial}.` : first,
+    )
+  }
+  return names
+})
+
 const scrolls = computed(() => props.members.length > VISIBLE_MEMBERS)
 const atEnd = ref(false)
 
@@ -71,14 +96,14 @@ watch(
       :style="scrolls ? { maxHeight } : undefined"
       @scroll.passive="updateAtEnd"
     >
-      <li v-for="member in sorted" :key="member.userId" class="member">
+      <li v-for="member in sorted" :key="member.userId" class="member" :title="member.displayName">
         <BaseAvatar
           class="avatar"
           :name="member.displayName"
           :src="member.avatarUrl"
           :size="avatarSize"
         />
-        <span class="name">{{ member.displayName }}</span>
+        <span class="name">{{ shortNames.get(member.userId) }}</span>
         <!-- The viewer's own role is in the menu's head already. -->
         <span class="role">{{
           member.userId === currentUserId
