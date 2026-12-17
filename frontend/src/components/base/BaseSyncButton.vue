@@ -140,6 +140,10 @@ onBeforeUnmount(() => listen(false))
 
 <style scoped>
 .sync {
+  /* 44px as in the design: the head row of the list view is 44px high, and
+     44px is still a full tap target. */
+  --sync-size: 2.75rem;
+
   position: relative;
   flex: none;
 }
@@ -162,8 +166,8 @@ onBeforeUnmount(() => listen(false))
   position: relative;
   display: grid;
   place-items: center;
-  width: var(--size-touch);
-  height: var(--size-touch);
+  width: var(--sync-size);
+  height: var(--sync-size);
   padding: 0;
   box-sizing: border-box;
   border: var(--border-width-sm) solid var(--sync-border);
@@ -217,7 +221,7 @@ onBeforeUnmount(() => listen(false))
 .arrow {
   position: absolute;
   top: -9px;
-  right: calc(var(--size-touch) / 2 + 6px - 7px);
+  right: calc(var(--sync-size) / 2 + 6px - 7px);
   width: 14px;
   height: 14px;
   box-sizing: border-box;
