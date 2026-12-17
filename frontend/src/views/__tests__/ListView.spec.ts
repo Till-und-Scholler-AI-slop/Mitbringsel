@@ -266,10 +266,10 @@ describe('ListView: header', () => {
     expect(sidebarLists.map((a) => a.attributes('aria-current'))).toEqual([undefined, 'page'])
   })
 
-  it('links the logo to the start page', async () => {
+  it('leads back to the start page', async () => {
     const { wrapper } = await mountView()
 
-    const home = wrapper.get('a.home')
+    const home = wrapper.get('a.back')
     expect(home.attributes('href')).toBe('/')
     expect(home.attributes('aria-label')).toBe('To the start page')
   })

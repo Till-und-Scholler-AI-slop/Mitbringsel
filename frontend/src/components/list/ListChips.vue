@@ -106,11 +106,13 @@ function onClick(list: List) {
 </template>
 
 <style scoped>
+/* Scrolls out to the screen edges: --chips-bleed is the side padding of the
+   header around it (16px unless the header sets it). */
 .chips {
   display: flex;
   gap: var(--space-2);
-  margin: var(--space-1) calc(-1 * var(--space-4)) 0;
-  padding: var(--space-1-5) var(--space-4) var(--space-1);
+  margin: var(--space-1) calc(-1 * var(--chips-bleed, var(--space-4))) 0;
+  padding: var(--space-1-5) var(--chips-bleed, var(--space-4)) var(--space-1);
   overflow-x: auto;
   scrollbar-width: none;
 }
