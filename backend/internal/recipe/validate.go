@@ -91,7 +91,9 @@ func checkSourceURL(raw *string) (*string, error) {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("scheme %q, only http and https allowed", u.Scheme)
 	}
-	if u.Host == "" {
+	// Hostname, not Host: for "http://:80/" Host is ":80", a port without a
+	// host name.
+	if u.Hostname() == "" {
 		return nil, errors.New("no host")
 	}
 	return link, nil

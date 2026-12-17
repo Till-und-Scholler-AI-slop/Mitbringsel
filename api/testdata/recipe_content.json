@@ -146,6 +146,7 @@
     { "name": "ftp link", "in": { "sourceUrl": "ftp://example.com/rezept" }, "error": "RECIPE_FIELD_INVALID" },
     { "name": "javascript link", "in": { "sourceUrl": "javascript:alert(1)" }, "error": "RECIPE_FIELD_INVALID" },
     { "name": "link without host", "in": { "sourceUrl": "https:///rezept" }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "link with a port but no host name", "in": { "sourceUrl": "http://:80/rezept" }, "error": "RECIPE_FIELD_INVALID" },
     { "name": "link with space in the host", "in": { "sourceUrl": "https://exam ple.com" }, "error": "RECIPE_FIELD_INVALID" },
     { "name": "duration of 0 minutes", "in": { "durationMinutes": 0 }, "error": "RECIPE_FIELD_INVALID" },
     { "name": "duration of 1441 minutes", "in": { "durationMinutes": 1441 }, "error": "RECIPE_FIELD_INVALID" },
