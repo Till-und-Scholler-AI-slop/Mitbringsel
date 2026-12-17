@@ -56,9 +56,10 @@ export function defineAuthStore(
     // True while the user is the profile stored on this device and the
     // server has not confirmed it yet (started without a network).
     const fromCache = ref(false)
-    // Counts answers of GET /me that started after the last applyProfile.
-    // Unlike a profile from a server write (applyProfile), only these may
-    // overwrite local preferences.
+    // Counts applied answers of GET /me. Unlike a profile from a server write
+    // (applyProfile), only these may overwrite local preferences. A write
+    // remembers the count when it starts: if it changed, its answer may be
+    // older than the profile on screen.
     const meLoads = ref(0)
 
     // Counts logouts and expired sessions. A check of /me that started
@@ -299,12 +300,21 @@ export function defineAuthStore(
 
     /**
      * Replaces the current profile after a server write (e.g. PATCH /me) and
-     * updates the device cache. Ignored if nobody is signed in or another user
-     * took over while the request was in flight. A GET /me still running is
-     * then discarded and asked again (checkOnce).
+     * updates the device cache. since is meLoads from when the write started.
+     * Ignored if nobody is signed in or another user took over while the
+     * request was in flight. If a GET /me was applied in the meantime, the
+     * answer is discarded and /me asked once more. Otherwise a GET /me still
+     * running is discarded and asked again (checkOnce).
      */
-    async function applyProfile(me: MeResponse): Promise<void> {
+    async function applyProfile(me: MeResponse, since: number): Promise<void> {
       if (status.value !== 'authenticated' || user.value?.id !== me.id) {
+        return
+      }
+      // A GET /me answered while the write ran: nobody knows which one is
+      // newer. Ask once more; that answer starts after the write. void, not
+      // await: the dialog does not wait for /me.
+      if (meLoads.value !== since) {
+        void recheck()
         return
       }
       user.value = me
@@ -318,12 +328,17 @@ export function defineAuthStore(
      * it; the profile stays as it was then.
      */
     async function updateDisplayName(displayName: string): Promise<void> {
-      await applyProfile(await service.setDisplayName({ displayName }))
+      // Before the request: an argument read after the await would be too late.
+      const since = meLoads.value
+      const me = await service.setDisplayName({ displayName })
+      await applyProfile(me, since)
     }
 
     /** Goes back to the name from Google; rejects like updateDisplayName. */
     async function resetDisplayName(): Promise<void> {
-      await applyProfile(await service.resetDisplayName())
+      const since = meLoads.value
+      const me = await service.resetDisplayName()
+      await applyProfile(me, since)
     }
 
     // Lets the login page offer the dev login again after a logout, without
