@@ -56,7 +56,7 @@ const isCurrent = (group: Group) => group.id === props.current.id
       @click="open = !open"
     >
       <span class="name">{{ current.name }}</span>
-      <BaseIcon :name="open ? 'chevronUp' : 'chevronDown'" :size="24" :stroke-width="2.75" />
+      <BaseIcon :name="open ? 'chevronUp' : 'chevronDown'" :size="20" :stroke-width="2.75" />
     </button>
 
     <!-- Dims the page and catches the tap next to the panel, so that tap
@@ -143,9 +143,10 @@ const isCurrent = (group: Group) => group.id === props.current.id
   max-width: 100%;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: var(--size-touch);
-  padding: 0;
+  gap: 2px;
+  /* As high as the head row on the phone (44px); the desktop sets 48px. */
+  min-height: 2.75rem;
+  padding: 0 0 0 var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -158,10 +159,10 @@ const isCurrent = (group: Group) => group.id === props.current.id
 .name {
   min-width: 0;
   overflow: hidden;
-  font-size: 1.6875rem;
+  font-size: 1.25rem;
   font-weight: var(--font-weight-display);
-  line-height: 2rem;
-  letter-spacing: -0.025em;
+  line-height: 1.625rem;
+  letter-spacing: -0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -284,6 +285,17 @@ const isCurrent = (group: Group) => group.id === props.current.id
 }
 
 @media (min-width: 48rem) {
+  .toggle {
+    gap: var(--space-1);
+    min-height: var(--size-touch);
+    padding-left: 0;
+  }
+
+  .toggle :deep(svg) {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
   .name {
     font-size: 2.375rem;
     font-weight: var(--font-weight-black);
