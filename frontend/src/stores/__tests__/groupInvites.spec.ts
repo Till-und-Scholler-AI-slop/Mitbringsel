@@ -161,6 +161,41 @@ describe('group invites store', () => {
     expect(store.invites).toEqual([])
   })
 
+  it('selects another group without loading it, starting from nothing', async () => {
+    const { store, service } = setup()
+    await store.load('g1')
+    await store.create('g1')
+
+    store.select('g2')
+
+    expect(service.list).toHaveBeenCalledTimes(1)
+    expect(store.groupId).toBe('g2')
+    expect(store.status).toBe('idle')
+    expect(store.invites).toEqual([])
+    expect(store.fresh).toBeNull()
+  })
+
+  it('keeps the new link when the same group is selected again', async () => {
+    const { store } = setup()
+    await store.load('g1')
+    await store.create('g1')
+
+    store.select('g1')
+
+    expect(store.fresh).toEqual({ id: 'i-new', token: NEW.token })
+    expect(store.invites.map((i) => i.id)).toEqual(['i-new', 'i-old'])
+  })
+
+  it('keeps the new link of a group that was selected but never loaded', async () => {
+    const { store, service } = setup()
+
+    store.select('g1')
+    await store.create('g1')
+
+    expect(service.list).not.toHaveBeenCalled()
+    expect(store.fresh).toEqual({ id: 'i-new', token: NEW.token })
+  })
+
   it('forgets everything when the signed-in user changes', async () => {
     const { store, userId } = setup()
     await store.load('g1')

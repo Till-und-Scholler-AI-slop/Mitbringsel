@@ -7,7 +7,11 @@ import { useSyncStore } from '@/stores/sync'
  * The sync cloud with the live connection and outbox state; nothing while
  * signed out. pendingCount counts the outbox of every household, which is
  * why the pop-up names none.
+ *
+ * `open` (the pop-up) passes through, so the list header can close it when
+ * the household menu opens.
  */
+const open = defineModel<boolean>('open', { default: false })
 const sync = useSyncStore()
 const items = useItemsStore()
 </script>
@@ -15,6 +19,7 @@ const items = useItemsStore()
 <template>
   <BaseSyncButton
     v-if="sync.indicator !== 'hidden'"
+    v-model:open="open"
     :state="sync.indicator"
     :pending-count="items.pendingCount"
   />

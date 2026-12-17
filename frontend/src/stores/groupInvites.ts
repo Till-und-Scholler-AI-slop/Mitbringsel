@@ -76,6 +76,18 @@ export function defineGroupInvitesStore(
       }
     }
 
+    /**
+     * Makes a group the one this store holds, without loading its links:
+     * another group starts from nothing, the same group keeps its new link.
+     * The household menu calls it before create(), which keeps the new link
+     * only for the group the store holds.
+     */
+    function select(forGroupId: string) {
+      if (groupId.value === forGroupId) return
+      clear()
+      groupId.value = forGroupId
+    }
+
     /** Creates a link; it is the first of the list and the `fresh` one. */
     async function create(forGroupId: string): Promise<InviteCreated> {
       const created = await service.create(forGroupId)
@@ -95,7 +107,7 @@ export function defineGroupInvitesStore(
       if (fresh.value?.id === inviteId) fresh.value = null
     }
 
-    return { groupId, invites, status, errorCode, fresh, load, create, revoke, clear }
+    return { groupId, invites, status, errorCode, fresh, load, select, create, revoke, clear }
   })
 }
 

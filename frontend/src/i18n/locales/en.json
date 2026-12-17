@@ -282,14 +282,6 @@
   },
   "list": {
     "home": "To the start page",
-    "switcher": {
-      "title": "Your households",
-      "members": "{count} member | {count} members",
-      "manage": "Manage household",
-      "create": "Create household",
-      "join": "Paste invite link",
-      "start": "All households (start)"
-    },
     "membersLabel": "Members: {names}",
     "chips": "Lists",
     "newList": "New list",
@@ -609,6 +601,20 @@
         "delete": "Delete"
       }
     }
+  },
+  "householdMenu": {
+    "viewer": "{count} member · you are {role} | {count} members · you are {role}",
+    "membersLabel": "{count} member | {count} members",
+    "you": "{name} (you)",
+    "more": "{count} more",
+    "invite": "Invite people",
+    "inviteHint": "Creates an invite link to share right away.",
+    "rename": "Rename",
+    "manage": "Manage",
+    "manageMember": "Household & members",
+    "managers": "{names} can invite and rename. | {names} can invite and rename.",
+    "offline": "Inviting and renaming only work online.",
+    "done": "Done"
   },
   "settings": {
     "title": "Manage household",

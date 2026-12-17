@@ -282,14 +282,6 @@
   },
   "list": {
     "home": "Zur Startseite",
-    "switcher": {
-      "title": "Deine Haushalte",
-      "members": "{count} Mitglied | {count} Mitglieder",
-      "manage": "Haushalt verwalten",
-      "create": "Haushalt gründen",
-      "join": "Einladungslink einfügen",
-      "start": "Alle Haushalte (Start)"
-    },
     "membersLabel": "Mitglieder: {names}",
     "chips": "Listen",
     "newList": "Neue Liste",
@@ -609,6 +601,20 @@
         "delete": "Löschen"
       }
     }
+  },
+  "householdMenu": {
+    "viewer": "{count} Mitglied · du bist {role} | {count} Mitglieder · du bist {role}",
+    "membersLabel": "{count} Mitglied | {count} Mitglieder",
+    "you": "{name} (du)",
+    "more": "Noch {count} weitere",
+    "invite": "Leute einladen",
+    "inviteHint": "Erstellt sofort einen Einladungslink zum Teilen.",
+    "rename": "Umbenennen",
+    "manage": "Verwalten",
+    "manageMember": "Haushalt & Mitglieder",
+    "managers": "Einladen und Umbenennen darf {names}. | Einladen und Umbenennen dürfen {names}.",
+    "offline": "Einladen und Umbenennen gehen nur online.",
+    "done": "Fertig"
   },
   "settings": {
     "title": "Haushalt verwalten",

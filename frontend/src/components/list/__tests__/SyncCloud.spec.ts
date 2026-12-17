@@ -44,4 +44,22 @@ describe('SyncCloud', () => {
     await wrapper.vm.$nextTick()
     expect(button.props()).toMatchObject({ state: 'synced', pendingCount: 0 })
   })
+
+  it('passes the open pop-up through v-model:open', async () => {
+    sync.indicator = 'synced'
+    const wrapper = mount(SyncCloud, {
+      props: {
+        open: false,
+        'onUpdate:open': (value: boolean) => wrapper.setProps({ open: value }),
+      },
+      global: { plugins: [createAppI18n(['en'], null)] },
+    })
+
+    await wrapper.get('button.cloud').trigger('click')
+    expect(wrapper.emitted('update:open')).toEqual([[true]])
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+
+    await wrapper.setProps({ open: false })
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
 })

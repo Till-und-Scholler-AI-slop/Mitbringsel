@@ -197,8 +197,8 @@ onBeforeUnmount(() => listen(false))
   font-weight: var(--font-weight-black);
 }
 
-/* Right-aligned below the cloud, 6px past its right edge. Above the list
-   and above the household name below it, whose switcher sits at 11. */
+/* Right-aligned below the cloud, 6px past its right edge. Above the list;
+   the household popover (13) closes when this opens. */
 .popup {
   position: absolute;
   top: calc(100% + 6px);

@@ -1,16 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 
 import BaseAvatar from '@/components/base/BaseAvatar.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import HouseholdSwitcher from '@/components/list/HouseholdSwitcher.vue'
+import HouseholdMenu from '@/components/household-menu/HouseholdMenu.vue'
 import SyncCloud from '@/components/list/SyncCloud.vue'
-import CreateGroupDialog from '@/components/start/CreateGroupDialog.vue'
-import JoinGroupDialog from '@/components/start/JoinGroupDialog.vue'
 import { useMediaQuery } from '@/composables/useMediaQuery'
-import { useGroupsStore } from '@/stores/groups'
 import type { Group } from '@/types/api'
 
 const MAX_AVATARS = 4
@@ -18,8 +15,9 @@ const AVATAR_SIZE = 34
 
 // The head of the list view, one row: on the phone a green bar with the way
 // home, the household name and the sync cloud; on the desktop the name with
-// up to four member avatars and the cloud at the right end. The default slot
-// holds the list chips, which the view wires to its own dialogs.
+// up to four member avatars and the cloud at the right end. The name opens
+// the household menu. The default slot holds the list chips, which the view
+// wires to its own dialogs.
 // Without `group` (still loading) the row holds the way home and the cloud.
 const props = defineProps<{ group?: Group }>()
 
@@ -27,21 +25,23 @@ const { t } = useI18n()
 // Phone and desktop differ in what the row holds, not only in its look:
 // v-if instead of CSS, so the desktop has no hidden link to tab through.
 const desktop = useMediaQuery('(min-width: 48rem)')
-const router = useRouter()
-const groups = useGroupsStore()
 
-const createGroupOpen = ref(false)
-const joinOpen = ref(false)
+// The household menu and the sync pop-up both hang from this row: opening
+// one closes the other, so they never cover each other.
+const menuOpen = ref(false)
+const syncOpen = ref(false)
+watch(menuOpen, (isOpen) => {
+  if (isOpen) syncOpen.value = false
+})
+watch(syncOpen, (isOpen) => {
+  if (isOpen) menuOpen.value = false
+})
 
 const members = computed(() => props.group?.members ?? [])
 const shownMembers = computed(() => members.value.slice(0, MAX_AVATARS))
 const hiddenCount = computed(() => members.value.length - shownMembers.value.length)
 // Names every member, also those behind "+n".
 const memberNames = computed(() => members.value.map((m) => m.displayName).join(', '))
-
-function openCreatedGroup(created: Group) {
-  return router.push({ name: 'group', params: { groupId: created.id } })
-}
 </script>
 
 <template>
@@ -56,13 +56,7 @@ function openCreatedGroup(created: Group) {
       </RouterLink>
 
       <template v-if="group">
-        <HouseholdSwitcher
-          class="household"
-          :current="group"
-          :groups="groups.groups"
-          @create="createGroupOpen = true"
-          @join="joinOpen = true"
-        />
+        <HouseholdMenu v-model:open="menuOpen" class="household" :group="group" />
         <span
           v-if="desktop"
           class="members"
@@ -84,13 +78,10 @@ function openCreatedGroup(created: Group) {
       </template>
 
       <span class="spacer" aria-hidden="true" />
-      <SyncCloud />
+      <SyncCloud v-model:open="syncOpen" />
     </div>
 
     <slot />
-
-    <CreateGroupDialog v-model:open="createGroupOpen" @created="openCreatedGroup" />
-    <JoinGroupDialog v-model:open="joinOpen" />
   </header>
 </template>
 
@@ -139,18 +130,6 @@ function openCreatedGroup(created: Group) {
 /* The name takes the room left and shortens with "…" on the phone. */
 .household {
   flex: 0 1 auto;
-}
-
-/* Phone: the switcher panel hangs from the row, not from the name behind
-   the way home, so it keeps to the screen width. */
-@media (max-width: 47.99rem) {
-  .head {
-    position: relative;
-  }
-
-  .head > .household {
-    position: static;
-  }
 }
 
 .spacer {
