@@ -13,6 +13,14 @@
   }
 }
 
+/* Chrome on Android lays a blue box over every tapped clickable element.
+   The app gives its own press feedback (press-sticker, press-inset) and
+   keyboard focus (:focus-visible), so turn it off once; the property is
+   inherited by all elements. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   margin: 0;
   /* viewport-fit=cover (index.html): keep content out of the notch in landscape. */

@@ -100,7 +100,6 @@ const name = useId()
   box-shadow: var(--shadow-sticker);
   color: var(--color-text);
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .tile--on {

@@ -135,7 +135,6 @@ function onRemove(event: MouseEvent) {
   font-weight: var(--font-weight-heavy);
   white-space: nowrap;
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
 
