@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -136,14 +137,14 @@ func TestMeHandler(t *testing.T) {
 			users:      fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}},
 			wantStatus: http.StatusOK,
 			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller","displayNameSet":false,` +
-				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":false,"theme":"system"}`,
+				`"email":"anna@example.com","features":{"recipes":true},"id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":false,"theme":"system"}`,
 		},
 		{
 			name:       "user without avatar",
 			users:      fakeUsers{users: map[uuid.UUID]user.User{testUserID: withoutAvatar}},
 			wantStatus: http.StatusOK,
 			wantBody: `{"avatarUrl":null,"displayName":"Anna Müller","displayNameSet":false,` +
-				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":false,"theme":"system"}`,
+				`"email":"anna@example.com","features":{"recipes":true},"id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":false,"theme":"system"}`,
 		},
 		{
 			name:       "user deleted while session is valid",
@@ -166,7 +167,7 @@ func TestMeHandler(t *testing.T) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, mePath, nil)
 			rec := httptest.NewRecorder()
 
-			meHandler(tt.users).ServeHTTP(rec, req)
+			meHandler(tt.users, config.EnvDevelopment).ServeHTTP(rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
@@ -185,7 +186,7 @@ func TestNewMeResponse_enumsMatchContract(t *testing.T) {
 	for _, locale := range []user.Locale{user.LocaleDE, user.LocaleEN} {
 		u := testUser()
 		u.Locale = locale
-		if got := newMeResponse(u).Locale; !got.Valid() {
+		if got := newMeResponse(u, config.EnvDevelopment).Locale; !got.Valid() {
 			t.Errorf("locale %q is not in the API contract", got)
 		}
 	}
@@ -197,7 +198,7 @@ func TestNewMeResponse_enumsMatchContract(t *testing.T) {
 	for _, theme := range []user.Theme{user.ThemeLight, user.ThemeDark, user.ThemeSystem} {
 		u := testUser()
 		u.Theme = theme
-		if got := newMeResponse(u).Theme; !got.Valid() {
+		if got := newMeResponse(u, config.EnvDevelopment).Theme; !got.Valid() {
 			t.Errorf("theme %q is not in the API contract", got)
 		}
 	}
@@ -212,10 +213,55 @@ func TestMeHandler_withoutRequireUser(t *testing.T) {
 	users := fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}}
 	rec := httptest.NewRecorder()
 
-	meHandler(users).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, mePath, nil))
+	meHandler(users, config.EnvDevelopment).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, mePath, nil))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+}
+
+// TestMe_recipesFeature goes through the real router of each environment:
+// every route that answers with the profile says whether recipes are on,
+// and the flag matches whether the recipe routes exist. Both come from
+// recipesEnabled, so the client never shows an entry to a 404.
+func TestMe_recipesFeature(t *testing.T) {
+	meRoutes := []struct{ method, path, body string }{
+		{http.MethodGet, mePath, ""},
+		{http.MethodPatch, mePath, `{"theme":"dark"}`},
+		{http.MethodPut, displayNamePath, `{"displayName":"Annchen"}`},
+		{http.MethodDelete, displayNamePath, ""},
+	}
+
+	for _, tt := range []struct {
+		env  config.Env
+		want bool
+	}{
+		{config.EnvDevelopment, true},
+		{config.EnvStaging, true},
+		{config.EnvProduction, false},
+	} {
+		t.Run(string(tt.env), func(t *testing.T) {
+			router := NewRouter(recipeDeps(tt.env, &fakeRecipes{recipe: testRecipe()}))
+
+			for _, route := range meRoutes {
+				rec := sendRecipeRequest(router, tt.env, route.method, route.path, route.body)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s %s: status = %d, want 200", route.method, route.path, rec.Code)
+				}
+				var me apigen.Me
+				if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+					t.Fatalf("%s %s: decode: %v", route.method, route.path, err)
+				}
+				if me.Features.Recipes != tt.want {
+					t.Errorf("%s %s: features.recipes = %v, want %v", route.method, route.path, me.Features.Recipes, tt.want)
+				}
+			}
+
+			rec := sendRecipeRequest(router, tt.env, http.MethodGet, recipePathFor(), "")
+			if routed := rec.Code == http.StatusOK; routed != tt.want {
+				t.Errorf("GET recipe: status = %d, routed = %v, want %v like features.recipes", rec.Code, routed, tt.want)
+			}
+		})
 	}
 }
 
@@ -237,7 +283,7 @@ func TestUpdateMeHandler(t *testing.T) {
 			wantUpdate: &user.PreferencesUpdate{Locale: localePtr(user.LocaleEN)},
 			wantStatus: http.StatusOK,
 			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller","displayNameSet":false,` +
-				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"en","preferencesSet":true,"theme":"system"}`,
+				`"email":"anna@example.com","features":{"recipes":true},"id":"0190a8c4-0000-7000-8000-000000000001","locale":"en","preferencesSet":true,"theme":"system"}`,
 		},
 		{
 			name:       "updates only theme",
@@ -245,7 +291,7 @@ func TestUpdateMeHandler(t *testing.T) {
 			wantUpdate: &user.PreferencesUpdate{Theme: themePtr(user.ThemeDark)},
 			wantStatus: http.StatusOK,
 			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller","displayNameSet":false,` +
-				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":true,"theme":"dark"}`,
+				`"email":"anna@example.com","features":{"recipes":true},"id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":true,"theme":"dark"}`,
 		},
 		{
 			name:       "updates both locale and theme",
@@ -253,7 +299,7 @@ func TestUpdateMeHandler(t *testing.T) {
 			wantUpdate: &user.PreferencesUpdate{Locale: localePtr(user.LocaleEN), Theme: themePtr(user.ThemeLight)},
 			wantStatus: http.StatusOK,
 			wantBody: `{"avatarUrl":"https://example.com/anna.png","displayName":"Anna Müller","displayNameSet":false,` +
-				`"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"en","preferencesSet":true,"theme":"light"}`,
+				`"email":"anna@example.com","features":{"recipes":true},"id":"0190a8c4-0000-7000-8000-000000000001","locale":"en","preferencesSet":true,"theme":"light"}`,
 		},
 		{
 			name:       "empty body object",
@@ -307,7 +353,7 @@ func TestUpdateMeHandler(t *testing.T) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodPatch, mePath, strings.NewReader(tt.body))
 			rec := httptest.NewRecorder()
 
-			updateMeHandler(users).ServeHTTP(rec, req)
+			updateMeHandler(users, config.EnvDevelopment).ServeHTTP(rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
@@ -357,7 +403,7 @@ func TestUpdateMeHandler_withoutRequireUser(t *testing.T) {
 	users := &fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}}
 	rec := httptest.NewRecorder()
 
-	updateMeHandler(users).ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, mePath, strings.NewReader(`{"theme":"dark"}`)))
+	updateMeHandler(users, config.EnvDevelopment).ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, mePath, strings.NewReader(`{"theme":"dark"}`)))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)

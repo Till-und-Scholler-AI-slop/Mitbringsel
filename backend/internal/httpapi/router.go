@@ -60,6 +60,14 @@ type UserService interface {
 	SignIn(ctx context.Context, identity user.Identity) (user.User, error)
 }
 
+// recipesEnabled says whether env serves recipes. The router registers the
+// recipe routes with it and GET /me reports it as features.recipes, so the
+// client shows recipes exactly where the routes exist. The release step (A17
+// of #285) makes it true everywhere.
+func recipesEnabled(env config.Env) bool {
+	return env == config.EnvDevelopment || env == config.EnvStaging
+}
+
 // Deps holds everything the handlers need. A struct with named fields stays
 // readable as more domains are added, where a long parameter list would
 // make it easy to swap two arguments of the same type.
@@ -137,11 +145,11 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 	recipeWriteLimit := rateLimit(newLimiter(recipeWriteRateLimit, time.Minute, time.Now), userKey(deps.Env))
 
 	r.handle(http.MethodGet, HealthPath, healthHandler(deps.DB))
-	r.handle(http.MethodGet, mePath, protect(meHandler(deps.Users)))
-	r.handle(http.MethodPatch, mePath, protect(updateMeHandler(deps.Users)))
+	r.handle(http.MethodGet, mePath, protect(meHandler(deps.Users, deps.Env)))
+	r.handle(http.MethodPatch, mePath, protect(updateMeHandler(deps.Users, deps.Env)))
 	r.handle(http.MethodDelete, mePath, protect(deleteMeHandler(deps.Accounts, deps.Env)))
-	r.handle(http.MethodPut, displayNamePath, protect(setDisplayNameHandler(deps.Users)))
-	r.handle(http.MethodDelete, displayNamePath, protect(resetDisplayNameHandler(deps.Users)))
+	r.handle(http.MethodPut, displayNamePath, protect(setDisplayNameHandler(deps.Users, deps.Env)))
+	r.handle(http.MethodDelete, displayNamePath, protect(resetDisplayNameHandler(deps.Users, deps.Env)))
 	r.handle(http.MethodGet, deletionPreviewPath, protect(deletionPreviewHandler(deps.Accounts)))
 	r.handle(http.MethodGet, groupsPath, protect(listGroupsHandler(deps.Groups)))
 	r.handle(http.MethodPost, groupsPath, protect(createGroupHandler(deps.Groups)))
@@ -189,10 +197,9 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 
 	// Recipes are not released yet (#285): production does not route them
 	// and answers 404 like any unknown path, so the same image can run on
-	// staging with recipes and on production without. The release step
-	// (A17 of #285) removes this condition. The limit comes after
+	// staging with recipes and on production without. The limit comes after
 	// requireUser because it counts per user; reading is not limited.
-	if deps.Env == config.EnvDevelopment || deps.Env == config.EnvStaging {
+	if recipesEnabled(deps.Env) {
 		r.handle(http.MethodPost, recipesPath, protect(recipeWriteLimit(createRecipeHandler(deps.Recipes))))
 		r.handle(http.MethodGet, recipePath, protect(getRecipeHandler(deps.Recipes)))
 		r.handle(http.MethodPut, recipePath, protect(recipeWriteLimit(replaceRecipeHandler(deps.Recipes))))

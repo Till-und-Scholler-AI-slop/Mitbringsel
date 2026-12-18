@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tuolino/internal/config"
 	"tuolino/internal/httpapi/apigen"
 	"tuolino/internal/user"
 )
@@ -16,8 +17,10 @@ const mePath = "/api/v1/me"
 // newMeResponse translates the domain user into the Me schema of the API
 // contract. The response type comes from api/openapi.yaml instead of
 // user.User with JSON tags, so a new field in the domain does not show up
-// in responses unnoticed.
-func newMeResponse(u user.User) apigen.Me {
+// in responses unnoticed. env decides the features: every answer with the
+// profile carries them, because the client replaces its stored profile
+// with each one.
+func newMeResponse(u user.User, env config.Env) apigen.Me {
 	resp := apigen.Me{
 		ID:             u.ID,
 		Email:          u.Email,
@@ -26,6 +29,7 @@ func newMeResponse(u user.User) apigen.Me {
 		Locale:         apigen.Locale(u.Locale),
 		Theme:          apigen.Theme(u.Theme),
 		PreferencesSet: u.PreferencesSet,
+		Features:       apigen.Features{Recipes: recipesEnabled(env)},
 	}
 	// A nil pointer is written as null, which the contract uses for "no
 	// avatar".
@@ -36,7 +40,7 @@ func newMeResponse(u user.User) apigen.Me {
 }
 
 // meHandler returns the logged-in user. It must run behind requireUser.
-func meHandler(users UserGetter) http.HandlerFunc {
+func meHandler(users UserGetter, env config.Env) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := meUserID(w, r)
 		if !ok {
@@ -57,13 +61,13 @@ func meHandler(users UserGetter) http.HandlerFunc {
 			return
 		}
 
-		writeJSON(w, http.StatusOK, newMeResponse(u))
+		writeJSON(w, http.StatusOK, newMeResponse(u, env))
 	}
 }
 
 // updateMeHandler saves the logged-in user's preferences. It must run behind
 // requireUser.
-func updateMeHandler(users UserPreferencesUpdater) http.HandlerFunc {
+func updateMeHandler(users UserPreferencesUpdater, env config.Env) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := meUserID(w, r)
 		if !ok {
@@ -99,7 +103,7 @@ func updateMeHandler(users UserPreferencesUpdater) http.HandlerFunc {
 			return
 		}
 
-		writeJSON(w, http.StatusOK, newMeResponse(u))
+		writeJSON(w, http.StatusOK, newMeResponse(u, env))
 	}
 }
 

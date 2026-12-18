@@ -16,7 +16,7 @@ import (
 	"tuolino/internal/user"
 )
 
-const annaJSON = `"email":"anna@example.com","id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":false,"theme":"system"}`
+const annaJSON = `"email":"anna@example.com","features":{"recipes":true},"id":"0190a8c4-0000-7000-8000-000000000001","locale":"de","preferencesSet":false,"theme":"system"}`
 
 func TestSetDisplayNameHandler(t *testing.T) {
 	tests := []struct {
@@ -90,7 +90,7 @@ func TestSetDisplayNameHandler(t *testing.T) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodPut, displayNamePath, strings.NewReader(tt.body))
 			rec := httptest.NewRecorder()
 
-			setDisplayNameHandler(users).ServeHTTP(rec, req)
+			setDisplayNameHandler(users, config.EnvDevelopment).ServeHTTP(rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
@@ -147,7 +147,7 @@ func TestResetDisplayNameHandler(t *testing.T) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodDelete, displayNamePath, nil)
 			rec := httptest.NewRecorder()
 
-			resetDisplayNameHandler(users).ServeHTTP(rec, req)
+			resetDisplayNameHandler(users, config.EnvDevelopment).ServeHTTP(rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
@@ -165,8 +165,8 @@ func TestResetDisplayNameHandler(t *testing.T) {
 func TestDisplayNameHandlers_withoutRequireUser(t *testing.T) {
 	users := &fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}}
 	for name, h := range map[string]http.HandlerFunc{
-		"set":   setDisplayNameHandler(users),
-		"reset": resetDisplayNameHandler(users),
+		"set":   setDisplayNameHandler(users, config.EnvDevelopment),
+		"reset": resetDisplayNameHandler(users, config.EnvDevelopment),
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := httptest.NewRecorder()

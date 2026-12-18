@@ -903,6 +903,12 @@ export interface components {
             theme: components["schemas"]["Theme"];
             /** @description false until the user saved locale or theme once; until then `locale` and `theme` are only server defaults. */
             preferencesSet: boolean;
+            features: components["schemas"]["Features"];
+        };
+        /** @description Parts of the app that are not released everywhere yet. The client shows them only if the flag is true; a stored profile without the field counts as false. */
+        Features: {
+            /** @description true where the server routes the recipe endpoints (development and staging until recipes are released, #285). */
+            recipes: boolean;
         };
         SetDisplayNameRequest: {
             /**

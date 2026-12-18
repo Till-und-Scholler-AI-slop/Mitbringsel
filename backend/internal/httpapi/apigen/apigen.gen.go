@@ -1053,6 +1053,12 @@ type ErrorBody struct {
 // ErrorCode Machine-readable error; the frontend translates it.
 type ErrorCode string
 
+// Features Parts of the app that are not released everywhere yet. The client shows them only if the flag is true; a stored profile without the field counts as false.
+type Features struct {
+	// Recipes true where the server routes the recipe endpoints (development and staging until recipes are released, #285).
+	Recipes bool `json:"recipes"`
+}
+
 // Group defines model for Group.
 type Group struct {
 	CreatedAt time.Time     `json:"createdAt"`
@@ -1452,10 +1458,13 @@ type Me struct {
 	DisplayName string `json:"displayName"`
 
 	// DisplayNameSet true if the user chose their own display name (`PUT /me/display-name`); false while it comes from Google.
-	DisplayNameSet bool      `json:"displayNameSet"`
-	Email          string    `json:"email"`
-	ID             uuid.UUID `json:"id"`
-	Locale         Locale    `json:"locale"`
+	DisplayNameSet bool   `json:"displayNameSet"`
+	Email          string `json:"email"`
+
+	// Features Parts of the app that are not released everywhere yet. The client shows them only if the flag is true; a stored profile without the field counts as false.
+	Features Features  `json:"features"`
+	ID       uuid.UUID `json:"id"`
+	Locale   Locale    `json:"locale"`
 
 	// PreferencesSet false until the user saved locale or theme once; until then `locale` and `theme` are only server defaults.
 	PreferencesSet bool  `json:"preferencesSet"`
