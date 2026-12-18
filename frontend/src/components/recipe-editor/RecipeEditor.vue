@@ -4,21 +4,30 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import { useErrorText } from '@/composables/useErrorMessage'
 import { useLeaveRecipeEditor } from '@/composables/useLeaveRecipeEditor'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { provideRecipeDraft } from '@/composables/useRecipeDraft'
+import { useRecipeSave } from '@/composables/useRecipeSave'
 import { backOrReplace } from '@/router/historyNav'
 import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
-import { addStep, dropEmptySteps, STEPS_MAX, stepIngredients } from '@/services/recipeEditor'
+import {
+  addStep,
+  dropEmptySteps,
+  STEPS_MAX,
+  stepIngredients,
+  type SaveProblem,
+} from '@/services/recipeEditor'
 import { formatWhen, startOfDay } from '@/services/relativeTime'
 import { useRecipesStore } from '@/stores/recipes'
 
 import EditorFooter from './EditorFooter.vue'
 import EditorHeader from './EditorHeader.vue'
-import EndPlaceholder from './EndPlaceholder.vue'
+import FinishOverview from './FinishOverview.vue'
 import LeaveDialog from './LeaveDialog.vue'
 import OfflineCard from './OfflineCard.vue'
 import ResumeNotice from './ResumeNotice.vue'
+import SaveFooter from './SaveFooter.vue'
 import SlipSheet from './SlipSheet.vue'
 import StepEditor from './StepEditor.vue'
 import StepRow from './StepRow.vue'
@@ -26,8 +35,9 @@ import TitleCard from './TitleCard.vue'
 
 // The recipe editor on the phone (design boards "rezepte-weg3b-*", #285):
 // the steps one after the other, the open one with its ingredients, and a
-// bar to go on. The draft is the only state of the recipe; it is stored on
-// the device while writing (useRecipeDraft).
+// bar to go on; at the end ("Zum Schluss") what is optional and "Speichern".
+// The draft is the only state of the recipe; it is stored on the device
+// while writing (useRecipeDraft) and sent only by "Speichern" (useRecipeSave).
 
 /** A draft opened again after this long says when it was and where the user was. */
 const RESUME_AFTER_MS = 10 * 60 * 1000
@@ -41,14 +51,31 @@ const { online } = useOnlineStatus()
 const draft = provideRecipeDraft(props.draft)
 const { content, editor } = draft
 const leave = useLeaveRecipeEditor(draft)
+const errorText = useErrorText()
 const stepEditor = useTemplateRef<InstanceType<typeof StepEditor>>('stepEditor')
-const end = useTemplateRef<InstanceType<typeof EndPlaceholder>>('end')
+const titleCard = useTemplateRef<InstanceType<typeof TitleCard>>('titleCard')
+const end = useTemplateRef<InstanceType<typeof FinishOverview>>('end')
+const { saving, save } = useRecipeSave(draft, { showMissing, showTitle: fixTitle })
 
 const steps = computed(() => content.value.steps ?? [])
 const active = computed(() => editor.value.active)
 const onSteps = computed(() => editor.value.screen === 'steps')
-// The name card folds once a later step is open; one step alone keeps it open.
+// The name card folds once a later step is open; one step alone keeps it
+// open, and so does an error at the name.
 const titleOpen = ref(steps.value.length === 1)
+const nameError = computed(() => {
+  if (draft.rejected.value === 'RECIPE_TITLE_INVALID') return errorText(draft.rejected.value)
+  const missing = draft.tried.value && draft.missing.value.some((p) => p.kind === 'title')
+  return missing ? t('recipes.editor.name.missing') : null
+})
+
+const endHint = computed(() => {
+  if (!online.value) return t('recipes.editor.end.hintOffline')
+  if (draft.tried.value && draft.missing.value.length > 0) {
+    return t('recipes.editor.end.hintMissing')
+  }
+  return t('recipes.editor.end.hint')
+})
 
 function when(iso: string): string {
   const at = new Date(iso)
@@ -94,12 +121,33 @@ function lineTaken(): boolean {
   return stepEditor.value?.commitLine() ?? true
 }
 
-async function openStep(index: number) {
+async function openStep(index: number, focus: 'text' | 'line' = 'text') {
   if (!lineTaken()) return
   titleOpen.value = false
   draft.setEditor({ screen: 'steps', active: index, line: '' })
   await nextTick()
-  stepEditor.value?.focusText()
+  if (focus === 'line') stepEditor.value?.focusLine()
+  else stepEditor.value?.focusText()
+}
+
+async function fixTitle() {
+  titleOpen.value = true
+  draft.setEditor({ screen: 'steps' })
+  await nextTick()
+  titleCard.value?.focus()
+}
+
+// A row of the card of what is missing: to the field that fixes it.
+function fix(problem: SaveProblem) {
+  if (problem.kind === 'title') return void fixTitle()
+  if (problem.kind === 'ingredients') return void openStep(0, 'line')
+  void openStep(problem.index)
+}
+
+async function showMissing() {
+  window.scrollTo(0, 0)
+  await nextTick()
+  end.value?.focusMissing()
 }
 
 async function toEnd() {
@@ -147,7 +195,12 @@ function close() {
 
       <template v-if="onSteps">
         <ResumeNotice v-if="resumed" :when="resumed.when" :step="resumed.step" />
-        <TitleCard :open="titleOpen" @open="titleOpen = true" />
+        <TitleCard
+          ref="titleCard"
+          :open="titleOpen || nameError !== null"
+          :error="nameError"
+          @open="titleOpen = true"
+        />
         <ol class="steps">
           <li v-for="(text, i) in steps.slice(0, active)" :key="`before-${i}`">
             <StepRow
@@ -176,7 +229,7 @@ function close() {
         </button>
       </template>
 
-      <EndPlaceholder v-else ref="end" @steps="toSteps" @change="openStep" />
+      <FinishOverview v-else ref="end" @steps="toSteps" @change="openStep" @fix="fix" />
     </main>
 
     <EditorFooter
@@ -186,6 +239,7 @@ function close() {
     >
       <SlipSheet @change="openStep" />
     </EditorFooter>
+    <SaveFooter v-else :hint="endHint" :locked="!online" :saving="saving" @save="save" />
 
     <LeaveDialog
       v-model:open="leave.asking.value"

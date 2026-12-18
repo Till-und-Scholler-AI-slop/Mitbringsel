@@ -16,8 +16,10 @@ import type { RecipeIngredientInput } from '@/types/api'
 // replaces it in its place. A line that names no ingredient, is too long or
 // does not fit any more stays in the field with a message. commitLine()
 // takes a typed line over as + would, before the editor opens another step
-// or view, so no line is lost without a word.
-const props = defineProps<{ index: number; placeholder: string }>()
+// or view, so no line is lost without a word. `missing` says what the
+// recipe still lacks after a try to save; a message of the field itself
+// goes first.
+const props = defineProps<{ index: number; placeholder: string; missing?: string | null }>()
 
 const { t } = useI18n()
 const draft = useRecipeDraft()
@@ -32,6 +34,7 @@ const correcting = shallowRef<RecipeIngredientInput | null>(null)
 // field would add it a second time.
 const correctionLine = ref('')
 const error = ref<string | null>(null)
+const shownError = computed(() => error.value ?? props.missing ?? null)
 // Said by screen readers after an ingredient was added; the focus stays.
 const announcement = ref('')
 
@@ -145,8 +148,8 @@ defineExpose({ correct, commitLine, focus, correcting })
         enterkeyhint="done"
         autocapitalize="off"
         autocomplete="off"
-        :aria-invalid="error ? true : undefined"
-        :aria-describedby="error ? errorId : undefined"
+        :aria-invalid="shownError ? true : undefined"
+        :aria-describedby="shownError ? errorId : undefined"
         @keydown.enter.prevent="commitLine"
         @keydown.esc="cancelCorrection"
         @paste="onPaste"
@@ -163,9 +166,9 @@ defineExpose({ correct, commitLine, focus, correcting })
       <BaseIcon :name="correcting ? 'check' : 'plus'" :size="24" :stroke-width="2.75" />
     </button>
   </div>
-  <p v-if="error" :id="errorId" class="error" role="alert">
+  <p v-if="shownError" :id="errorId" class="error" :role="error ? 'alert' : undefined">
     <BaseIcon name="alert" :size="18" />
-    <span>{{ error }}</span>
+    <span>{{ shownError }}</span>
   </p>
   <p class="sr-only" aria-live="polite">{{ announcement }}</p>
 </template>
@@ -188,6 +191,10 @@ defineExpose({ correct, commitLine, focus, correcting })
   border: var(--border-width-md) solid var(--color-border);
   border-radius: var(--radius-full);
   background: var(--color-field);
+}
+
+.field:has(.line[aria-invalid='true']) {
+  border-color: var(--color-danger-text);
 }
 
 .field:focus-within {

@@ -3,14 +3,16 @@ import {
   inject,
   onScopeDispose,
   provide,
+  ref,
   shallowRef,
   type ComputedRef,
   type InjectionKey,
+  type Ref,
   type ShallowRef,
 } from 'vue'
 
 import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
-import { forEditing } from '@/services/recipeEditor'
+import { forEditing, missingForSave, type SaveProblem } from '@/services/recipeEditor'
 import { useRecipesStore } from '@/stores/recipes'
 import type { RecipeContent } from '@/types/api'
 
@@ -57,6 +59,19 @@ export interface RecipeDraftControl {
   editor: ShallowRef<EditorState>
   /** Whether anything was written: a title, a step text, an ingredient or a typed line. */
   hasInput: ComputedRef<boolean>
+  /** What is still missing before saving (missingForSave), as the content is now. */
+  missing: ComputedRef<SaveProblem[]>
+  /**
+   * Set by the first try to save: from then on the editor shows at the
+   * fields what is missing.
+   */
+  tried: Ref<boolean>
+  /**
+   * The error code the server refused the last save with, if the editor
+   * shows it at a field or in the card of what is missing; the next change
+   * clears it.
+   */
+  rejected: Ref<string | null>
   /** Takes new content (from the functions in recipeEditor.ts) and stores it soon. */
   change(next: RecipeContent): void
   /** Changes the editor state; a new screen is stored at once, the rest soon. */
@@ -84,6 +99,8 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const content = shallowRef(forEditing(draft.content))
   const editor = shallowRef(editorStateOf(draft.editor, content.value.steps?.length ?? 0))
 
+  const tried = ref(false)
+  const rejected = ref<string | null>(null)
   let pending = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -104,6 +121,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   function change(next: RecipeContent) {
     if (next === content.value) return
     content.value = next
+    rejected.value = null
     schedule()
   }
 
@@ -124,6 +142,8 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     )
   })
 
+  const missing = computed(() => missingForSave(content.value))
+
   function onVisibilityChange() {
     if (document.visibilityState === 'hidden') flush()
   }
@@ -140,6 +160,9 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     content,
     editor,
     hasInput,
+    missing,
+    tried,
+    rejected,
     change,
     setEditor,
     flush,

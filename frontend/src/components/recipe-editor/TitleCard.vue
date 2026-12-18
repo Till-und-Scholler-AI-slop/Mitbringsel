@@ -10,8 +10,9 @@ import { SERVINGS_MAX, SERVINGS_MIN, TITLE_MAX } from '@/services/recipeEditor'
 
 // The name of the recipe and its servings. Once a later step is open it
 // folds into one row with a pencil; a tap opens it again. Folded, its label
-// says what the button does and the name and servings describe it.
-const props = defineProps<{ open: boolean }>()
+// says what the button does and the name and servings describe it. `error`
+// (no name after a try to save, or the server refused it) stands at the field.
+const props = defineProps<{ open: boolean; error?: string | null }>()
 const emit = defineEmits<{ open: [] }>()
 
 const { t } = useI18n()
@@ -28,6 +29,8 @@ const servings = computed({
   set: (value: number) => draft.change({ ...draft.content.value, servings: value }),
 })
 const shownTitle = computed(() => trimSpace(title.value) || t('recipes.list.untitled'))
+
+defineExpose({ focus: () => input.value?.focus() })
 
 async function unfold() {
   emit('open')
@@ -51,7 +54,13 @@ async function unfold() {
       :placeholder="t('recipes.editor.name.placeholder')"
       :maxlength="TITLE_MAX"
       autocomplete="off"
+      :aria-invalid="error ? true : undefined"
+      :aria-describedby="error ? `${id}-error` : undefined"
     />
+    <p v-if="error" :id="`${id}-error`" class="error">
+      <BaseIcon name="alert" :size="18" />
+      <span>{{ error }}</span>
+    </p>
     <i18n-t keypath="recipes.editor.servings.row" tag="div" class="servings" scope="global">
       <template #stepper>
         <BaseStepper
@@ -128,6 +137,20 @@ async function unfold() {
   font-size: 1.375rem;
   font-weight: var(--font-weight-black);
   letter-spacing: -0.02em;
+}
+
+.title[aria-invalid='true'] {
+  border-color: var(--color-danger-text);
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  margin: calc(var(--space-2) - var(--space-3)) 0 0;
+  color: var(--color-danger-text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-heavy);
 }
 
 .title::placeholder {

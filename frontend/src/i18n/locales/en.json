@@ -796,7 +796,8 @@
         "label": "Recipe name",
         "required": "Required",
         "placeholder": "What's it called?",
-        "edit": "Change name and servings"
+        "edit": "Change name and servings",
+        "missing": "Give the recipe a name."
       },
       "servings": {
         "row": "Serves {stepper}",
@@ -821,7 +822,8 @@
         "need": "For this you need",
         "needCount": "For this you need · {count}",
         "last": "That was the last step",
-        "tooMany": "A recipe has at most {max} steps."
+        "tooMany": "A recipe has at most {max} steps.",
+        "textMissing": "This step still needs a text."
       },
       "ingredient": {
         "label": "Type an ingredient as a line",
@@ -842,7 +844,8 @@
         "nameTooLong": "An ingredient's name can have at most {max} characters.",
         "noteTooLong": "An ingredient's note can have at most {max} characters.",
         "full": "A recipe has at most {max} ingredients.",
-        "room": "Only one more ingredient fits. | Only {count} more ingredients fit."
+        "room": "Only one more ingredient fits. | Only {count} more ingredients fit.",
+        "missing": "The recipe needs at least one ingredient."
       },
       "footer": {
         "next": "Next step",
@@ -851,7 +854,58 @@
       "end": {
         "steps": "Steps",
         "stepCount": "no steps | 1 step | {count} steps",
-        "later": "Saving comes with the next update. Until then your draft stays on this device, and you can keep writing."
+        "hint": "Duration and tags are optional.",
+        "hintMissing": "Something is still missing, see above.",
+        "hintOffline": "Offline. Saving works again with a connection.",
+        "save": "Save"
+      },
+      "missing": {
+        "title": "Still missing before saving",
+        "name": "A name for the recipe",
+        "nameFix": "Add",
+        "ingredients": "At least one ingredient",
+        "stepText": "Step {n} still needs a text",
+        "toStep": "To step {n}"
+      },
+      "duration": {
+        "label": "Time",
+        "optional": "optional",
+        "add": "Time",
+        "addLabel": "Add time",
+        "less": "5 minutes less",
+        "more": "5 minutes more",
+        "clear": "remove",
+        "clearLabel": "Remove time",
+        "minutes": "{minutes} min",
+        "hours": "{hours} h",
+        "hoursMinutes": "{hours} h {minutes} min"
+      },
+      "classify": {
+        "title": "Tags",
+        "optional": "optional",
+        "chosen": "{count} chosen",
+        "all": "All groups",
+        "groups": "Diet, course, difficulty, season, cuisine",
+        "intro": "For the filter of your collection. All optional.",
+        "remove": "Remove {value}",
+        "one": "one",
+        "several": "several",
+        "seasonsHint": "several, none means all year"
+      },
+      "visibility": {
+        "title": "Who sees it?",
+        "private": "Private",
+        "households": "My households",
+        "privateText": "Only you see this recipe.",
+        "householdsText": "Everyone you share a household with: {names}.",
+        "noHousehold": "You are not in a household yet. Until then, only you see it."
+      },
+      "save": {
+        "saved": "{title} saved",
+        "savedPrivate": "Only you see it.",
+        "savedHouseholds": "Visible to your households.",
+        "offline": "No connection. Your draft stays on this device.",
+        "noDraft": "This draft was discarded."
       },
       "leave": {
         "title": "Not saved yet",
@@ -883,6 +937,51 @@
         "add": "Add to step {n}",
         "lineProblem": "Line {line}: {problem}",
         "none": "No line names an ingredient."
+      }
+    },
+    "tags": {
+      "diets": {
+        "label": "Diet",
+        "vegetarian": "Vegetarian",
+        "vegan": "Vegan",
+        "glutenFree": "Gluten-free",
+        "lactoseFree": "Lactose-free"
+      },
+      "course": {
+        "label": "Course",
+        "breakfast": "Breakfast",
+        "starter": "Starter",
+        "soup": "Soup",
+        "salad": "Salad",
+        "main": "Main course",
+        "side": "Side",
+        "dessert": "Dessert",
+        "baking": "Baking",
+        "snack": "Snack",
+        "drink": "Drink"
+      },
+      "difficulty": {
+        "label": "Difficulty",
+        "easy": "Easy",
+        "medium": "Medium",
+        "elaborate": "Elaborate"
+      },
+      "seasons": {
+        "label": "Season",
+        "spring": "Spring",
+        "summer": "Summer",
+        "autumn": "Autumn",
+        "winter": "Winter"
+      },
+      "cuisine": {
+        "label": "Cuisine",
+        "german": "German",
+        "italian": "Italian",
+        "mediterranean": "Mediterranean",
+        "middleEastern": "Middle Eastern",
+        "indian": "Indian",
+        "asian": "Asian",
+        "mexican": "Mexican"
       }
     }
   },

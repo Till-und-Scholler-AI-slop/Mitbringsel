@@ -3,21 +3,31 @@ import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import RecipeCover from '@/components/recipes/RecipeCover.vue'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
+import { CARD_CODES } from '@/composables/useRecipeSave'
 import { trimSpace } from '@/services/recipeContent'
+import type { SaveProblem } from '@/services/recipeEditor'
 
+import ClassifyCard from './ClassifyCard.vue'
+import DurationRow from './DurationRow.vue'
 import IngredientSlip from './IngredientSlip.vue'
+import MissingCard from './MissingCard.vue'
+import VisibilityPicker from './VisibilityPicker.vue'
 
-// Stands in for the end of the editor ("Zum Schluss": picture, duration,
-// classification, saving), which comes with the next part of the editor
-// (PR 4 of the recipes editor plan, #285): the name, what the recipe has
-// and the way back to the steps, so writing has no dead end until then.
-defineEmits<{ steps: []; change: [step: number] }>()
+// The end of the editor, "Zum Schluss" (designs "rezepte-weg3b-a7", "c1",
+// "d2", "d5"): the cover, the name with what the recipe has and the way
+// back to the steps, after a try to save what is still missing, the slip,
+// and what is optional: duration, classification, who sees it. The picture
+// comes later in place of the cover.
+defineEmits<{ steps: []; change: [step: number]; fix: [problem: SaveProblem] }>()
 
 const { t } = useI18n()
 const draft = useRecipeDraft()
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
+const missingCard = useTemplateRef<InstanceType<typeof MissingCard>>('missingCard')
 
+const named = computed(() => trimSpace(draft.content.value.title) !== '')
 const title = computed(() => trimSpace(draft.content.value.title) || t('recipes.list.untitled'))
 const summary = computed(() =>
   [
@@ -25,24 +35,46 @@ const summary = computed(() =>
     t('recipes.editor.end.stepCount', (draft.content.value.steps ?? []).length),
   ].join(' · '),
 )
+const rejected = computed(() => {
+  const code = draft.rejected.value
+  return code && CARD_CODES.includes(code) ? code : null
+})
+const showMissing = computed(
+  () => draft.tried.value && (draft.missing.value.length > 0 || rejected.value !== null),
+)
 
-defineExpose({ focus: () => heading.value?.focus() })
+defineExpose({
+  focus: () => heading.value?.focus(),
+  focusMissing: () => missingCard.value?.focus(),
+})
 </script>
 
 <template>
   <section class="end">
+    <RecipeCover :recipe-id="draft.id" :title="draft.content.value.title" />
     <div class="top">
       <div class="names">
-        <h2 ref="heading" class="title" tabindex="-1">{{ title }}</h2>
+        <h2 ref="heading" :class="['title', { 'title--untitled': !named }]" tabindex="-1">
+          {{ title }}
+        </h2>
         <span class="summary">{{ summary }}</span>
       </div>
       <button type="button" class="steps" @click="$emit('steps')">
-        <BaseIcon name="arrowLeft" :size="18" :stroke-width="2.75" />
+        <BaseIcon name="pencil" :size="18" :stroke-width="2.75" />
         {{ t('recipes.editor.end.steps') }}
       </button>
     </div>
+    <MissingCard
+      v-if="showMissing"
+      ref="missingCard"
+      :problems="draft.missing.value"
+      :rejected="rejected"
+      @fix="$emit('fix', $event)"
+    />
     <IngredientSlip heading :content="draft.content.value" @change="$emit('change', $event)" />
-    <p class="later">{{ t('recipes.editor.end.later') }}</p>
+    <DurationRow />
+    <ClassifyCard />
+    <VisibilityPicker />
   </section>
 </template>
 
@@ -77,6 +109,10 @@ defineExpose({ focus: () => heading.value?.focus() })
   overflow-wrap: break-word;
 }
 
+.title--untitled {
+  color: var(--color-text-muted);
+}
+
 .summary {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
@@ -99,16 +135,5 @@ defineExpose({ focus: () => heading.value?.focus() })
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-black);
   cursor: pointer;
-}
-
-.later {
-  margin: 0;
-  padding: 0.875rem;
-  border: var(--border-width-sm) dashed var(--color-text-muted);
-  border-radius: var(--radius-lg);
-  color: var(--color-text);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.3125rem;
 }
 </style>
