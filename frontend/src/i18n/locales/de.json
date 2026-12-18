@@ -751,7 +751,7 @@
       "loading": "Rezepte werden geladen …",
       "empty": "Noch keine Rezepte",
       "hint": "Hier stehen vorerst nur Rezepte, die du auf diesem Gerät geschrieben oder geöffnet hast.",
-      "offline": "Neue Rezepte schreiben geht, speichern erst mit Verbindung.",
+      "offline": "Die Liste kommt von diesem Gerät, sie geht auch ohne Verbindung.",
       "untitled": "Ohne Namen",
       "draft": "Entwurf",
       "servings": "für {count} Portion | für {count} Portionen",

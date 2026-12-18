@@ -751,7 +751,7 @@
       "loading": "Loading recipes …",
       "empty": "No recipes yet",
       "hint": "For now, this only lists recipes you wrote or opened on this device.",
-      "offline": "You can write new recipes, saving needs a connection.",
+      "offline": "This list comes from this device, so it works without a connection.",
       "untitled": "Untitled",
       "draft": "Draft",
       "servings": "serves {count} | serves {count}",
