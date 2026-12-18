@@ -1153,8 +1153,10 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
 
-  # Recipes (#285). Contract first: the server does not route these paths
-  # yet, they answer 404 until the handlers land (step A4). Recipes belong to
+  # Recipes (#285). Routed on development and staging only; production
+  # answers 404 until the release step of #285. The collection, getting
+  # several recipes and saving (/me/recipes, GET /recipes, /save) follow with
+  # step A4b and answer 404 (or 405) until then. Recipes belong to
   # their author, not to a household; who may read one follows from its
   # visibility (see recipe_readable in backend/db/migrations/00014_recipes.sql). A recipe that is
   # not readable looks like one that does not exist (RECIPE_NOT_FOUND).
