@@ -1,0 +1,294 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/google/uuid"
+
+	"tuolino/internal/httpapi/apigen"
+	"tuolino/internal/recipe"
+)
+
+const (
+	recipesPath = "/api/v1/recipes"
+	recipePath  = recipesPath + "/{recipeId}"
+
+	// maxRecipeBodyBytes is far above a real recipe: 50 steps of 2000
+	// characters and 100 full ingredients are about 150 KiB in plain
+	// Latin text. Only a recipe at every limit written in 4-byte characters
+	// goes over it and gets INVALID_REQUEST instead of a field error.
+	maxRecipeBodyBytes = 512 << 10 // 512 KiB
+)
+
+// RecipeService is everything the handlers need from recipes.
+// *recipe.Service satisfies it; tests use a fake.
+type RecipeService interface {
+	Create(ctx context.Context, actor uuid.UUID, in recipe.NewRecipe) (rec recipe.Recipe, created bool, err error)
+	Get(ctx context.Context, actor, id uuid.UUID) (recipe.Recipe, error)
+	Replace(ctx context.Context, actor, id uuid.UUID, baseSeq int64, in recipe.Content) (recipe.Recipe, error)
+	Delete(ctx context.Context, actor, id uuid.UUID) error
+}
+
+// replaceRecipeRequest is the body of PUT /recipes/{recipeId}. The generated
+// apigen.ReplaceRecipeRequest has BaseSeq as a plain int64, so a missing
+// baseSeq would read as 0 and end as RECIPE_OUTDATED; the pointer tells
+// "left out" apart and answers INVALID_REQUEST instead.
+type replaceRecipeRequest struct {
+	BaseSeq *int64               `json:"baseSeq"`
+	Recipe  apigen.RecipeContent `json:"recipe"`
+}
+
+func createRecipeHandler(recipes RecipeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := actorFrom(w, r)
+		if !ok {
+			return
+		}
+		var req apigen.CreateRecipeRequest
+		if !decodeBodyMax(w, r, &req, maxRecipeBodyBytes) {
+			return
+		}
+
+		// uuid.Nil lets the service pick the ID. CopiedFromID is not passed
+		// on yet: the service learns about copies with the collection
+		// (A3/A4b), and the contract allows creating without the pointer.
+		in := recipe.NewRecipe{Content: newRecipeContent(req.Recipe)}
+		if req.ID != nil {
+			in.ID = *req.ID
+		}
+
+		rec, created, err := recipes.Create(r.Context(), actor, in)
+		if err != nil {
+			writeRecipeError(w, "create recipe", err)
+			return
+		}
+		// A repeated create returns the stored recipe with 200, so the
+		// client can tell it from a new one.
+		status := http.StatusOK
+		if created {
+			status = http.StatusCreated
+		}
+		writeJSON(w, status, newRecipeResponse(rec))
+	}
+}
+
+func getRecipeHandler(recipes RecipeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, id, ok := actorAndRecipeFrom(w, r)
+		if !ok {
+			return
+		}
+
+		rec, err := recipes.Get(r.Context(), actor, id)
+		if err != nil {
+			writeRecipeError(w, "get recipe", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, newRecipeResponse(rec))
+	}
+}
+
+func replaceRecipeHandler(recipes RecipeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, id, ok := actorAndRecipeFrom(w, r)
+		if !ok {
+			return
+		}
+		var req replaceRecipeRequest
+		if !decodeBodyMax(w, r, &req, maxRecipeBodyBytes) {
+			return
+		}
+		if req.BaseSeq == nil {
+			writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+			return
+		}
+
+		rec, err := recipes.Replace(r.Context(), actor, id, *req.BaseSeq, newRecipeContent(req.Recipe))
+		if err != nil {
+			writeRecipeError(w, "replace recipe", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, newRecipeResponse(rec))
+	}
+}
+
+func deleteRecipeHandler(recipes RecipeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, id, ok := actorAndRecipeFrom(w, r)
+		if !ok {
+			return
+		}
+
+		if err := recipes.Delete(r.Context(), actor, id); err != nil {
+			writeRecipeError(w, "delete recipe", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// convert turns an optional enum value of one string type into another, for
+// example *apigen.RecipeCourse into *recipe.Course. It has two type
+// parameters: To is named at the call, From is inferred from the argument.
+// ~string means "any type whose underlying type is string", which every
+// enum here is. Unknown values pass through unchanged; the service rejects
+// them with the matching error code.
+func convert[To, From ~string](v *From) *To {
+	if v == nil {
+		return nil
+	}
+	to := To(*v)
+	return &to
+}
+
+// convertAll is convert for a list. It never returns nil, so a list that
+// was left out becomes empty, and an empty list encodes as [] in JSON.
+func convertAll[To, From ~string](vs []From) []To {
+	out := make([]To, len(vs))
+	for i, v := range vs {
+		out[i] = To(v)
+	}
+	return out
+}
+
+// newRecipeContent translates the content of a request into the domain.
+// It does not validate; recipe.Service does that and returns the error
+// that names the field.
+func newRecipeContent(c apigen.RecipeContent) recipe.Content {
+	ingredients := make([]recipe.Ingredient, len(c.Ingredients))
+	for i, in := range c.Ingredients {
+		ingredients[i] = recipe.Ingredient{
+			Name:     in.Name,
+			Quantity: in.Quantity,
+			Unit:     convert[recipe.IngredientUnit](in.Unit),
+			Note:     in.Note,
+			Optional: in.Optional != nil && *in.Optional,
+			Section:  in.Section,
+			Step:     in.Step,
+		}
+	}
+	steps := make([]string, len(c.Steps))
+	copy(steps, c.Steps)
+	return recipe.Content{
+		Title:           c.Title,
+		Servings:        c.Servings,
+		Visibility:      recipe.Visibility(c.Visibility),
+		Description:     c.Description,
+		SourceURL:       c.SourceURL,
+		DurationMinutes: c.DurationMinutes,
+		Course:          convert[recipe.Course](c.Course),
+		Difficulty:      convert[recipe.Difficulty](c.Difficulty),
+		Cuisine:         convert[recipe.Cuisine](c.Cuisine),
+		Diets:           convertAll[recipe.Diet](c.Diets),
+		Seasons:         convertAll[recipe.Season](c.Seasons),
+		Ingredients:     ingredients,
+		Steps:           steps,
+	}
+}
+
+// newRecipeResponse translates the domain recipe into the Recipe schema of
+// the API contract. Every list is [] when empty, never null, and the
+// timestamps are converted to UTC.
+func newRecipeResponse(rec recipe.Recipe) apigen.Recipe {
+	ingredients := make([]apigen.RecipeIngredient, len(rec.Ingredients))
+	for i, in := range rec.Ingredients {
+		ingredients[i] = apigen.RecipeIngredient{
+			Name:     in.Name,
+			Quantity: in.Quantity,
+			Unit:     convert[apigen.IngredientUnit](in.Unit),
+			Note:     in.Note,
+			Optional: in.Optional,
+			Section:  in.Section,
+			Step:     in.Step,
+		}
+	}
+	steps := make([]string, len(rec.Steps))
+	copy(steps, rec.Steps)
+
+	var copiedFrom *apigen.RecipeOrigin
+	if rec.CopiedFrom != nil {
+		copiedFrom = &apigen.RecipeOrigin{
+			RecipeID:   rec.CopiedFrom.RecipeID,
+			AuthorName: rec.CopiedFrom.AuthorName,
+		}
+	}
+
+	return apigen.Recipe{
+		ID: rec.ID,
+		Author: apigen.RecipeAuthor{
+			ID:          rec.Author.ID,
+			DisplayName: rec.Author.DisplayName,
+			AvatarURL:   rec.Author.AvatarURL,
+		},
+		Title:           rec.Title,
+		Servings:        rec.Servings,
+		Visibility:      apigen.RecipeVisibility(rec.Visibility),
+		Description:     rec.Description,
+		SourceURL:       rec.SourceURL,
+		DurationMinutes: rec.DurationMinutes,
+		Course:          convert[apigen.RecipeCourse](rec.Course),
+		Difficulty:      convert[apigen.RecipeDifficulty](rec.Difficulty),
+		Cuisine:         convert[apigen.RecipeCuisine](rec.Cuisine),
+		Diets:           convertAll[apigen.RecipeDiet](rec.Diets),
+		Seasons:         convertAll[apigen.RecipeSeason](rec.Seasons),
+		Ingredients:     ingredients,
+		Steps:           steps,
+		Locale:          apigen.Locale(rec.Locale),
+		Saved:           rec.Saved,
+		CopiedFrom:      copiedFrom,
+		CreatedAt:       rec.CreatedAt.UTC(),
+		UpdatedAt:       rec.UpdatedAt.UTC(),
+		ServerSeq:       rec.ServerSeq,
+	}
+}
+
+// actorAndRecipeFrom returns the logged-in user and the recipe ID from the
+// path. On failure it has answered already and returns false.
+func actorAndRecipeFrom(w http.ResponseWriter, r *http.Request) (actor, recipeID uuid.UUID, ok bool) {
+	actor, ok = actorFrom(w, r)
+	if !ok {
+		return uuid.Nil, uuid.Nil, false
+	}
+	recipeID, ok = pathUUID(w, r, "recipeId")
+	if !ok {
+		return uuid.Nil, uuid.Nil, false
+	}
+	return actor, recipeID, true
+}
+
+// writeRecipeError maps a domain error to its status and error code. Errors
+// it does not know are logged and answered with 500.
+func writeRecipeError(w http.ResponseWriter, op string, err error) {
+	switch {
+	case errors.Is(err, recipe.ErrNotFound):
+		writeError(w, http.StatusNotFound, apigen.ErrorCodeRecipeNotFound)
+	case errors.Is(err, recipe.ErrForbidden):
+		writeError(w, http.StatusForbidden, apigen.ErrorCodeForbidden)
+	case errors.Is(err, recipe.ErrPublicDisabled):
+		writeError(w, http.StatusForbidden, apigen.ErrorCodeRecipePublicDisabled)
+	case errors.Is(err, recipe.ErrOutdated):
+		writeError(w, http.StatusConflict, apigen.ErrorCodeRecipeOutdated)
+	case errors.Is(err, recipe.ErrIDTaken):
+		writeError(w, http.StatusConflict, apigen.ErrorCodeRecipeIDTaken)
+	case errors.Is(err, recipe.ErrTooManyRecipes):
+		writeError(w, http.StatusConflict, apigen.ErrorCodeTooManyRecipes)
+	case errors.Is(err, recipe.ErrInvalidTitle):
+		writeError(w, http.StatusBadRequest, apigen.ErrorCodeRecipeTitleInvalid)
+	case errors.Is(err, recipe.ErrInvalidServings):
+		writeError(w, http.StatusBadRequest, apigen.ErrorCodeRecipeServingsInvalid)
+	case errors.Is(err, recipe.ErrInvalidVisibility):
+		writeError(w, http.StatusBadRequest, apigen.ErrorCodeRecipeVisibilityInvalid)
+	case errors.Is(err, recipe.ErrInvalidField):
+		writeError(w, http.StatusBadRequest, apigen.ErrorCodeRecipeFieldInvalid)
+	case errors.Is(err, recipe.ErrInvalidSteps):
+		writeError(w, http.StatusBadRequest, apigen.ErrorCodeRecipeStepsInvalid)
+	case errors.Is(err, recipe.ErrInvalidIngredients):
+		writeError(w, http.StatusBadRequest, apigen.ErrorCodeRecipeIngredientsInvalid)
+	default:
+		slog.Error("recipes: "+op, "error", err)
+		writeError(w, http.StatusInternalServerError, apigen.ErrorCodeInternal)
+	}
+}
