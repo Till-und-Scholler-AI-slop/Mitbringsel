@@ -9,6 +9,7 @@ import type {
   ItemSuggestion,
   List,
   MeResponse,
+  Recipe,
 } from '@/types/api'
 
 const DEFAULT_TIMESTAMP = '2026-01-01T10:00:00Z'
@@ -155,6 +156,34 @@ export function makeSuggestion(overrides: Partial<ItemSuggestion> = {}): ItemSug
     unit: 'l',
     useCount: 3,
     lastUsedAt: DEFAULT_TIMESTAMP,
+    ...overrides,
+  }
+}
+
+/** Build a `Recipe` fixture with sensible defaults for unit tests: an own, private recipe. */
+export function makeRecipe(overrides: Partial<Recipe> = {}): Recipe {
+  return {
+    id: 'r1',
+    author: { id: 'u1', displayName: 'Lena', avatarUrl: null },
+    visibility: 'private',
+    title: 'Pfannkuchen',
+    servings: 4,
+    description: null,
+    durationMinutes: null,
+    sourceUrl: null,
+    course: null,
+    diets: [],
+    difficulty: null,
+    seasons: [],
+    cuisine: null,
+    ingredients: [],
+    steps: [],
+    locale: 'de',
+    saved: false,
+    copiedFrom: null,
+    createdAt: DEFAULT_TIMESTAMP,
+    updatedAt: DEFAULT_TIMESTAMP,
+    serverSeq: 1,
     ...overrides,
   }
 }

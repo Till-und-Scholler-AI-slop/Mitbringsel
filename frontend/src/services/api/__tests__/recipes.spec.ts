@@ -1,0 +1,129 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { makeRecipe } from '@/test/fixtures'
+import { stubFetch, withSignal } from '@/test/helpers'
+import type { RecipeContent, RecipeSummary } from '@/types/api'
+
+import { recipesService } from '../recipes'
+
+const ID = '0190a8c4-0000-7000-8000-0000000000e1'
+const OTHER = '0190a8c4-0000-7000-8000-0000000000e2'
+
+const content: RecipeContent = {
+  title: 'Pfannkuchen',
+  servings: 4,
+  visibility: 'households',
+  ingredients: [{ name: 'Mehl', quantity: 200, unit: 'g' }],
+  steps: ['Rühren.'],
+}
+
+const JSON_HEADERS = { 'Content-Type': 'application/json' }
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('recipesService', () => {
+  it('creates a recipe with the ID chosen by the client', async () => {
+    stubFetch(() => Response.json(makeRecipe({ id: ID }), { status: 201 }))
+
+    await expect(recipesService.create({ id: ID, recipe: content })).resolves.toEqual(
+      makeRecipe({ id: ID }),
+    )
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/recipes',
+      withSignal({
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ id: ID, recipe: content }),
+      }),
+    )
+  })
+
+  it('reads the answer of a repeated create (200) the same way', async () => {
+    stubFetch(() => Response.json(makeRecipe({ id: ID, serverSeq: 7 }), { status: 200 }))
+
+    await expect(recipesService.create({ id: ID, recipe: content })).resolves.toEqual(
+      makeRecipe({ id: ID, serverSeq: 7 }),
+    )
+  })
+
+  it('gets one recipe', async () => {
+    stubFetch(() => Response.json(makeRecipe({ id: ID })))
+
+    await expect(recipesService.get(ID)).resolves.toEqual(makeRecipe({ id: ID }))
+    expect(fetch).toHaveBeenCalledWith(`/api/v1/recipes/${ID}`, withSignal())
+  })
+
+  it('gets several recipes with the IDs as one comma-separated parameter', async () => {
+    stubFetch(() => Response.json({ recipes: [makeRecipe({ id: OTHER })] }))
+
+    await expect(recipesService.getMany([ID, OTHER])).resolves.toEqual([makeRecipe({ id: OTHER })])
+    expect(fetch).toHaveBeenCalledWith(`/api/v1/recipes?ids=${ID},${OTHER}`, withSignal())
+  })
+
+  it('answers no IDs with an empty list, without a request', async () => {
+    stubFetch(() => Response.json({ recipes: [] }))
+
+    await expect(recipesService.getMany([])).resolves.toEqual([])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('lists the collection', async () => {
+    const summary: RecipeSummary = {
+      id: ID,
+      serverSeq: 3,
+      relations: ['mine'],
+      author: { id: 'u1', displayName: 'Lena', avatarUrl: null },
+      visibility: 'private',
+      title: 'Pfannkuchen',
+      servings: 4,
+      durationMinutes: null,
+      course: null,
+      diets: [],
+      difficulty: null,
+      seasons: [],
+      cuisine: null,
+      ingredientNames: ['Mehl'],
+      saved: false,
+      createdAt: '2026-01-01T10:00:00Z',
+      updatedAt: '2026-01-01T10:00:00Z',
+    }
+    stubFetch(() => Response.json({ recipes: [summary] }))
+
+    await expect(recipesService.collection()).resolves.toEqual([summary])
+    expect(fetch).toHaveBeenCalledWith('/api/v1/me/recipes', withSignal())
+  })
+
+  it('replaces a recipe with the serverSeq the edit started from', async () => {
+    stubFetch(() => Response.json(makeRecipe({ id: ID, serverSeq: 5 })))
+
+    await expect(recipesService.replace(ID, 4, content)).resolves.toEqual(
+      makeRecipe({ id: ID, serverSeq: 5 }),
+    )
+    expect(fetch).toHaveBeenCalledWith(
+      `/api/v1/recipes/${ID}`,
+      withSignal({
+        method: 'PUT',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ baseSeq: 4, recipe: content }),
+      }),
+    )
+  })
+
+  it('passes RECIPE_OUTDATED on with its status', async () => {
+    stubFetch(() => Response.json({ error: { code: 'RECIPE_OUTDATED' } }, { status: 409 }))
+
+    await expect(recipesService.replace(ID, 4, content)).rejects.toMatchObject({
+      code: 'RECIPE_OUTDATED',
+      status: 409,
+    })
+  })
+
+  it('deletes a recipe', async () => {
+    stubFetch(() => new Response(null, { status: 204 }))
+
+    await expect(recipesService.remove(ID)).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledWith(`/api/v1/recipes/${ID}`, withSignal({ method: 'DELETE' }))
+  })
+})
