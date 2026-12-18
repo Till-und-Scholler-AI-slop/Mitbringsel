@@ -49,6 +49,10 @@ type fakeRepo struct {
 	// ReadableAuthorOf, as if another device deleted it between the check
 	// and the update.
 	deleteAfterAuthorCheck bool
+	// originalGone makes the next Insert of a copy fail with
+	// errOriginalGone, as if the original was deleted while the insert
+	// waited for it.
+	originalGone bool
 }
 
 func newFakeRepo() *fakeRepo {
@@ -87,6 +91,10 @@ func (r *fakeRepo) CountByAuthor(_ context.Context, author uuid.UUID) (int, erro
 func (r *fakeRepo) Insert(_ context.Context, id, author, copiedFrom uuid.UUID, c Content) error {
 	if _, ok := r.recipes[id]; ok {
 		return ErrIDTaken
+	}
+	if r.originalGone && copiedFrom != uuid.Nil {
+		r.originalGone = false
+		return errOriginalGone
 	}
 	r.seq++
 	c.Ingredients = nil // stored by ReplaceIngredients, like in PostgreSQL
@@ -528,6 +536,26 @@ func TestService_Create_copy(t *testing.T) {
 	// against PostgreSQL; the service only passes the ID on.
 	if got := f.repo.recipes[rec.ID].copiedFrom; got != f.recipe.ID {
 		t.Errorf("copiedFrom passed to Insert = %v, want %v", got, f.recipe.ID)
+	}
+}
+
+// TestService_Create_copyOfDeletedOriginal: if the original is deleted while
+// the copy is inserted, the copy is still stored, without its link.
+func TestService_Create_copyOfDeletedOriginal(t *testing.T) {
+	f := newFixture(t)
+	f.repo.originalGone = true
+	before := len(f.repo.recipes)
+
+	rec, created, err := f.svc.Create(context.Background(), f.reader, NewRecipe{CopiedFromID: f.recipe.ID, Content: validContent()})
+
+	if err != nil || !created {
+		t.Fatalf("Create() = created %t, error %v; want created", created, err)
+	}
+	if got := f.repo.recipes[rec.ID].copiedFrom; got != uuid.Nil {
+		t.Errorf("copiedFrom passed to the second Insert = %v, want none", got)
+	}
+	if got := len(f.repo.recipes); got != before+1 {
+		t.Errorf("%d recipes stored, want %d", got, before+1)
 	}
 }
 

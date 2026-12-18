@@ -19,6 +19,9 @@ const (
 	// savesRecipeFK is the constraint that ties recipe_saves.recipe_id to
 	// recipes.
 	savesRecipeFK = "recipe_saves_recipe_id_fkey"
+	// copiedFromFK is the constraint that ties recipes.copied_from_id to
+	// the original recipe.
+	copiedFromFK = "recipes_copied_from_id_fkey"
 )
 
 // txStarter is the part of *pgxpool.Pool that begins transactions.
@@ -86,6 +89,13 @@ func (r *PostgresRepository) Insert(ctx context.Context, id, author, copiedFrom 
 	// ON CONFLICT DO NOTHING returns no row: the ID is taken.
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrIDTaken
+	}
+	// The original was deleted while the insert waited for it: its
+	// snapshot still saw the original, the foreign key check after the
+	// delete's commit no longer does.
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation && pgErr.ConstraintName == copiedFromFK {
+		return errOriginalGone
 	}
 	return err
 }

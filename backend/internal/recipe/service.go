@@ -58,12 +58,21 @@ func (s *Service) Create(ctx context.Context, actor uuid.UUID, in NewRecipe) (re
 
 	// One transaction: a recipe without its ingredients must never be
 	// stored.
-	err = s.repo.InTx(ctx, func(tx Repository) error {
-		if err := tx.Insert(ctx, id, actor, in.CopiedFromID, content); err != nil {
-			return err
-		}
-		return tx.ReplaceIngredients(ctx, id, content.Ingredients)
-	})
+	insert := func(copiedFrom uuid.UUID) error {
+		return s.repo.InTx(ctx, func(tx Repository) error {
+			if err := tx.Insert(ctx, id, actor, copiedFrom, content); err != nil {
+				return err
+			}
+			return tx.ReplaceIngredients(ctx, id, content.Ingredients)
+		})
+	}
+	err = insert(in.CopiedFromID)
+	if errors.Is(err, errOriginalGone) {
+		// Like any original that is gone, the copy is stored without its
+		// link instead of failing (contract). The failed insert aborted
+		// its transaction, so this is a new one.
+		err = insert(uuid.Nil)
+	}
 	if errors.Is(err, ErrIDTaken) {
 		rec, err := s.repeatedCreate(ctx, actor, id)
 		if errors.Is(err, ErrNotFound) {

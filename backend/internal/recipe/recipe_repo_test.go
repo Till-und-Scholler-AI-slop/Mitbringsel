@@ -473,6 +473,60 @@ func TestPostgresRepository_insertCopy(t *testing.T) {
 	}
 }
 
+// TestService_Create_copyWhileOriginalDeleted: the original is deleted in a
+// transaction that is still open when the copy is inserted. The insert's
+// snapshot still sees the original, so its foreign key check waits for the
+// delete and fails after the commit. Create must then store the copy
+// without its link instead of failing.
+func TestService_Create_copyWhileOriginalDeleted(t *testing.T) {
+	pool := dbtest.NewPool(t)
+	svc := recipe.NewService(recipe.NewPostgresRepository(pool))
+	ctx := context.Background()
+
+	author := newUser(t, pool, "author")
+	mate := newUser(t, pool, "mate")
+	newGroup(t, pool, "WG", author, mate)
+	original := newRecipe(t, pool, author, "households", false)
+
+	del, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = del.Rollback(ctx) }()
+	if _, err := del.Exec(ctx, `DELETE FROM recipes WHERE id = $1`, original); err != nil {
+		t.Fatalf("delete original: %v", err)
+	}
+
+	type result struct {
+		rec     recipe.Recipe
+		created bool
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		rec, created, err := svc.Create(ctx, mate, recipe.NewRecipe{CopiedFromID: original, Content: minimalContent()})
+		done <- result{rec, created, err}
+	}()
+	// The copy now waits for the delete's row lock; if it comes late, it no
+	// longer sees the original and stores no link either.
+	time.Sleep(lockWaitCheck)
+	if err := del.Commit(ctx); err != nil {
+		t.Fatalf("commit delete: %v", err)
+	}
+
+	select {
+	case r := <-done:
+		if r.err != nil || !r.created {
+			t.Fatalf("Create() = created %t, error %v; want created", r.created, r.err)
+		}
+		if r.rec.CopiedFrom != nil {
+			t.Errorf("CopiedFrom = %+v, want nil", *r.rec.CopiedFrom)
+		}
+	case <-time.After(txTimeout):
+		t.Fatal("Create() did not finish")
+	}
+}
+
 func TestPostgresRepository_saves(t *testing.T) {
 	pool := dbtest.NewPool(t)
 	repo := recipe.NewPostgresRepository(pool)

@@ -79,6 +79,11 @@ var (
 	ErrInvalidIDs = errors.New("invalid number of recipe IDs")
 )
 
+// errOriginalGone means the original of a copy was deleted while Insert
+// stored the copy. It never leaves the package: Create then stores the copy
+// without its link.
+var errOriginalGone = errors.New("original of the copy deleted meanwhile")
+
 // Errors of the validation. Each one stands for one error code of the API
 // (mapped in httpapi); the wrapped text names the field and the problem.
 var (
@@ -348,7 +353,8 @@ type Repository interface {
 	// comes from the author's profile. copiedFrom is the original of a copy
 	// (the zero UUID for none); it is stored only if author may read it and
 	// did not write it. It returns ErrIDTaken if a recipe with this ID
-	// exists, whoever wrote it.
+	// exists, whoever wrote it, and errOriginalGone if the original was
+	// deleted while the insert ran (the transaction is then aborted).
 	Insert(ctx context.Context, id, author, copiedFrom uuid.UUID, c Content) error
 	// AuthorOf returns who wrote the recipe, without the read rule, or
 	// ErrNotFound. Only for telling a repeated create from a taken ID and a
