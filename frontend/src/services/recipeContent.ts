@@ -63,12 +63,20 @@ const SEASON_ORDER: Record<RecipeSeason, number> = {
 // trim() differs in two characters: it keeps U+0085 (NEL) and removes U+FEFF
 // (BOM). The same characters as the server, so sameContent does not see a
 // difference where the server stored none.
-const SPACE =
-  '[\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]'
-const EDGE_SPACE = new RegExp(`^${SPACE}+|${SPACE}+$`, 'g')
+// All of them are single UTF-16 units.
+const SPACE = new Set(
+  '\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000',
+)
 
-function trimSpace(s: string): string {
-  return s.replace(EDGE_SPACE, '')
+/** The text without the white space Go's strings.TrimSpace removes at both ends. */
+export function trimSpace(s: string): string {
+  // A loop, not a regex: /\s+$/ takes quadratic time on a long run of
+  // spaces in the middle of a line.
+  let start = 0
+  let end = s.length
+  while (start < end && SPACE.has(s[start]!)) start++
+  while (end > start && SPACE.has(s[end - 1]!)) end--
+  return s.slice(start, end)
 }
 
 // Trimmed text, or null if nothing is left.

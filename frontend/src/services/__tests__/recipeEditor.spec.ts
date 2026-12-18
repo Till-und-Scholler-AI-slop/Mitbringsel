@@ -1,0 +1,530 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+import type { RecipeContent, RecipeIngredientInput } from '@/types/api'
+
+import type { IngredientLineFields } from '../ingredientLine'
+import {
+  addIngredients,
+  addStep,
+  forEditing,
+  forSaving,
+  INGREDIENTS_MAX,
+  ingredientRoom,
+  missingForSave,
+  moveStep,
+  removeIngredient,
+  removeStep,
+  setStepText,
+  slipCount,
+  slipOf,
+  stepIngredients,
+  STEPS_MAX,
+} from '../recipeEditor'
+import { emptyRecipeContent, normalizeRecipeContent } from '../recipeContent'
+
+interface Case {
+  name: string
+  in: Record<string, unknown>
+  want?: Record<string, unknown>
+  error?: string
+}
+interface RecipeContentCases {
+  base: Record<string, unknown>
+  valid: Case[]
+  invalid: Case[]
+}
+
+// The cases shared with the server (api/testdata/recipe_content.json), read
+// at run time like in recipeContent.spec.ts.
+const cases: RecipeContentCases = JSON.parse(
+  readFileSync(resolve(__dirname, '../../../../api/testdata/recipe_content.json'), 'utf8'),
+)
+
+// Resolves the helpers of the shared cases (see recipeContent.spec.ts).
+function expand(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(expand)
+  if (typeof value !== 'object' || value === null) return value
+  const v = value as Record<string, unknown>
+  const times = typeof v.times === 'number' ? v.times : 0
+  if (typeof v.repeat === 'string') {
+    return `${typeof v.prefix === 'string' ? v.prefix : ''}${v.repeat.repeat(times)}`
+  }
+  if ('repeatList' in v) return Array.from({ length: times }, () => expand(v.repeatList))
+  return Object.fromEntries(Object.entries(v).map(([k, e]) => [k, expand(e)]))
+}
+
+function contentOfCase(c: Case): RecipeContent {
+  return expand({ ...cases.base, ...c.in }) as RecipeContent
+}
+
+// The rules of the server that the clean-up before saving is responsible
+// for: a title, 0 to 50 steps that are not blank, each ingredient pointing
+// at an existing step or none. Checked against the shared cases below, so
+// it says what the server says.
+function structureError(c: RecipeContent): string | null {
+  const n = normalizeRecipeContent(c)
+  if (n.title === '') return 'RECIPE_TITLE_INVALID'
+  if (n.steps.length > STEPS_MAX || n.steps.some((s) => s === '')) return 'RECIPE_STEPS_INVALID'
+  const stepOk = (s: number | null | undefined) => s == null || (s >= 1 && s <= n.steps.length)
+  if (n.ingredients.some((i) => !stepOk(i.step))) return 'RECIPE_INGREDIENTS_INVALID'
+  return null
+}
+
+function ing(name: string, step: number | null, more: Partial<RecipeIngredientInput> = {}) {
+  return {
+    name,
+    quantity: null,
+    unit: null,
+    note: null,
+    optional: false,
+    section: null,
+    step,
+    ...more,
+  }
+}
+
+function line(name: string, more: Partial<IngredientLineFields> = {}): IngredientLineFields {
+  return { name, quantity: null, unit: null, note: null, optional: false, ...more }
+}
+
+function content(steps: string[], ingredients: RecipeIngredientInput[], title = 'Linsencurry') {
+  return { ...emptyRecipeContent(), title, steps, ingredients }
+}
+
+describe('structureError (test helper) agrees with the shared cases', () => {
+  it.each(cases.valid)('$name', (c) => {
+    expect(structureError(contentOfCase(c))).toBeNull()
+  })
+
+  // Length limits are maxlength in the editor, not part of the structure.
+  const modelled = cases.invalid.filter(
+    (c) =>
+      (c.error === 'RECIPE_TITLE_INVALID' ||
+        c.error === 'RECIPE_STEPS_INVALID' ||
+        c.name.startsWith('step ')) &&
+      !c.name.includes(' characters'),
+  )
+  it.each(modelled)('$name', (c) => {
+    expect(structureError(contentOfCase(c))).toBe(c.error)
+  })
+})
+
+describe('forEditing', () => {
+  it('starts a new recipe with one empty step', () => {
+    expect(forEditing(emptyRecipeContent()).steps).toEqual([''])
+  })
+
+  it('puts the ingredients of a recipe without steps at the first step', () => {
+    const got = forEditing(content([], [ing('Mehl', null), ing('Milch', null)]))
+
+    expect(got.steps).toEqual([''])
+    expect(got.ingredients.map((i) => i.step)).toEqual([1, 1])
+  })
+
+  it('puts ingredients without a step at the first step and sorts them by step', () => {
+    const got = forEditing(
+      content(['A', 'B'], [ing('b', 2), ing('salt', null), ing('a1', 1), ing('a2', 1)]),
+    )
+
+    expect(got.ingredients.map((i) => [i.name, i.step])).toEqual([
+      ['salt', 1],
+      ['a1', 1],
+      ['a2', 1],
+      ['b', 2],
+    ])
+  })
+
+  it.each(cases.valid)('saves the shared case "$name" as it came', (c) => {
+    const input = contentOfCase(c)
+    const before = structuredClone(input)
+    const everyIngredientHasAStep =
+      (input.steps ?? []).length === 0 || input.ingredients.every((i) => i.step != null)
+    if (!everyIngredientHasAStep) return
+
+    const got = forSaving(forEditing(input))
+
+    expect(normalizeRecipeContent(got)).toEqual(normalizeRecipeContent(input))
+    expect(input).toEqual(before)
+  })
+})
+
+describe('steps', () => {
+  it('adds an empty step at the end, at most 50', () => {
+    expect(addStep(content(['A'], [])).steps).toEqual(['A', ''])
+
+    const full = content(
+      Array.from({ length: STEPS_MAX }, () => 'x'),
+      [],
+    )
+    expect(addStep(full)).toBe(full)
+  })
+
+  it('changes the text of one step', () => {
+    expect(setStepText(content(['A', 'B'], []), 1, 'C').steps).toEqual(['A', 'C'])
+  })
+
+  it('moves a step and its ingredients, numbering them anew', () => {
+    const c = content(['A', 'B', 'C'], [ing('a', 1), ing('b1', 2), ing('b2', 2), ing('c', 3)])
+
+    const up = moveStep(c, 1, -1)
+    expect(up.steps).toEqual(['B', 'A', 'C'])
+    expect(up.ingredients.map((i) => [i.name, i.step])).toEqual([
+      ['b1', 1],
+      ['b2', 1],
+      ['a', 2],
+      ['c', 3],
+    ])
+
+    const down = moveStep(c, 1, 1)
+    expect(down.steps).toEqual(['A', 'C', 'B'])
+    expect(down.ingredients.map((i) => [i.name, i.step])).toEqual([
+      ['a', 1],
+      ['c', 2],
+      ['b1', 3],
+      ['b2', 3],
+    ])
+  })
+
+  it('does not move past either end', () => {
+    const c = content(['A', 'B'], [])
+
+    expect(moveStep(c, 0, -1)).toBe(c)
+    expect(moveStep(c, 1, 1)).toBe(c)
+  })
+
+  it('removes a step with its ingredients and numbers the later ones anew', () => {
+    const c = content(['A', 'B', 'C'], [ing('a', 1), ing('b', 2), ing('c', 3)])
+
+    const got = removeStep(c, 1)
+
+    expect(got.steps).toEqual(['A', 'C'])
+    expect(got.ingredients.map((i) => [i.name, i.step])).toEqual([
+      ['a', 1],
+      ['c', 2],
+    ])
+  })
+
+  it('keeps one empty step when the last one is removed', () => {
+    const got = removeStep(content(['A'], [ing('a', 1)]), 0)
+
+    expect(got.steps).toEqual([''])
+    expect(got.ingredients).toEqual([])
+  })
+
+  it('leaves the content it gets unchanged', () => {
+    const c = content(['A', 'B'], [ing('a', 1), ing('b', 2)])
+    const before = structuredClone(c)
+
+    addStep(c)
+    setStepText(c, 0, 'X')
+    moveStep(c, 0, 1)
+    removeStep(c, 0)
+    addIngredients(c, 0, [line('x')])
+    removeIngredient(c, 0)
+
+    expect(c).toEqual(before)
+  })
+})
+
+describe('ingredients', () => {
+  it('adds ingredients after the last one of their step', () => {
+    const c = content(['A', 'B'], [ing('a', 1), ing('b', 2)])
+
+    const got = addIngredients(c, 0, [line('x', { quantity: 2, unit: 'tbsp' }), line('y')])
+
+    expect(got.ingredients.map((i) => [i.name, i.step])).toEqual([
+      ['a', 1],
+      ['x', 1],
+      ['y', 1],
+      ['b', 2],
+    ])
+    expect(got.ingredients[1]).toEqual(ing('x', 1, { quantity: 2, unit: 'tbsp' }))
+  })
+
+  it('lists the ingredients of a step with their place in the content', () => {
+    const c = content(['A', 'B'], [ing('a', 1), ing('b1', 2), ing('b2', 2)])
+
+    expect(stepIngredients(c, 1).map(({ ingredient, index }) => [ingredient.name, index])).toEqual([
+      ['b1', 1],
+      ['b2', 2],
+    ])
+  })
+
+  it('removes one ingredient', () => {
+    const c = content(['A'], [ing('a', 1), ing('b', 1)])
+
+    expect(removeIngredient(c, 0).ingredients.map((i) => i.name)).toEqual(['b'])
+  })
+
+  it('adds nothing when the ingredients would not fit', () => {
+    const c = content(
+      ['A'],
+      Array.from({ length: INGREDIENTS_MAX - 1 }, () => ing('a', 1)),
+    )
+
+    expect(ingredientRoom(c)).toBe(1)
+    expect(addIngredients(c, 0, [line('x'), line('y')])).toBe(c)
+    expect(addIngredients(c, 0, [line('x')]).ingredients).toHaveLength(INGREDIENTS_MAX)
+  })
+})
+
+describe('slipOf', () => {
+  it('groups the ingredients by step', () => {
+    const slip = slipOf(content(['A', 'B'], [ing('a', 1), ing('b', 2)]))
+
+    expect(slip.map((g) => [g.step, g.rows.map((r) => r.name)])).toEqual([
+      [1, ['a']],
+      [2, ['b']],
+    ])
+    expect(slipCount(slip)).toBe(2)
+  })
+
+  it('adds up the same ingredient with the same unit and names the later steps', () => {
+    const slip = slipOf(
+      content(
+        ['A', 'B', 'C'],
+        [
+          ing('Zwiebel', 1, { quantity: 1, unit: 'piece' }),
+          ing('Öl', 1, { quantity: 1, unit: 'tbsp', note: 'neutral' }),
+          ing('öl ', 2, { quantity: 2, unit: 'tbsp', note: ' Neutral' }),
+          ing('Öl', 3, { quantity: 1, unit: 'tbsp', note: 'neutral' }),
+          ing('Zwiebel', 3, { quantity: 1, unit: 'piece' }),
+        ],
+      ),
+    )
+
+    expect(slip).toEqual([
+      {
+        step: 1,
+        rows: [
+          {
+            name: 'Zwiebel',
+            quantity: 2,
+            unit: 'piece',
+            note: null,
+            optional: false,
+            alsoSteps: [3],
+          },
+          {
+            name: 'Öl',
+            quantity: 4,
+            unit: 'tbsp',
+            note: 'neutral',
+            optional: false,
+            alsoSteps: [2, 3],
+          },
+        ],
+      },
+    ])
+    expect(slipCount(slip)).toBe(2)
+  })
+
+  it('keeps the same ingredient with a different note apart', () => {
+    const slip = slipOf(
+      content(
+        ['A', 'B', 'C'],
+        [
+          ing('Zwiebel', 1, { quantity: 1, unit: 'piece', optional: true }),
+          ing('Zwiebel', 3, { quantity: 2, unit: 'piece', note: 'rot' }),
+        ],
+      ),
+    )
+
+    expect(slip).toEqual([
+      {
+        step: 1,
+        rows: [
+          {
+            name: 'Zwiebel',
+            quantity: 1,
+            unit: 'piece',
+            note: null,
+            optional: true,
+            alsoSteps: [],
+          },
+        ],
+      },
+      {
+        step: 3,
+        rows: [
+          {
+            name: 'Zwiebel',
+            quantity: 2,
+            unit: 'piece',
+            note: 'rot',
+            optional: false,
+            alsoSteps: [],
+          },
+        ],
+      },
+    ])
+  })
+
+  it.each([
+    { name: 'optional first', first: true, later: false, want: false },
+    { name: 'optional later', first: false, later: true, want: false },
+    { name: 'both optional', first: true, later: true, want: true },
+    { name: 'neither optional', first: false, later: false, want: false },
+  ])('a sum is optional only if all of it is: $name', ({ first, later, want }) => {
+    const slip = slipOf(
+      content(
+        ['A', 'B'],
+        [
+          ing('Zwiebel', 1, { quantity: 1, unit: 'piece', optional: first }),
+          ing('Zwiebel', 2, { quantity: 2, unit: 'piece', optional: later }),
+        ],
+      ),
+    )
+
+    expect(slip.flatMap((g) => g.rows.map((r) => [r.quantity, r.optional]))).toEqual([[3, want]])
+  })
+
+  it('keeps different units apart', () => {
+    const slip = slipOf(
+      content(
+        ['A', 'B'],
+        [
+          ing('Butter', 1, { quantity: 50, unit: 'g' }),
+          ing('Butter', 2, { quantity: 1, unit: 'tbsp' }),
+        ],
+      ),
+    )
+
+    expect(slip.map((g) => [g.step, g.rows.map((r) => [r.quantity, r.unit, r.alsoSteps])])).toEqual(
+      [
+        [1, [[50, 'g', []]]],
+        [2, [[1, 'tbsp', []]]],
+      ],
+    )
+  })
+
+  it('keeps a quantity apart from the same ingredient without one', () => {
+    const slip = slipOf(
+      content(['A', 'B'], [ing('Salz', 1, { quantity: 1, unit: 'pinch' }), ing('Salz', 2)]),
+    )
+
+    expect(slipCount(slip)).toBe(2)
+  })
+
+  it('joins the same ingredient without a quantity', () => {
+    const slip = slipOf(content(['A', 'B'], [ing('Salz', 1), ing('Salz', 2), ing('Salz', 2)]))
+
+    expect(slip).toEqual([
+      {
+        step: 1,
+        rows: [
+          { name: 'Salz', quantity: null, unit: null, note: null, optional: false, alsoSteps: [2] },
+        ],
+      },
+    ])
+  })
+
+  it('lists ingredients without a step first', () => {
+    const slip = slipOf(content([], [ing('Mehl', null)]))
+
+    expect(slip.map((g) => g.step)).toEqual([null])
+  })
+
+  it('is empty without ingredients', () => {
+    expect(slipOf(content(['A'], []))).toEqual([])
+  })
+})
+
+describe('missingForSave', () => {
+  it('finds nothing in a complete recipe', () => {
+    expect(missingForSave(content(['A'], [ing('a', 1)]))).toEqual([])
+  })
+
+  it('needs a title that is not blank', () => {
+    expect(missingForSave(content(['A'], [ing('a', 1)], ' 　'))).toEqual([{ kind: 'title' }])
+  })
+
+  it('needs an ingredient', () => {
+    expect(missingForSave(content(['A'], []))).toEqual([{ kind: 'ingredients' }])
+  })
+
+  it('needs a text for each step with ingredients, by its place in the editor', () => {
+    const c = content(['A', '', ' ', '', 'E'], [ing('a', 1), ing('c', 3), ing('d', 4)])
+
+    expect(missingForSave(c)).toEqual([
+      { kind: 'stepText', index: 2 },
+      { kind: 'stepText', index: 3 },
+    ])
+  })
+
+  it('takes a single step with ingredients and without text', () => {
+    expect(missingForSave(content(['', ''], [ing('a', 1)]))).toEqual([])
+  })
+
+  it('lists every problem in the order of the screen', () => {
+    const c = content(['', 'B'], [ing('a', 1)], '')
+
+    expect(missingForSave(c)).toEqual([{ kind: 'title' }, { kind: 'stepText', index: 0 }])
+  })
+
+  it.each(cases.valid)('has no problem with the shared case "$name"', (c) => {
+    const input = contentOfCase(c)
+
+    const want = input.ingredients.length === 0 ? [{ kind: 'ingredients' }] : []
+    expect(missingForSave(input)).toEqual(want)
+  })
+})
+
+describe('forSaving', () => {
+  it('drops empty steps without ingredients and numbers the rest anew', () => {
+    const got = forSaving(content(['A', ' ', '', 'D', ''], [ing('a', 1), ing('d', 4)]))
+
+    expect(got.steps).toEqual(['A', 'D'])
+    expect(got.ingredients.map((i) => [i.name, i.step])).toEqual([
+      ['a', 1],
+      ['d', 2],
+    ])
+  })
+
+  it('saves a single step without text as ingredients without steps', () => {
+    const got = forSaving(content(['', ' '], [ing('a', 1), ing('b', 1)]))
+
+    expect(got.steps).toEqual([])
+    expect(got.ingredients.map((i) => i.step)).toEqual([null, null])
+  })
+
+  it('saves a recipe with nothing in it without steps', () => {
+    expect(forSaving(content([''], [])).steps).toEqual([])
+  })
+
+  it('keeps a step with ingredients and without text when there are others', () => {
+    expect(forSaving(content(['A', ''], [ing('b', 2)])).steps).toEqual(['A', ''])
+  })
+
+  // What the editor can produce: any mix of blank and written steps, with
+  // and without ingredients. When missingForSave finds nothing, the server
+  // takes the result.
+  it('gives what the server takes whenever nothing is missing', () => {
+    const texts = ['', ' ', 'Rühren.']
+    let checked = 0
+    for (let n = 1; n <= 3; n++) {
+      for (let mask = 0; mask < texts.length ** n * 2 ** n; mask++) {
+        let rest = mask
+        const steps: string[] = []
+        const ingredients: RecipeIngredientInput[] = []
+        for (let i = 0; i < n; i++) {
+          steps.push(texts[rest % texts.length]!)
+          rest = Math.floor(rest / texts.length)
+          if (rest % 2 === 1) ingredients.push(ing(`z${i}`, i + 1))
+          rest = Math.floor(rest / 2)
+        }
+        const c = content(steps, ingredients)
+        if (missingForSave(c).length > 0) continue
+
+        const got = forSaving(c)
+
+        expect({ content: c, error: structureError(got) }).toEqual({ content: c, error: null })
+        expect(got.ingredients).toHaveLength(ingredients.length)
+        checked++
+      }
+    }
+    expect(checked).toBeGreaterThan(20)
+  })
+})

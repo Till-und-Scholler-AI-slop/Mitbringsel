@@ -11,6 +11,7 @@ import {
   emptyRecipeContent,
   normalizeRecipeContent,
   sameContent,
+  trimSpace,
 } from '../recipeContent'
 
 interface RecipeContentCases {
@@ -72,6 +73,16 @@ describe('normalizeRecipeContent', () => {
 
     expect(got.title).toBe('')
     expect(got.steps).toEqual([''])
+  })
+})
+
+describe('trimSpace', () => {
+  it('keeps white space inside and is fast on a long run of it', () => {
+    const inner = ' '.repeat(100_000)
+    const start = performance.now()
+
+    expect(trimSpace(`\u0085a${inner}b `)).toBe(`a${inner}b`)
+    expect(performance.now() - start).toBeLessThan(200)
   })
 })
 

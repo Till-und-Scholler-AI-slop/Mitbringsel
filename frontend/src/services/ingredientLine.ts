@@ -1,0 +1,295 @@
+// One ingredient as a line of text and back, as the recipe editor shows it
+// in its field: "2 EL Öl", "1½ Dosen Kokosmilch", "1 Ingwer, daumengroß",
+// "1 Limette, optional". Typing a line adds the ingredient; tapping an
+// ingredient puts its line back into the field to correct it.
+//
+// The rules follow the parser of the editor prototype (design boards
+// "rezepte-weg3b-*", #285): a leading quantity (whole, decimal, 1/2,
+// 1 1/2, ½ ¼ ¾, a range "2-3"), then a unit word, the name, a note after
+// the first comma and the word "optional" anywhere. It reads German and
+// English unit words in both languages. Lines it gets wrong are corrected
+// by hand; there is no guessing beyond these rules.
+
+import type { IngredientUnit, RecipeIngredientInput } from '@/types/api'
+
+import { ITEM_QUANTITY_MAX, QUANTITY_DECIMALS } from './itemForm'
+import type { DecimalSeparator } from './quickAdd'
+import { trimSpace } from './recipeContent'
+
+/** Longest ingredient name the server takes (characters after trimming). */
+export const INGREDIENT_NAME_MAX = 100
+/** Longest ingredient note the server takes (characters after trimming). */
+export const INGREDIENT_NOTE_MAX = 200
+
+/** The fields of an ingredient that a line says; `step` and `section` are not part of it. */
+export type IngredientLineFields = Required<
+  Pick<RecipeIngredientInput, 'name' | 'quantity' | 'unit' | 'note' | 'optional'>
+>
+
+/** What writing a line needs from the current language. */
+export interface LineFormat {
+  decimalSeparator: DecimalSeparator
+  /**
+   * The unit's word, singular for a count of 1 and plural for 2: "Dose",
+   * "Dosen". Fits vue-i18n's `t(key, count)`; quantityText picks the count.
+   */
+  unitWord(unit: IngredientUnit, count: 1 | 2): string
+}
+
+// The word written for an optional ingredient. The same in German and
+// English, so it is not translated.
+const OPTIONAL_WORD = 'optional'
+
+// Unit words in German and English, lower case, singular and plural. Every
+// word of `ingredientUnits` in the locale files must be here, so a written
+// line reads back (a test checks it). A Map, so "constructor" is no unit.
+const UNIT_WORDS = new Map<string, IngredientUnit>([
+  ...words('piece', 'stück', 'stueck', 'stk', 'piece', 'pieces', 'pc', 'pcs'),
+  ...words('g', 'g', 'gr', 'gramm', 'gram', 'grams'),
+  ...words('kg', 'kg', 'kilo', 'kilogramm', 'kilogram', 'kilograms'),
+  ...words('ml', 'ml', 'milliliter', 'milliliters', 'millilitre', 'millilitres'),
+  ...words('l', 'l', 'liter', 'liters', 'litre', 'litres'),
+  ...words('pack', 'packung', 'packungen', 'pck', 'pkg', 'päckchen', 'pack', 'packs'),
+  ...words('tsp', 'tl', 'teelöffel', 'tsp', 'teaspoon', 'teaspoons'),
+  ...words('tbsp', 'el', 'esslöffel', 'tbsp', 'tablespoon', 'tablespoons'),
+  ...words('pinch', 'prise', 'prisen', 'pinch', 'pinches'),
+  ...words('bunch', 'bund', 'bunch', 'bunches'),
+  ...words('can', 'dose', 'dosen', 'can', 'cans', 'tin', 'tins'),
+  ...words('clove', 'zehe', 'zehen', 'clove', 'cloves'),
+  ...words('slice', 'scheibe', 'scheiben', 'slice', 'slices'),
+])
+
+function words(unit: IngredientUnit, ...all: string[]): [string, IngredientUnit][] {
+  return all.map((w) => [w, unit])
+}
+
+const GLYPHS: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75 }
+// The glyph a fractional part is written with; other parts stay decimals.
+const GLYPH_OF = new Map<number, string>([
+  [0.5, '½'],
+  [0.25, '¼'],
+  [0.75, '¾'],
+])
+
+// A plain number: digits, optionally with one decimal or thousands sign.
+const PLAIN = String.raw`\d+(?:[.,]\d+)?`
+// A leading quantity: "1 1/2", "1/2", "2,5", "1½", "1 ½" or "½", then
+// optionally a range "- 3". Group 1 is the quantity, group 2 the end of the
+// range.
+const QUANTITY = new RegExp(
+  String.raw`^(\d+\s+\d+/\d+|\d+/\d+|${PLAIN}(?:\s*[½¼¾])?|[½¼¾])(?:\s*[-–]\s*(${PLAIN}))?`,
+)
+// A unit word right after the quantity, with an optional dot ("Pck.").
+const UNIT = /^(\p{L}+)\.?(?=\s|$)/u
+// "optional" as a word, also in brackets.
+const OPTIONAL = /\(?\boptional\b\)?/i
+// The first comma that is not part of a number starts the note.
+const NOTE_COMMA = /,(?!\d)/
+
+/**
+ * Reads one line into an ingredient, or null if the line names none: empty,
+ * only a quantity or a note, or a heading such as "Für den Teig:" (the
+ * steps already group the ingredients, so headings are left out).
+ *
+ * A quantity without a unit word counts pieces. A quantity of 0 or above
+ * the limit is no quantity: the line stays the name as written. A range
+ * "2-3" keeps the first value and puts "2–3" in front of the note.
+ */
+export function parseIngredientLine(
+  raw: string,
+  decimalSeparator: DecimalSeparator,
+): IngredientLineFields | null {
+  // NFC, so a unit word typed in decomposed form ("Teelöffel" as o + ¨)
+  // matches. Without NUL, which the server refuses in any text. Trimmed
+  // like the server, so a line of only U+0085 is empty here too.
+  let s = trimSpace(raw.normalize('NFC').replaceAll('\0', ''))
+  if (s === '' || s.endsWith(':')) return null
+
+  let optional = false
+  s = s.replace(OPTIONAL, () => {
+    optional = true
+    return ''
+  })
+  s = trimSpace(trimEnd(s.replace(/\s{2,}/g, ' ')))
+
+  let note = ''
+  const comma = NOTE_COMMA.exec(s)
+  if (comma) {
+    note = trimSpace(s.slice(comma.index + 1))
+    s = trimSpace(s.slice(0, comma.index))
+  }
+
+  const lead = readQuantity(s, decimalSeparator)
+  let quantity: number | null = null
+  let unit: IngredientUnit | null = null
+  let name = s
+  if (lead) {
+    quantity = lead.quantity
+    unit = lead.unit
+    name = lead.rest
+    if (lead.range) note = note ? `${lead.range}, ${note}` : lead.range
+  }
+
+  name = trimSpace(name)
+  note = trimSpace(note)
+  if (name === '') return null
+  return { name, quantity, unit, note: note === '' ? null : note, optional }
+}
+
+// `s` without commas and white space at the end ("2 Eier, optional" leaves
+// "2 Eier, "). A loop, not /[,\s]+$/, which takes quadratic time on a long
+// run of commas inside a pasted line.
+function trimEnd(s: string): string {
+  let end = s.length
+  while (end > 0 && /[,\s\u0085]/.test(s[end - 1]!)) end--
+  return s.slice(0, end)
+}
+
+interface LeadingQuantity {
+  quantity: number
+  unit: IngredientUnit
+  /** "2–3" for a range, else empty. */
+  range: string
+  /** The text after the quantity and unit. */
+  rest: string
+}
+
+// The quantity and unit at the start of `s`, or null if it has none that
+// fits: no number, a number glued to a word that is no unit ("7Up"), or a
+// quantity out of range.
+function readQuantity(s: string, sep: DecimalSeparator): LeadingQuantity | null {
+  const m = QUANTITY.exec(s)
+  if (!m) return null
+  const quantity = valueOf(m[1]!, sep)
+  if (quantity === null || quantity <= 0 || quantity > ITEM_QUANTITY_MAX) return null
+
+  const after = s.slice(m[0].length)
+  const spaced = after.trimStart()
+  const unitMatch = UNIT.exec(spaced)
+  const unit = unitMatch ? UNIT_WORDS.get(unitMatch[1]!.toLowerCase()) : undefined
+  // Only a unit may follow the number without a space: "250g", not "7Up".
+  if (after !== '' && after === spaced && unit === undefined) return null
+
+  const range = m[2] ? `${m[1]!.trim()}–${m[2]}` : ''
+  if (unit === undefined) return { quantity, unit: 'piece', range, rest: spaced }
+  const rest = spaced.slice(unitMatch![0].length).trim()
+  // "1 Prise" alone: the unit word is the name.
+  if (rest === '') return { quantity, unit: 'piece', range, rest: unitMatch![1]! }
+  return { quantity, unit, range, rest }
+}
+
+// The value of a quantity as the regex QUANTITY matched it, rounded to the
+// decimals an item takes, so every ingredient fits on a shopping list.
+function valueOf(text: string, sep: DecimalSeparator): number | null {
+  const t = text.trim()
+  let value: number | null
+  let m = /^(\d+)\s+(\d+)\/(\d+)$/.exec(t)
+  if (m) {
+    value = Number(m[1]) + Number(m[2]) / Number(m[3])
+  } else if ((m = /^(\d+)\/(\d+)$/.exec(t))) {
+    value = Number(m[1]) / Number(m[2])
+  } else if ((m = /^(.*?)\s*([½¼¾])$/.exec(t))) {
+    const whole = m[1] === '' ? 0 : plainValue(m[1]!, sep)
+    value = whole === null ? null : whole + GLYPHS[m[2]!]!
+  } else {
+    value = plainValue(t, sep)
+  }
+  if (value === null || !Number.isFinite(value)) return null
+  const factor = 10 ** QUANTITY_DECIMALS
+  return Math.round(value * factor) / factor
+}
+
+// A plain number. The language's decimal sign is a decimal sign. The other
+// sign is one too ("2.5" in German), unless exactly three digits follow
+// and the number before it does not start with 0: then it groups thousands
+// as in the other language ("1.000 g" in German, "1,000 g" in English).
+// "0.250 kg" is a quarter kilo in both languages.
+function plainValue(text: string, sep: DecimalSeparator): number | null {
+  const other = sep === ',' ? '.' : ','
+  let t = text
+  if (t.includes(other)) {
+    t = /^[1-9]\d{0,2}[.,]\d{3}$/.test(t) ? t.replace(other, '') : t.replace(other, '.')
+  }
+  if (sep === ',') t = t.replace(',', '.')
+  const value = Number(t)
+  return Number.isNaN(value) ? null : value
+}
+
+/**
+ * A quantity as the editor writes it: halves and quarters as ½ ¼ ¾ ("1½"),
+ * otherwise with up to the decimals an item takes and the language's
+ * decimal sign, without thousands separators.
+ */
+export function formatQuantity(quantity: number, decimalSeparator: DecimalSeparator): string {
+  const factor = 10 ** QUANTITY_DECIMALS
+  const rounded = Math.round(quantity * factor) / factor
+  const whole = Math.floor(rounded)
+  const part = Math.round((rounded - whole) * factor) / factor
+  const glyph = GLYPH_OF.get(part)
+  if (glyph) return `${whole === 0 ? '' : whole}${glyph}`
+  return String(rounded).replace('.', decimalSeparator)
+}
+
+/**
+ * The quantity with its unit word ("2 EL", "1 Dose", "½ Dose"), the number
+ * alone for pieces and a quantity without a unit, or "" without a quantity.
+ */
+export function quantityText(
+  ingredient: Pick<RecipeIngredientInput, 'quantity' | 'unit'>,
+  format: LineFormat,
+): string {
+  const { quantity, unit } = ingredient
+  if (quantity === null || quantity === undefined) return ''
+  const number = formatQuantity(quantity, format.decimalSeparator)
+  if (unit === null || unit === undefined || unit === 'piece') return number
+  // Plural only above one, as in the design: "½ Dose", "1½ Dosen".
+  return `${number} ${format.unitWord(unit, quantity > 1 ? 2 : 1)}`
+}
+
+/**
+ * The line of an ingredient, which parseIngredientLine reads back to the
+ * same ingredient: "1½ Dosen Kokosmilch, gekühlt, optional".
+ */
+export function ingredientLine(
+  ingredient: Pick<RecipeIngredientInput, 'name' | 'quantity' | 'unit' | 'note' | 'optional'>,
+  format: LineFormat,
+): string {
+  const parts = [[quantityText(ingredient, format), ingredient.name].filter(Boolean).join(' ')]
+  if (ingredient.note) parts.push(ingredient.note)
+  if (ingredient.optional) parts.push(OPTIONAL_WORD)
+  return parts.join(', ')
+}
+
+/** Reads pasted text, one ingredient per line; lines without one are skipped. */
+export function parseIngredientLines(
+  text: string,
+  decimalSeparator: DecimalSeparator,
+): IngredientLineFields[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => parseIngredientLine(line, decimalSeparator))
+    .filter((i): i is IngredientLineFields => i !== null)
+}
+
+/** Why the server would refuse this ingredient, or null if it fits. */
+export type IngredientLineProblem = 'nameTooLong' | 'noteTooLong'
+
+/**
+ * Whether the ingredient of a line is too long for the server, so the
+ * editor can refuse to add it and say why. Counts characters like the
+ * server (an emoji counts once).
+ */
+export function ingredientLineProblem(
+  ingredient: Pick<IngredientLineFields, 'name' | 'note'>,
+): IngredientLineProblem | null {
+  if (characters(ingredient.name) > INGREDIENT_NAME_MAX) return 'nameTooLong'
+  if (ingredient.note !== null && characters(ingredient.note) > INGREDIENT_NOTE_MAX) {
+    return 'noteTooLong'
+  }
+  return null
+}
+
+// Code points, as Go counts runes.
+function characters(s: string): number {
+  return Array.from(s).length
+}

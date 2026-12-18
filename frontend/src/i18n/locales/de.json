@@ -297,6 +297,21 @@
     "l": "l",
     "pack": "Packung | Packungen"
   },
+  "ingredientUnits": {
+    "piece": "Stück | Stück",
+    "g": "g",
+    "kg": "kg",
+    "ml": "ml",
+    "l": "l",
+    "pack": "Packung | Packungen",
+    "tsp": "TL",
+    "tbsp": "EL",
+    "pinch": "Prise | Prisen",
+    "bunch": "Bund",
+    "can": "Dose | Dosen",
+    "clove": "Zehe | Zehen",
+    "slice": "Scheibe | Scheiben"
+  },
   "list": {
     "home": "Zur Startseite",
     "membersLabel": "Mitglieder: {names}",

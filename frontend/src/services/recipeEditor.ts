@@ -1,0 +1,284 @@
+// What the recipe editor does to the content of a draft (#285, plan of the
+// editor): steps and their ingredients, the shopping slip ("Zettel"), the
+// check before saving and the clean-up that turns what the editor holds
+// into what the server takes.
+//
+// The draft's content is the only state of the recipe; the editor changes
+// it only through these functions. Every function returns new content and
+// leaves its input unchanged, so a Vue ref or the store can hold the result
+// as it is.
+//
+// While writing, the content may hold what the server refuses: blank steps
+// and a blank title (the store does not check drafts). forSaving cleans
+// that up; missingForSave says what is still missing. In the editor every
+// ingredient belongs to a step (`step` is the 1-based index), and the
+// ingredients are sorted by step, so the order of the list is the order of
+// the steps.
+
+import type { RecipeContent, RecipeIngredientInput } from '@/types/api'
+
+import type { IngredientLineFields } from './ingredientLine'
+import { QUANTITY_DECIMALS } from './itemForm'
+import { trimSpace } from './recipeContent'
+
+/** Longest recipe title the server takes (characters after trimming). */
+export const TITLE_MAX = 100
+/** Longest step text the server takes (characters after trimming). */
+export const STEP_TEXT_MAX = 2000
+/** Most steps the server takes. */
+export const STEPS_MAX = 50
+/** Most ingredients the server takes. */
+export const INGREDIENTS_MAX = 100
+/** Fewest and most servings the server takes. */
+export const SERVINGS_MIN = 1
+export const SERVINGS_MAX = 100
+
+function isBlank(s: string): boolean {
+  return trimSpace(s) === ''
+}
+
+// Stable sort by step; ingredients without a step come first.
+function byStep(ingredients: RecipeIngredientInput[]): RecipeIngredientInput[] {
+  return ingredients
+    .map((ingredient, i) => ({ ingredient, i }))
+    .sort((a, b) => (a.ingredient.step ?? 0) - (b.ingredient.step ?? 0) || a.i - b.i)
+    .map(({ ingredient }) => ingredient)
+}
+
+/**
+ * The content as the editor works on it: at least one step, every
+ * ingredient at a step (those without one go to the first step), sorted by
+ * step. For a recipe saved by the editor, forSaving gives it back as it was.
+ */
+export function forEditing(content: RecipeContent): RecipeContent {
+  const steps = content.steps && content.steps.length > 0 ? [...content.steps] : ['']
+  const ingredients = content.ingredients.map((i) => ({ ...i, step: i.step ?? 1 }))
+  return { ...content, steps, ingredients: byStep(ingredients) }
+}
+
+/** Adds an empty step at the end; at the limit the content stays as it is. */
+export function addStep(content: RecipeContent): RecipeContent {
+  const steps = content.steps ?? []
+  if (steps.length >= STEPS_MAX) return content
+  return { ...content, steps: [...steps, ''] }
+}
+
+/** Sets the text of the step at `index` (0-based). */
+export function setStepText(content: RecipeContent, index: number, text: string): RecipeContent {
+  const steps = [...(content.steps ?? [])]
+  steps[index] = text
+  return { ...content, steps }
+}
+
+/**
+ * Swaps the step at `index` (0-based) with the one before (-1) or after
+ * (+1); its ingredients go with it. Past either end the content stays as it
+ * is.
+ */
+export function moveStep(content: RecipeContent, index: number, offset: -1 | 1): RecipeContent {
+  const steps = [...(content.steps ?? [])]
+  const other = index + offset
+  if (other < 0 || other >= steps.length) return content
+  ;[steps[index], steps[other]] = [steps[other]!, steps[index]!]
+  // Step numbers are 1-based.
+  const from = index + 1
+  const to = other + 1
+  const ingredients = content.ingredients.map((i) =>
+    i.step === from ? { ...i, step: to } : i.step === to ? { ...i, step: from } : i,
+  )
+  return { ...content, steps, ingredients: byStep(ingredients) }
+}
+
+/**
+ * Removes the step at `index` (0-based) with its ingredients; later steps
+ * move up. The editor always shows a step, so removing the last one leaves
+ * an empty one.
+ */
+export function removeStep(content: RecipeContent, index: number): RecipeContent {
+  const removed = index + 1
+  const steps = (content.steps ?? []).filter((_, i) => i !== index)
+  const ingredients = content.ingredients
+    .filter((i) => i.step !== removed)
+    .map((i) => (i.step != null && i.step > removed ? { ...i, step: i.step - 1 } : i))
+  return { ...content, steps: steps.length > 0 ? steps : [''], ingredients }
+}
+
+/** The ingredients of the step at `index` (0-based), each with its index in `content.ingredients`. */
+export function stepIngredients(
+  content: RecipeContent,
+  index: number,
+): { ingredient: RecipeIngredientInput; index: number }[] {
+  return content.ingredients
+    .map((ingredient, i) => ({ ingredient, index: i }))
+    .filter(({ ingredient }) => ingredient.step === index + 1)
+}
+
+/** How many more ingredients the recipe takes. */
+export function ingredientRoom(content: RecipeContent): number {
+  return Math.max(0, INGREDIENTS_MAX - content.ingredients.length)
+}
+
+/**
+ * Adds ingredients read from lines to the step at `index` (0-based), after
+ * its last one. If they do not all fit (ingredientRoom), none is added and
+ * the content stays as it is; the editor says so before.
+ */
+export function addIngredients(
+  content: RecipeContent,
+  index: number,
+  lines: IngredientLineFields[],
+): RecipeContent {
+  if (lines.length === 0 || lines.length > ingredientRoom(content)) return content
+  const step = index + 1
+  const added = lines.map((l) => ({ ...l, section: null, step }))
+  const ingredients = [...content.ingredients]
+  // After the last ingredient of this step or an earlier one, so the list
+  // stays sorted by step.
+  const at = ingredients.filter((i) => i.step != null && i.step <= step).length
+  ingredients.splice(at, 0, ...added)
+  return { ...content, ingredients }
+}
+
+/** Removes the ingredient at `index` in `content.ingredients`. */
+export function removeIngredient(content: RecipeContent, index: number): RecipeContent {
+  return { ...content, ingredients: content.ingredients.filter((_, i) => i !== index) }
+}
+
+/** One line of the slip: an ingredient, added up over the steps that need it. */
+export interface SlipRow {
+  name: string
+  quantity: number | null
+  unit: RecipeIngredientInput['unit'] | null
+  note: string | null
+  optional: boolean
+  /** Later steps that need it too ("auch Schritt 3"), 1-based. */
+  alsoSteps: number[]
+}
+
+/** The rows of the slip under one step, or under none (`step` null). */
+export interface SlipGroup {
+  step: number | null
+  rows: SlipRow[]
+}
+
+/**
+ * The slip: every ingredient once, grouped by the first step that needs it.
+ * The same ingredient (name without case and outer space) with the same
+ * unit and the same note (also without case and outer space) is added up
+ * and names the later steps; without a quantity on both it is listed once.
+ * A different note keeps it a row of its own ("2 Zwiebeln, rot" next to
+ * "1 Zwiebel"), so no note gets lost. A row is optional only if every
+ * ingredient in it is. A step whose ingredients all add up into earlier
+ * rows gets no group.
+ */
+export function slipOf(content: RecipeContent): SlipGroup[] {
+  const groups: SlipGroup[] = []
+  const seen = new Map<string, { row: SlipRow; step: number | null }>()
+  const factor = 10 ** QUANTITY_DECIMALS
+
+  for (const ingredient of content.ingredients) {
+    const step = ingredient.step ?? null
+    const quantity = ingredient.quantity ?? null
+    const unit = ingredient.unit ?? null
+    const note = trimSpace(ingredient.note ?? '')
+    const optional = ingredient.optional ?? false
+    // JSON, so no name or note can make two keys equal by containing the separator.
+    const key = JSON.stringify([
+      trimSpace(ingredient.name).toLocaleLowerCase(),
+      unit,
+      quantity === null,
+      note.toLocaleLowerCase(),
+    ])
+    const first = seen.get(key)
+    if (first) {
+      if (first.row.quantity !== null && quantity !== null) {
+        first.row.quantity = Math.round((first.row.quantity + quantity) * factor) / factor
+      }
+      first.row.optional = first.row.optional && optional
+      if (step !== null && step !== first.step && !first.row.alsoSteps.includes(step)) {
+        first.row.alsoSteps.push(step)
+      }
+      continue
+    }
+    const row: SlipRow = {
+      name: trimSpace(ingredient.name),
+      quantity,
+      unit,
+      note: note === '' ? null : note,
+      optional,
+      alsoSteps: [],
+    }
+    seen.set(key, { row, step })
+    let group = groups.find((g) => g.step === step)
+    if (!group) {
+      group = { step, rows: [] }
+      groups.push(group)
+    }
+    group.rows.push(row)
+  }
+  return groups.sort((a, b) => (a.step ?? 0) - (b.step ?? 0))
+}
+
+/** How many rows the slip has ("Zettel · 7"). */
+export function slipCount(slip: SlipGroup[]): number {
+  return slip.reduce((n, g) => n + g.rows.length, 0)
+}
+
+/** Something the recipe needs before it can be saved. */
+export type SaveProblem =
+  | { kind: 'title' }
+  | { kind: 'ingredients' }
+  /** The step at `index` (0-based, as the editor shows it) has ingredients but no text. */
+  | { kind: 'stepText'; index: number }
+
+// Indexes (0-based) of the steps that stay when saving: those with text or
+// ingredients.
+function keptSteps(content: RecipeContent): number[] {
+  const steps = content.steps ?? []
+  const used = new Set(content.ingredients.map((i) => i.step))
+  return steps.map((_, i) => i).filter((i) => !isBlank(steps[i]!) || used.has(i + 1))
+}
+
+/**
+ * What is missing before saving, in the order of the screen: a title, at
+ * least one ingredient, a text for every step with ingredients (unless
+ * that is the only step left: then the recipe is saved without steps).
+ * Empty if the recipe can be saved. Limits are not checked here: the
+ * fields and buttons of the editor keep to them.
+ */
+export function missingForSave(content: RecipeContent): SaveProblem[] {
+  const problems: SaveProblem[] = []
+  if (isBlank(content.title)) problems.push({ kind: 'title' })
+  if (content.ingredients.length === 0) problems.push({ kind: 'ingredients' })
+  const kept = keptSteps(content)
+  if (kept.length > 1) {
+    const steps = content.steps ?? []
+    for (const i of kept) {
+      if (isBlank(steps[i]!)) problems.push({ kind: 'stepText', index: i })
+    }
+  }
+  return problems
+}
+
+/**
+ * The content to save: blank steps without ingredients are dropped and the
+ * rest numbered anew; if a single step without text is left, the recipe
+ * has no steps and its ingredients none either. Ingredients without a step
+ * keep none. Trimming is left to normalizeRecipeContent and the server.
+ */
+export function forSaving(content: RecipeContent): RecipeContent {
+  const steps = content.steps ?? []
+  const kept = keptSteps(content)
+  // Old step number (1-based) to new one.
+  const renumber = new Map(kept.map((old, i) => [old + 1, i + 1]))
+  const onlyBlankStep = kept.length === 1 && isBlank(steps[kept[0]!]!)
+  const ingredients = content.ingredients.map((i) => {
+    if (i.step == null) return i
+    return { ...i, step: onlyBlankStep ? null : (renumber.get(i.step) ?? i.step) }
+  })
+  return {
+    ...content,
+    steps: onlyBlankStep ? [] : kept.map((i) => steps[i]!),
+    ingredients,
+  }
+}
