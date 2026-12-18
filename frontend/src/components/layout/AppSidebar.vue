@@ -23,8 +23,8 @@ import type { List } from '@/types/api'
 // groupId, listId: what is open; neither on the start page. section: the open
 // area outside the households (the recipes, #285); not set on the start page.
 // pinnedListId: the list pinned in the context column (#176), marked with a
-// pin. All of them come as props, not from useRoute(): behind the desktop
-// settings window the route is the settings route (App.vue). The dialogs for
+// pin. All of them come as props, not from useRoute(): behind a desktop
+// window (settings, manage household) the route is the window's (App.vue). The dialogs for
 // founding and list actions belong to the parents, so they stay open when the
 // sidebar is hidden. List actions open on right click or the context menu key
 // (ContextMenu / Shift+F10) on a list entry; normal clicks navigate as usual.
