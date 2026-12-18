@@ -7,7 +7,7 @@ import RecipeCover from '@/components/recipes/RecipeCover.vue'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 import { CARD_CODES } from '@/composables/useRecipeSave'
 import { trimSpace } from '@/services/recipeContent'
-import type { SaveProblem } from '@/services/recipeEditor'
+import { forSaving, type SaveProblem } from '@/services/recipeEditor'
 
 import ClassifyCard from './ClassifyCard.vue'
 import DurationRow from './DurationRow.vue'
@@ -32,7 +32,8 @@ const title = computed(() => trimSpace(draft.content.value.title) || t('recipes.
 const summary = computed(() =>
   [
     t('recipes.list.servings', { count: draft.content.value.servings }),
-    t('recipes.editor.end.stepCount', (draft.content.value.steps ?? []).length),
+    // As many steps as are saved: a single one without a text is none.
+    t('recipes.editor.end.stepCount', forSaving(draft.content.value).steps?.length ?? 0),
   ].join(' · '),
 )
 const rejected = computed(() => {

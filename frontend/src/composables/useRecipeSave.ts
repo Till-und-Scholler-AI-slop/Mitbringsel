@@ -4,8 +4,10 @@ import { useRouter } from 'vue-router'
 
 import { backOrReplace } from '@/router/historyNav'
 import { forSaving } from '@/services/recipeEditor'
+import { useGroupsStore } from '@/stores/groups'
 import { useRecipesStore, type SaveResult } from '@/stores/recipes'
 import { useToastsStore } from '@/stores/toasts'
+import type { RecipeVisibility } from '@/types/api'
 
 import { useErrorText } from './useErrorMessage'
 import type { RecipeDraftControl } from './useRecipeDraft'
@@ -44,6 +46,7 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
   const recipes = useRecipesStore()
   const toasts = useToastsStore()
   const errorText = useErrorText()
+  const groups = useGroupsStore()
   const saving = ref(false)
   // The editor may be left while a save is on the way: its answer still
   // shows as a toast, but goes nowhere.
@@ -57,16 +60,22 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     if (open) void backOrReplace(router, { name: 'recipes' })
   }
 
+  // Who sees a saved recipe: without a household (as far as the loaded
+  // groups know) only the user, whatever was chosen.
+  function seenBy(visibility: RecipeVisibility): string {
+    const alone = groups.status === 'ready' && groups.groups.length === 0
+    return visibility === 'private' || alone
+      ? t('recipes.editor.save.savedPrivate')
+      : t('recipes.editor.save.savedHouseholds')
+  }
+
   function answer(result: SaveResult) {
     switch (result.kind) {
       case 'saved':
         toasts.show({
           kind: 'success',
           text: t('recipes.editor.save.saved', { title: result.recipe.title }),
-          detail:
-            result.recipe.visibility === 'private'
-              ? t('recipes.editor.save.savedPrivate')
-              : t('recipes.editor.save.savedHouseholds'),
+          detail: seenBy(result.recipe.visibility),
         })
         return leave()
       case 'offline':

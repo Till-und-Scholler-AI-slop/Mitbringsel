@@ -66,6 +66,19 @@ function answerWith(result: SaveResult) {
   return vi.spyOn(fake.stores.recipes, 'saveDraft').mockResolvedValue(result)
 }
 
+// The server stores what it gets, but answers only when done() is called.
+function answerLater(): () => void {
+  let done = () => {}
+  fake.services.recipes.create.mockImplementation(
+    ({ id, recipe }) =>
+      new Promise((resolve) => {
+        done = () =>
+          resolve(makeRecipe({ ...(normalizeRecipeContent(recipe) as Partial<Recipe>), id: id! }))
+      }),
+  )
+  return () => done()
+}
+
 describe('RecipeEditor, the end', () => {
   it('shows the cover, the name, what is optional and who sees it', async () => {
     const { wrapper } = await atEnd(CURRY)
@@ -79,6 +92,16 @@ describe('RecipeEditor, the end', () => {
     expect(wrapper.get('legend').text()).toBe('Wer sieht es?')
     expect(hint()).toBe('Dauer und Einordnen sind freiwillig.')
     expect(saveButton().getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('counts the steps as they are saved', async () => {
+    const { wrapper } = await atEnd({
+      title: 'Linsen',
+      steps: [''],
+      ingredients: [ing('Linsen', 1)],
+    })
+
+    expect(wrapper.get('.summary').text()).toBe('für 4 Portionen · ohne Schritte')
   })
 
   it('shows no letters on the cover of a recipe without a name', async () => {
@@ -192,6 +215,16 @@ describe('RecipeEditor, saving', () => {
     expect(fake.stores.recipes.draft(draft.id)).toBeNull()
   })
 
+  it('says that only the user sees it without a household', async () => {
+    fake.services.groups.list.mockResolvedValue([])
+    await atEnd(CURRY)
+    answerWith({ kind: 'saved', recipe: makeRecipe({ title: 'Linsencurry' }) })
+
+    await click(saveButton())
+
+    expect(toasts()).toMatchObject([{ detail: 'Nur du siehst es.' }])
+  })
+
   it('says so for a private recipe', async () => {
     await atEnd({ ...CURRY, visibility: 'private' })
     answerWith({ kind: 'saved', recipe: makeRecipe({ title: 'Linsencurry' }) })
@@ -214,6 +247,72 @@ describe('RecipeEditor, saving', () => {
       { kind: 'info', text: 'Keine Verbindung. Dein Entwurf bleibt auf diesem Gerät.' },
     ])
     expect(fake.stores.recipes.draft(draft.id)).not.toBeNull()
+  })
+
+  it('keeps the draft as it was sent when there is no connection', async () => {
+    const { draft } = await atEnd({
+      title: 'Linsencurry',
+      steps: [''],
+      ingredients: [ing('Linsen', 1)],
+    })
+    answerWith({ kind: 'offline' })
+
+    await click(saveButton())
+
+    // forSaving: a single step without a text is none.
+    const stored = fake.stores.recipes.draft(draft.id)!
+    expect(stored.content.steps).toEqual([])
+    expect(stored.content.ingredients).toMatchObject([{ name: 'Linsen', step: null }])
+    expect(document.querySelector('main.content')!.hasAttribute('inert')).toBe(false)
+  })
+
+  it('sends a change that is still waiting to be stored', async () => {
+    const { draft } = await atEnd(CURRY)
+    vi.useFakeTimers()
+    await click(buttonByText('Dauer'))
+    // The draft on the device does not have it yet.
+    expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBeNull()
+
+    await click(saveButton())
+
+    const sent = fake.services.recipes.create.mock.calls[0]![0]
+    expect(sent.recipe.durationMinutes).toBe(30)
+  })
+
+  it('locks the editor while saving and then goes to the list without asking', async () => {
+    const { router } = await atEnd(CURRY)
+    const done = answerLater()
+
+    await click(saveButton())
+
+    // jsdom does not enforce inert; the browser keeps taps and the focus out.
+    expect(document.querySelector('header.bar')!.hasAttribute('inert')).toBe(true)
+    expect(document.querySelector('main.content')!.hasAttribute('inert')).toBe(true)
+    expect(buttonByText('Dauer').closest('[inert]')).not.toBeNull()
+    expect(saveButton().closest('[inert]')).toBeNull()
+
+    done()
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('recipes')
+    expect(document.querySelector('dialog[open]')).toBeNull()
+  })
+
+  it('leaves without asking while saving, and the answer comes only as a toast', async () => {
+    const { router } = await atEnd(CURRY)
+    const done = answerLater()
+    await click(saveButton())
+
+    await router.push({ name: 'home' })
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('home')
+    expect(document.querySelector('dialog[open]')).toBeNull()
+
+    done()
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('home')
+    expect(toasts()).toMatchObject([{ kind: 'success', text: 'Linsencurry gespeichert' }])
   })
 
   it('shows a refused name at the name field', async () => {
@@ -240,6 +339,22 @@ describe('RecipeEditor, saving', () => {
     ])
     await click(buttonByText('Dauer'))
     expect(wrapper.find('.missing').exists()).toBe(false)
+  })
+
+  it.each([
+    ['RECIPE_INGREDIENTS_INVALID', 'Eine Zutat ist ungültig, oder es sind mehr als 100 Zutaten.'],
+    [
+      'RECIPE_FIELD_INVALID',
+      'Eine Angabe am Rezept ist ungültig: Beschreibung, Dauer, Link oder Einordnung.',
+    ],
+  ])('shows the refusal %s in the card of what is missing', async (code, text) => {
+    await atEnd(CURRY)
+    answerWith({ kind: 'rejected', code })
+
+    await click(saveButton())
+
+    expect(missingRows()).toEqual([text])
+    expect(toasts()).toEqual([])
   })
 
   it('shows any other refusal as a toast', async () => {
@@ -306,6 +421,21 @@ describe('RecipeEditor, saving', () => {
     expect(hint()).toBe('Offline. Speichern geht wieder mit Verbindung.')
     expect(wrapper.find('.missing').exists()).toBe(false)
     expect(saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('unlocks saving when the connection is back, without a reload', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const saveDraft = answerWith({ kind: 'offline' })
+    await atEnd(CURRY)
+
+    onLine.mockReturnValue(true)
+    window.dispatchEvent(new Event('online'))
+    await flushPromises()
+
+    expect(saveButton().getAttribute('aria-disabled')).toBeNull()
+    expect(hint()).toBe('Dauer und Einordnen sind freiwillig.')
+    await click(saveButton())
+    expect(saveDraft).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -413,6 +543,18 @@ describe('RecipeEditor, who sees it', () => {
 
     expect(document.querySelector('.who')!.textContent?.trim()).toBe(
       'Du bist noch in keinem Haushalt. Bis dahin siehst nur du es.',
+    )
+  })
+
+  it.each([
+    ['while they load', () => new Promise<never>(() => {})],
+    ['when loading them failed', () => Promise.reject(new ApiError('NETWORK'))],
+  ])('names no one %s', async (_, list) => {
+    fake.services.groups.list.mockImplementation(list)
+    await atEnd(CURRY)
+
+    expect(document.querySelector('.who')!.textContent?.trim()).toBe(
+      'Alle, mit denen du in einem Haushalt bist.',
     )
   })
 })

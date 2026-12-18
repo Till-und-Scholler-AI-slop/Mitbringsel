@@ -898,6 +898,7 @@
         "households": "My households",
         "privateText": "Only you see this recipe.",
         "householdsText": "Everyone you share a household with: {names}.",
+        "householdsUnnamed": "Everyone you share a household with.",
         "noHousehold": "You are not in a household yet. Until then, only you see it."
       },
       "save": {

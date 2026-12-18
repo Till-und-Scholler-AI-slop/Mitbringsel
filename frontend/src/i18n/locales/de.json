@@ -898,6 +898,7 @@
         "households": "Meine Haushalte",
         "privateText": "Nur du siehst dieses Rezept.",
         "householdsText": "Alle, mit denen du in einem Haushalt bist: {names}.",
+        "householdsUnnamed": "Alle, mit denen du in einem Haushalt bist.",
         "noHousehold": "Du bist noch in keinem Haushalt. Bis dahin siehst nur du es."
       },
       "save": {

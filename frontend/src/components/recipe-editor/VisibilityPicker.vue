@@ -34,7 +34,13 @@ const visibility = computed({
 const who = computed(() => {
   if (visibility.value === 'private') return t('recipes.editor.visibility.privateText')
   const names = groups.groups.map((g) => g.name)
-  if (names.length === 0) return t('recipes.editor.visibility.noHousehold')
+  // Only loaded groups say the user is in none; while they load or when
+  // loading failed, the sentence names no one.
+  if (names.length === 0) {
+    return groups.status === 'ready'
+      ? t('recipes.editor.visibility.noHousehold')
+      : t('recipes.editor.visibility.householdsUnnamed')
+  }
   return t('recipes.editor.visibility.householdsText', { names: names.join(', ') })
 })
 </script>

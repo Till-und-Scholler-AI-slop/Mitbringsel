@@ -50,12 +50,12 @@ const recipes = useRecipesStore()
 const { online } = useOnlineStatus()
 const draft = provideRecipeDraft(props.draft)
 const { content, editor } = draft
-const leave = useLeaveRecipeEditor(draft)
 const errorText = useErrorText()
 const stepEditor = useTemplateRef<InstanceType<typeof StepEditor>>('stepEditor')
 const titleCard = useTemplateRef<InstanceType<typeof TitleCard>>('titleCard')
 const end = useTemplateRef<InstanceType<typeof FinishOverview>>('end')
 const { saving, save } = useRecipeSave(draft, { showMissing, showTitle: fixTitle })
+const leave = useLeaveRecipeEditor(draft, saving)
 
 const steps = computed(() => content.value.steps ?? [])
 const active = computed(() => editor.value.active)
@@ -182,7 +182,10 @@ function close() {
 
 <template>
   <div class="editor" @focusout="draft.flush()">
+    <!-- While saving, only the bar's button stays usable: a change now
+         would not be in what is sent. -->
     <EditorHeader
+      :inert="saving || undefined"
       :title="onSteps ? t('recipes.editor.newTitle') : t('recipes.editor.endTitle')"
       :status="status"
       :back="!onSteps"
@@ -190,7 +193,7 @@ function close() {
       @action="onSteps ? close() : toSteps()"
     />
 
-    <main class="content">
+    <main class="content" :inert="saving || undefined">
       <OfflineCard v-if="!online" />
 
       <template v-if="onSteps">
