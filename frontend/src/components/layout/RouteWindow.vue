@@ -84,8 +84,12 @@ function onClose() {
 
 // Only react to Escape on the window itself so a nested dialog (e.g.
 // BaseDialog) can close without closing the window too.
+// A cancel that cannot be prevented (Chrome groups dialogs opened without a
+// user activation in between, and one Escape closes them all) closes the
+// dialog anyway: onNativeClose follows it, so navigating here too would go
+// back twice.
 function onCancel(event: Event) {
-  if (event.target !== dialog.value) return
+  if (event.target !== dialog.value || !event.cancelable) return
   event.preventDefault()
   onClose()
 }

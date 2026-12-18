@@ -534,6 +534,25 @@ describe('GroupSettingsView as a window on desktop', () => {
     expect(wrapper.find('dialog').exists()).toBe(false)
   })
 
+  // Chrome groups dialogs opened without a user activation in between: one
+  // Escape then closes them all, with a cancel that cannot be prevented,
+  // followed by close. That must go back once, not twice.
+  it('goes back once when the browser closes it after a cancel it cannot prevent', async () => {
+    service.list.mockResolvedValue([group('owner')])
+    const router = createWebOverlayRouter()
+    const wrapper = await openOverlay(router, ['/', '/groups/g1/lists/l1'])
+    const back = vi.spyOn(router, 'back')
+    const dialog = wrapper.get('dialog.window').element as HTMLDialogElement
+
+    dialog.dispatchEvent(new Event('cancel', { cancelable: false }))
+    dialog.close()
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    })
+
+    expect(back).toHaveBeenCalledTimes(1)
+  })
+
   it('closes onto the household on direct entry', async () => {
     service.list.mockResolvedValue([group('owner')])
     const router = createOverlayRouter()
