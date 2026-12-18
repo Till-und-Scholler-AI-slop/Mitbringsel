@@ -775,7 +775,7 @@
     "new": "New recipe",
     "editor": {
       "newTitle": "New recipe",
-      "endTitle": "Last bits",
+      "endTitle": "Final touches",
       "loading": "Loading draft …",
       "close": "Close",
       "backToSteps": "Back to the steps",
@@ -845,7 +845,7 @@
       },
       "footer": {
         "next": "Next step",
-        "finish": "Last bits"
+        "finish": "Final touches"
       },
       "end": {
         "steps": "Steps",
