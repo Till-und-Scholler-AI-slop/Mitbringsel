@@ -6,6 +6,7 @@ import { useRouter } from 'vue-router'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
 import { useEditorStatus } from '@/composables/useEditorStatus'
 import { useLeaveRecipeEditor } from '@/composables/useLeaveRecipeEditor'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { provideRecipeDraft } from '@/composables/useRecipeDraft'
 import { useRecipeSave, type DraftSwap } from '@/composables/useRecipeSave'
@@ -15,7 +16,8 @@ import { formatWhen } from '@/services/relativeTime'
 import { useRecipesStore } from '@/stores/recipes'
 import type { Recipe } from '@/types/api'
 
-import type { EditorLayout, Resumed } from './editorLayout'
+import EditorColumns from './EditorColumns.vue'
+import { EDITOR_COLUMNS_QUERY, type EditorLayout, type Resumed } from './editorLayout'
 import EditorScreens from './EditorScreens.vue'
 import LeaveDialog from './LeaveDialog.vue'
 import SaveSheets from './SaveSheets.vue'
@@ -24,7 +26,9 @@ import SaveSheets from './SaveSheets.vue'
 // the only state of the recipe; it is stored on the device while writing
 // (useRecipeDraft) and sent only by "Speichern" (useRecipeSave). Leaving
 // asks first (useLeaveRecipeEditor). This root holds that state and the
-// sheets; the layout shows it, one view at a time (EditorScreens).
+// sheets; the layout shows it: one view at a time (EditorScreens) or, from
+// EDITOR_COLUMNS_QUERY on, two columns (EditorColumns). Both work on the
+// same draft, so the editor can switch while the window changes.
 
 /** A draft opened again after this long says when it was and where the user was. */
 const RESUME_AFTER_MS = 10 * 60 * 1000
@@ -48,6 +52,7 @@ const { locale } = useI18n()
 const router = useRouter()
 const recipes = useRecipesStore()
 const { online } = useOnlineStatus()
+const columns = useMediaQuery(EDITOR_COLUMNS_QUERY)
 const draft = provideRecipeDraft(props.draft)
 const layout = useTemplateRef<EditorLayout>('layout')
 const saver = useRecipeSave(draft, {
@@ -114,8 +119,9 @@ function deleted() {
 </script>
 
 <template>
-  <div class="editor" @focusout="draft.flush()">
-    <EditorScreens
+  <div :class="['editor', { 'editor--columns': columns }]" @focusout="draft.flush()">
+    <component
+      :is="columns ? EditorColumns : EditorScreens"
       ref="layout"
       :status="status"
       :saving="saving"
@@ -156,10 +162,15 @@ function deleted() {
   margin: 0 auto;
 }
 
+.editor--columns {
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+}
+
 @media (min-width: 48rem) {
-  /* Until the two columns of the desktop (PR 6 of the editor plan), the
-     phone views stand in the page next to the sidebar. */
-  .editor {
+  /* The views of the phone stand in the page next to the sidebar. */
+  .editor:not(.editor--columns) {
     padding-top: var(--space-4);
   }
 }

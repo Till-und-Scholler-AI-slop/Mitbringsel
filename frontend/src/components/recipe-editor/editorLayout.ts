@@ -1,4 +1,12 @@
-/** What the editor's root asks of the layout it shows (EditorScreens). */
+/**
+ * From this width on the editor stands in two columns (designs
+ * "rezepte-weg3b-d6", "d7"): the steps left, the slip and what is optional
+ * right. Below, one view at a time as on the phone ("Schritte", "Zum
+ * Schluss"), also next to the sidebar: two columns do not fit there.
+ */
+export const EDITOR_COLUMNS_QUERY = '(min-width: 80rem)'
+
+/** What the editor's root asks of the layout it shows (EditorScreens, EditorColumns). */
 export interface EditorLayout {
   /** Shows the card of what is missing, with the focus in it. */
   showMissing(): Promise<void>
