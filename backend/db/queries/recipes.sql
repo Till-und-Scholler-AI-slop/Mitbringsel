@@ -156,6 +156,8 @@ WHERE user_id = $1 AND recipe_id = $2;
 -- mate's private or hidden recipe and a saved recipe that is no longer
 -- readable. The flags say why a recipe is in the collection; several can be
 -- true. The ingredient names come in order, for search and the filter.
+-- saved_at is when the viewer saved the recipe, NULL without their save
+-- (the LEFT JOIN uses the primary key of recipe_saves).
 WITH mates AS (
     SELECT DISTINCT v.user_id
     FROM group_members a
@@ -195,10 +197,8 @@ SELECT r.id,
            ORDER BY i.position
        )::text[] AS ingredient_names,
        (r.author_id = sqlc.arg(viewer))::boolean AS is_mine,
-       EXISTS (
-           SELECT 1 FROM recipe_saves s
-           WHERE s.user_id = sqlc.arg(viewer) AND s.recipe_id = r.id
-       ) AS is_saved,
+       (s.user_id IS NOT NULL)::boolean AS is_saved,
+       s.created_at AS saved_at,
        EXISTS (
            SELECT 1 FROM mates m
            WHERE m.user_id = r.author_id
@@ -206,5 +206,7 @@ SELECT r.id,
 FROM candidates c
 JOIN recipes r ON r.id = c.id
 JOIN users u ON u.id = r.author_id
+LEFT JOIN recipe_saves s
+       ON s.user_id = sqlc.arg(viewer) AND s.recipe_id = r.id
 WHERE recipe_readable(r.author_id, r.visibility, r.hidden_at, sqlc.arg(viewer))
 ORDER BY r.created_at DESC, r.id;

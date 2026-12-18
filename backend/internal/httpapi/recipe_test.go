@@ -506,6 +506,7 @@ func testSummary() recipe.Summary {
 		Seasons:         []recipe.Season{recipe.SeasonSummer},
 		IngredientNames: []string{"Spaghetti", "Basilikum"},
 		Saved:           true,
+		SavedAt:         ptr(recipeTime.Add(2 * time.Hour)),
 		CreatedAt:       recipeTime,
 		UpdatedAt:       recipeTime.Add(time.Hour),
 	}
@@ -536,6 +537,7 @@ func wantSummaryResponse() apigen.RecipeSummary {
 		Seasons:         []apigen.RecipeSeason{apigen.RecipeSeasonSummer},
 		IngredientNames: []string{"Spaghetti", "Basilikum"},
 		Saved:           true,
+		SavedAt:         ptr(recipeTime.Add(2 * time.Hour).UTC()),
 		CreatedAt:       recipeTime.UTC(),
 		UpdatedAt:       recipeTime.Add(time.Hour).UTC(),
 	}
@@ -599,7 +601,7 @@ func TestListMyRecipes(t *testing.T) {
 		want := map[string]string{
 			"durationMinutes": "null", "course": "null", "difficulty": "null", "cuisine": "null",
 			"diets": "[]", "seasons": "[]", "ingredientNames": "[]", "relations": `["mine"]`,
-			"saved": "false",
+			"saved": "false", "savedAt": "null",
 		}
 		for key, value := range want {
 			if got, ok := raw.Recipes[0][key]; !ok || string(got) != value {

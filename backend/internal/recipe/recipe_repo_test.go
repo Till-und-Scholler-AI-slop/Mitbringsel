@@ -639,6 +639,9 @@ func TestPostgresRepository_collection(t *testing.T) {
 		if s.Saved != slices.Contains(s.Relations, recipe.RelationSaved) {
 			t.Errorf("recipe %v: Saved = %t, relations %v", s.ID, s.Saved, s.Relations)
 		}
+		if s.Saved != (s.SavedAt != nil) {
+			t.Errorf("recipe %v: Saved = %t, SavedAt %v", s.ID, s.Saved, s.SavedAt)
+		}
 	}
 	want := map[uuid.UUID][]recipe.Relation{
 		mine:        {recipe.RelationMine},
@@ -725,6 +728,35 @@ func TestPostgresRepository_collection(t *testing.T) {
 		}
 		if !reflect.DeepEqual(all[idx], want) {
 			t.Errorf("Summary =\n%+v\nwant\n%+v", all[idx], want)
+		}
+	})
+
+	t.Run("savedAt is the time of the viewer's own save", func(t *testing.T) {
+		savedAt := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+		exec(t, pool, `UPDATE recipe_saves SET created_at = $1 WHERE user_id = $2 AND recipe_id = $3`,
+			savedAt, me, matesSaved)
+		// A save by someone else does not show: mates stays unsaved for me,
+		// and matesSaved keeps the time of my own save.
+		exec(t, pool, `INSERT INTO recipe_saves (user_id, recipe_id, created_at) VALUES ($1, $2, $3)`,
+			familyMate, mates, savedAt.Add(time.Hour))
+		exec(t, pool, `INSERT INTO recipe_saves (user_id, recipe_id, created_at) VALUES ($1, $2, $3)`,
+			familyMate, matesSaved, savedAt.Add(2*time.Hour))
+
+		all, err := repo.Collection(ctx, me)
+		if err != nil {
+			t.Fatalf("Collection() error = %v", err)
+		}
+		byID := map[uuid.UUID]recipe.Summary{}
+		for _, s := range all {
+			byID[s.ID] = s
+		}
+		if got := byID[matesSaved].SavedAt; got == nil || !got.Equal(savedAt) {
+			t.Errorf("matesSaved: SavedAt = %v, want %v", got, savedAt)
+		}
+		for name, id := range map[string]uuid.UUID{"mine": mine, "mates": mates, "matesPublic": matesPublic} {
+			if s, ok := byID[id]; !ok || s.Saved || s.SavedAt != nil {
+				t.Errorf("%s: in collection %t, Saved %t, SavedAt %v; want true, false, nil", name, ok, s.Saved, s.SavedAt)
+			}
 		}
 	})
 

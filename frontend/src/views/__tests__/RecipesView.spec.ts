@@ -46,6 +46,7 @@ function summary(r: Recipe): RecipeSummary {
     cuisine: r.cuisine,
     ingredientNames: r.ingredients.map((i) => i.name),
     saved: r.saved,
+    savedAt: null,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
   }

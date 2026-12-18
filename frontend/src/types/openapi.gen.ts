@@ -1441,6 +1441,11 @@ export interface components {
             ingredientNames: string[];
             /** @description Whether the logged-in user saved this recipe. */
             saved: boolean;
+            /**
+             * Format: date-time
+             * @description When the logged-in user saved this recipe; null while `saved` is false.
+             */
+            savedAt: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
