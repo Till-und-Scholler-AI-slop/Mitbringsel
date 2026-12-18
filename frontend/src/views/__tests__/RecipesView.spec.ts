@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
-import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
+import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
@@ -158,6 +158,26 @@ describe('RecipesView', () => {
 
     expect(rowTexts(wrapper).map(([title, badge]) => [title, badge])).toEqual([
       ['Linsencurry', 'Draft'],
+    ])
+  })
+
+  it('marks no draft that says what the recipe says', async () => {
+    // Opened and left without its leave guard, e.g. the app was closed.
+    const saved = recipe({ id: 'r1', title: 'Linsencurry', steps: ['Kochen.'] })
+    fake.storage.readRecipes.mockResolvedValueOnce([saved])
+    fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+      draft({
+        id: 'r1',
+        baseSeq: saved.serverSeq,
+        content: contentOf(saved),
+        editor: { v: 1, screen: 'steps', active: 0, line: '' },
+      }),
+    ])
+
+    const wrapper = await mountView()
+
+    expect(rowTexts(wrapper).map(([title, badge]) => [title, badge])).toEqual([
+      ['Linsencurry', null],
     ])
   })
 

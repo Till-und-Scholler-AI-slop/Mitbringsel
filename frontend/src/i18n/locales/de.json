@@ -778,6 +778,7 @@
       "loading": "Rezept wird geladen …",
       "gone": "Dieses Rezept gibt es nicht mehr",
       "unavailable": "Dieses Rezept ist nicht auf diesem Gerät. Mit Verbindung lädt es.",
+      "loadFailed": "Das Rezept konnte nicht geladen werden.",
       "toList": "Zu den Rezepten",
       "draft": "Ungespeicherte Änderungen auf diesem Gerät",
       "resume": "Weiterschreiben",

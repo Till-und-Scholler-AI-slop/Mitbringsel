@@ -778,6 +778,7 @@
       "loading": "Loading recipe …",
       "gone": "This recipe no longer exists",
       "unavailable": "This recipe is not on this device. It loads with a connection.",
+      "loadFailed": "The recipe could not be loaded.",
       "toList": "To recipes",
       "draft": "Unsaved changes on this device",
       "resume": "Keep writing",

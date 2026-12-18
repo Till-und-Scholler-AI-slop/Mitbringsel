@@ -4,14 +4,18 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
 import { useDurationText } from '@/composables/useDurationText'
+import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useLineFormat } from '@/composables/useLineFormat'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { usePageReplace } from '@/composables/usePageReplace'
+import { draftChanges } from '@/composables/useRecipeDraft'
 import { backOrReplace } from '@/router/historyNav'
+import { apiErrorCode, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { quantityText } from '@/services/ingredientLine'
 import { classificationsOf } from '@/services/recipeClassify'
 import { contentOf } from '@/services/recipeContent'
@@ -24,7 +28,8 @@ import type { Recipe, RecipeIngredient } from '@/types/api'
 // recipe fresh and shows the copy on this device meanwhile and offline. A
 // draft that was never saved has no page: it opens in the editor. The ID
 // comes as a prop, not from useRoute(), as the page may stay behind a
-// window (App.vue).
+// window (App.vue). The router keeps this page for another ID of the same
+// route (back from one recipe to another): it starts over then.
 const props = defineProps<{ id: string }>()
 
 const { t } = useI18n()
@@ -37,43 +42,72 @@ const { online } = useOnlineStatus()
 
 const fetched = shallowRef<Recipe | null>(null)
 const done = ref(false)
-const failed = ref(false)
+// Why the recipe could not be loaded: NETWORK loads again with the
+// connection, anything else offers to try again.
+const failedCode = ref<string | null>(null)
+const failedText = useErrorMessage(failedCode)
 const deleting = ref(false)
 // The recipe the delete sheet opened with: once deleted, the store no
 // longer has it, and the sheet must stay to say so.
 const toDelete = shallowRef<Recipe | null>(null)
 
-onMounted(async () => {
+onMounted(open)
+watch(() => props.id, open)
+
+async function open() {
+  const id = props.id
+  fetched.value = null
+  done.value = false
+  failedCode.value = null
+  deleting.value = false
+  toDelete.value = null
   await recipes.loadLocal()
-  if (!recipes.get(props.id) && recipes.draft(props.id)?.baseSeq === null) {
-    replacePage({ name: 'recipe-edit', params: { id: props.id } })
+  if (id !== props.id) return
+  if (!recipes.get(id) && recipes.draft(id)?.baseSeq === null) {
+    replacePage({ name: 'recipe-edit', params: { id } })
     return
   }
   await load()
-})
+}
 
+// An answer for an ID the page no longer shows is dropped.
 async function load() {
+  const id = props.id
+  let result: Recipe | null = null
+  let code: string | null = null
+  // Again after a failure: loading, until the answer says otherwise.
+  done.value = false
   try {
-    fetched.value = await recipes.fetch(props.id)
-    failed.value = false
-  } catch {
-    failed.value = true
-  } finally {
-    done.value = true
+    result = await recipes.fetch(id)
+  } catch (err) {
+    code = apiErrorCode(err)
   }
+  if (id !== props.id) return
+  fetched.value = result
+  failedCode.value = code
+  done.value = true
 }
 
 // Not loaded for want of a connection: again once it is back.
 watch(online, (now) => {
-  if (now && failed.value) void load()
+  if (now && failedCode.value === ERROR_CODE_NETWORK) void load()
 })
 
 // The own copy follows the store (e.g. saved from another tab); someone
 // else's recipe is only what was fetched.
-const recipe = computed(() => recipes.get(props.id) ?? fetched.value)
+const recipe = computed(() => {
+  const own = recipes.get(props.id)
+  if (own) return own
+  return fetched.value?.id === props.id ? fetched.value : null
+})
 // Only an own recipe can be changed; the store holds only those.
 const own = computed(() => recipes.get(props.id) !== null)
-const draft = computed(() => recipes.draft(props.id))
+// Only a draft that changes the recipe: one opened and left as it was is
+// no unsaved change.
+const draft = computed(() => {
+  const held = recipes.draft(props.id)
+  return held && draftChanges(held, recipes.get(props.id)) ? held : null
+})
 
 const summary = computed(() => {
   const r = recipe.value!
@@ -126,7 +160,7 @@ function toList() {
       </header>
 
       <main class="content">
-        <div v-if="draft" class="draft" role="status">
+        <div v-if="draft" class="draft">
           <span>{{ t('recipes.read.draft') }}</span>
           <RouterLink class="resume" :to="{ name: 'recipe-edit', params: { id } }">
             {{ t('recipes.read.resume') }}
@@ -175,8 +209,15 @@ function toList() {
 
         <BaseLoadingState v-else-if="!done" :text="t('recipes.read.loading')" />
 
+        <BaseLoadError
+          v-else-if="failedCode && failedCode !== ERROR_CODE_NETWORK"
+          :title="t('recipes.read.loadFailed')"
+          :message="failedText"
+          @retry="load"
+        />
+
         <div v-else class="missing" role="alert">
-          <p>{{ failed ? t('recipes.read.unavailable') : t('recipes.read.gone') }}</p>
+          <p>{{ failedCode ? t('recipes.read.unavailable') : t('recipes.read.gone') }}</p>
           <RouterLink :to="{ name: 'recipes' }">{{ t('recipes.read.toList') }}</RouterLink>
         </div>
       </main>

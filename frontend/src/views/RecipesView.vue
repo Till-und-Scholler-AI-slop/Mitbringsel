@@ -9,6 +9,7 @@ import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { draftChanges } from '@/composables/useRecipeDraft'
 import { contentOf } from '@/services/recipeContent'
 import { useRecipesStore, type MineEntry } from '@/stores/recipes'
 
@@ -54,7 +55,8 @@ function rowOf(entry: MineEntry): Row {
   return {
     id: entry.id,
     title,
-    isDraft: entry.draft !== null,
+    // A change opened and left as it was is no draft to go on with.
+    isDraft: entry.draft !== null && draftChanges(entry.draft, entry.recipe),
     details: [
       t('recipes.list.servings', { count: servings }),
       t('recipes.list.ingredients', { count: ingredients }),

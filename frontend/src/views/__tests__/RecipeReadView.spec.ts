@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
-import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
+import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { useToastsStore } from '@/stores/toasts'
 import { makeGroup, makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred } from '@/test/helpers'
@@ -193,6 +193,111 @@ describe('RecipeReadView', () => {
     expect(wrapper.get('.draft a').attributes('href')).toBe('/recipes/r1/edit')
     // The page shows the saved version.
     expect(wrapper.get('h1').text()).toBe('Linsencurry')
+  })
+
+  it('says nothing of a draft that says what the recipe says', async () => {
+    // Opened in the editor and left without its leave guard (the app was closed).
+    fake.storage.readRecipes.mockResolvedValue([curry()])
+    fake.storage.readRecipeDrafts.mockResolvedValue([
+      { ...draftOf('r1', 1), content: contentOf(curry()) },
+    ])
+    fake.services.recipes.get.mockResolvedValue(curry())
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('.draft').exists()).toBe(false)
+  })
+
+  it('offers to go on with a draft that only holds a typed line', async () => {
+    fake.storage.readRecipes.mockResolvedValue([curry()])
+    fake.storage.readRecipeDrafts.mockResolvedValue([
+      {
+        ...draftOf('r1', 1),
+        content: contentOf(curry()),
+        editor: { v: 1, screen: 'steps', active: 0, line: '200 g Feta' },
+      },
+    ])
+    fake.services.recipes.get.mockResolvedValue(curry())
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('.draft').exists()).toBe(true)
+    // A plain hint, not read out when the page opens.
+    expect(wrapper.get('.draft').attributes('role')).toBeUndefined()
+  })
+
+  it('offers to try again when loading fails online', async () => {
+    fake.services.recipes.get.mockRejectedValueOnce(new ApiError('INTERNAL', 500))
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('.missing').exists()).toBe(false)
+    expect(textOf(wrapper.find('[role="alert"]').element)).toContain(
+      'Das Rezept konnte nicht geladen werden.',
+    )
+
+    fake.services.recipes.get.mockResolvedValue(curry())
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Linsencurry')
+  })
+
+  describe('another recipe in the same page', () => {
+    // The router keeps the page when only the ID changes, e.g. back from
+    // a recipe saved as a new one to the one it came from.
+    const soup = () =>
+      curry({
+        id: 'r2',
+        title: 'Kürbissuppe',
+        author: { id: 'u2', displayName: 'Tom', avatarUrl: null },
+      })
+
+    it('shows the recipe of each ID', async () => {
+      fake.storage.readRecipes.mockResolvedValue([curry()])
+      fake.services.recipes.get.mockImplementation(async (id) => (id === 'r1' ? curry() : soup()))
+      const { wrapper } = await mountView()
+      expect(wrapper.get('h1').text()).toBe('Linsencurry')
+
+      await wrapper.setProps({ id: 'r2' })
+      await flushPromises()
+      expect(wrapper.get('h1').text()).toBe('Kürbissuppe')
+      expect(wrapper.find('a.edit').exists()).toBe(false)
+
+      await wrapper.setProps({ id: 'r1' })
+      await flushPromises()
+      expect(wrapper.get('h1').text()).toBe('Linsencurry')
+      expect(wrapper.get('a.edit').attributes('href')).toBe('/recipes/r1/edit')
+    })
+
+    it('shows no recipe of another ID when this one is gone', async () => {
+      fake.services.recipes.get.mockImplementation(async (id) => {
+        if (id === 'r2') return soup()
+        throw new ApiError('RECIPE_NOT_FOUND', 404)
+      })
+      const { wrapper } = await mountView('r2')
+      expect(wrapper.get('h1').text()).toBe('Kürbissuppe')
+
+      await wrapper.setProps({ id: 'r1' })
+      await flushPromises()
+
+      expect(wrapper.get('.missing p').text()).toBe('Dieses Rezept gibt es nicht mehr')
+      expect(wrapper.text()).not.toContain('Kürbissuppe')
+    })
+
+    it('drops an answer for the ID it showed before', async () => {
+      const late = deferred<Recipe>()
+      fake.services.recipes.get.mockImplementation((id) =>
+        id === 'r1' ? late.promise : Promise.resolve(soup()),
+      )
+      const { wrapper } = await mountView()
+
+      await wrapper.setProps({ id: 'r2' })
+      await flushPromises()
+      late.resolve(curry({ author: { id: 'u2', displayName: 'Tom', avatarUrl: null } }))
+      await flushPromises()
+
+      expect(wrapper.get('h1').text()).toBe('Kürbissuppe')
+    })
   })
 
   it('opens a draft never saved in the editor instead', async () => {
