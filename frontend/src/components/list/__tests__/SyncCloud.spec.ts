@@ -10,10 +10,12 @@ import SyncCloud from '../SyncCloud.vue'
 
 let sync: FakeSyncStore
 let pendingCount: Ref<number>
+let heldCount: Ref<number>
 
 beforeEach(() => {
   pendingCount = ref(0)
-  const fake = createFakeStores({ overrides: { items: { pendingCount } } })
+  heldCount = ref(0)
+  const fake = createFakeStores({ overrides: { items: { pendingCount, heldCount } } })
   sync = fake.stores.sync
 })
 
@@ -31,18 +33,20 @@ describe('SyncCloud', () => {
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
   })
 
-  it('passes the indicator and the pending count of the stores on', async () => {
+  it('passes the indicator, the pending and the held count of the stores on', async () => {
     sync.indicator = 'offline'
     pendingCount.value = 3
+    heldCount.value = 1
 
     const wrapper = mountCloud()
     const button = wrapper.getComponent(BaseSyncButton)
-    expect(button.props()).toMatchObject({ state: 'offline', pendingCount: 3 })
+    expect(button.props()).toMatchObject({ state: 'offline', pendingCount: 3, heldCount: 1 })
 
     sync.indicator = 'synced'
     pendingCount.value = 0
+    heldCount.value = 0
     await wrapper.vm.$nextTick()
-    expect(button.props()).toMatchObject({ state: 'synced', pendingCount: 0 })
+    expect(button.props()).toMatchObject({ state: 'synced', pendingCount: 0, heldCount: 0 })
   })
 
   it('passes the open pop-up through v-model:open', async () => {
