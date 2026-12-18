@@ -179,8 +179,11 @@ watch(online, (isOnline) => {
           </template>
         </section>
 
-        <!-- Only where the server serves recipes (#285). -->
-        <RecipesCard v-if="auth.recipesEnabled" class="recipes" />
+        <!-- Only where the server serves recipes (#285). In a grid like the
+             household cards, so on the desktop it is as wide as one of them. -->
+        <div v-if="auth.recipesEnabled" class="grid">
+          <RecipesCard />
+        </div>
       </main>
 
       <CreateGroupDialog v-model:open="createOpen" />
