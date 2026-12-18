@@ -103,6 +103,25 @@ export function removeStep(content: RecipeContent, index: number): RecipeContent
   return { ...content, steps: steps.length > 0 ? steps : [''], ingredients }
 }
 
+/**
+ * Removes the steps that are blank and have no ingredients, e.g. before
+ * the editor shows the end of the recipe; later steps move up. One empty
+ * step stays if every step is empty. Without such a step the content comes
+ * back as it is.
+ */
+export function dropEmptySteps(content: RecipeContent): RecipeContent {
+  const steps = content.steps ?? []
+  const used = new Set(content.ingredients.map((i) => i.step))
+  let result = content
+  // From the end, so the indexes still to remove stay valid.
+  for (let i = steps.length - 1; i >= 0; i--) {
+    if ((result.steps ?? []).length > 1 && isBlank(steps[i]!) && !used.has(i + 1)) {
+      result = removeStep(result, i)
+    }
+  }
+  return result
+}
+
 /** The ingredients of the step at `index` (0-based), each with its index in `content.ingredients`. */
 export function stepIngredients(
   content: RecipeContent,
@@ -136,6 +155,24 @@ export function addIngredients(
   // stays sorted by step.
   const at = ingredients.filter((i) => i.step != null && i.step <= step).length
   ingredients.splice(at, 0, ...added)
+  return { ...content, ingredients }
+}
+
+/**
+ * Puts the fields read from a corrected line in place of the ingredient at
+ * `index` in `content.ingredients`. It keeps its place, its step and its
+ * section, so a corrected ingredient does not move to the end of its step.
+ * Outside the ingredients the content stays as it is.
+ */
+export function replaceIngredient(
+  content: RecipeContent,
+  index: number,
+  fields: IngredientLineFields,
+): RecipeContent {
+  const old = content.ingredients[index]
+  if (index < 0 || !old) return content
+  const ingredients = [...content.ingredients]
+  ingredients[index] = { ...fields, section: old.section ?? null, step: old.step ?? null }
   return { ...content, ingredients }
 }
 
