@@ -1,0 +1,728 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"tuolino/internal/config"
+	"tuolino/internal/httpapi/apigen"
+	"tuolino/internal/recipe"
+	"tuolino/internal/user"
+)
+
+var (
+	testRecipeID = uuid.MustParse("0190a8c4-0000-7000-8000-0000000000d1")
+	// testOriginID is the recipe testRecipe was copied from.
+	testOriginID = uuid.MustParse("0190a8c4-0000-7000-8000-0000000000d2")
+	recipeTime   = time.Date(2026, time.December, 18, 9, 30, 0, 0, testZone)
+)
+
+// fakeRecipes returns the configured recipe or error for every method and
+// records the calls, so tests can check what the handler passed on.
+type fakeRecipes struct {
+	recipe recipe.Recipe
+	// created is what Create reports: true for a new recipe, false for a
+	// repeated create.
+	created bool
+	err     error
+
+	// calls lists the methods that were called, with their arguments.
+	calls []string
+	// gotNew is the NewRecipe of the last Create, gotContent the content of
+	// the last Replace.
+	gotNew     recipe.NewRecipe
+	gotContent recipe.Content
+}
+
+func (f *fakeRecipes) record(format string, args ...any) {
+	f.calls = append(f.calls, fmt.Sprintf(format, args...))
+}
+
+func (f *fakeRecipes) result() (recipe.Recipe, error) {
+	if f.err != nil {
+		return recipe.Recipe{}, f.err
+	}
+	return f.recipe, nil
+}
+
+func (f *fakeRecipes) Create(_ context.Context, actor uuid.UUID, in recipe.NewRecipe) (recipe.Recipe, bool, error) {
+	f.record("Create %s %s", actor, in.ID)
+	f.gotNew = in
+	rec, err := f.result()
+	return rec, f.created && err == nil, err
+}
+
+func (f *fakeRecipes) Get(_ context.Context, actor, id uuid.UUID) (recipe.Recipe, error) {
+	f.record("Get %s %s", actor, id)
+	return f.result()
+}
+
+func (f *fakeRecipes) Replace(_ context.Context, actor, id uuid.UUID, baseSeq int64, c recipe.Content) (recipe.Recipe, error) {
+	f.record("Replace %s %s %d", actor, id, baseSeq)
+	f.gotContent = c
+	return f.result()
+}
+
+func (f *fakeRecipes) Delete(_ context.Context, actor, id uuid.UUID) error {
+	f.record("Delete %s %s", actor, id)
+	return f.err
+}
+
+// testRecipe is a recipe with every field set, its times in testZone.
+func testRecipe() recipe.Recipe {
+	course := recipe.CourseMain
+	difficulty := recipe.DifficultyMedium
+	cuisine := recipe.CuisineItalian
+	gram := recipe.IngredientUnitGram
+	return recipe.Recipe{
+		ID: testRecipeID,
+		Author: recipe.Author{
+			ID:          testUserID,
+			DisplayName: "Anna Schäfer",
+			AvatarURL:   ptr("https://example.com/anna.png"),
+		},
+		Content: recipe.Content{
+			Title:           "Spaghetti mit Tomatensoße",
+			Servings:        4,
+			Visibility:      recipe.VisibilityHouseholds,
+			Description:     ptr("Schnell und einfach."),
+			SourceURL:       ptr("https://example.com/spaghetti"),
+			DurationMinutes: ptr(30),
+			Course:          &course,
+			Difficulty:      &difficulty,
+			Cuisine:         &cuisine,
+			Diets:           []recipe.Diet{recipe.DietVegetarian, recipe.DietVegan},
+			Seasons:         []recipe.Season{recipe.SeasonSummer},
+			Ingredients: []recipe.Ingredient{
+				{
+					Name: "Spaghetti", Quantity: ptr(500.0), Unit: &gram, Note: ptr("Vollkorn"),
+					Section: ptr("Für die Nudeln"), Step: ptr(1),
+				},
+				{Name: "Basilikum", Optional: true},
+			},
+			Steps: []string{"Nudeln kochen.", "Soße rühren."},
+		},
+		Locale:     "de",
+		Saved:      true,
+		CopiedFrom: &recipe.Origin{RecipeID: testOriginID, AuthorName: "Chloé O'Brien"},
+		CreatedAt:  recipeTime,
+		UpdatedAt:  recipeTime.Add(time.Hour),
+		ServerSeq:  7,
+	}
+}
+
+// wantRecipeResponse is testRecipe as the API answers it.
+func wantRecipeResponse() apigen.Recipe {
+	course := apigen.RecipeCourseMain
+	difficulty := apigen.RecipeDifficultyMedium
+	cuisine := apigen.RecipeCuisineItalian
+	gram := apigen.IngredientUnit("g")
+	return apigen.Recipe{
+		ID: testRecipeID,
+		Author: apigen.RecipeAuthor{
+			ID:          testUserID,
+			DisplayName: "Anna Schäfer",
+			AvatarURL:   ptr("https://example.com/anna.png"),
+		},
+		Title:           "Spaghetti mit Tomatensoße",
+		Servings:        4,
+		Visibility:      apigen.RecipeVisibilityHouseholds,
+		Description:     ptr("Schnell und einfach."),
+		SourceURL:       ptr("https://example.com/spaghetti"),
+		DurationMinutes: ptr(30),
+		Course:          &course,
+		Difficulty:      &difficulty,
+		Cuisine:         &cuisine,
+		Diets:           []apigen.RecipeDiet{apigen.RecipeDietVegetarian, apigen.RecipeDietVegan},
+		Seasons:         []apigen.RecipeSeason{apigen.RecipeSeasonSummer},
+		Ingredients: []apigen.RecipeIngredient{
+			{
+				Name: "Spaghetti", Quantity: ptr(500.0), Unit: &gram, Note: ptr("Vollkorn"),
+				Section: ptr("Für die Nudeln"), Step: ptr(1),
+			},
+			{Name: "Basilikum", Optional: true},
+		},
+		Steps:      []string{"Nudeln kochen.", "Soße rühren."},
+		Locale:     apigen.LocaleDe,
+		Saved:      true,
+		CopiedFrom: &apigen.RecipeOrigin{RecipeID: testOriginID, AuthorName: "Chloé O'Brien"},
+		CreatedAt:  recipeTime.UTC(),
+		UpdatedAt:  recipeTime.Add(time.Hour).UTC(),
+		ServerSeq:  7,
+	}
+}
+
+// fullRecipeContentJSON sets every field of RecipeContent, including values
+// the service rejects (brunch, autumn twice), to show that the handler
+// passes them on unchanged and leaves the validation to the service.
+const fullRecipeContentJSON = `{
+	"title": " Spaghetti ",
+	"servings": 4,
+	"visibility": "households",
+	"description": "Schnell und einfach.",
+	"sourceUrl": "https://example.com/spaghetti",
+	"durationMinutes": 30,
+	"course": "brunch",
+	"difficulty": "medium",
+	"cuisine": "italian",
+	"diets": ["vegan"],
+	"seasons": ["autumn", "autumn"],
+	"ingredients": [
+		{"name": "Spaghetti", "quantity": 500, "unit": "g", "note": "Vollkorn", "optional": false, "section": "Für die Nudeln", "step": 1},
+		{"name": "Basilikum", "optional": true},
+		{"name": "Salz", "unit": "bucket"}
+	],
+	"steps": ["Nudeln kochen.", "Soße rühren."]
+}`
+
+// wantFullRecipeContent is fullRecipeContentJSON in the domain.
+func wantFullRecipeContent() recipe.Content {
+	course := recipe.Course("brunch")
+	difficulty := recipe.DifficultyMedium
+	cuisine := recipe.CuisineItalian
+	gram := recipe.IngredientUnitGram
+	bucket := recipe.IngredientUnit("bucket")
+	return recipe.Content{
+		Title:           " Spaghetti ",
+		Servings:        4,
+		Visibility:      recipe.VisibilityHouseholds,
+		Description:     ptr("Schnell und einfach."),
+		SourceURL:       ptr("https://example.com/spaghetti"),
+		DurationMinutes: ptr(30),
+		Course:          &course,
+		Difficulty:      &difficulty,
+		Cuisine:         &cuisine,
+		Diets:           []recipe.Diet{recipe.DietVegan},
+		Seasons:         []recipe.Season{recipe.SeasonAutumn, recipe.SeasonAutumn},
+		Ingredients: []recipe.Ingredient{
+			{
+				Name: "Spaghetti", Quantity: ptr(500.0), Unit: &gram, Note: ptr("Vollkorn"),
+				Section: ptr("Für die Nudeln"), Step: ptr(1),
+			},
+			{Name: "Basilikum", Optional: true},
+			{Name: "Salz", Unit: &bucket},
+		},
+		Steps: []string{"Nudeln kochen.", "Soße rühren."},
+	}
+}
+
+// minimalRecipeContentJSON leaves out every field that may be left out.
+const minimalRecipeContentJSON = `{"title":"Brot","servings":1,"visibility":"private"}`
+
+// recipeDeps are the dependencies of a router that serves recipes to
+// testUserID.
+func recipeDeps(env config.Env, recipes RecipeService) Deps {
+	return Deps{
+		Env:      env,
+		DB:       fakePinger{},
+		Sessions: &fakeSessions{fakeValidator: fakeValidator{validToken: groupToken}},
+		Users:    &fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}},
+		Recipes:  recipes,
+	}
+}
+
+// sendRecipeRequest sends a request with a valid session cookie of env
+// through router.
+func sendRecipeRequest(router http.Handler, env config.Env, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.AddCookie(&http.Cookie{Name: sessionCookieName(env), Value: groupToken})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+// recipeRequest sends a request through a new development router with a
+// valid session cookie, so routing, requireUser, the limiter and the
+// handler run together.
+func recipeRequest(t *testing.T, recipes RecipeService, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	router := NewRouter(recipeDeps(config.EnvDevelopment, recipes))
+	return sendRecipeRequest(router, config.EnvDevelopment, method, path, body)
+}
+
+func recipePathFor() string { return "/api/v1/recipes/" + testRecipeID.String() }
+
+func createRecipeBody(content string) string {
+	return fmt.Sprintf(`{"id":%q,"recipe":%s}`, testRecipeID, content)
+}
+
+func replaceRecipeBody(baseSeq int64, content string) string {
+	return fmt.Sprintf(`{"baseSeq":%d,"recipe":%s}`, baseSeq, content)
+}
+
+// requireErrorCode fails unless rec is an error answer with this status and
+// code.
+func requireErrorCode(t *testing.T, rec *httptest.ResponseRecorder, status int, code apigen.ErrorCode) {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("status = %d, want %d (body %s)", rec.Code, status, rec.Body)
+	}
+	if got := errorCodeOf(t, rec); got != code {
+		t.Errorf("code = %s, want %s", got, code)
+	}
+}
+
+func TestCreateRecipe(t *testing.T) {
+	t.Run("a new recipe is 201, a repeated create 200", func(t *testing.T) {
+		for _, tt := range []struct {
+			created bool
+			want    int
+		}{{true, http.StatusCreated}, {false, http.StatusOK}} {
+			recipes := &fakeRecipes{recipe: testRecipe(), created: tt.created}
+
+			rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, createRecipeBody(minimalRecipeContentJSON))
+
+			if rec.Code != tt.want {
+				t.Errorf("created = %t: status = %d, want %d (body %s)", tt.created, rec.Code, tt.want, rec.Body)
+			}
+		}
+	})
+
+	t.Run("passes the ID and every field of the content on", func(t *testing.T) {
+		recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+
+		recipeRequest(t, recipes, http.MethodPost, recipesPath, createRecipeBody(fullRecipeContentJSON))
+
+		wantCall := fmt.Sprintf("Create %s %s", testUserID, testRecipeID)
+		if len(recipes.calls) != 1 || recipes.calls[0] != wantCall {
+			t.Fatalf("calls = %q, want [%q]", recipes.calls, wantCall)
+		}
+		if !reflect.DeepEqual(recipes.gotNew.Content, wantFullRecipeContent()) {
+			t.Errorf("content = %+v\nwant      %+v", recipes.gotNew.Content, wantFullRecipeContent())
+		}
+	})
+
+	t.Run("without an ID the service picks one", func(t *testing.T) {
+		recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+
+		rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, `{"recipe":`+minimalRecipeContentJSON+`}`)
+
+		if rec.Code != http.StatusCreated || recipes.gotNew.ID != uuid.Nil {
+			t.Errorf("status = %d, ID = %s, want 201 with the zero UUID", rec.Code, recipes.gotNew.ID)
+		}
+	})
+
+	t.Run("left-out lists are empty, not nil", func(t *testing.T) {
+		recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+
+		recipeRequest(t, recipes, http.MethodPost, recipesPath, createRecipeBody(minimalRecipeContentJSON))
+
+		c := recipes.gotNew.Content
+		if c.Title != "Brot" || c.Servings != 1 || c.Visibility != recipe.VisibilityPrivate {
+			t.Errorf("title, servings, visibility = %q, %d, %q", c.Title, c.Servings, c.Visibility)
+		}
+		if c.Diets == nil || c.Seasons == nil || c.Ingredients == nil || c.Steps == nil ||
+			len(c.Diets)+len(c.Seasons)+len(c.Ingredients)+len(c.Steps) != 0 {
+			t.Errorf("diets, seasons, ingredients, steps = %#v, %#v, %#v, %#v, want empty",
+				c.Diets, c.Seasons, c.Ingredients, c.Steps)
+		}
+		if c.Description != nil || c.SourceURL != nil || c.DurationMinutes != nil ||
+			c.Course != nil || c.Difficulty != nil || c.Cuisine != nil {
+			t.Errorf("optional fields = %+v, want all nil", c)
+		}
+	})
+
+	t.Run("copiedFromId is accepted and not passed on yet", func(t *testing.T) {
+		recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+		body := fmt.Sprintf(`{"id":%q,"copiedFromId":%q,"recipe":%s}`, testRecipeID, testOriginID, minimalRecipeContentJSON)
+
+		rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, body)
+
+		if rec.Code != http.StatusCreated || len(recipes.calls) != 1 {
+			t.Errorf("status = %d, calls = %q, want 201 and one create", rec.Code, recipes.calls)
+		}
+	})
+}
+
+func TestReplaceRecipe(t *testing.T) {
+	t.Run("passes the ID, baseSeq and every field of the content on", func(t *testing.T) {
+		recipes := &fakeRecipes{recipe: testRecipe()}
+
+		rec := recipeRequest(t, recipes, http.MethodPut, recipePathFor(), replaceRecipeBody(6, fullRecipeContentJSON))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body)
+		}
+		wantCall := fmt.Sprintf("Replace %s %s 6", testUserID, testRecipeID)
+		if len(recipes.calls) != 1 || recipes.calls[0] != wantCall {
+			t.Fatalf("calls = %q, want [%q]", recipes.calls, wantCall)
+		}
+		if !reflect.DeepEqual(recipes.gotContent, wantFullRecipeContent()) {
+			t.Errorf("content = %+v\nwant      %+v", recipes.gotContent, wantFullRecipeContent())
+		}
+	})
+
+	t.Run("baseSeq 0 is sent and passed on", func(t *testing.T) {
+		recipes := &fakeRecipes{recipe: testRecipe()}
+
+		recipeRequest(t, recipes, http.MethodPut, recipePathFor(), replaceRecipeBody(0, minimalRecipeContentJSON))
+
+		wantCall := fmt.Sprintf("Replace %s %s 0", testUserID, testRecipeID)
+		if len(recipes.calls) != 1 || recipes.calls[0] != wantCall {
+			t.Errorf("calls = %q, want [%q]", recipes.calls, wantCall)
+		}
+	})
+
+	t.Run("without baseSeq it is a broken request, not an outdated one", func(t *testing.T) {
+		for _, body := range []string{
+			`{"recipe":` + minimalRecipeContentJSON + `}`,
+			`{"baseSeq":null,"recipe":` + minimalRecipeContentJSON + `}`,
+		} {
+			recipes := &fakeRecipes{recipe: testRecipe()}
+
+			rec := recipeRequest(t, recipes, http.MethodPut, recipePathFor(), body)
+
+			requireErrorCode(t, rec, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+			if len(recipes.calls) != 0 {
+				t.Errorf("body %s: calls = %q, want none", body, recipes.calls)
+			}
+		}
+	})
+}
+
+func TestDeleteRecipe(t *testing.T) {
+	recipes := &fakeRecipes{}
+
+	rec := recipeRequest(t, recipes, http.MethodDelete, recipePathFor(), "")
+
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Errorf("status = %d, body = %q, want 204 without body", rec.Code, rec.Body)
+	}
+	wantCall := fmt.Sprintf("Delete %s %s", testUserID, testRecipeID)
+	if len(recipes.calls) != 1 || recipes.calls[0] != wantCall {
+		t.Errorf("calls = %q, want [%q]", recipes.calls, wantCall)
+	}
+}
+
+func TestRecipeResponses(t *testing.T) {
+	tests := []struct {
+		name     string
+		method   string
+		path     string
+		body     string
+		wantCall string
+	}{
+		{
+			name: "create", method: http.MethodPost, path: recipesPath, body: createRecipeBody(minimalRecipeContentJSON),
+			wantCall: fmt.Sprintf("Create %s %s", testUserID, testRecipeID),
+		},
+		{
+			name: "get", method: http.MethodGet, path: recipePathFor(),
+			wantCall: fmt.Sprintf("Get %s %s", testUserID, testRecipeID),
+		},
+		{
+			name: "replace", method: http.MethodPut, path: recipePathFor(), body: replaceRecipeBody(6, minimalRecipeContentJSON),
+			wantCall: fmt.Sprintf("Replace %s %s 6", testUserID, testRecipeID),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name+" answers every field", func(t *testing.T) {
+			recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+
+			rec := recipeRequest(t, recipes, tt.method, tt.path, tt.body)
+
+			if rec.Code/100 != 2 {
+				t.Fatalf("status = %d (body %s)", rec.Code, rec.Body)
+			}
+			if len(recipes.calls) != 1 || recipes.calls[0] != tt.wantCall {
+				t.Errorf("calls = %q, want [%q]", recipes.calls, tt.wantCall)
+			}
+			requireUTCTimestamps(t, rec.Body.Bytes())
+			var got apigen.Recipe
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("decode body %s: %v", rec.Body, err)
+			}
+			if !reflect.DeepEqual(got, wantRecipeResponse()) {
+				t.Errorf("recipe = %+v\nwant     %+v", got, wantRecipeResponse())
+			}
+		})
+	}
+
+	t.Run("empty fields are null or [], never left out", func(t *testing.T) {
+		bare := recipe.Recipe{
+			ID:        testRecipeID,
+			Author:    recipe.Author{ID: testUserID, DisplayName: "Anna Schäfer"},
+			Content:   recipe.Content{Title: "Brot", Servings: 1, Visibility: recipe.VisibilityPrivate},
+			Locale:    "en",
+			CreatedAt: recipeTime,
+			UpdatedAt: recipeTime,
+			ServerSeq: 1,
+		}
+
+		rec := recipeRequest(t, &fakeRecipes{recipe: bare}, http.MethodGet, recipePathFor(), "")
+
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+			t.Fatalf("decode body %s: %v", rec.Body, err)
+		}
+		want := map[string]string{
+			"description": "null", "sourceUrl": "null", "durationMinutes": "null",
+			"course": "null", "difficulty": "null", "cuisine": "null", "copiedFrom": "null",
+			"diets": "[]", "seasons": "[]", "ingredients": "[]", "steps": "[]",
+			"saved": "false",
+		}
+		for key, value := range want {
+			if got, ok := raw[key]; !ok || string(got) != value {
+				t.Errorf("%s = %s (present %t), want %s", key, got, ok, value)
+			}
+		}
+		var author map[string]json.RawMessage
+		if err := json.Unmarshal(raw["author"], &author); err != nil {
+			t.Fatalf("decode author %s: %v", raw["author"], err)
+		}
+		if got, ok := author["avatarUrl"]; !ok || string(got) != "null" {
+			t.Errorf("author.avatarUrl = %s (present %t), want null", got, ok)
+		}
+	})
+
+	t.Run("an ingredient's empty fields are null", func(t *testing.T) {
+		withIngredient := testRecipe()
+		withIngredient.Ingredients = []recipe.Ingredient{{Name: "Salz"}}
+
+		rec := recipeRequest(t, &fakeRecipes{recipe: withIngredient}, http.MethodGet, recipePathFor(), "")
+
+		var raw struct {
+			Ingredients []map[string]json.RawMessage `json:"ingredients"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil || len(raw.Ingredients) != 1 {
+			t.Fatalf("decode body %s: %v", rec.Body, err)
+		}
+		for _, key := range []string{"quantity", "unit", "note", "section", "step"} {
+			if got, ok := raw.Ingredients[0][key]; !ok || string(got) != "null" {
+				t.Errorf("%s = %s (present %t), want null", key, got, ok)
+			}
+		}
+		if got := string(raw.Ingredients[0]["optional"]); got != "false" {
+			t.Errorf("optional = %s, want false", got)
+		}
+	})
+}
+
+// TestRecipeErrors makes sure every error of the service ends as its own
+// status and code, so none of them turns into a 500.
+func TestRecipeErrors(t *testing.T) {
+	errorCases := []struct {
+		err    error
+		status int
+		code   apigen.ErrorCode
+	}{
+		{recipe.ErrNotFound, http.StatusNotFound, apigen.ErrorCodeRecipeNotFound},
+		{recipe.ErrForbidden, http.StatusForbidden, apigen.ErrorCodeForbidden},
+		{recipe.ErrPublicDisabled, http.StatusForbidden, apigen.ErrorCodeRecipePublicDisabled},
+		{recipe.ErrOutdated, http.StatusConflict, apigen.ErrorCodeRecipeOutdated},
+		{recipe.ErrIDTaken, http.StatusConflict, apigen.ErrorCodeRecipeIDTaken},
+		{recipe.ErrTooManyRecipes, http.StatusConflict, apigen.ErrorCodeTooManyRecipes},
+		{recipe.ErrInvalidTitle, http.StatusBadRequest, apigen.ErrorCodeRecipeTitleInvalid},
+		{recipe.ErrInvalidServings, http.StatusBadRequest, apigen.ErrorCodeRecipeServingsInvalid},
+		{recipe.ErrInvalidVisibility, http.StatusBadRequest, apigen.ErrorCodeRecipeVisibilityInvalid},
+		{recipe.ErrInvalidField, http.StatusBadRequest, apigen.ErrorCodeRecipeFieldInvalid},
+		{recipe.ErrInvalidSteps, http.StatusBadRequest, apigen.ErrorCodeRecipeStepsInvalid},
+		{recipe.ErrInvalidIngredients, http.StatusBadRequest, apigen.ErrorCodeRecipeIngredientsInvalid},
+		{errors.New("connection lost"), http.StatusInternalServerError, apigen.ErrorCodeInternal},
+	}
+	routes := []struct {
+		method, path, body string
+	}{
+		{http.MethodPost, recipesPath, createRecipeBody(minimalRecipeContentJSON)},
+		{http.MethodGet, recipePathFor(), ""},
+		{http.MethodPut, recipePathFor(), replaceRecipeBody(1, minimalRecipeContentJSON)},
+		{http.MethodDelete, recipePathFor(), ""},
+	}
+
+	for _, ec := range errorCases {
+		for _, route := range routes {
+			t.Run(route.method+" "+ec.err.Error(), func(t *testing.T) {
+				// Wrapped like the validation does, so errors.Is is needed.
+				recipes := &fakeRecipes{err: fmt.Errorf("%w: detail", ec.err)}
+
+				rec := recipeRequest(t, recipes, route.method, route.path, route.body)
+
+				requireErrorCode(t, rec, ec.status, ec.code)
+			})
+		}
+	}
+}
+
+func TestRecipeBadRequests(t *testing.T) {
+	t.Run("an invalid recipe ID is 400", func(t *testing.T) {
+		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+			recipes := &fakeRecipes{recipe: testRecipe()}
+
+			rec := recipeRequest(t, recipes, method, recipesPath+"/not-a-uuid", replaceRecipeBody(1, minimalRecipeContentJSON))
+
+			requireErrorCode(t, rec, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+			if len(recipes.calls) != 0 {
+				t.Errorf("%s: calls = %q, want none", method, recipes.calls)
+			}
+		}
+	})
+
+	// Every body has a baseSeq, so PUT fails for the reason named and not
+	// for a missing baseSeq; POST ignores it.
+	tooLarge := `{"title":"` + strings.Repeat("a", maxRecipeBodyBytes) + `"}`
+	bodies := []struct {
+		name, body string
+	}{
+		{"broken JSON", `{"baseSeq":1,"recipe":`},
+		{"a wrong type", `{"baseSeq":1,"recipe":{"title":42}}`},
+		{"an invalid ingredient unit type", `{"baseSeq":1,"recipe":{"ingredients":[{"name":"Salz","unit":3}]}}`},
+		{"a body over 512 KiB", `{"baseSeq":1,"recipe":` + tooLarge + `}`},
+		{"no recipe", `{"baseSeq":1}`},
+		{"a null recipe", `{"baseSeq":1,"recipe":null}`},
+	}
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, recipesPath},
+		{http.MethodPut, recipePathFor()},
+	} {
+		for _, b := range bodies {
+			t.Run(route.method+" with "+b.name, func(t *testing.T) {
+				recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+
+				rec := recipeRequest(t, recipes, route.method, route.path, b.body)
+
+				requireErrorCode(t, rec, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+				if len(recipes.calls) != 0 {
+					t.Errorf("calls = %q, want none", recipes.calls)
+				}
+			})
+		}
+	}
+
+	// The nil UUID would make the service pick a new ID on every repeat.
+	for _, id := range []string{"not-a-uuid", uuid.Nil.String()} {
+		t.Run("the ID "+id+" in the create body is 400", func(t *testing.T) {
+			recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+
+			rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, `{"id":"`+id+`","recipe":`+minimalRecipeContentJSON+`}`)
+
+			requireErrorCode(t, rec, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+			if len(recipes.calls) != 0 {
+				t.Errorf("calls = %q, want none", recipes.calls)
+			}
+		})
+	}
+
+	t.Run("a big recipe under the limit gets through", func(t *testing.T) {
+		recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+		steps := make([]string, recipe.MaxSteps)
+		for i := range steps {
+			steps[i] = fmt.Sprintf("%q", strings.Repeat("ü", recipe.MaxStepLength))
+		}
+		body := createRecipeBody(`{"title":"Groß","servings":1,"visibility":"private","steps":[` + strings.Join(steps, ",") + `]}`)
+
+		rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, body)
+
+		if rec.Code != http.StatusCreated {
+			t.Errorf("status = %d for %d bytes, want 201", rec.Code, len(body))
+		}
+	})
+}
+
+func TestRecipeRoutes(t *testing.T) {
+	routes := []struct {
+		method, path, body string
+	}{
+		{http.MethodPost, recipesPath, createRecipeBody(minimalRecipeContentJSON)},
+		{http.MethodGet, recipePathFor(), ""},
+		{http.MethodPut, recipePathFor(), replaceRecipeBody(1, minimalRecipeContentJSON)},
+		{http.MethodDelete, recipePathFor(), ""},
+	}
+
+	t.Run("require a session", func(t *testing.T) {
+		for _, route := range routes {
+			recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+			router := NewRouter(recipeDeps(config.EnvDevelopment, recipes))
+			req := httptest.NewRequest(route.method, route.path, strings.NewReader(route.body))
+			rec := httptest.NewRecorder()
+
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusUnauthorized || len(recipes.calls) != 0 {
+				t.Errorf("%s %s: status = %d, calls = %q, want 401 and none", route.method, route.path, rec.Code, recipes.calls)
+			}
+		}
+	})
+
+	// Until recipes are released (A17 of #285), production does not route
+	// them at all, like the dev login outside development.
+	for _, tt := range []struct {
+		env    config.Env
+		routed bool
+	}{
+		{config.EnvDevelopment, true},
+		{config.EnvStaging, true},
+		{config.EnvProduction, false},
+	} {
+		t.Run(string(tt.env), func(t *testing.T) {
+			for _, route := range routes {
+				recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+				router := NewRouter(recipeDeps(tt.env, recipes))
+
+				rec := sendRecipeRequest(router, tt.env, route.method, route.path, route.body)
+
+				if !tt.routed {
+					requireErrorCode(t, rec, http.StatusNotFound, apigen.ErrorCodeNotFound)
+					if len(recipes.calls) != 0 {
+						t.Errorf("%s %s: calls = %q, want none", route.method, route.path, recipes.calls)
+					}
+					continue
+				}
+				if rec.Code/100 != 2 || len(recipes.calls) != 1 {
+					t.Errorf("%s %s: status = %d, calls = %q, want success and one call",
+						route.method, route.path, rec.Code, recipes.calls)
+				}
+			}
+		})
+	}
+}
+
+func TestRecipeWrites_rateLimitedPerUser(t *testing.T) {
+	recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+	router := NewRouter(recipeDeps(config.EnvDevelopment, recipes))
+	// sendFrom sends as the same logged-in user from the given address.
+	sendFrom := func(ip, method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.RemoteAddr = ip + ":1234"
+		req.AddCookie(&http.Cookie{Name: sessionCookieName(config.EnvDevelopment), Value: groupToken})
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	writes := []struct{ method, path, body string }{
+		{http.MethodPost, recipesPath, createRecipeBody(minimalRecipeContentJSON)},
+		{http.MethodPut, recipePathFor(), replaceRecipeBody(1, minimalRecipeContentJSON)},
+		{http.MethodDelete, recipePathFor(), ""},
+	}
+
+	// Create, replace and delete share one budget.
+	for i := range recipeWriteRateLimit {
+		w := writes[i%len(writes)]
+		if rec := sendFrom("192.0.2.1", w.method, w.path, w.body); rec.Code/100 != 2 {
+			t.Fatalf("write %d (%s): status = %d", i+1, w.method, rec.Code)
+		}
+	}
+	// The same user from another address is still the same user, so the
+	// budget belongs to the user and not to the address.
+	for _, w := range writes {
+		requireRateLimited(t, sendFrom("192.0.2.2", w.method, w.path, w.body))
+	}
+	if len(recipes.calls) != recipeWriteRateLimit {
+		t.Errorf("service calls = %d, want %d", len(recipes.calls), recipeWriteRateLimit)
+	}
+
+	// Reading is not limited.
+	if rec := sendFrom("192.0.2.1", http.MethodGet, recipePathFor(), ""); rec.Code != http.StatusOK {
+		t.Errorf("get after the limit: status = %d, want 200", rec.Code)
+	}
+}

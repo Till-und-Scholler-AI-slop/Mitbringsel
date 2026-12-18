@@ -1,11 +1,12 @@
 // Package seed fills the development database with dummy data: a few users,
-// groups, lists and items to try out sharing and live sync with. It writes
+// groups, lists, items and recipes to try out sharing and live sync with. It writes
 // through the same services as the server, so the data obeys every rule
 // that real data does.
 package seed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"tuolino/internal/item"
 	"tuolino/internal/list"
 	"tuolino/internal/platform/db/sqlcgen"
+	"tuolino/internal/recipe"
 	"tuolino/internal/user"
 )
 
@@ -25,10 +27,11 @@ const clockNode = "seed"
 
 // Summary tells what Run has created.
 type Summary struct {
-	Users  []user.User
-	Groups int
-	Lists  int
-	Items  int
+	Users   []user.User
+	Groups  int
+	Lists   int
+	Items   int
+	Recipes int
 }
 
 // seeder holds the services Run writes through.
@@ -38,13 +41,15 @@ type seeder struct {
 	invites *group.InviteService
 	lists   *list.Service
 	items   *item.Service
+	recipes *recipe.Service
 	clock   *item.Clock
 	// userIDs maps the email of a seed user to their ID.
 	userIDs map[string]uuid.UUID
 }
 
 // Run replaces the seed data: it signs in the seed users, deletes every group
-// they own, and creates the groups, lists and items from data.go again.
+// they own and the seed recipes, and creates the groups, lists, items and
+// recipes from data.go again.
 //
 // The users are kept (the sign-in only refreshes them), so their IDs and
 // sessions stay valid. Everything else in the database is left alone, apart
@@ -73,6 +78,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool) (Summary, error) {
 		summary.Lists += lists
 		summary.Items += items
 	}
+	if summary.Recipes, err = s.replaceRecipes(ctx); err != nil {
+		return Summary{}, err
+	}
 	return summary, nil
 }
 
@@ -91,6 +99,7 @@ func newSeeder(pool *pgxpool.Pool) (*seeder, error) {
 		invites: group.NewInviteService(groupRepo, nil),
 		lists:   lists,
 		items:   item.NewService(item.NewPostgresRepository(pool), lists, nil),
+		recipes: recipe.NewService(recipe.NewPostgresRepository(pool)),
 		clock:   clock,
 		userIDs: make(map[string]uuid.UUID),
 	}, nil
@@ -252,4 +261,24 @@ func (i itemSpec) newItem(id uuid.UUID) item.NewItem {
 		n.Note = &i.Note
 	}
 	return n
+}
+
+// replaceRecipes deletes the recipes of recipeSpecs by their fixed IDs and
+// creates them again, so every run starts from the content in data.go.
+// Other recipes of the seed users stay. It returns how many it created.
+func (s *seeder) replaceRecipes(ctx context.Context) (int, error) {
+	for _, spec := range recipeSpecs {
+		// ErrNotFound: the first run, or the recipe was deleted by hand.
+		err := s.recipes.Delete(ctx, s.userIDs[spec.Author], spec.ID)
+		if err != nil && !errors.Is(err, recipe.ErrNotFound) {
+			return 0, fmt.Errorf("delete recipe %q: %w", spec.Content.Title, err)
+		}
+	}
+	for _, spec := range recipeSpecs {
+		in := recipe.NewRecipe{ID: spec.ID, Content: spec.Content}
+		if _, _, err := s.recipes.Create(ctx, s.userIDs[spec.Author], in); err != nil {
+			return 0, fmt.Errorf("create recipe %q: %w", spec.Content.Title, err)
+		}
+	}
+	return len(recipeSpecs), nil
 }

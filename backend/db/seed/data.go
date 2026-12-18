@@ -1,9 +1,12 @@
 package seed
 
 import (
+	"github.com/google/uuid"
+
 	"tuolino/internal/group"
 	"tuolino/internal/item"
 	"tuolino/internal/list"
+	"tuolino/internal/recipe"
 )
 
 // The seed data is mixed German and English on purpose, with umlauts, long
@@ -162,4 +165,166 @@ var grillpartyItems = []itemSpec{
 	{Name: "Bratwürste", Quantity: 20, Unit: item.UnitPiece, CheckedBy: emailAnna},
 	{Name: "Halloumi", Quantity: 400, Unit: item.UnitGram, CheckedBy: emailAnna},
 	{Name: "Eis am Stiel", Note: "Hauptsache nicht Vanille"},
+}
+
+// recipeSpec describes one recipe. The ID is fixed, so Run can find the
+// recipe of an earlier run and replace it; the collection that could list a
+// user's recipes only comes with a later step of #285.
+type recipeSpec struct {
+	ID      uuid.UUID
+	Author  string
+	Content recipe.Content
+}
+
+// ptr returns a pointer to a copy of v, for the optional fields of a
+// recipe.
+func ptr[T any](v T) *T { return &v }
+
+// The recipes mix what the editor and the views have to handle: private
+// and household recipes, with and without duration and classification,
+// sections and ingredients tied to a step, a recipe without ingredients,
+// a title at the limit and Chloé's recipes in English. Anna's and
+// Chloé's household recipes are readable by everyone, because all three
+// share "Familie Müller-Lüdenscheidt".
+var recipeSpecs = []recipeSpec{
+	{
+		ID:     uuid.MustParse("0194a3c0-0000-7000-8000-00000000a001"),
+		Author: emailAnna,
+		Content: recipe.Content{
+			Title:           "Spaghetti mit Tomatensoße",
+			Servings:        4,
+			Visibility:      recipe.VisibilityHouseholds,
+			Description:     ptr("Der Klassiker für einen langen Tag: in einer halben Stunde fertig."),
+			DurationMinutes: ptr(30),
+			Course:          ptr(recipe.CourseMain),
+			Difficulty:      ptr(recipe.DifficultyEasy),
+			Cuisine:         ptr(recipe.CuisineItalian),
+			// The service adds vegetarian.
+			Diets: []recipe.Diet{recipe.DietVegan},
+			Ingredients: []recipe.Ingredient{
+				{Name: "Spaghetti", Quantity: ptr(500.0), Unit: ptr(recipe.IngredientUnitGram), Step: ptr(1)},
+				{Name: "Passierte Tomaten", Quantity: ptr(1.0), Unit: ptr(recipe.IngredientUnitCan), Step: ptr(2)},
+				{Name: "Knoblauch", Quantity: ptr(2.0), Unit: ptr(recipe.IngredientUnitClove), Note: ptr("fein gehackt"), Step: ptr(2)},
+				{Name: "Olivenöl", Quantity: ptr(2.0), Unit: ptr(recipe.IngredientUnitTablespoon), Step: ptr(2)},
+				{Name: "Salz", Quantity: ptr(1.0), Unit: ptr(recipe.IngredientUnitPinch)},
+				{Name: "Basilikum", Quantity: ptr(1.0), Unit: ptr(recipe.IngredientUnitBunch), Optional: true, Step: ptr(3)},
+			},
+			Steps: []string{
+				"Die Spaghetti in reichlich Salzwasser bissfest kochen.",
+				"Knoblauch im Olivenöl andünsten, die Tomaten dazugeben und zehn Minuten köcheln lassen.",
+				"Alles mischen und mit Basilikum servieren.",
+			},
+		},
+	},
+	{
+		ID:     uuid.MustParse("0194a3c0-0000-7000-8000-00000000a002"),
+		Author: emailAnna,
+		Content: recipe.Content{
+			Title:           "Omas Apfelkuchen",
+			Servings:        12,
+			Visibility:      recipe.VisibilityPrivate,
+			Description:     ptr("Nur für mich, bis ich das Rezept wirklich kann."),
+			DurationMinutes: ptr(90),
+			Course:          ptr(recipe.CourseBaking),
+			Difficulty:      ptr(recipe.DifficultyMedium),
+			Cuisine:         ptr(recipe.CuisineGerman),
+			Diets:           []recipe.Diet{recipe.DietVegetarian},
+			Seasons:         []recipe.Season{recipe.SeasonAutumn},
+			// Two sections; every ingredient says which step needs it.
+			Ingredients: []recipe.Ingredient{
+				{Name: "Mehl", Quantity: ptr(300.0), Unit: ptr(recipe.IngredientUnitGram), Section: ptr("Für den Teig"), Step: ptr(1)},
+				{Name: "Butter", Quantity: ptr(200.0), Unit: ptr(recipe.IngredientUnitGram), Note: ptr("kalt"), Section: ptr("Für den Teig"), Step: ptr(1)},
+				{Name: "Zucker", Quantity: ptr(100.0), Unit: ptr(recipe.IngredientUnitGram), Section: ptr("Für den Teig"), Step: ptr(1)},
+				{Name: "Eier", Quantity: ptr(1.0), Unit: ptr(recipe.IngredientUnitPiece), Section: ptr("Für den Teig"), Step: ptr(1)},
+				{Name: "Äpfel", Quantity: ptr(1.0), Unit: ptr(recipe.IngredientUnitKilogram), Note: ptr("säuerlich, z. B. Boskoop"), Section: ptr("Für den Belag"), Step: ptr(2)},
+				{Name: "Zimt", Quantity: ptr(1.0), Unit: ptr(recipe.IngredientUnitTeaspoon), Section: ptr("Für den Belag"), Step: ptr(2)},
+				{Name: "Mandelblättchen", Quantity: ptr(50.0), Unit: ptr(recipe.IngredientUnitGram), Optional: true, Section: ptr("Für den Belag"), Step: ptr(3)},
+			},
+			Steps: []string{
+				"Mehl, Butter, Zucker und Ei zu einem Mürbeteig verkneten und 30 Minuten kühlen.",
+				"Äpfel schälen, in Spalten schneiden und mit Zimt mischen.",
+				"Teig in die Form drücken, mit Äpfeln belegen, Mandeln darüber streuen und bei 180 °C 45 Minuten backen.",
+			},
+		},
+	},
+	{
+		ID:     uuid.MustParse("0194a3c0-0000-7000-8000-00000000b001"),
+		Author: emailBen,
+		Content: recipe.Content{
+			// 100 characters: exactly recipe.MaxTitleLength, with umlauts,
+			// a dash and an emoji.
+			Title:      "Benedikts legendärer Kartoffelsalat nach Omas Rezept aus dem Sauerland – mit Brühe, Gurke & Geduld 🥔",
+			Servings:   6,
+			Visibility: recipe.VisibilityHouseholds,
+			// No duration and no classification.
+			Ingredients: []recipe.Ingredient{
+				{Name: "Kartoffeln, festkochend", Quantity: ptr(1.5), Unit: ptr(recipe.IngredientUnitKilogram)},
+				{Name: "Gemüsebrühe", Quantity: ptr(250.0), Unit: ptr(recipe.IngredientUnitMilliliter), Note: ptr("heiß")},
+				{Name: "Gewürzgurken", Quantity: ptr(1.0), Unit: ptr(recipe.IngredientUnitPack)},
+				{Name: "Zwiebel", Quantity: ptr(1.0), Unit: ptr(recipe.IngredientUnitPiece)},
+				{Name: "Essig"},
+				{Name: "Schnittlauch", Optional: true},
+			},
+			Steps: []string{
+				"Kartoffeln kochen, pellen und noch warm in Scheiben schneiden.",
+				"Mit Brühe, Essig, Zwiebel und Gurken mischen und mindestens zwei Stunden ziehen lassen.",
+			},
+		},
+	},
+	{
+		ID:     uuid.MustParse("0194a3c0-0000-7000-8000-00000000b002"),
+		Author: emailBen,
+		Content: recipe.Content{
+			Title:      "Pfannkuchen (Zutaten schreibe ich noch auf)",
+			Servings:   2,
+			Visibility: recipe.VisibilityPrivate,
+			// No ingredients yet: allowed (recipe.MinIngredients).
+			Steps: []string{"Teig rühren, 20 Minuten quellen lassen und dünn ausbacken."},
+		},
+	},
+	{
+		ID:     uuid.MustParse("0194a3c0-0000-7000-8000-00000000c001"),
+		Author: emailChloe,
+		Content: recipe.Content{
+			Title:           "Shakshuka",
+			Servings:        2,
+			Visibility:      recipe.VisibilityHouseholds,
+			Description:     ptr("Eggs poached in a spicy tomato sauce. Serve with bread."),
+			SourceURL:       ptr("https://example.com/recipes/shakshuka"),
+			DurationMinutes: ptr(25),
+			Course:          ptr(recipe.CourseBreakfast),
+			Difficulty:      ptr(recipe.DifficultyEasy),
+			Cuisine:         ptr(recipe.CuisineMiddleEastern),
+			Diets:           []recipe.Diet{recipe.DietVegetarian, recipe.DietGlutenFree},
+			Ingredients: []recipe.Ingredient{
+				{Name: "Chopped tomatoes", Quantity: ptr(1.0), Unit: ptr(recipe.IngredientUnitCan)},
+				{Name: "Red pepper", Quantity: ptr(1.0), Unit: ptr(recipe.IngredientUnitPiece)},
+				{Name: "Eggs", Quantity: ptr(4.0), Unit: ptr(recipe.IngredientUnitPiece)},
+				{Name: "Cumin", Quantity: ptr(1.0), Unit: ptr(recipe.IngredientUnitTeaspoon)},
+				{Name: "Feta", Quantity: ptr(100.0), Unit: ptr(recipe.IngredientUnitGram), Optional: true, Note: ptr("crumbled")},
+			},
+			Steps: []string{
+				"Fry the pepper with the cumin, add the tomatoes and simmer for ten minutes.",
+				"Make four hollows, crack the eggs into them and cook covered until the whites are set.",
+			},
+		},
+	},
+	{
+		ID:     uuid.MustParse("0194a3c0-0000-7000-8000-00000000c002"),
+		Author: emailChloe,
+		Content: recipe.Content{
+			Title:      "Overnight oats",
+			Servings:   1,
+			Visibility: recipe.VisibilityPrivate,
+			Course:     ptr(recipe.CourseBreakfast),
+			Diets:      []recipe.Diet{recipe.DietVegan, recipe.DietLactoseFree},
+			Seasons:    []recipe.Season{recipe.SeasonSpring, recipe.SeasonSummer},
+			Ingredients: []recipe.Ingredient{
+				{Name: "Rolled oats", Quantity: ptr(50.0), Unit: ptr(recipe.IngredientUnitGram)},
+				{Name: "Oat milk", Quantity: ptr(0.15), Unit: ptr(recipe.IngredientUnitLiter)},
+				{Name: "Banana", Quantity: ptr(5.0), Unit: ptr(recipe.IngredientUnitSlice), Note: ptr("or a handful of berries")},
+			},
+			Steps: []string{"Mix everything in a jar and leave it in the fridge overnight."},
+		},
+	},
 }

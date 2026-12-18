@@ -719,7 +719,10 @@ export interface paths {
          *     `id` of a recipe this user already created returns that recipe
          *     unchanged with `200` instead of creating a second one, so repeating
          *     a create is harmless. An `id` of someone else's recipe is `409`
-         *     `RECIPE_ID_TAKEN`.
+         *     `RECIPE_ID_TAKEN`. The nil UUID as `id` is `400` `INVALID_REQUEST`.
+         *     If another device deletes the recipe right after it was created,
+         *     before the server reads it back, the answer is `404`
+         *     `RECIPE_NOT_FOUND`.
          *
          *     Copying: send `copiedFromId` together with the content the user
          *     wants to keep. If the original is readable, the new recipe points to
@@ -1276,7 +1279,9 @@ export interface components {
             cuisine?: components["schemas"]["RecipeCuisine"] | null;
             /**
              * @description In order, 0 to 100. Otherwise, or if one of them is invalid,
-             *     `RECIPE_INGREDIENTS_INVALID`.
+             *     `RECIPE_INGREDIENTS_INVALID`. Clients always send it; the server
+             *     still reads a missing or `null` list as empty, like every field
+             *     of this first version.
              */
             ingredients: components["schemas"]["RecipeIngredientInput"][];
             /**
@@ -1445,7 +1450,7 @@ export interface components {
             /**
              * Format: uuid
              * @description Optional. A UUID chosen by the client (UUIDv7); the server picks
-             *     one if it is left out.
+             *     one if it is left out. The nil UUID is `INVALID_REQUEST`.
              */
             id?: string;
             /**
@@ -3012,6 +3017,7 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Error"];

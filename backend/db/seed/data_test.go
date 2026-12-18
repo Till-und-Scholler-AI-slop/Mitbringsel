@@ -7,6 +7,7 @@ import (
 	"tuolino/internal/group"
 	"tuolino/internal/item"
 	"tuolino/internal/list"
+	"tuolino/internal/recipe"
 )
 
 // TestData checks the seed data without a database, so a typo in data.go
@@ -75,5 +76,25 @@ func TestData(t *testing.T) {
 		if !units[u] {
 			t.Errorf("no item uses the unit %q", u)
 		}
+	}
+
+	// The content itself is checked by the service when TestRun creates
+	// the recipes; here only what the service cannot know.
+	ids := make(map[string]bool)
+	titleAtLimit := false
+	for _, r := range recipeSpecs {
+		if !known[r.Author] {
+			t.Errorf("recipe %q: author %s is not a seed user", r.Content.Title, r.Author)
+		}
+		if ids[r.ID.String()] {
+			t.Errorf("recipe %q: ID %s is used twice", r.Content.Title, r.ID)
+		}
+		ids[r.ID.String()] = true
+		if utf8.RuneCountInString(r.Content.Title) == recipe.MaxTitleLength {
+			titleAtLimit = true
+		}
+	}
+	if !titleAtLimit {
+		t.Errorf("no recipe title has exactly %d characters", recipe.MaxTitleLength)
 	}
 }

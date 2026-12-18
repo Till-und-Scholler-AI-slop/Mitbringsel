@@ -25,6 +25,10 @@ const (
 	// A client that lost its connection retries with a growing pause, so
 	// even a bad network stays far below this.
 	wsUpgradeRateLimit = 30
+	// Create, replace and delete of recipes together. An editor saves on
+	// request, not on every keystroke, so a person stays far below this;
+	// a script that writes in a loop does not.
+	recipeWriteRateLimit = 30
 )
 
 // UserGetter loads a user by ID. *user.Service satisfies it; tests use a
@@ -72,6 +76,9 @@ type Deps struct {
 	Items       ItemService
 	Activities  ActivityService
 	Suggestions SuggestionService
+	// Recipes is only used on development and staging until recipes are
+	// released (see NewRouter).
+	Recipes RecipeService
 	// ItemClock stamps the item changes that arrive over REST.
 	ItemClock ItemClock
 	// Hub holds the live connections of /api/v1/ws.
@@ -125,6 +132,9 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 	// Besides the limit on open connections in the hub: this one stops a
 	// client that reconnects in a loop.
 	wsLimit := rateLimit(newLimiter(wsUpgradeRateLimit, time.Minute, time.Now), userKey(deps.Env))
+	// One limiter for all recipe writes: each route gets a closure that
+	// holds the same *limiter, so their requests count together.
+	recipeWriteLimit := rateLimit(newLimiter(recipeWriteRateLimit, time.Minute, time.Now), userKey(deps.Env))
 
 	r.handle(http.MethodGet, HealthPath, healthHandler(deps.DB))
 	r.handle(http.MethodGet, mePath, protect(meHandler(deps.Users)))
@@ -175,6 +185,18 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 	if deps.Google != nil {
 		r.handle(http.MethodGet, googleLoginPath, loginLimit(googleLoginHandler(deps.Google, deps.Env)))
 		r.handle(http.MethodGet, GoogleCallbackPath, loginLimit(googleCallbackHandler(deps.Google, deps.Users, deps.Sessions, deps.Env)))
+	}
+
+	// Recipes are not released yet (#285): production does not route them
+	// and answers 404 like any unknown path, so the same image can run on
+	// staging with recipes and on production without. The release step
+	// (A17 of #285) removes this condition. The limit comes after
+	// requireUser because it counts per user; reading is not limited.
+	if deps.Env == config.EnvDevelopment || deps.Env == config.EnvStaging {
+		r.handle(http.MethodPost, recipesPath, protect(recipeWriteLimit(createRecipeHandler(deps.Recipes))))
+		r.handle(http.MethodGet, recipePath, protect(getRecipeHandler(deps.Recipes)))
+		r.handle(http.MethodPut, recipePath, protect(recipeWriteLimit(replaceRecipeHandler(deps.Recipes))))
+		r.handle(http.MethodDelete, recipePath, protect(recipeWriteLimit(deleteRecipeHandler(deps.Recipes))))
 	}
 
 	// Outside development the route does not exist at all and answers 404

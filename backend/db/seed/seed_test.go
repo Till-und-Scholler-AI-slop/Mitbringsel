@@ -2,6 +2,7 @@ package seed
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -11,6 +12,7 @@ import (
 	"tuolino/internal/item"
 	"tuolino/internal/platform/db/dbtest"
 	"tuolino/internal/platform/db/sqlcgen"
+	"tuolino/internal/recipe"
 	"tuolino/internal/user"
 )
 
@@ -48,6 +50,13 @@ func TestRun(t *testing.T) {
 		t.Fatalf("create foreign group: %v", err)
 	}
 
+	foreignRecipe, _, err := s.recipes.Create(ctx, outsider.ID, recipe.NewRecipe{Content: recipe.Content{
+		Title: "Foreign recipe", Servings: 1, Visibility: recipe.VisibilityPrivate,
+	}})
+	if err != nil {
+		t.Fatalf("create foreign recipe: %v", err)
+	}
+
 	first, err := Run(ctx, pool)
 	if err != nil {
 		t.Fatalf("first Run() error = %v", err)
@@ -62,6 +71,19 @@ func TestRun(t *testing.T) {
 	token, _, err := sessions.Create(ctx, userIDs[emailAnna])
 	if err != nil {
 		t.Fatalf("create session: %v", err)
+	}
+
+	// A seed recipe changed by hand between the runs, as while trying out
+	// the editor. The second run must bring back the content of data.go.
+	edited := recipeSpecs[0]
+	stored, err := s.recipes.Get(ctx, userIDs[edited.Author], edited.ID)
+	if err != nil {
+		t.Fatalf("Get %q after the first run: %v", edited.Content.Title, err)
+	}
+	changed := edited.Content
+	changed.Title = "Changed by hand"
+	if _, err := s.recipes.Replace(ctx, userIDs[edited.Author], edited.ID, stored.ServerSeq, changed); err != nil {
+		t.Fatalf("Replace %q: %v", edited.Content.Title, err)
 	}
 
 	second, err := Run(ctx, pool)
@@ -238,6 +260,56 @@ func TestRun(t *testing.T) {
 		}
 		if checked < 10 {
 			t.Errorf("%d checked items, want at least 10", checked)
+		}
+	})
+
+	t.Run("recipes are replaced, not duplicated", func(t *testing.T) {
+		if second.Recipes != len(recipeSpecs) {
+			t.Errorf("Run() created %d recipes, want %d", second.Recipes, len(recipeSpecs))
+		}
+		for _, spec := range recipeSpecs {
+			got, err := s.recipes.Get(ctx, userIDs[spec.Author], spec.ID)
+			if err != nil {
+				t.Fatalf("Get %q: %v", spec.Content.Title, err)
+			}
+			if got.Title != spec.Content.Title || got.Author.ID != userIDs[spec.Author] ||
+				len(got.Ingredients) != len(spec.Content.Ingredients) || len(got.Steps) != len(spec.Content.Steps) {
+				t.Errorf("recipe %s = %q by %s with %d ingredients and %d steps, want %q by %s with %d and %d",
+					spec.ID, got.Title, got.Author.ID, len(got.Ingredients), len(got.Steps),
+					spec.Content.Title, userIDs[spec.Author], len(spec.Content.Ingredients), len(spec.Content.Steps))
+			}
+		}
+
+		// The seed recipes and the foreign one: nothing was left over.
+		var count int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM recipes`).Scan(&count); err != nil {
+			t.Fatalf("count recipes: %v", err)
+		}
+		if count != len(recipeSpecs)+1 {
+			t.Errorf("%d recipes in database, want %d", count, len(recipeSpecs)+1)
+		}
+		if _, err := s.recipes.Get(ctx, outsider.ID, foreignRecipe.ID); err != nil {
+			t.Errorf("Get foreign recipe: %v", err)
+		}
+	})
+
+	t.Run("household recipes are readable in the household, private ones are not", func(t *testing.T) {
+		ben := userIDs[emailBen]
+		for _, spec := range recipeSpecs {
+			if spec.Author == emailBen {
+				continue
+			}
+			_, err := s.recipes.Get(ctx, ben, spec.ID)
+			switch spec.Content.Visibility {
+			case recipe.VisibilityHouseholds:
+				if err != nil {
+					t.Errorf("Ben reads %q: %v, want it readable", spec.Content.Title, err)
+				}
+			case recipe.VisibilityPrivate:
+				if !errors.Is(err, recipe.ErrNotFound) {
+					t.Errorf("Ben reads %q: %v, want ErrNotFound", spec.Content.Title, err)
+				}
+			}
 		}
 	})
 }
