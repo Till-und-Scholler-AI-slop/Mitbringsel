@@ -131,4 +131,26 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
   color: var(--color-text-muted);
   cursor: pointer;
 }
+
+/* A narrow list, as with a large font: no columns, the quantity and then
+   the name flow as text, so a name wraps as a whole and not inside a word.
+   The × stays on the right. */
+@container (width < 18rem) {
+  .row {
+    display: flex;
+  }
+
+  .edit {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    align-content: center;
+    column-gap: 0.5rem;
+  }
+
+  .quantity {
+    text-align: start;
+  }
+}
 </style>

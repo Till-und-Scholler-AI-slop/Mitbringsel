@@ -336,8 +336,10 @@ defineExpose({
 
 /* Columns for quantity, name and ×: the quantity column is as wide as the
    widest quantity, at most half the list; the rows (IngredientRow) share
-   the columns through subgrid. */
+   the columns through subgrid. The rows ask the list's width (container)
+   whether there is room for the columns at all. */
 .ingredients {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: fit-content(50%) minmax(0, 1fr) auto;
   margin: 0;
