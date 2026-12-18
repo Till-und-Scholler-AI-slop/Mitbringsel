@@ -7,7 +7,12 @@ import BaseDialog from '@/components/base/BaseDialog.vue'
 import SettingsSectionList from '@/components/app-settings/SettingsSectionList.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import { createAppI18n } from '@/i18n'
-import { installSettingsReturn, settingsBackground } from '@/router/settingsReturn'
+import {
+  HOUSEHOLD_BEHIND,
+  installOverlayReturn,
+  overlayBackground,
+  START_BEHIND,
+} from '@/router/overlayReturn'
 import { ApiError } from '@/services/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useToastsStore } from '@/stores/toasts'
@@ -15,6 +20,7 @@ import { makeGroup, makeList, makeUser } from '@/test/fixtures'
 import { createTestRouter, stubMatchMedia } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { ServerMessage } from '@/types/api'
+import GroupSettingsView from '@/views/GroupSettingsView.vue'
 import ListView from '@/views/ListView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 
@@ -123,7 +129,7 @@ function setupOverlayApp(isDesktop: boolean) {
       {
         path: '/settings',
         component: SettingsView,
-        meta: { isSettings: true },
+        meta: { overlay: START_BEHIND },
         children: [
           { path: '', name: 'settings', component: SettingsSectionList },
           {
@@ -140,7 +146,7 @@ function setupOverlayApp(isDesktop: boolean) {
       },
     ],
   })
-  installSettingsReturn(router)
+  installOverlayReturn(router)
 
   function mountOverlayApp() {
     return mount(App, {
@@ -353,7 +359,7 @@ describe('App settings overlay', () => {
     await router.push('/settings/general')
     await flushPromises()
     expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
-    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1/lists/l1')
+    expect(overlayBackground(router).value?.fullPath).toBe('/groups/g1/lists/l1')
 
     router.back() // what the browser back button does
     await flushPromises()
@@ -361,7 +367,7 @@ describe('App settings overlay', () => {
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
     expect(wrapper.find('dialog.window').exists()).toBe(false)
     expect(wrapper.find('[data-test="list-page"]').exists()).toBe(true)
-    expect(settingsBackground(router).value).toBeNull()
+    expect(overlayBackground(router).value).toBeNull()
     expect(listPage.mounts).toBe(1)
     expect(listPage.unmounts).toBe(0)
   })
@@ -398,7 +404,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
         {
           path: '/settings',
           component: SettingsView,
-          meta: { isSettings: true },
+          meta: { overlay: START_BEHIND },
           children: [
             { path: '', name: 'settings', component: SettingsSectionList },
             {
@@ -415,7 +421,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
         },
       ],
     })
-    installSettingsReturn(router)
+    installOverlayReturn(router)
     await router.push('/')
     await router.push(path)
 
@@ -445,7 +451,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
 
     expect(router.currentRoute.value.name).toBe('settings-account')
     expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
-    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1/lists/l2')
+    expect(overlayBackground(router).value?.fullPath).toBe('/groups/g1/lists/l2')
     expect(wrapper.findComponent(ListView).vm.$.uid).toBe(listViewBefore)
     expect(wrapper.get('.page h1').text()).toBe('Baumarkt')
 
@@ -468,7 +474,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
 
     expect(router.currentRoute.value.name).toBe('settings-account')
     expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
-    expect(settingsBackground(router).value?.name).toBe('home')
+    expect(overlayBackground(router).value?.name).toBe('home')
     expect(wrapper.find('[data-test="home-page"]').exists()).toBe(true)
 
     await wrapper.get('.close-btn').trigger('click')
@@ -480,7 +486,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
 
   it('opens a list that appears behind the window by itself, without leaving settings', async () => {
     const { wrapper, router } = await openSettingsOverArea('/groups/g1', [])
-    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1')
+    expect(overlayBackground(router).value?.fullPath).toBe('/groups/g1')
 
     // Another member creates the first list: the household page opens it.
     fake.events.emit({
@@ -491,7 +497,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
 
     expect(router.currentRoute.value.name).toBe('settings-account')
     expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
-    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1/lists/l9')
+    expect(overlayBackground(router).value?.fullPath).toBe('/groups/g1/lists/l9')
 
     await wrapper.get('.close-btn').trigger('click')
     await flushPromises()
@@ -524,7 +530,7 @@ describe('App settings overlay over a framed page', () => {
         {
           path: '/settings',
           component: SettingsView,
-          meta: { isSettings: true },
+          meta: { overlay: START_BEHIND },
           children: [
             { path: '', name: 'settings', component: PlainPage },
             { path: 'general', name: 'settings-general', component: PlainPage },
@@ -533,7 +539,7 @@ describe('App settings overlay over a framed page', () => {
         },
       ],
     })
-    installSettingsReturn(router)
+    installOverlayReturn(router)
     await router.push(path)
 
     const wrapper = mount(App, {
@@ -563,6 +569,181 @@ describe('App settings overlay over a framed page', () => {
     const wrapper = await openSettingsOver('/recipes')
 
     expect(currentEntries(wrapper)).toEqual(['Recipes'])
+  })
+})
+
+describe('App manage household window', () => {
+  const USER = 'user-1'
+  const OTHER = 'user-2'
+
+  // The real ListView behind the real manage window, fed by fake services.
+  async function openApp(paths: string[], role: 'member' | 'owner' = 'member') {
+    fake = createFakeStores({ userId: USER, autoOutbox: true })
+    fake.services.groups.list.mockResolvedValue([
+      makeGroup({ id: 'g1', name: 'WG', role, members: [] }),
+    ])
+    fake.services.groups.removeMember.mockResolvedValue(undefined)
+    fake.services.groups.remove.mockResolvedValue(undefined)
+    fake.services.groupInvites.list.mockResolvedValue([])
+    fake.services.lists.list.mockResolvedValue([
+      makeList({ id: 'l1', name: 'Supermarkt' }),
+      makeList({ id: 'l2', name: 'Baumarkt' }),
+    ])
+    fake.services.items.list.mockResolvedValue([])
+    localStorage.clear()
+    const media = stubMatchMedia(true)
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/',
+          name: 'home',
+          component: { template: '<p data-test="home-page">home</p>' },
+        },
+        { path: '/groups/:groupId', name: 'group', component: ListView, props: true },
+        { path: '/groups/:groupId/lists/:listId', name: 'list', component: ListView, props: true },
+        {
+          path: '/groups/:groupId/settings',
+          name: 'group-settings',
+          component: GroupSettingsView,
+          props: true,
+          meta: { overlay: HOUSEHOLD_BEHIND },
+        },
+      ],
+    })
+    installOverlayReturn(router)
+    for (const path of paths) await router.push(path)
+
+    const wrapper = mount(App, {
+      global: { plugins: [fake.pinia, createAppI18n(['en'], null), router] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    return { wrapper, router, media }
+  }
+
+  const manage = () => '/groups/g1/settings'
+
+  it('opens over the list, keeps it mounted and closes back onto it', async () => {
+    const { wrapper, router } = await openApp(['/', '/groups/g1/lists/l1'])
+    const listView = wrapper.findComponent(ListView).vm.$.uid
+
+    await router.push(manage())
+    await flushPromises()
+
+    expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
+    expect(wrapper.get('dialog.window h1').text()).toBe('Haushalt verwalten')
+    expect(wrapper.get('dialog.window .desktop-sub').text()).toBe('WG')
+    expect(wrapper.findComponent(ListView).vm.$.uid).toBe(listView)
+    expect(wrapper.get('.page h1').text()).toBe('Supermarkt')
+
+    await wrapper.get('.close-btn').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    expect(wrapper.find('dialog.window').exists()).toBe(false)
+    expect(wrapper.findComponent(ListView).vm.$.uid).toBe(listView)
+  })
+
+  it('closes on browser back onto the same list instance', async () => {
+    const { wrapper, router } = await openApp(['/', '/groups/g1/lists/l1', manage()])
+    const listView = wrapper.findComponent(ListView).vm.$.uid
+
+    router.back()
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    expect(wrapper.find('dialog.window').exists()).toBe(false)
+    expect(wrapper.findComponent(ListView).vm.$.uid).toBe(listView)
+  })
+
+  it('shows the list of the household behind it on a direct link and closes onto it', async () => {
+    const { wrapper, router } = await openApp([manage()])
+
+    expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
+    // The household opens its first list behind the window by itself.
+    expect(overlayBackground(router).value?.fullPath).toBe('/groups/g1/lists/l1')
+    expect(wrapper.get('.page h1').text()).toBe('Supermarkt')
+    expect(router.currentRoute.value.name).toBe('group-settings')
+
+    await wrapper.get('.close-btn').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    expect(wrapper.find('dialog.window').exists()).toBe(false)
+  })
+
+  it('turns into the page on a resize to the phone and back into the window', async () => {
+    const { wrapper, media } = await openApp(['/', '/groups/g1/lists/l1', manage()])
+
+    media.change(false)
+    await flushPromises()
+
+    expect(wrapper.find('dialog.window').exists()).toBe(false)
+    expect(wrapper.findComponent(ListView).exists()).toBe(false)
+    expect(wrapper.find('.bar h1').text()).toBe('Haushalt verwalten')
+
+    media.change(true)
+    await flushPromises()
+
+    expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
+    expect(wrapper.findComponent(ListView).exists()).toBe(true)
+  })
+
+  it('closes onto the start page with one toast when the user is removed', async () => {
+    const { wrapper, router } = await openApp(['/', '/groups/g1/lists/l1', manage()])
+
+    fake.events.emit({
+      type: 'groupRemoved',
+      payload: { groupId: 'g1', reason: 'removed', actorId: OTHER },
+    })
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(wrapper.find('dialog.window').exists()).toBe(false)
+    expect(wrapper.find('[data-test="home-page"]').exists()).toBe(true)
+    expect(wrapper.findAll('.toast .text').map((toast) => toast.text())).toEqual([
+      'Du wurdest aus ‚WG‘ entfernt',
+    ])
+  })
+
+  // Both the list behind (retarget) and the window (close) react to the
+  // household going; the user did it, so no toast.
+  it.each([
+    ['leaves', 'member'],
+    ['deletes the household', 'owner'],
+  ] as const)(
+    'closes onto the start page without a toast when the user %s (%s)',
+    async (_, role) => {
+      const { wrapper, router } = await openApp(['/', '/groups/g1/lists/l1', manage()], role)
+
+      await wrapper.get('dialog.window .danger button.open').trigger('click')
+      await wrapper.get('dialog .confirm').trigger('click')
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe('/')
+      expect(wrapper.find('dialog.window').exists()).toBe(false)
+      expect(wrapper.findComponent(ListView).exists()).toBe(false)
+      expect(wrapper.find('[data-test="home-page"]').exists()).toBe(true)
+      expect(wrapper.findAll('.toast').length).toBe(0)
+      expect(overlayBackground(router).value).toBeNull()
+    },
+  )
+
+  it('keeps the household and its list current in the sidebar behind the window', async () => {
+    const { wrapper } = await openApp(['/', '/groups/g1/lists/l1', manage()])
+
+    const current = wrapper
+      .findAll('nav.sidebar [aria-current]')
+      .map((entry) => [
+        entry.attributes('aria-current'),
+        entry.find('.entry-name, .list-name').text(),
+      ])
+    expect(current).toEqual([
+      ['true', 'WG'],
+      ['page', 'Supermarkt'],
+    ])
   })
 })
 

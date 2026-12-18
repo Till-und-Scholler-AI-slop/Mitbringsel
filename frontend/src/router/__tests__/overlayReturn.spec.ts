@@ -5,12 +5,13 @@ import { createTestRouter } from '@/test/helpers'
 
 import {
   backToSettingsIndex,
-  closeSettings,
-  installSettingsReturn,
-  isSettingsPath,
-  retargetSettingsBackground,
-  settingsBackground,
-} from '../settingsReturn'
+  closeOverlay,
+  installOverlayReturn,
+  isOverlayRoute,
+  overlayBackground,
+  overlayFallback,
+  retargetOverlayBackground,
+} from '../overlayReturn'
 
 const histories: RouterHistory[] = []
 
@@ -18,7 +19,7 @@ function createWebTestRouter() {
   const history = createWebHistory()
   histories.push(history)
   const router = createTestRouter(undefined, history)
-  installSettingsReturn(router)
+  installOverlayReturn(router)
   return router
 }
 
@@ -33,23 +34,33 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('isSettingsPath', () => {
+describe('overlay routes', () => {
   it.each([
     { path: '/settings', want: true },
     { path: '/settings/general', want: true },
     { path: '/settings/account', want: true },
-    { path: '/settings-other', want: false },
-    { path: '/groups/g1/settings', want: false },
+    { path: '/groups/g1/settings', want: true },
+    { path: '/groups/g1', want: false },
+    { path: '/groups/g1/lists/l1', want: false },
     { path: '/', want: false },
-  ])('returns $want for $path', ({ path, want }) => {
-    expect(isSettingsPath(path)).toBe(want)
+  ])('isOverlayRoute is $want for $path', ({ path, want }) => {
+    expect(isOverlayRoute(createTestRouter().resolve(path))).toBe(want)
+  })
+
+  it.each([
+    { path: '/settings/account', want: '/' },
+    { path: '/groups/g1/settings', want: '/groups/g1' },
+    { path: '/groups/g1/lists/l1', want: '/' },
+  ])('the page behind $path on direct entry is $want', ({ path, want }) => {
+    const router = createTestRouter()
+    expect(router.resolve(overlayFallback(router.resolve(path))).fullPath).toBe(want)
   })
 })
 
-describe('settings return navigation', () => {
+describe('overlay return navigation', () => {
   it('keeps the origin route across section switches and returns via history back when replacing sections', async () => {
     const router = createWebTestRouter()
-    const background = settingsBackground(router)
+    const background = overlayBackground(router)
 
     await router.push('/groups/g1/lists/l2')
     await router.push('/settings/general')
@@ -60,7 +71,7 @@ describe('settings return navigation', () => {
 
     const backSpy = vi.spyOn(router, 'back')
     const lengthBefore = window.history.length
-    await closeSettings(router)
+    await closeOverlay(router)
 
     expect(backSpy).toHaveBeenCalledTimes(1)
     await vi.waitFor(() => {
@@ -73,14 +84,14 @@ describe('settings return navigation', () => {
   it('has null background and replaces with home on direct entry', async () => {
     window.history.replaceState(null, '', '/settings/account')
     const router = createWebTestRouter()
-    const background = settingsBackground(router)
+    const background = overlayBackground(router)
 
     await router.push('/settings/account')
     expect(background.value).toBeNull()
 
     const replaceSpy = vi.spyOn(router, 'replace')
     const lengthBefore = window.history.length
-    await closeSettings(router)
+    await closeOverlay(router)
 
     expect(replaceSpy).toHaveBeenCalledWith({ name: 'home' })
     expect(window.history.length).toBe(lengthBefore)
@@ -89,23 +100,23 @@ describe('settings return navigation', () => {
 
   it('ignores /login as an origin route and replaces with home', async () => {
     const router = createTestRouter()
-    installSettingsReturn(router)
-    const background = settingsBackground(router)
+    installOverlayReturn(router)
+    const background = overlayBackground(router)
 
     await router.push('/login?next=/settings/account')
     await router.push('/settings/account')
 
     expect(background.value).toBeNull()
 
-    await closeSettings(router)
+    await closeOverlay(router)
 
     expect(router.currentRoute.value.name).toBe('home')
   })
 
   it('resets the saved route after leaving settings and records a new origin on re-entry', async () => {
     const router = createTestRouter()
-    installSettingsReturn(router)
-    const background = settingsBackground(router)
+    installOverlayReturn(router)
+    const background = overlayBackground(router)
 
     await router.push('/groups/g1/lists/l2')
     await router.push('/settings/general')
@@ -117,25 +128,25 @@ describe('settings return navigation', () => {
     await router.push('/settings/account')
     expect(background.value?.fullPath).toBe('/')
 
-    await closeSettings(router)
+    await closeOverlay(router)
     expect(router.currentRoute.value.fullPath).toBe('/')
   })
 
   it('keeps state isolated between router instances', async () => {
     const first = createTestRouter()
     const second = createTestRouter()
-    installSettingsReturn(first)
-    installSettingsReturn(second)
+    installOverlayReturn(first)
+    installOverlayReturn(second)
 
     await first.push('/groups/g1/lists/l2')
     await first.push('/settings/general')
     await second.push('/settings/account')
 
-    expect(settingsBackground(first).value?.fullPath).toBe('/groups/g1/lists/l2')
-    expect(settingsBackground(second).value).toBeNull()
+    expect(overlayBackground(first).value?.fullPath).toBe('/groups/g1/lists/l2')
+    expect(overlayBackground(second).value).toBeNull()
 
-    await closeSettings(second)
-    await closeSettings(first)
+    await closeOverlay(second)
+    await closeOverlay(first)
 
     expect(second.currentRoute.value.name).toBe('home')
     expect(first.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
@@ -167,21 +178,61 @@ describe('settings return navigation', () => {
     expect(directRouter.currentRoute.value.name).toBe('settings')
   })
 
+  it('keeps the origin route when moving from one overlay route to another', async () => {
+    const router = createTestRouter()
+    installOverlayReturn(router)
+
+    await router.push('/groups/g1/lists/l2')
+    await router.push('/groups/g1/settings')
+    await router.push('/settings/general')
+
+    expect(overlayBackground(router).value?.fullPath).toBe('/groups/g1/lists/l2')
+  })
+
+  it('returns from the household window to the list it was opened over', async () => {
+    const router = createWebTestRouter()
+    await router.push('/groups/g1/lists/l2')
+    await router.push('/groups/g1/settings')
+    expect(overlayBackground(router).value?.fullPath).toBe('/groups/g1/lists/l2')
+
+    const backSpy = vi.spyOn(router, 'back')
+    await closeOverlay(router)
+
+    expect(backSpy).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
+    })
+  })
+
+  it('replaces the household window with its household on direct entry', async () => {
+    window.history.replaceState(null, '', '/groups/g1/settings')
+    const router = createWebTestRouter()
+    await router.push('/groups/g1/settings')
+    const replaceSpy = vi.spyOn(router, 'replace')
+    const lengthBefore = window.history.length
+
+    await closeOverlay(router)
+
+    expect(replaceSpy).toHaveBeenCalledWith({ name: 'group', params: { groupId: 'g1' } })
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1')
+    expect(window.history.length).toBe(lengthBefore)
+  })
+
   describe('retargeting the background', () => {
     it('moves the background and lets "Close" land on the new target, replacing the old entry', async () => {
       const router = createWebTestRouter()
-      const background = settingsBackground(router)
+      const background = overlayBackground(router)
 
       await router.push('/') // the first navigation replaces, so start with a page to come from
       await router.push('/groups/g1/lists/l1')
       await router.push('/settings/general')
-      retargetSettingsBackground(router, '/groups/g1/lists/l2')
+      retargetOverlayBackground(router, '/groups/g1/lists/l2')
 
       expect(background.value?.fullPath).toBe('/groups/g1/lists/l2')
       expect(router.currentRoute.value.name).toBe('settings-general')
 
       const lengthBefore = window.history.length
-      await closeSettings(router)
+      await closeOverlay(router)
       await vi.waitFor(() => {
         expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
       })
@@ -200,7 +251,7 @@ describe('settings return navigation', () => {
       const router = createWebTestRouter()
       await router.push('/groups/g1/lists/l1')
       await router.push('/settings/account')
-      retargetSettingsBackground(router, { name: 'group', params: { groupId: 'g1' } })
+      retargetOverlayBackground(router, { name: 'group', params: { groupId: 'g1' } })
 
       const lengthBefore = window.history.length
       window.history.back() // like the browser back button
@@ -210,7 +261,7 @@ describe('settings return navigation', () => {
 
       expect(window.history.length).toBe(lengthBefore)
       expect(window.location.pathname).toBe('/groups/g1')
-      expect(settingsBackground(router).value).toBeNull()
+      expect(overlayBackground(router).value).toBeNull()
     })
 
     it('does not redirect when the background still is the entry', async () => {
@@ -228,9 +279,9 @@ describe('settings return navigation', () => {
       window.history.replaceState(null, '', '/settings/account')
       const router = createWebTestRouter()
       await router.push('/settings/account')
-      retargetSettingsBackground(router, '/groups/g1/lists/l2')
+      retargetOverlayBackground(router, '/groups/g1/lists/l2')
 
-      await closeSettings(router)
+      await closeOverlay(router)
 
       expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l2')
     })

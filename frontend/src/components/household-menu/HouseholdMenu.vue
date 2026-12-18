@@ -99,6 +99,14 @@ async function startRename() {
   renameOpen.value = true
 }
 
+// "Manage" opens the manage window (desktop) over the list. Focus goes to
+// the name before the popover and its link go, so the window remembers the
+// name and gives the focus back to it on close (like ProfileMenu).
+function manage() {
+  toggle.value?.focus()
+  close()
+}
+
 function closeAndRefocus() {
   const refocus = focusIsHere()
   close()
@@ -180,7 +188,7 @@ onBeforeUnmount(() => listen(false))
           variant="popover"
           :title-id="titleId"
           @rename="startRename"
-          @close="close"
+          @close="manage"
         />
       </div>
     </template>

@@ -151,13 +151,16 @@ describe('HouseholdMenu', () => {
       expect(wrapper.find('dialog[open]').exists()).toBe(false)
     })
 
-    it('closes when "Manage" is used', async () => {
+    it('closes when "Manage" is used and gives the focus to the name', async () => {
       const { wrapper } = await mountMenu(true)
       await toggle(wrapper).trigger('click')
+      await flushPromises()
 
       await popover(wrapper).get('a.action').trigger('click')
 
       expect(popover(wrapper).exists()).toBe(false)
+      // The manage window remembers it and gives it back on close.
+      expect(document.activeElement).toBe(toggle(wrapper).element)
     })
 
     it('closes the popover and opens the rename dialog', async () => {

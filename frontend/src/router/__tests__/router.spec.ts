@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { AuthStatus } from '@/stores/auth'
 
 import { createAppRouter, type AuthGuardStore } from '../index'
-import { closeSettings } from '../settingsReturn'
+import { closeOverlay } from '../overlayReturn'
 
 // StartView, InviteView and LoginView are imported by the router but never rendered here.
 beforeEach(() => {
@@ -168,7 +168,7 @@ describe('settings routes', () => {
     expect(router.currentRoute.value.name).toBe('settings-general')
     expect(replaceSpy).not.toHaveBeenCalled()
 
-    await closeSettings(router)
+    await closeOverlay(router)
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
   })
 

@@ -10,6 +10,7 @@ import {
 } from 'vue-router'
 
 import { createAppI18n, type Locale } from '@/i18n'
+import { HOUSEHOLD_BEHIND, START_BEHIND } from '@/router/overlayReturn'
 
 const STUB = { template: '<p />' }
 
@@ -18,7 +19,12 @@ const DEFAULT_ROUTES: RouteRecordRaw[] = [
   { path: '/login', name: 'login', component: STUB },
   { path: '/invite/:token', name: 'invite', component: STUB },
   { path: '/groups/:groupId', name: 'group', component: STUB },
-  { path: '/groups/:groupId/settings', name: 'group-settings', component: STUB },
+  {
+    path: '/groups/:groupId/settings',
+    name: 'group-settings',
+    component: STUB,
+    meta: { overlay: HOUSEHOLD_BEHIND },
+  },
   { path: '/groups/:groupId/lists/:listId', name: 'list', component: STUB },
   { path: '/recipes', name: 'recipes', component: STUB, meta: { requiresRecipes: true } },
   { path: '/recipes/:id', name: 'recipe', component: STUB, meta: { requiresRecipes: true } },
@@ -28,18 +34,18 @@ const DEFAULT_ROUTES: RouteRecordRaw[] = [
     component: STUB,
     meta: { requiresRecipes: true },
   },
-  { path: '/settings', name: 'settings', component: STUB, meta: { isSettings: true } },
+  { path: '/settings', name: 'settings', component: STUB, meta: { overlay: START_BEHIND } },
   {
     path: '/settings/general',
     name: 'settings-general',
     component: STUB,
-    meta: { isSettings: true },
+    meta: { overlay: START_BEHIND },
   },
   {
     path: '/settings/account',
     name: 'settings-account',
     component: STUB,
-    meta: { isSettings: true },
+    meta: { overlay: START_BEHIND },
   },
 ]
 

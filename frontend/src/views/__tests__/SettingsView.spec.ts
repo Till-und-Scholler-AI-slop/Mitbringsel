@@ -12,7 +12,7 @@ import {
 import BaseDialog from '@/components/base/BaseDialog.vue'
 import SettingsSectionList from '@/components/app-settings/SettingsSectionList.vue'
 import { createAppI18n } from '@/i18n'
-import { installSettingsReturn } from '@/router/settingsReturn'
+import { installOverlayReturn, START_BEHIND } from '@/router/overlayReturn'
 import { APP_VERSION } from '@/services/appVersion'
 import { stubMatchMedia } from '@/test/helpers'
 import { createFakeStores } from '@/test/stores'
@@ -50,7 +50,7 @@ function createSettingsRouter(history: RouterHistory = createMemoryHistory()) {
       {
         path: '/settings',
         component: SettingsView,
-        meta: { isSettings: true },
+        meta: { overlay: START_BEHIND },
         children: [
           { path: '', name: 'settings', component: SettingsSectionList },
           {
@@ -67,7 +67,7 @@ function createSettingsRouter(history: RouterHistory = createMemoryHistory()) {
       },
     ],
   })
-  installSettingsReturn(router)
+  installOverlayReturn(router)
   return router
 }
 
