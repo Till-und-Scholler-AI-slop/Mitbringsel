@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -13,8 +14,11 @@ import (
 )
 
 const (
-	recipesPath = "/api/v1/recipes"
-	recipePath  = recipesPath + "/{recipeId}"
+	recipesPath    = "/api/v1/recipes"
+	recipePath     = recipesPath + "/{recipeId}"
+	recipeSavePath = recipePath + "/save"
+	// myRecipesPath is the collection of the logged-in user.
+	myRecipesPath = mePath + "/recipes"
 
 	// maxRecipeBodyBytes is far above a real recipe: 50 steps of 2000
 	// characters and 100 full ingredients are about 150 KiB in plain
@@ -28,8 +32,12 @@ const (
 type RecipeService interface {
 	Create(ctx context.Context, actor uuid.UUID, in recipe.NewRecipe) (rec recipe.Recipe, created bool, err error)
 	Get(ctx context.Context, actor, id uuid.UUID) (recipe.Recipe, error)
+	GetMany(ctx context.Context, actor uuid.UUID, ids []uuid.UUID) ([]recipe.Recipe, error)
+	Collection(ctx context.Context, actor uuid.UUID) ([]recipe.Summary, error)
 	Replace(ctx context.Context, actor, id uuid.UUID, baseSeq int64, in recipe.Content) (recipe.Recipe, error)
 	Delete(ctx context.Context, actor, id uuid.UUID) error
+	Save(ctx context.Context, actor, id uuid.UUID) error
+	Unsave(ctx context.Context, actor, id uuid.UUID) error
 }
 
 // createRecipeRequest is the body of POST /recipes. Unlike the generated
@@ -108,6 +116,113 @@ func getRecipeHandler(recipes RecipeService) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, newRecipeResponse(rec))
+	}
+}
+
+// getRecipesHandler answers GET /recipes?ids=a,b,c with the readable
+// recipes among the IDs. The service checks the number of IDs after
+// removing duplicates (1 to recipe.MaxRecipesPerFetch); the handler only
+// reads them.
+func getRecipesHandler(recipes RecipeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := actorFrom(w, r)
+		if !ok {
+			return
+		}
+		ids, ok := recipeIDsFrom(w, r)
+		if !ok {
+			return
+		}
+
+		found, err := recipes.GetMany(r.Context(), actor, ids)
+		if err != nil {
+			writeRecipeError(w, "get recipes", err)
+			return
+		}
+		// make instead of a nil slice, so "none readable" is [] and not
+		// null.
+		resp := apigen.RecipeList{Recipes: make([]apigen.Recipe, len(found))}
+		for i, rec := range found {
+			resp.Recipes[i] = newRecipeResponse(rec)
+		}
+		writeJSON(w, http.StatusOK, resp)
+	}
+}
+
+// recipeIDsFrom reads the query parameter ids, one comma-separated list
+// (style form, explode false in the contract). A missing or repeated
+// parameter, an empty entry or an invalid UUID is INVALID_REQUEST; on
+// failure it has answered already and returns false.
+func recipeIDsFrom(w http.ResponseWriter, r *http.Request) ([]uuid.UUID, bool) {
+	// r.URL.Query() maps each name to all its values, so a repeated ids
+	// shows up as more than one value.
+	values := r.URL.Query()["ids"]
+	if len(values) != 1 || values[0] == "" {
+		writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+		return nil, false
+	}
+	parts := strings.Split(values[0], ",")
+	ids := make([]uuid.UUID, len(parts))
+	for i, part := range parts {
+		id, err := uuid.Parse(part)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+			return nil, false
+		}
+		ids[i] = id
+	}
+	return ids, true
+}
+
+// listMyRecipesHandler answers GET /me/recipes with the whole collection of
+// the logged-in user, without paging.
+func listMyRecipesHandler(recipes RecipeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := actorFrom(w, r)
+		if !ok {
+			return
+		}
+
+		summaries, err := recipes.Collection(r.Context(), actor)
+		if err != nil {
+			writeRecipeError(w, "list my recipes", err)
+			return
+		}
+		resp := apigen.RecipeCollection{Recipes: make([]apigen.RecipeSummary, len(summaries))}
+		for i, s := range summaries {
+			resp.Recipes[i] = newRecipeSummaryResponse(s)
+		}
+		writeJSON(w, http.StatusOK, resp)
+	}
+}
+
+func saveRecipeHandler(recipes RecipeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, id, ok := actorAndRecipeFrom(w, r)
+		if !ok {
+			return
+		}
+
+		if err := recipes.Save(r.Context(), actor, id); err != nil {
+			writeRecipeError(w, "save recipe", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func unsaveRecipeHandler(recipes RecipeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, id, ok := actorAndRecipeFrom(w, r)
+		if !ok {
+			return
+		}
+
+		if err := recipes.Unsave(r.Context(), actor, id); err != nil {
+			writeRecipeError(w, "unsave recipe", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
@@ -265,6 +380,37 @@ func newRecipeResponse(rec recipe.Recipe) apigen.Recipe {
 	}
 }
 
+// newRecipeSummaryResponse translates one entry of the collection into the
+// RecipeSummary schema. Like newRecipeResponse, every list is [] when empty
+// and the timestamps are in UTC.
+func newRecipeSummaryResponse(s recipe.Summary) apigen.RecipeSummary {
+	names := make([]string, len(s.IngredientNames))
+	copy(names, s.IngredientNames)
+	return apigen.RecipeSummary{
+		ID:        s.ID,
+		ServerSeq: s.ServerSeq,
+		Relations: convertAll[apigen.RecipeRelation](s.Relations),
+		Author: apigen.RecipeAuthor{
+			ID:          s.Author.ID,
+			DisplayName: s.Author.DisplayName,
+			AvatarURL:   s.Author.AvatarURL,
+		},
+		Visibility:      apigen.RecipeVisibility(s.Visibility),
+		Title:           s.Title,
+		Servings:        s.Servings,
+		DurationMinutes: s.DurationMinutes,
+		Course:          convert[apigen.RecipeCourse](s.Course),
+		Difficulty:      convert[apigen.RecipeDifficulty](s.Difficulty),
+		Cuisine:         convert[apigen.RecipeCuisine](s.Cuisine),
+		Diets:           convertAll[apigen.RecipeDiet](s.Diets),
+		Seasons:         convertAll[apigen.RecipeSeason](s.Seasons),
+		IngredientNames: names,
+		Saved:           s.Saved,
+		CreatedAt:       s.CreatedAt.UTC(),
+		UpdatedAt:       s.UpdatedAt.UTC(),
+	}
+}
+
 // actorAndRecipeFrom returns the logged-in user and the recipe ID from the
 // path. On failure it has answered already and returns false.
 func actorAndRecipeFrom(w http.ResponseWriter, r *http.Request) (actor, recipeID uuid.UUID, ok bool) {
@@ -295,6 +441,12 @@ func writeRecipeError(w http.ResponseWriter, op string, err error) {
 		writeError(w, http.StatusConflict, apigen.ErrorCodeRecipeIDTaken)
 	case errors.Is(err, recipe.ErrTooManyRecipes):
 		writeError(w, http.StatusConflict, apigen.ErrorCodeTooManyRecipes)
+	case errors.Is(err, recipe.ErrTooManySaves):
+		writeError(w, http.StatusConflict, apigen.ErrorCodeTooManyRecipeSaves)
+	// The own recipe is in the collection anyway, and too few or too many
+	// IDs are a malformed request: neither has a code of its own.
+	case errors.Is(err, recipe.ErrSaveOwn), errors.Is(err, recipe.ErrInvalidIDs):
+		writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
 	case errors.Is(err, recipe.ErrInvalidTitle):
 		writeError(w, http.StatusBadRequest, apigen.ErrorCodeRecipeTitleInvalid)
 	case errors.Is(err, recipe.ErrInvalidServings):

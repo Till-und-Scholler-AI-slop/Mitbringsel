@@ -25,9 +25,10 @@ const (
 	// A client that lost its connection retries with a growing pause, so
 	// even a bad network stays far below this.
 	wsUpgradeRateLimit = 30
-	// Create, replace and delete of recipes together. An editor saves on
-	// request, not on every keystroke, so a person stays far below this;
-	// a script that writes in a loop does not.
+	// Create, replace and delete of recipes and saving and unsaving them
+	// together. An editor saves on request, not on every keystroke, and
+	// saving is one tap, so a person stays far below this; a script that
+	// writes in a loop does not.
 	recipeWriteRateLimit = 30
 )
 
@@ -204,6 +205,10 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 		r.handle(http.MethodGet, recipePath, protect(getRecipeHandler(deps.Recipes)))
 		r.handle(http.MethodPut, recipePath, protect(recipeWriteLimit(replaceRecipeHandler(deps.Recipes))))
 		r.handle(http.MethodDelete, recipePath, protect(recipeWriteLimit(deleteRecipeHandler(deps.Recipes))))
+		r.handle(http.MethodGet, recipesPath, protect(getRecipesHandler(deps.Recipes)))
+		r.handle(http.MethodGet, myRecipesPath, protect(listMyRecipesHandler(deps.Recipes)))
+		r.handle(http.MethodPut, recipeSavePath, protect(recipeWriteLimit(saveRecipeHandler(deps.Recipes))))
+		r.handle(http.MethodDelete, recipeSavePath, protect(recipeWriteLimit(unsaveRecipeHandler(deps.Recipes))))
 	}
 
 	// Outside development the route does not exist at all and answers 404
