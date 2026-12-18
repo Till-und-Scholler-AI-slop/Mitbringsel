@@ -40,9 +40,10 @@ func (s *Service) Create(ctx context.Context, actor uuid.UUID, in NewRecipe) (re
 		}
 	}
 
-	// Two requests at the same moment can both pass this check and exceed
-	// the limit by one. The limit only keeps the table small, so that is
-	// not worth a lock (like group.MaxOwnedGroups).
+	// Requests at the same moment can all pass this check, so k of them
+	// can exceed the limit by up to k-1; the rate limits keep k small. The
+	// limit only keeps the table small, so that is not worth a lock (like
+	// group.MaxOwnedGroups).
 	count, err := s.repo.CountByAuthor(ctx, actor)
 	if err != nil {
 		return Recipe{}, false, fmt.Errorf("count recipes: %w", err)
@@ -176,8 +177,9 @@ func (s *Service) Save(ctx context.Context, actor, id uuid.UUID) error {
 			return nil
 		}
 		// Counted after the insert, in the same transaction, so the new
-		// save is in it; an error rolls the insert back. Two saves at the
-		// same moment can both pass and exceed the limit by one, like
+		// save is in it; an error rolls the insert back. Each transaction
+		// sees only its own save and the committed ones, so k saves at the
+		// same moment can exceed the limit by up to k-1, like
 		// MaxRecipesPerUser.
 		n, err := tx.CountReadableSaves(ctx, actor)
 		if err != nil {
