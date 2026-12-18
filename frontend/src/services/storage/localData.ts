@@ -1,9 +1,10 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPObjectStore } from 'idb'
 
+import type { RecipeDraft } from '@/services/recipeContent'
 import { keyBetween } from '@/services/sortKey'
 import type { OutboxChange, OutboxEntry } from '@/services/sync/outbox'
 import { compareCreatedAt } from '@/stores/storeHelpers'
-import type { Group, Item, ItemSuggestion, List, MeResponse } from '@/types/api'
+import type { Group, Item, ItemSuggestion, List, MeResponse, Recipe } from '@/types/api'
 
 /**
  * Keeps the data of the signed-in user in IndexedDB, so the app can start
@@ -18,7 +19,9 @@ import type { Group, Item, ItemSuggestion, List, MeResponse } from '@/types/api'
  *
  * It saves whole states, one per household (lists) or list (items), the
  * same way the stores merge whole responses. Next to them it keeps the
- * outbox: the item changes not sent yet, in the order they were made.
+ * outbox: the item changes not sent yet, in the order they were made. The
+ * user's own recipes and their drafts are kept one entry per recipe instead,
+ * so saving one recipe does not write all of them again.
  *
  * Like the signed-in marker, it never throws: without IndexedDB (blocked
  * site data, some private windows) the app keeps working online, it just
@@ -64,6 +67,18 @@ export interface LocalData {
   readOutbox(userId: string): Promise<OutboxEntry[] | null>
   removeOutbox(userId: string, seq: number): Promise<void>
 
+  // The user's own recipes, in no particular order.
+  readRecipes(userId: string): Promise<Recipe[] | null>
+  // Stores the recipes of `put` (replacing those with the same ID) and
+  // removes those of `removeIds`, in one transaction.
+  writeRecipes(userId: string, put: Recipe[], removeIds: string[]): Promise<void>
+
+  // The recipe drafts of this device, in no particular order.
+  readRecipeDrafts(userId: string): Promise<RecipeDraft[] | null>
+  // Stores a draft, replacing the one with the same ID.
+  writeRecipeDraft(userId: string, draft: RecipeDraft): Promise<void>
+  removeRecipeDraft(userId: string, id: string): Promise<void>
+
   // Removes everything, the owner too (explicit logout).
   clear(): Promise<void>
 }
@@ -71,13 +86,15 @@ export interface LocalData {
 export const LOCAL_DATA_DB_NAME = 'mitbringsel'
 // 2: added the outbox store.
 // 3: added the suggestions store.
-export const LOCAL_DATA_DB_VERSION = 3
+// 4: added the recipes and recipeDrafts stores.
+export const LOCAL_DATA_DB_VERSION = 4
 const ME_KEY = 'me'
 // The single key of the groups store: the user has one list of households.
 const GROUPS_KEY = 'all'
 
 // The object stores. Keys are out of line: a value is a whole array, its key
-// the household or list it belongs to.
+// the household or list it belongs to. Recipes and drafts are the exception:
+// one value per recipe, with its ID as the key (in line, keyPath id).
 interface Schema extends DBSchema {
   meta: { key: typeof ME_KEY; value: MeResponse }
   groups: { key: typeof GROUPS_KEY; value: Group[] }
@@ -87,6 +104,8 @@ interface Schema extends DBSchema {
   // keep the order in which the changes were added.
   outbox: { key: number; value: StoredChange }
   suggestions: { key: string; value: ItemSuggestion[] } // by group ID
+  recipes: { key: string; value: Recipe } // by recipe ID
+  recipeDrafts: { key: string; value: RecipeDraft } // by recipe ID
 }
 
 // An item as stored on the device: older app versions lacked updatedBy and
@@ -134,14 +153,31 @@ function withSortKeys(items: UnkeyedItem[]): Item[] {
 // An outbox entry as stored; its seq is the key.
 type StoredChange = Omit<OutboxEntry, 'seq'>
 
-type DataStore = 'groups' | 'lists' | 'items' | 'outbox' | 'suggestions'
-const DATA_STORES: DataStore[] = ['groups', 'lists', 'items', 'outbox', 'suggestions']
+type DataStore =
+  'groups' | 'lists' | 'items' | 'outbox' | 'suggestions' | 'recipes' | 'recipeDrafts'
+const DATA_STORES: DataStore[] = [
+  'groups',
+  'lists',
+  'items',
+  'outbox',
+  'suggestions',
+  'recipes',
+  'recipeDrafts',
+]
+// The stores with one value per recipe.
+type RecipeStore = 'recipes' | 'recipeDrafts'
 
 type DB = IDBPDatabase<Schema>
 type OutboxStore<Mode extends 'readonly' | 'readwrite'> = IDBPObjectStore<
   Schema,
   ('meta' | 'outbox')[],
   'outbox',
+  Mode
+>
+type OwnedStore<S extends RecipeStore, Mode extends 'readonly' | 'readwrite'> = IDBPObjectStore<
+  Schema,
+  ('meta' | S)[],
+  S,
   Mode
 >
 
@@ -178,6 +214,10 @@ export function createLocalData(name = LOCAL_DATA_DB_NAME): LocalData {
         }
         if (oldVersion < 3) {
           database.createObjectStore('suggestions')
+        }
+        if (oldVersion < 4) {
+          database.createObjectStore('recipes', { keyPath: 'id' })
+          database.createObjectStore('recipeDrafts', { keyPath: 'id' })
         }
       },
       // Another tab wants a newer version (a new app version): close this
@@ -295,6 +335,26 @@ export function createLocalData(name = LOCAL_DATA_DB_NAME): LocalData {
     })
   }
 
+  // Runs fn in a transaction on one of the recipe stores if userId owns
+  // the storage, and answers fallback otherwise.
+  function onRecipeStore<S extends RecipeStore, T, Mode extends 'readonly' | 'readwrite'>(
+    store: S,
+    action: string,
+    userId: string,
+    mode: Mode,
+    fallback: T,
+    fn: (target: OwnedStore<S, Mode>) => Promise<T>,
+  ): Promise<T> {
+    return safely(action, fallback, async (d) => {
+      const tx = d.transaction(['meta', store], mode)
+      return inTx(tx, async () => {
+        const me = await tx.objectStore('meta').get(ME_KEY)
+        if (me?.id !== userId) return fallback
+        return fn(tx.objectStore(store))
+      })
+    })
+  }
+
   return {
     readMe: () => safely('read me', null, async (d) => (await d.get('meta', ME_KEY)) ?? null),
 
@@ -347,6 +407,54 @@ export function createLocalData(name = LOCAL_DATA_DB_NAME): LocalData {
       }),
     removeOutbox: (userId, seq) =>
       onOutbox('remove outbox', userId, 'readwrite', undefined, (outbox) => outbox.delete(seq)),
+
+    readRecipes: (userId) =>
+      onRecipeStore('recipes', 'read recipes', userId, 'readonly', null, (target) =>
+        target.getAll(),
+      ),
+    writeRecipes(userId, put, removeIds) {
+      const copies = plain(put)
+      return onRecipeStore(
+        'recipes',
+        'write recipes',
+        userId,
+        'readwrite',
+        undefined,
+        async (target) => {
+          await Promise.all([
+            ...copies.map((recipe) => target.put(recipe)),
+            ...removeIds.map((id) => target.delete(id)),
+          ])
+        },
+      )
+    },
+
+    readRecipeDrafts: (userId) =>
+      onRecipeStore('recipeDrafts', 'read recipe drafts', userId, 'readonly', null, (target) =>
+        target.getAll(),
+      ),
+    writeRecipeDraft(userId, draft) {
+      const copy = plain(draft)
+      return onRecipeStore(
+        'recipeDrafts',
+        'write recipe draft',
+        userId,
+        'readwrite',
+        undefined,
+        async (target) => {
+          await target.put(copy)
+        },
+      )
+    },
+    removeRecipeDraft: (userId, id) =>
+      onRecipeStore(
+        'recipeDrafts',
+        'remove recipe draft',
+        userId,
+        'readwrite',
+        undefined,
+        (target) => target.delete(id),
+      ),
 
     clear: () =>
       safely('clear', undefined, async (d) => {
