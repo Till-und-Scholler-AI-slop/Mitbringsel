@@ -870,7 +870,9 @@
         "step": "Schritt {n}",
         "change": "ändern",
         "changeLabel": "Zutaten von Schritt {n} ändern",
-        "also": "auch Schritt {steps}"
+        "also": "auch Schritt {steps} | auch Schritte {steps}",
+        "openUnit": "Zutaten | Zutat | Zutaten",
+        "summaryLabel": "{ingredients}, {servings}"
       },
       "paste": {
         "open": "Mehrere Zeilen einfügen",
@@ -878,7 +880,9 @@
         "label": "Zutaten, eine pro Zeile",
         "placeholder": "250 g rote Linsen\n1 Dose Kokosmilch",
         "count": "Noch keine Zeile erkannt. | 1 Zutat erkannt. | {count} Zutaten erkannt.",
-        "add": "An Schritt {n} legen"
+        "add": "An Schritt {n} legen",
+        "lineProblem": "Zeile {line}: {problem}",
+        "none": "In keiner Zeile steht eine Zutat."
       }
     }
   },

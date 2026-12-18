@@ -2,17 +2,20 @@
 import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import BaseButton from '@/components/base/BaseButton.vue'
 import BaseDialog from '@/components/base/BaseDialog.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useIngredientLines } from '@/composables/useIngredientLines'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
-import { parseIngredientLines } from '@/services/ingredientLine'
+import { readIngredientLines } from '@/services/ingredientLine'
 import { addIngredients } from '@/services/recipeEditor'
 
 // "Mehrere Zeilen einfügen" under the open step and its sheet (design board
 // "rezepte-weg3b-a5"): a text with one ingredient per line, how many it
 // reads, and "An Schritt 2 legen" as the only way (the slip alone comes
-// with the suggestions). Nothing is added if one line does not fit.
+// with the suggestions). Nothing is added if one line does not fit; the
+// message names that line. The text stays when the sheet closes, until its
+// ingredients were added.
 const props = defineProps<{ index: number }>()
 const emit = defineEmits<{ added: [count: number] }>()
 
@@ -25,19 +28,31 @@ const open = ref(false)
 const text = ref('')
 const error = ref<string | null>(null)
 
-const count = computed(() => parseIngredientLines(text.value, format.value.decimalSeparator).length)
+const count = computed(() => readIngredientLines(text.value, format.value.decimalSeparator).length)
+// Without any ingredient the message says so; the count would repeat it.
+const countText = computed(() =>
+  error.value && count.value === 0 ? '' : t('recipes.editor.paste.count', count.value),
+)
 
 function show() {
-  text.value = ''
   error.value = null
   open.value = true
 }
 
 function add() {
   const read = readLines(text.value)
-  error.value = read.error
-  if (!read.ingredients) return
+  if (!read.ingredients) {
+    if (count.value === 0) error.value = t('recipes.editor.paste.none')
+    else if (read.line !== null) {
+      error.value = t('recipes.editor.paste.lineProblem', { line: read.line, problem: read.error })
+    } else error.value = read.error
+    return
+  }
   draft.change(addIngredients(draft.content.value, props.index, read.ingredients))
+  // Kept at once, not only after the delay of typing: the sheet closes now.
+  draft.flush()
+  text.value = ''
+  error.value = null
   open.value = false
   emit('added', read.ingredients.length)
 }
@@ -52,10 +67,12 @@ function add() {
     <p class="text">{{ t('recipes.editor.paste.text') }}</p>
     <label class="field">
       <span class="sr-only">{{ t('recipes.editor.paste.label') }}</span>
+      <!-- The focus starts here, not on the sheet's close button. -->
       <textarea
         v-model="text"
         class="lines"
         rows="5"
+        autofocus
         :placeholder="t('recipes.editor.paste.placeholder')"
         autocapitalize="off"
         :aria-invalid="error ? true : undefined"
@@ -63,11 +80,14 @@ function add() {
         @input="error = null"
       />
     </label>
-    <p v-if="error" :id="errorId" class="error" role="alert">{{ error }}</p>
-    <p v-else class="count" aria-live="polite">{{ t('recipes.editor.paste.count', count) }}</p>
-    <button type="button" class="add press-sticker" @click="add">
+    <div class="messages">
+      <p v-if="error" :id="errorId" class="error" role="alert">{{ error }}</p>
+      <!-- Always there, so a screen reader hears every change of the count. -->
+      <p class="count" role="status">{{ countText }}</p>
+    </div>
+    <BaseButton size="lg" class="add" @click="add">
       {{ t('recipes.editor.paste.add', { n: index + 1 }) }}
-    </button>
+    </BaseButton>
   </BaseDialog>
 </template>
 
@@ -112,10 +132,18 @@ function add() {
   line-height: 1.5rem;
   resize: none;
   field-sizing: content;
+  /* Many lines scroll inside, so the button stays near. */
+  max-height: 50dvh;
 }
 
 .lines::placeholder {
   color: var(--color-text-muted);
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
 .count,
@@ -127,20 +155,5 @@ function add() {
 
 .error {
   color: var(--color-danger-text);
-}
-
-.add {
-  min-height: 3.5rem;
-  box-sizing: border-box;
-  padding: 0 var(--space-4);
-  border: var(--border-width-md) solid var(--color-border);
-  border-radius: var(--radius-full);
-  background: var(--color-primary);
-  color: var(--color-primary-contrast);
-  box-shadow: var(--shadow-sticker);
-  font: inherit;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-black);
-  cursor: pointer;
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -34,6 +34,16 @@ const correctionLine = ref('')
 const error = ref<string | null>(null)
 // Said by screen readers after an ingredient was added; the focus stays.
 const announcement = ref('')
+
+// A screen reader only speaks a change: the same text again ("Salz
+// hinzugefügt" twice) needs the region empty in between.
+async function announce(text: string) {
+  if (text === announcement.value) {
+    announcement.value = ''
+    await nextTick()
+  }
+  announcement.value = text
+}
 
 const line = computed({
   get: () => (correcting.value ? correctionLine.value : draft.editor.value.line),
@@ -74,23 +84,13 @@ function commitLine(): boolean {
   }
   if (at >= 0) {
     draft.change(replaceIngredient(draft.content.value, at, fields))
-    announcement.value = t('recipes.editor.ingredient.corrected', { name: fields.name })
+    void announce(t('recipes.editor.ingredient.corrected', { name: fields.name }))
   } else {
     draft.change(addIngredients(draft.content.value, props.index, [fields]))
-    announcement.value = t('recipes.editor.ingredient.added', { name: fields.name })
+    void announce(t('recipes.editor.ingredient.added', { name: fields.name }))
   }
   correcting.value = null
   line.value = ''
-  return true
-}
-
-/** Adds every ingredient of `text` (one per line) to the step; false if none was added. */
-function addLines(text: string): boolean {
-  const read = readLines(text)
-  error.value = read.error
-  if (!read.ingredients) return false
-  draft.change(addIngredients(draft.content.value, props.index, read.ingredients))
-  announcement.value = t('recipes.editor.ingredient.addedMany', read.ingredients.length)
   return true
 }
 
@@ -100,7 +100,11 @@ function onPaste(event: ClipboardEvent) {
   const text = event.clipboardData?.getData('text') ?? ''
   if (!/\n/.test(trimSpace(text))) return
   event.preventDefault()
-  addLines(text)
+  const read = readLines(text)
+  error.value = read.error
+  if (!read.ingredients) return
+  draft.change(addIngredients(draft.content.value, props.index, read.ingredients))
+  void announce(t('recipes.editor.ingredient.addedMany', read.ingredients.length))
 }
 
 function cancelCorrection() {

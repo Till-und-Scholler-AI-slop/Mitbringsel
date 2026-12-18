@@ -35,6 +35,16 @@ const textarea = useTemplateRef<HTMLTextAreaElement>('textarea')
 const lineInput = useTemplateRef<InstanceType<typeof IngredientInput>>('lineInput')
 const announcement = ref('')
 
+// A screen reader only speaks a change: the same text again (two pastes of
+// as many lines) needs the region empty in between.
+async function announce(text: string) {
+  if (text === announcement.value) {
+    announcement.value = ''
+    await nextTick()
+  }
+  announcement.value = text
+}
+
 const steps = computed(() => draft.content.value.steps ?? [])
 const ingredients = computed(() => stepIngredients(draft.content.value, props.index))
 const hasTools = computed(() => steps.value.length > 1)
@@ -58,7 +68,7 @@ function move(offset: -1 | 1) {
   if (to < 0 || to >= steps.value.length) return
   draft.change(moveStep(draft.content.value, props.index, offset))
   draft.setEditor({ active: to })
-  announcement.value = t('recipes.editor.step.now', { n: to + 1 })
+  void announce(t('recipes.editor.step.now', { n: to + 1 }))
 }
 
 let undoToast: number | null = null
@@ -183,7 +193,7 @@ defineExpose({
     <IngredientInput ref="lineInput" :index="index" :placeholder="linePlaceholder" />
     <PasteLinesDialog
       :index="index"
-      @added="announcement = t('recipes.editor.ingredient.addedMany', $event)"
+      @added="announce(t('recipes.editor.ingredient.addedMany', $event))"
     />
   </section>
 </template>

@@ -11,7 +11,8 @@ import type { RecipeContent } from '@/types/api'
 // The ingredient slip (design board "rezepte-weg3b-a4"): every ingredient
 // of the recipe once, under the first step that needs it, the same one
 // added up with "auch Schritt 3". "ändern" opens that step. With `heading`
-// the slip names itself; in the sheet the sheet's title does.
+// the slip names itself (h3) and its steps are h4; in the sheet the sheet's
+// title (h2) names it and the steps are h3.
 const props = withDefaults(defineProps<{ content: RecipeContent; heading?: boolean }>(), {
   heading: false,
 })
@@ -21,15 +22,21 @@ const { t } = useI18n()
 const format = useLineFormat()
 
 const groups = computed(() => slipOf(props.content))
+const count = computed(() => slipCount(groups.value))
+// "8 · für 4" on the slip, said in words: "8 Zutaten, für 4 Portionen".
 const summary = computed(() =>
-  t('recipes.editor.slip.summary', {
-    count: slipCount(groups.value),
-    servings: props.content.servings,
+  t('recipes.editor.slip.summary', { count: count.value, servings: props.content.servings }),
+)
+const summaryLabel = computed(() =>
+  t('recipes.editor.slip.summaryLabel', {
+    ingredients: t('recipes.list.ingredients', count.value),
+    servings: t('recipes.list.servings', props.content.servings),
   }),
 )
+const stepTag = computed(() => (props.heading ? 'h4' : 'h3'))
 
 function also(steps: number[]): string {
-  return t('recipes.editor.slip.also', { steps: steps.join(', ') })
+  return t('recipes.editor.slip.also', { steps: steps.join(', ') }, steps.length)
 }
 </script>
 
@@ -38,12 +45,17 @@ function also(steps: number[]): string {
     <span class="tape" aria-hidden="true" />
     <div class="top">
       <h3 v-if="heading" class="title">{{ t('recipes.editor.slip.title') }}</h3>
-      <span class="tally">{{ summary }}</span>
+      <span class="tally">
+        <span aria-hidden="true">{{ summary }}</span>
+        <span class="sr-only">{{ summaryLabel }}</span>
+      </span>
     </div>
     <p v-if="groups.length === 0" class="empty">{{ t('recipes.editor.slip.empty') }}</p>
     <template v-for="group in groups" :key="group.step ?? 'none'">
       <div v-if="group.step !== null" class="group">
-        <h4 class="step">{{ t('recipes.editor.slip.step', { n: group.step }) }}</h4>
+        <component :is="stepTag" class="step">
+          {{ t('recipes.editor.slip.step', { n: group.step }) }}
+        </component>
         <button
           type="button"
           class="change"
@@ -73,6 +85,7 @@ function also(steps: number[]): string {
 
 <style scoped>
 .slip {
+  container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -162,17 +175,22 @@ function also(steps: number[]): string {
   cursor: pointer;
 }
 
+/* The quantity column is as wide as the widest quantity of the group, at
+   most half the slip; the rows share it through subgrid. */
 .rows {
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  column-gap: 0.625rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .row {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 5.25rem minmax(0, 1fr);
+  grid-template-columns: subgrid;
   align-items: center;
-  column-gap: 0.625rem;
   min-height: 2rem;
   padding: 0.25rem 0;
   border-bottom: 1px solid var(--color-paper-line);
@@ -195,5 +213,28 @@ function also(steps: number[]): string {
 .extra {
   color: var(--color-text-muted);
   font-weight: var(--font-weight-medium);
+}
+
+/* A narrow slip, as with a large font: no columns, the quantity and then
+   the name flow as text, so a name wraps as a whole and not inside a word. */
+@container (width < 18rem) {
+  .rows {
+    display: block;
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.5rem;
+  }
+
+  .quantity {
+    text-align: start;
+  }
+
+  .quantity:empty {
+    display: none;
+  }
 }
 </style>

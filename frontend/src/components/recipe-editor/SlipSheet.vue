@@ -28,6 +28,7 @@ function change(step: number) {
   <button type="button" class="open" aria-haspopup="dialog" @click="open = true">
     <BaseIcon name="stickyNote" :size="20" :stroke-width="2.5" />
     {{ t('recipes.editor.slip.open', { count }) }}
+    <span class="sr-only">{{ t('recipes.editor.slip.openUnit', count) }}</span>
   </button>
   <BaseDialog v-model:open="open" :title="t('recipes.editor.slip.title')">
     <template #subtitle>

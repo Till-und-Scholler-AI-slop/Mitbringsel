@@ -4,7 +4,7 @@ import {
   INGREDIENT_NAME_MAX,
   INGREDIENT_NOTE_MAX,
   ingredientLineProblem,
-  parseIngredientLines,
+  readIngredientLines,
   type IngredientLineFields,
 } from '@/services/ingredientLine'
 import { INGREDIENTS_MAX, ingredientRoom } from '@/services/recipeEditor'
@@ -12,9 +12,14 @@ import { INGREDIENTS_MAX, ingredientRoom } from '@/services/recipeEditor'
 import { useLineFormat } from './useLineFormat'
 import { useRecipeDraft } from './useRecipeDraft'
 
-/** Ingredients read from text, or why they cannot be added. */
+/**
+ * Ingredients read from text, or why they cannot be added. `line` is the
+ * line (counted from 1) of the first ingredient that is too long; null if
+ * no line names an ingredient or they do not all fit any more.
+ */
 export type LinesResult =
-  { ingredients: IngredientLineFields[]; error: null } | { ingredients: null; error: string }
+  | { ingredients: IngredientLineFields[]; error: null; line: null }
+  | { ingredients: null; error: string; line: number | null }
 
 /**
  * The checks for ingredient lines of the editor, shared by the line field
@@ -47,13 +52,17 @@ export function useIngredientLines() {
 
   /** Reads text with one ingredient per line; all of them fit, or none is taken. */
   function readLines(text: string): LinesResult {
-    const ingredients = parseIngredientLines(text, format.value.decimalSeparator)
-    if (ingredients.length === 0) {
-      return { ingredients: null, error: t('recipes.editor.ingredient.unreadable') }
+    const read = readIngredientLines(text, format.value.decimalSeparator)
+    if (read.length === 0) {
+      return { ingredients: null, error: t('recipes.editor.ingredient.unreadable'), line: null }
     }
-    const error =
-      ingredients.map(problemText).find((p) => p !== null) ?? roomText(ingredients.length)
-    return error ? { ingredients: null, error } : { ingredients, error: null }
+    for (const { line, fields } of read) {
+      const error = problemText(fields)
+      if (error) return { ingredients: null, error, line }
+    }
+    const error = roomText(read.length)
+    if (error) return { ingredients: null, error, line: null }
+    return { ingredients: read.map((r) => r.fields), error: null, line: null }
   }
 
   return { format, problemText, roomText, readLines }
