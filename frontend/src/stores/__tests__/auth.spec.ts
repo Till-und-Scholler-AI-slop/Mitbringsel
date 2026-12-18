@@ -809,7 +809,13 @@ describe('display name', () => {
 describe('features', () => {
   it('turns recipes on only where the server says so', async () => {
     const service = fakeService('anna@example.com')
-    const store = defineAuthStore(service, null, fakeMarker(), fakeLocal(), createFakeServerEvents())()
+    const store = defineAuthStore(
+      service,
+      null,
+      fakeMarker(),
+      fakeLocal(),
+      createFakeServerEvents(),
+    )()
     expect(store.recipesEnabled).toBe(false)
 
     service.getMe.mockResolvedValueOnce({ ...me('anna@example.com'), features: { recipes: true } })
