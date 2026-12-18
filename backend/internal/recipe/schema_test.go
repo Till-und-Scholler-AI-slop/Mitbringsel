@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,9 +18,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"tuolino/internal/httpapi/apigen"
 	"tuolino/internal/platform/db/dbtest"
 	"tuolino/internal/platform/db/sqlcgen"
+	"tuolino/internal/recipe"
 )
 
 // SQLSTATE codes the constraints raise (PostgreSQL appendix A).
@@ -426,78 +428,117 @@ func TestRecipeReadable_nullInputs(t *testing.T) {
 	}
 }
 
-// TestRecipeContractValues stores every value of the API contract listed
-// below. Renaming or dropping a value in api/openapi.yaml breaks the build
-// here. It does NOT notice a value added to the contract: the list is
-// written by hand, so a new value needs a new line here and a new CHECK in a
-// migration.
+// contractColumns names, per column with a fixed value set, the enum
+// schema of api/openapi.yaml whose values it stores.
+var contractColumns = []struct{ table, column, schema string }{
+	{"recipes", "visibility", "RecipeVisibility"},
+	{"recipes", "course", "RecipeCourse"},
+	{"recipes", "difficulty", "RecipeDifficulty"},
+	{"recipes", "cuisine", "RecipeCuisine"},
+	{"recipes", "diets", "RecipeDiet"},
+	{"recipes", "seasons", "RecipeSeason"},
+	{"recipes", "locale", "Locale"},
+	{"recipe_ingredients", "unit", "IngredientUnit"},
+}
+
+// TestRecipeContractValues compares the enums of api/openapi.yaml with the
+// CHECKs of the database in both directions: every value of the contract
+// can be stored, and every value a CHECK allows is in the contract. So a
+// value added on only one side fails here, and so does a new column with a
+// fixed value set that contractColumns does not name.
 func TestRecipeContractValues(t *testing.T) {
 	pool := dbtest.NewPool(t)
 	author := newUser(t, pool, "author")
-	recipe := newRecipe(t, pool, author, "private", false)
+	recipeID := newRecipe(t, pool, author, "private", false)
 	if _, err := pool.Exec(context.Background(), `
-		INSERT INTO recipe_ingredients (recipe_id, position, name, quantity) VALUES ($1, 0, 'Mehl', 1)`, recipe); err != nil {
+		INSERT INTO recipe_ingredients (recipe_id, position, name, quantity) VALUES ($1, 0, 'Mehl', 1)`, recipeID); err != nil {
 		t.Fatalf("insert ingredient: %v", err)
 	}
 
-	type value interface{ Valid() bool }
-	columns := []struct {
-		table, column string
-		values        []value
-	}{
-		{"recipes", "visibility", []value{
-			apigen.RecipeVisibilityPrivate, apigen.RecipeVisibilityHouseholds, apigen.RecipeVisibilityPublic,
-		}},
-		{"recipes", "course", []value{
-			apigen.RecipeCourseBreakfast, apigen.RecipeCourseStarter, apigen.RecipeCourseSoup,
-			apigen.RecipeCourseSalad, apigen.RecipeCourseMain, apigen.RecipeCourseSide,
-			apigen.RecipeCourseDessert, apigen.RecipeCourseBaking, apigen.RecipeCourseSnack,
-			apigen.RecipeCourseDrink,
-		}},
-		{"recipes", "difficulty", []value{
-			apigen.RecipeDifficultyEasy, apigen.RecipeDifficultyMedium, apigen.RecipeDifficultyElaborate,
-		}},
-		{"recipes", "cuisine", []value{
-			apigen.RecipeCuisineGerman, apigen.RecipeCuisineItalian, apigen.RecipeCuisineMediterranean,
-			apigen.RecipeCuisineMiddleEastern, apigen.RecipeCuisineIndian, apigen.RecipeCuisineAsian,
-			apigen.RecipeCuisineMexican,
-		}},
-		{"recipes", "diets", []value{
-			apigen.RecipeDietVegetarian, apigen.RecipeDietVegan, apigen.RecipeDietGlutenFree,
-			apigen.RecipeDietLactoseFree,
-		}},
-		{"recipes", "seasons", []value{
-			apigen.RecipeSeasonSpring, apigen.RecipeSeasonSummer, apigen.RecipeSeasonAutumn,
-			apigen.RecipeSeasonWinter,
-		}},
-		{"recipes", "locale", []value{apigen.LocaleDe, apigen.LocaleEn}},
-		{"recipe_ingredients", "unit", []value{
-			apigen.IngredientUnitPiece, apigen.IngredientUnitG, apigen.IngredientUnitKg,
-			apigen.IngredientUnitMl, apigen.IngredientUnitL, apigen.IngredientUnitPack,
-			apigen.IngredientUnitTsp, apigen.IngredientUnitTbsp, apigen.IngredientUnitPinch,
-			apigen.IngredientUnitBunch, apigen.IngredientUnitCan, apigen.IngredientUnitClove,
-			apigen.IngredientUnitSlice,
-		}},
+	t.Run("every contract value can be stored", func(t *testing.T) {
+		for _, c := range contractColumns {
+			key := map[string]string{"recipes": "id", "recipe_ingredients": "recipe_id"}[c.table]
+			for _, v := range recipe.ContractEnum(t, c.schema) {
+				t.Run(fmt.Sprintf("%s.%s=%s", c.table, c.column, v), func(t *testing.T) {
+					var arg any = v
+					if c.column == "diets" || c.column == "seasons" {
+						arg = []string{v}
+					}
+					sql := fmt.Sprintf(`UPDATE %s SET %s = $1 WHERE %s = $2`, c.table, c.column, key)
+					if err := execRolledBack(t, pool, sql, arg, recipeID); err != nil {
+						t.Errorf("database rejects %q: %v", v, err)
+					}
+				})
+			}
+		}
+	})
+
+	t.Run("every CHECK value is in the contract", func(t *testing.T) {
+		checks := checkValues(t, pool, "recipes", "recipe_ingredients")
+		for _, c := range contractColumns {
+			col := c.table + "." + c.column
+			allowed, ok := checks[col]
+			if !ok {
+				t.Errorf("no CHECK with values on %s", col)
+				continue
+			}
+			delete(checks, col)
+			contract := recipe.ContractEnum(t, c.schema)
+			for _, v := range allowed {
+				if !slices.Contains(contract, v) {
+					t.Errorf("%s allows %q, the contract (%s) does not", col, v, c.schema)
+				}
+			}
+		}
+		for col, values := range checks {
+			t.Errorf("%s has a CHECK with values %v but no contract enum in contractColumns", col, values)
+		}
+	})
+}
+
+// arrayLiteral matches an ARRAY[...] in a constraint definition. PostgreSQL
+// writes "IN (...)" back as "= ANY (ARRAY[...])" and keeps "<@ ARRAY[...]",
+// so every value set of a CHECK sits in one, such as
+// "CHECK ((visibility = ANY (ARRAY['private'::text, ...])))".
+var arrayLiteral = regexp.MustCompile(`ARRAY\[([^\]]*)\]`)
+
+// quotedLiteral matches a string literal, such as 'private'.
+var quotedLiteral = regexp.MustCompile(`'([^']*)'`)
+
+// checkValues returns, per "table.column", the string literals inside the
+// ARRAY[...] of the CHECKs on that column alone, read back from the database
+// with pg_get_constraintdef. CHECKs without an array (lengths, ranges, a
+// literal compared on its own like "title <> ' '") are left out, as are
+// CHECKs over several columns.
+func checkValues(t *testing.T, pool *pgxpool.Pool, tables ...string) map[string][]string {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `
+		SELECT c.conrelid::regclass::text, a.attname, pg_get_constraintdef(c.oid)
+		FROM pg_constraint c
+		JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+		WHERE c.contype = 'c'
+		  AND cardinality(c.conkey) = 1
+		  AND c.conrelid::regclass::text = ANY($1)`, tables)
+	if err != nil {
+		t.Fatalf("read CHECKs: %v", err)
 	}
-	for _, c := range columns {
-		key := map[string]string{"recipes": "id", "recipe_ingredients": "recipe_id"}[c.table]
-		for _, v := range c.values {
-			t.Run(fmt.Sprintf("%s.%s=%v", c.table, c.column, v), func(t *testing.T) {
-				if !v.Valid() {
-					t.Fatalf("%v is not valid in the contract", v)
-				}
-				s := fmt.Sprint(v)
-				var arg any = s
-				if c.column == "diets" || c.column == "seasons" {
-					arg = []string{s}
-				}
-				sql := fmt.Sprintf(`UPDATE %s SET %s = $1 WHERE %s = $2`, c.table, c.column, key)
-				if err := execRolledBack(t, pool, sql, arg, recipe); err != nil {
-					t.Errorf("database rejects %q: %v", s, err)
-				}
-			})
+	out := map[string][]string{}
+	for rows.Next() {
+		var table, column, def string
+		if err := rows.Scan(&table, &column, &def); err != nil {
+			t.Fatalf("scan CHECK: %v", err)
+		}
+		for _, arr := range arrayLiteral.FindAllStringSubmatch(def, -1) {
+			for _, m := range quotedLiteral.FindAllStringSubmatch(arr[1], -1) {
+				key := table + "." + column
+				out[key] = append(out[key], m[1])
+			}
 		}
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read CHECKs: %v", err)
+	}
+	return out
 }
 
 func TestRecipeCascades(t *testing.T) {
