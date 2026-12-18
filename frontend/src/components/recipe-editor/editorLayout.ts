@@ -6,6 +6,13 @@
  */
 export const EDITOR_COLUMNS_QUERY = '(min-width: 80rem)'
 
+/**
+ * Where the focus is in a layout, so the other layout can put it at the
+ * same place after a change of the window's width: the name, the text of
+ * the open step, its ingredient field, "Speichern", or else the top.
+ */
+export type FocusArea = 'title' | 'stepText' | 'line' | 'save' | 'top'
+
 /** What the editor's root asks of the layout it shows (EditorScreens, EditorColumns). */
 export interface EditorLayout {
   /** Shows the card of what is missing, with the focus in it. */
@@ -22,6 +29,10 @@ export interface EditorLayout {
    * "Speichern" while the new one saves at once (`saving`), else at the top.
    */
   takeFocus(saving: boolean): void
+  /** Where the focus is in the layout ('top' for what has no place of its own). */
+  focusArea(): FocusArea
+  /** Puts the focus at `area`, opening the view that shows it where it can. */
+  restoreFocus(area: FocusArea): void | Promise<void>
 }
 
 /** Where the user was in a draft opened again after a while (ResumeNotice). */

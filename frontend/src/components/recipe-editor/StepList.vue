@@ -21,6 +21,7 @@ defineExpose({
   focusText: () => stepEditor.value?.focusText(),
   focusLine: () => stepEditor.value?.focusLine(),
   commitLine: () => stepEditor.value?.commitLine() ?? true,
+  focusArea: () => stepEditor.value?.focusArea() ?? null,
 })
 </script>
 

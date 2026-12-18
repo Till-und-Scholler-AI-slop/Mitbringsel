@@ -36,6 +36,7 @@ const crumb = computed(() => {
 defineExpose({
   focus: () => heading.value?.focus(),
   focusSave: () => saveButton.value?.focus(),
+  saveHasFocus: () => saveButton.value?.hasFocus() ?? false,
 })
 </script>
 

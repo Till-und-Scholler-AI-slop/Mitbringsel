@@ -7,12 +7,13 @@ import { useEditorSteps } from '@/composables/useEditorSteps'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 import { useRecipeFinish } from '@/composables/useRecipeFinish'
+import { trimSpace } from '@/services/recipeContent'
 import { dropEmptySteps, STEPS_MAX } from '@/services/recipeEditor'
 
 import DeleteRecipeButton from './DeleteRecipeButton.vue'
 import EditorFooter from './EditorFooter.vue'
 import EditorHeader from './EditorHeader.vue'
-import type { EditorLayout, Resumed } from './editorLayout'
+import type { EditorLayout, FocusArea, Resumed } from './editorLayout'
 import FinishOverview from './FinishOverview.vue'
 import OfflineCard from './OfflineCard.vue'
 import ResumeNotice from './ResumeNotice.vue'
@@ -29,7 +30,12 @@ import TitleCard from './TitleCard.vue'
 // A saved recipe (c5, c6) opens at the end as its overview, with "Rezept
 // löschen"; a step opens from there with a way back to the overview, and
 // the step list ends with "Neuer Schritt am Ende".
-defineProps<{ status: string; saving: boolean; resumed: Resumed | null; deletable: boolean }>()
+const props = defineProps<{
+  status: string
+  saving: boolean
+  resumed: Resumed | null
+  deletable: boolean
+}>()
 const emit = defineEmits<{ save: []; close: []; delete: [] }>()
 
 const { t } = useI18n()
@@ -40,6 +46,18 @@ const stepList = useTemplateRef<InstanceType<typeof StepList>>('stepList')
 const titleCard = useTemplateRef<InstanceType<typeof TitleCard>>('titleCard')
 const end = useTemplateRef<InstanceType<typeof FinishOverview>>('end')
 const saveFooter = useTemplateRef<InstanceType<typeof SaveFooter>>('saveFooter')
+const header = useTemplateRef<InstanceType<typeof EditorHeader>>('header')
+
+// The two columns have no end of their own: a line typed or a correction
+// running there while the draft stood at the end (a change opens there)
+// is at its step. This view shows that step, so the line is in sight and
+// goes with "Zum Schluss" as usual, and is not left out of what is saved.
+if (
+  draft.editor.value.screen === 'end' &&
+  (trimSpace(draft.editor.value.line) !== '' || draft.correction.value !== null)
+) {
+  draft.setEditor({ screen: 'steps' })
+}
 
 // The name card folds once a later step is open; one step alone keeps it
 // open, and so does an error at the name.
@@ -92,6 +110,28 @@ async function toEnd() {
   end.value?.focus()
 }
 
+// After a change of layout: the focus where it was in the other one. The
+// name and the step are in the steps view; "Speichern" only at the end or
+// while saving.
+async function restoreFocus(area: FocusArea) {
+  if (area === 'title') return fixTitle()
+  if ((area === 'stepText' || area === 'line') && !props.saving) {
+    if (!onSteps.value) draft.setEditor({ screen: 'steps' })
+    await nextTick()
+    if (area === 'line') stepList.value?.focusLine()
+    else stepList.value?.focusText()
+    return
+  }
+  if (area === 'save' && saveFooter.value) return saveFooter.value.focus()
+  if (onSteps.value) header.value?.focus()
+  else end.value?.focus()
+}
+
+function focusArea(): FocusArea {
+  if (titleCard.value?.hasFocus()) return 'title'
+  return stepList.value?.focusArea() ?? (saveFooter.value?.hasFocus() ? 'save' : 'top')
+}
+
 async function toSteps() {
   draft.setEditor({ screen: 'steps' })
   await nextTick()
@@ -126,6 +166,8 @@ defineExpose<EditorLayout>({
     else if (onSteps.value) stepList.value?.focusText()
     else end.value?.focus()
   },
+  focusArea,
+  restoreFocus,
 })
 </script>
 
@@ -133,6 +175,7 @@ defineExpose<EditorLayout>({
   <!-- While saving, only the bar's button stays usable: a change now
        would not be in what is sent. -->
   <EditorHeader
+    ref="header"
     :inert="saving || undefined"
     :title="heading"
     :status="status"
@@ -172,7 +215,10 @@ defineExpose<EditorLayout>({
     </template>
   </main>
 
-  <EditorFooter v-if="onSteps" :label="footerLabel" @next="next">
+  <!-- While saving the bar is the busy "Speichern", also in the steps
+       (saved from the leave sheet, or from the two columns before the
+       window got narrow): the way on would change what is sent. -->
+  <EditorFooter v-if="onSteps && !saving" :label="footerLabel" @next="next">
     <SlipSheet @change="open" />
   </EditorFooter>
   <SaveFooter

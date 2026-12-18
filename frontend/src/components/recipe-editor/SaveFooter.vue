@@ -10,7 +10,10 @@ defineEmits<{ save: [] }>()
 
 const button = useTemplateRef<InstanceType<typeof SaveButton>>('button')
 
-defineExpose({ focus: () => button.value?.focus() })
+defineExpose({
+  focus: () => button.value?.focus(),
+  hasFocus: () => button.value?.hasFocus() ?? false,
+})
 </script>
 
 <template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -55,6 +55,7 @@ const { online } = useOnlineStatus()
 const columns = useMediaQuery(EDITOR_COLUMNS_QUERY)
 const draft = provideRecipeDraft(props.draft)
 const layout = useTemplateRef<EditorLayout>('layout')
+const root = useTemplateRef<HTMLElement>('root')
 const saver = useRecipeSave(draft, {
   showMissing: () => void layout.value?.showMissing(),
   showTitle: () => void layout.value?.showTitle(),
@@ -81,6 +82,22 @@ const resumed: Resumed | null = (() => {
     step: draft.editor.value.active + 1,
   }
 })()
+
+// A change of the window's width builds the other layout, and the focus
+// would fall to the page: it goes to the same place in the new one. Read
+// before the old layout goes ('pre'). A sheet of this root keeps it.
+watch(
+  columns,
+  async () => {
+    if (!layout.value || !root.value?.contains(document.activeElement)) return
+    const area = layout.value.focusArea()
+    await nextTick()
+    const now = document.activeElement
+    if (now && now !== document.body) return
+    await layout.value?.restoreFocus(area)
+  },
+  { flush: 'pre' },
+)
 
 onMounted(() => {
   if (props.takeFocus) layout.value?.takeFocus(props.saveAtStart)
@@ -119,7 +136,7 @@ function deleted() {
 </script>
 
 <template>
-  <div :class="['editor', { 'editor--columns': columns }]" @focusout="draft.flush()">
+  <div ref="root" :class="['editor', { 'editor--columns': columns }]" @focusout="draft.flush()">
     <component
       :is="columns ? EditorColumns : EditorScreens"
       ref="layout"

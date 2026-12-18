@@ -19,7 +19,7 @@ import {
   type SaveProblem,
 } from '@/services/recipeEditor'
 import { useRecipesStore } from '@/stores/recipes'
-import type { Recipe, RecipeContent } from '@/types/api'
+import type { Recipe, RecipeContent, RecipeIngredientInput } from '@/types/api'
 
 /** How long after the last change the draft is stored on the device. */
 export const DRAFT_SAVE_DELAY_MS = 400
@@ -78,6 +78,15 @@ export function draftChanges(draft: RecipeDraft, recipe: Recipe | null): boolean
   return trimSpace(line) !== '' || !unchangedFrom(recipe, content)
 }
 
+/**
+ * A correction running in the ingredient field (IngredientInput): the
+ * ingredient as it is in the content, and the line in the field.
+ */
+export interface IngredientCorrection {
+  ingredient: RecipeIngredientInput
+  line: string
+}
+
 /** The draft as the parts of the editor share it. */
 export interface RecipeDraftControl {
   id: string
@@ -89,9 +98,15 @@ export interface RecipeDraftControl {
   /** Whether anything was written: a title, a step text, an ingredient or a typed line. */
   hasInput: ComputedRef<boolean>
   /**
-   * Set by the ingredient field while it corrects an ingredient and its line
-   * says something else. The line is not in the draft (see IngredientInput),
-   * so leaving would lose it: it counts as a change.
+   * The correction running in the ingredient field. Only in memory, not in
+   * the stored draft (see IngredientInput): it outlives the field, so a
+   * change of layout keeps it, but not a reload.
+   */
+  correction: ShallowRef<IngredientCorrection | null>
+  /**
+   * Set by the ingredient field while the line of `correction` says
+   * something else than its ingredient. Leaving would lose it: it counts as
+   * a change.
    */
   correcting: Ref<boolean>
   /**
@@ -152,6 +167,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   )
 
   const tried = ref(false)
+  const correction = shallowRef<IngredientCorrection | null>(null)
   const correcting = ref(false)
   const rejected = ref<string | null>(null)
   let pending = false
@@ -233,6 +249,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     content,
     editor,
     hasInput,
+    correction,
     correcting,
     unchanged,
     missing,

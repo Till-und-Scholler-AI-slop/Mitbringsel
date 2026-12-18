@@ -20,7 +20,10 @@ defineEmits<{ save: [] }>()
 const { t } = useI18n()
 const button = useTemplateRef<HTMLButtonElement>('button')
 
-defineExpose({ focus: () => button.value?.focus() })
+defineExpose({
+  focus: () => button.value?.focus(),
+  hasFocus: () => document.activeElement === button.value,
+})
 </script>
 
 <template>

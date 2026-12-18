@@ -10,7 +10,7 @@ import { useMissingCard, useRecipeFinish } from '@/composables/useRecipeFinish'
 import { addStep, STEPS_MAX } from '@/services/recipeEditor'
 
 import ColumnsHeader from './ColumnsHeader.vue'
-import type { EditorLayout, Resumed } from './editorLayout'
+import type { EditorLayout, FocusArea, Resumed } from './editorLayout'
 import FinishAside from './FinishAside.vue'
 import MissingCard from './MissingCard.vue'
 import OfflineCard from './OfflineCard.vue'
@@ -68,6 +68,18 @@ defineExpose<EditorLayout>({
   commitLine: lineTaken,
   takeFocus(saving) {
     if (saving) header.value?.focusSave()
+    else header.value?.focus()
+  },
+  focusArea(): FocusArea {
+    if (titleCard.value?.hasFocus()) return 'title'
+    return stepList.value?.focusArea() ?? (header.value?.saveHasFocus() ? 'save' : 'top')
+  },
+  // After a change of layout: the focus where it was in the other one.
+  restoreFocus(area) {
+    if (area === 'title') titleCard.value?.focus()
+    else if (area === 'stepText') stepList.value?.focusText()
+    else if (area === 'line') stepList.value?.focusLine()
+    else if (area === 'save') header.value?.focusSave()
     else header.value?.focus()
   },
 })
