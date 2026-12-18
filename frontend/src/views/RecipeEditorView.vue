@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeEditor from '@/components/recipe-editor/RecipeEditor.vue'
+import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { usePageReplace } from '@/composables/usePageReplace'
 import type { DraftSwap } from '@/composables/useRecipeSave'
 import type { RecipeDraft } from '@/services/recipeContent'
@@ -12,15 +13,19 @@ import { useRecipesStore } from '@/stores/recipes'
 
 // /recipes/:id/edit: opens a draft in the editor, from the store or from
 // this device: the draft of a new recipe, or a change to a saved one, which
-// starts from the recipe if there is no draft of it yet (startEdit). A
-// recipe not on this device is loaded first. Neither here nor loadable (a
-// draft thrown away, gone, offline) leads to the list. The ID comes as a
+// starts from the recipe if there is no draft of it yet (startEdit). Such a
+// new change starts from the newest version: online the recipe is loaded
+// first, as the copy here may be older than the server's (another device);
+// offline it starts from the copy. A draft that is here opens as it is.
+// Neither here nor loadable (a draft thrown away, gone, offline) leads to
+// the list. The ID comes as a
 // prop, not from useRoute(), as the page may stay behind a window (App.vue).
 const props = defineProps<{ id: string }>()
 
 const { t } = useI18n()
 const recipes = useRecipesStore()
 const replacePage = usePageReplace()
+const { online } = useOnlineStatus()
 const draft = shallowRef<RecipeDraft | null>(null)
 // Remounts the editor for another draft with the same ID (reloaded).
 const generation = ref(0)
@@ -30,8 +35,8 @@ const swapped = ref(false)
 
 onMounted(async () => {
   await recipes.loadLocal()
-  if (!recipes.get(props.id) && !recipes.draft(props.id)) {
-    // E.g. a link on another device; offline it stays unknown.
+  if (!recipes.draft(props.id) && (online.value || !recipes.get(props.id))) {
+    // Gone (404) removes the copy here, and the editor leads to the list.
     await recipes.fetch(props.id).catch(() => null)
   }
   const opened = await recipes.startEdit(props.id)
