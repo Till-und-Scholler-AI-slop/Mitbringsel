@@ -132,13 +132,14 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const tried = ref(false)
   const rejected = ref<string | null>(null)
   let pending = false
-  let closed = false
+  // A ref, so `unchanged` turns false with it.
+  const closed = ref(false)
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function flush() {
     clearTimeout(timer)
     timer = undefined
-    if (!pending || closed) return
+    if (!pending || closed.value) return
     pending = false
     recipes.updateDraft(draft.id, content.value, editor.value)
   }
@@ -151,18 +152,18 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
 
   function close() {
     flush()
-    closed = true
+    closed.value = true
   }
 
   function change(next: RecipeContent) {
-    if (closed || next === content.value) return
+    if (closed.value || next === content.value) return
     content.value = next
     rejected.value = null
     schedule()
   }
 
   function setEditor(patch: Partial<Omit<EditorState, 'v'>>) {
-    if (closed) return
+    if (closed.value) return
     const screenChanged = patch.screen !== undefined && patch.screen !== editor.value.screen
     editor.value = { ...editor.value, ...patch }
     schedule()
@@ -179,7 +180,10 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     )
   })
 
+  // A closed draft is thrown away already: nothing to throw away again
+  // (the next draft may have the same ID).
   const unchanged = computed(() => {
+    if (closed.value) return false
     if (!edit) return !hasInput.value
     const saved = recipes.get(draft.id)
     return (

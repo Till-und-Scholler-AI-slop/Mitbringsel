@@ -147,6 +147,15 @@ describe('useRecipeDraft', () => {
     expect(control.content.value.steps).toEqual(['Zwiebeln'])
   })
 
+  it('is no longer unchanged once closed: there is nothing left to throw away', () => {
+    const { control } = mountDraft()
+    expect(control.unchanged.value).toBe(true)
+
+    control.close()
+
+    expect(control.unchanged.value).toBe(false)
+  })
+
   it('counts a title, a step text, an ingredient or a typed line as input, servings not', () => {
     const { control } = mountDraft()
 
