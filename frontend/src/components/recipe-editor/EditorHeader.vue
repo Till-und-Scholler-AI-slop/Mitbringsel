@@ -76,4 +76,12 @@ defineEmits<{ action: [] }>()
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* A window low for its font size (large fonts, a phone held sideways):
+   the head would take much of its height, so it scrolls with the page. */
+@media (max-height: 32rem) {
+  .bar {
+    position: static;
+  }
+}
 </style>

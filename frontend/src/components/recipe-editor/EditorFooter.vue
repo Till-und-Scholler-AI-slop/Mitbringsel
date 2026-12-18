@@ -51,4 +51,12 @@ defineEmits<{ next: [] }>()
   font-weight: var(--font-weight-black);
   cursor: pointer;
 }
+
+/* A window low for its font size (large fonts, a phone held sideways):
+   the bar would take much of its height, so it scrolls with the page. */
+@media (max-height: 32rem) {
+  .footer {
+    position: static;
+  }
+}
 </style>
