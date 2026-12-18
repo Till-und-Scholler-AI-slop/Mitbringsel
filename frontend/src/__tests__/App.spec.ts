@@ -577,11 +577,14 @@ describe('App manage household window', () => {
   const OTHER = 'user-2'
 
   // The real ListView behind the real manage window, fed by fake services.
-  async function openApp(paths: string[]) {
+  async function openApp(paths: string[], role: 'member' | 'owner' = 'member') {
     fake = createFakeStores({ userId: USER, autoOutbox: true })
     fake.services.groups.list.mockResolvedValue([
-      makeGroup({ id: 'g1', name: 'WG', role: 'member', members: [] }),
+      makeGroup({ id: 'g1', name: 'WG', role, members: [] }),
     ])
+    fake.services.groups.removeMember.mockResolvedValue(undefined)
+    fake.services.groups.remove.mockResolvedValue(undefined)
+    fake.services.groupInvites.list.mockResolvedValue([])
     fake.services.lists.list.mockResolvedValue([
       makeList({ id: 'l1', name: 'Supermarkt' }),
       makeList({ id: 'l2', name: 'Baumarkt' }),
@@ -702,6 +705,44 @@ describe('App manage household window', () => {
     expect(wrapper.find('[data-test="home-page"]').exists()).toBe(true)
     expect(wrapper.findAll('.toast .text').map((toast) => toast.text())).toEqual([
       'Du wurdest aus ‚WG‘ entfernt',
+    ])
+  })
+
+  // Both the list behind (retarget) and the window (close) react to the
+  // household going; the user did it, so no toast.
+  it.each([
+    ['leaves', 'member'],
+    ['deletes the household', 'owner'],
+  ] as const)(
+    'closes onto the start page without a toast when the user %s (%s)',
+    async (_, role) => {
+      const { wrapper, router } = await openApp(['/', '/groups/g1/lists/l1', manage()], role)
+
+      await wrapper.get('dialog.window .danger button.open').trigger('click')
+      await wrapper.get('dialog .confirm').trigger('click')
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe('/')
+      expect(wrapper.find('dialog.window').exists()).toBe(false)
+      expect(wrapper.findComponent(ListView).exists()).toBe(false)
+      expect(wrapper.find('[data-test="home-page"]').exists()).toBe(true)
+      expect(wrapper.findAll('.toast').length).toBe(0)
+      expect(overlayBackground(router).value).toBeNull()
+    },
+  )
+
+  it('keeps the household and its list current in the sidebar behind the window', async () => {
+    const { wrapper } = await openApp(['/', '/groups/g1/lists/l1', manage()])
+
+    const current = wrapper
+      .findAll('nav.sidebar [aria-current]')
+      .map((entry) => [
+        entry.attributes('aria-current'),
+        entry.find('.entry-name, .list-name').text(),
+      ])
+    expect(current).toEqual([
+      ['true', 'WG'],
+      ['page', 'Supermarkt'],
     ])
   })
 })
