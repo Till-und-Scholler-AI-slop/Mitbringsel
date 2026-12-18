@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createWebHistory, type RouterHistory } from 'vue-router'
 import { defineComponent, h } from 'vue'
 
 import BackgroundScope from '@/components/layout/BackgroundScope.vue'
@@ -26,6 +27,15 @@ function mountPage(router: ReturnType<typeof createTestRouter>, scopeActive?: bo
   mount(root, { global: { plugins: [router] } })
   return replacePage
 }
+
+const histories: RouterHistory[] = []
+
+afterEach(() => {
+  while (histories.length > 0) {
+    histories.pop()?.destroy()
+  }
+  vi.restoreAllMocks()
+})
 
 describe('usePageReplace', () => {
   it('replaces the current route outside of a background scope', async () => {
@@ -65,5 +75,28 @@ describe('usePageReplace', () => {
     expect(replace).not.toHaveBeenCalled()
     expect(router.currentRoute.value.name).toBe('settings-account')
     expect(overlayBackground(router).value?.name).toBe('home')
+  })
+
+  it('closes the overlay route onto the target when the page is the overlay itself', async () => {
+    window.history.replaceState(null, '', '/')
+    const history = createWebHistory()
+    histories.push(history)
+    const router = createTestRouter(undefined, history)
+    installOverlayReturn(router)
+    await router.push('/') // the first navigation replaces, so start with a page to come from
+    await router.push('/groups/g1/lists/l1')
+    await router.push('/groups/g1/settings')
+    const lengthBefore = window.history.length
+
+    mountPage(router)({ name: 'home' })
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe('home')
+    })
+
+    // Back to the entry the window was opened from, which the start page
+    // replaced: no way back to the household.
+    expect(window.history.length).toBe(lengthBefore)
+    expect(window.history.state.current).toBe('/')
+    expect(window.history.state.back).toBe('/')
   })
 })

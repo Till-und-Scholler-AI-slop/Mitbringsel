@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createWebHistory, type RouterHistory } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
@@ -13,7 +12,6 @@ import GroupDangerSection from '../GroupDangerSection.vue'
 
 let service: FakeServices['groups']
 let listsService: FakeServices['lists']
-const histories: RouterHistory[] = []
 
 function list(id: string, archived = false): List {
   return makeList({
@@ -121,8 +119,11 @@ describe('GroupDangerSection', () => {
     expect(listsService.list).not.toHaveBeenCalled()
   })
 
-  it('deletes the household after the confirmation and goes to the start page', async () => {
+  // The screen leaves by itself once the household is gone from the store
+  // (useLeaveRemovedGroup), so the section does not navigate.
+  it('deletes the household after the confirmation and closes the dialog', async () => {
     const { wrapper, router } = await mountSection('owner')
+    const replace = vi.spyOn(router, 'replace')
 
     await wrapper.get('button.open').trigger('click')
     expect(wrapper.get('dialog h2').text()).toBe('Delete household?')
@@ -133,11 +134,14 @@ describe('GroupDangerSection', () => {
     await flushPromises()
 
     expect(service.remove).toHaveBeenCalledWith('g1')
-    expect(router.currentRoute.value.name).toBe('home')
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(replace).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.name).toBe('settings')
   })
 
-  it('leaves with the own user ID and goes to the start page', async () => {
+  it('leaves with the own user ID and closes the dialog', async () => {
     const { wrapper, router } = await mountSection('member')
+    const replace = vi.spyOn(router, 'replace')
 
     await wrapper.get('button.open').trigger('click')
     expect(wrapper.get('dialog h2').text()).toBe('Leave “WG Kaiserstraße”?')
@@ -145,7 +149,9 @@ describe('GroupDangerSection', () => {
     await flushPromises()
 
     expect(service.removeMember).toHaveBeenCalledWith('g1', 'user-1')
-    expect(router.currentRoute.value.name).toBe('home')
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(replace).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.name).toBe('settings')
   })
 
   it('shows the message of a server error, stays on the page and forgets it when asked again', async () => {
@@ -179,39 +185,8 @@ describe('GroupDangerSection', () => {
     expect(wrapper.get('dialog .confirm').attributes('disabled')).toBeDefined()
     expect(wrapper.get('dialog .cancel').attributes('disabled')).toBeUndefined()
   })
-  it('replaces the settings entry on delete or leave so browser back cannot return to the removed household', async () => {
-    const history = createWebHistory()
-    histories.push(history)
-    const router = createTestRouter(undefined, history)
-    await router.push('/groups/g1/lists/l1')
-    await router.push('/groups/g1/settings')
-
-    const wrapper = mount(GroupDangerSection, {
-      props: { group: group('member') },
-      global: { plugins: [createAppI18n(['en'], null), router] },
-      attachTo: document.body,
-    })
-
-    const replaceSpy = vi.spyOn(router, 'replace')
-    const lengthBefore = window.history.length
-    await wrapper.get('button.open').trigger('click')
-    await wrapper.get('.confirm').trigger('click')
-    await flushPromises()
-
-    expect(replaceSpy).toHaveBeenCalledWith({ name: 'home' })
-    expect(router.currentRoute.value.name).toBe('home')
-    expect(window.history.length).toBe(lengthBefore)
-
-    window.history.back()
-    await vi.waitFor(() => {
-      expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
-    })
-  })
 })
 
 afterEach(() => {
-  while (histories.length > 0) {
-    histories.pop()?.destroy()
-  }
   vi.restoreAllMocks()
 })

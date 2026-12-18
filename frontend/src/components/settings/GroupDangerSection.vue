@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -17,7 +16,6 @@ import type { Group } from '@/types/api'
 const props = defineProps<{ group: Group }>()
 
 const { t } = useI18n()
-const router = useRouter()
 const groups = useGroupsStore()
 const lists = useListsStore()
 const { online } = useOnlineStatus()
@@ -74,8 +72,9 @@ async function confirm() {
     } else {
       await groups.leave(props.group.id)
     }
+    // The screen leaves by itself once the household is gone from the
+    // store (useLeaveRemovedGroup); the history then holds no page of it.
     confirmOpen.value = false
-    await router.replace({ name: 'home' })
   })
 }
 </script>

@@ -29,12 +29,22 @@ const removal = (reason: 'removed' | 'deleted', actorId: string): ServerMessage 
   payload: { groupId: 'g1', reason, actorId },
 })
 
-// A screen of household g1 behind a real router, as in the app.
-async function openHousehold(locale: 'de' | 'en' = 'de') {
-  const Household = defineComponent({
+// A screen of household g1 behind a real router, as in the app. `screens`:
+// how many screens of it are open at once (the list behind the manage window).
+async function openHousehold(locale: 'de' | 'en' = 'de', screens = 1) {
+  const Screen = defineComponent({
     setup() {
       useLeaveRemovedGroup(() => 'g1')
       return () => h('p', 'household')
+    },
+  })
+  const Household = defineComponent({
+    setup() {
+      return () =>
+        h(
+          'div',
+          Array.from({ length: screens }, () => h(Screen)),
+        )
     },
   })
   const router = createTestRouter([
@@ -112,5 +122,15 @@ describe('useLeaveRemovedGroup', () => {
 
     expect(router.currentRoute.value.name).toBe('home')
     expect(toasts.toasts).toEqual([])
+  })
+
+  it('says it once when two screens of the household are open', async () => {
+    const { router, toasts } = await openHousehold('en', 2)
+
+    serverEvents.emit(removal('deleted', OTHER))
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('home')
+    expect(toasts.toasts.map((toast) => toast.text)).toEqual(['‘WG Kaiserstraße 12’ was deleted'])
   })
 })

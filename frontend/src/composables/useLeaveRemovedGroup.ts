@@ -1,10 +1,16 @@
 import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { useGroupsStore } from '@/stores/groups'
+import { useGroupsStore, type Departure } from '@/stores/groups'
 import { useToastsStore } from '@/stores/toasts'
 
 import { usePageReplace } from './usePageReplace'
+
+// Departures a toast told about already. On desktop the household's list
+// view stays mounted behind the manage window, and both leave when the
+// household goes: one toast, not two. The store keeps one object per
+// departure, so a later one (left again after rejoining) is new.
+const announced = new WeakSet<Departure>()
 
 /**
  * Leaves a screen of a household that disappears from the groups store
@@ -27,7 +33,8 @@ export function useLeaveRemovedGroup(groupId: () => string) {
   watch([groupId, group], ([id, now], [idBefore, before]) => {
     if (!before || now || id !== idBefore) return
     const departure = groups.departureOf(id)
-    if (departure && departure.cause !== 'self') {
+    if (departure && departure.cause !== 'self' && !announced.has(departure)) {
+      announced.add(departure)
       toasts.show({
         kind: 'info',
         text: t(`departed.${departure.cause}`, { name: departure.name }),

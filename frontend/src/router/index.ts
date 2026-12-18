@@ -14,7 +14,12 @@ import SettingsView from '../views/SettingsView.vue'
 import StartView from '../views/StartView.vue'
 import LoginView from '../views/LoginView.vue'
 import { loginNext, loginRoute } from './loginQuery'
-import { installOverlayReturn, START_BEHIND, type OverlayFallback } from './overlayReturn'
+import {
+  HOUSEHOLD_BEHIND,
+  installOverlayReturn,
+  START_BEHIND,
+  type OverlayFallback,
+} from './overlayReturn'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -88,7 +93,7 @@ export function createAppRouter(
         name: 'group-settings',
         component: GroupSettingsView,
         props: true,
-        meta: { requiresAuth: true },
+        meta: { requiresAuth: true, overlay: HOUSEHOLD_BEHIND },
       },
       {
         path: '/settings',
