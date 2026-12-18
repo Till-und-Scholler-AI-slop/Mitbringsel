@@ -110,7 +110,7 @@ afterEach(() => {
 })
 
 async function mountSidebar(
-  props: { groupId?: string; listId?: string; pinnedListId?: string } = {},
+  props: { groupId?: string; listId?: string; section?: 'recipes'; pinnedListId?: string } = {},
   locale: 'en' | 'de' = 'en',
   path = '/',
 ) {
@@ -170,18 +170,29 @@ describe('AppSidebar', () => {
       expect(recipes!.attributes('aria-current')).toBeUndefined()
     })
 
-    it.each(['/recipes', '/recipes/r1', '/recipes/r1/edit'])(
-      'marks recipes as current on %s, and start not',
-      async (path) => {
-        const { wrapper } = await mountSidebar({}, 'en', path)
+    it('marks recipes as current in the recipes section, and start not', async () => {
+      const { wrapper } = await mountSidebar({ section: 'recipes' }, 'en', '/recipes')
 
-        const [start, recipes] = entries(wrapper)
-        expect(start!.attributes('aria-current')).toBeUndefined()
-        expect(start!.classes()).not.toContain('entry--current')
-        expect(recipes!.attributes('aria-current')).toBe('page')
-        expect(recipes!.classes()).toContain('entry--current')
-      },
-    )
+      const [start, recipes] = entries(wrapper)
+      expect(start!.attributes('aria-current')).toBeUndefined()
+      expect(start!.classes()).not.toContain('entry--current')
+      expect(recipes!.attributes('aria-current')).toBe('page')
+      expect(recipes!.classes()).toContain('entry--current')
+    })
+
+    // Behind the desktop settings window the route is the settings route;
+    // the marks follow the props of the page behind it, not the route.
+    it.each([
+      ['start', {}, ['page', undefined]],
+      ['recipes', { section: 'recipes' as const }, [undefined, 'page']],
+    ])('keeps %s current on the settings route', async (_, props, marks) => {
+      const { wrapper } = await mountSidebar(props, 'en', '/settings/general')
+
+      const [start, recipes] = entries(wrapper)
+      expect([start!.attributes('aria-current'), recipes!.attributes('aria-current')]).toEqual(
+        marks,
+      )
+    })
   })
 
   it('shows the active lists of the open household and marks the open list', async () => {

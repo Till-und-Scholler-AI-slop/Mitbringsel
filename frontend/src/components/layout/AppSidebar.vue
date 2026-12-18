@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
@@ -17,15 +17,23 @@ import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
 import type { List } from '@/types/api'
 
-// The green navigation on the left of the desktop layout: start, the
-// households, the lists of the open household, founding one, the profile.
+// The green navigation on the left of the desktop layout: start, the recipes,
+// the households, the lists of the open household, founding one, the profile.
 //
-// groupId, listId: what is open; neither on the start page. pinnedListId: the
-// list pinned in the context column (#176), marked with a pin. The dialogs for
+// groupId, listId: what is open; neither on the start page. section: the open
+// area outside the households (the recipes, #285); not set on the start page.
+// pinnedListId: the list pinned in the context column (#176), marked with a
+// pin. All of them come as props, not from useRoute(): behind the desktop
+// settings window the route is the settings route (App.vue). The dialogs for
 // founding and list actions belong to the parents, so they stay open when the
 // sidebar is hidden. List actions open on right click or the context menu key
 // (ContextMenu / Shift+F10) on a list entry; normal clicks navigate as usual.
-const props = defineProps<{ groupId?: string; listId?: string; pinnedListId?: string }>()
+const props = defineProps<{
+  groupId?: string
+  listId?: string
+  section?: 'recipes'
+  pinnedListId?: string
+}>()
 const emit = defineEmits<{ create: []; listActions: [list: List] }>()
 
 const { t } = useI18n()
@@ -43,12 +51,11 @@ const {
   confirmLogout,
 } = useLogout()
 const listHintId = useId()
-const route = useRoute()
 
 // Start is the current page only on the start page itself: the recipes
 // share the frame without a household, too.
-const startCurrent = computed(() => !props.groupId && route.name === 'home')
-const recipesCurrent = computed(() => route.meta.requiresRecipes === true)
+const startCurrent = computed(() => !props.groupId && !props.section)
+const recipesCurrent = computed(() => props.section === 'recipes')
 
 const current = computed(() => (props.groupId ? groups.byId(props.groupId) : undefined))
 const currentLists = computed(() => (props.groupId ? lists.activeLists(props.groupId) : []))

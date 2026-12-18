@@ -66,7 +66,7 @@ const rows = computed(() => recipes.mine.map(rowOf))
 </script>
 
 <template>
-  <AppFrame>
+  <AppFrame section="recipes">
     <div class="recipes">
       <!-- On the phone a green header with the way back; on the desktop the
            plain top of the page, as the sidebar holds the way back. -->
