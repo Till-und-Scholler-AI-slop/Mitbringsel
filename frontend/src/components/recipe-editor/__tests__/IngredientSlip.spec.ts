@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+
+import { createAppI18n } from '@/i18n'
+import { emptyRecipeContent } from '@/services/recipeContent'
+import type { RecipeContent, RecipeIngredientInput } from '@/types/api'
+
+import IngredientSlip from '../IngredientSlip.vue'
+
+function ing(name: string, step: number | null, more: Partial<RecipeIngredientInput> = {}) {
+  return {
+    name,
+    quantity: null,
+    unit: null,
+    note: null,
+    optional: false,
+    section: null,
+    step,
+    ...more,
+  }
+}
+
+function mountSlip(
+  content: Partial<RecipeContent>,
+  opts: { heading?: boolean; locale?: 'de' | 'en' } = {},
+) {
+  return mount(IngredientSlip, {
+    props: { content: { ...emptyRecipeContent(), ...content }, heading: opts.heading },
+    global: { plugins: [createAppI18n([opts.locale ?? 'de'], null)] },
+  })
+}
+
+const rows = (w: ReturnType<typeof mountSlip>) =>
+  w
+    .findAll('.row')
+    .map((r) => [r.get('.quantity').text(), r.get('.name').text().replace(/\s+/g, ' ')])
+
+describe('IngredientSlip', () => {
+  it('makes its steps h4 under its own heading', () => {
+    const wrapper = mountSlip({ steps: ['A'], ingredients: [ing('Öl', 1)] }, { heading: true })
+
+    expect(wrapper.get('.title').element.tagName).toBe('H3')
+    expect(wrapper.get('.step').element.tagName).toBe('H4')
+  })
+
+  it('lists the ingredients under the first step that needs them and adds the same ones up', () => {
+    const wrapper = mountSlip({
+      servings: 2,
+      steps: ['A', 'B', 'C'],
+      ingredients: [
+        ing('Zwiebel', 1, { quantity: 1 }),
+        ing('Kokosmilch', 1, { quantity: 0.5, unit: 'can', note: 'gekühlt' }),
+        ing('Linsen', 2, { quantity: 250, unit: 'g' }),
+        ing('Zwiebel', 3, { quantity: 2 }),
+        ing('Salz', 3, { optional: true }),
+      ],
+    })
+
+    expect(wrapper.findAll('.step').map((s) => s.text())).toEqual([
+      'Schritt 1',
+      'Schritt 2',
+      'Schritt 3',
+    ])
+    expect(rows(wrapper)).toEqual([
+      ['3', 'Zwiebel · auch Schritt 3'],
+      ['½ Dose', 'Kokosmilch gekühlt'],
+      ['250 g', 'Linsen'],
+      ['', 'Salz optional'],
+    ])
+    expect(wrapper.get('.tally [aria-hidden="true"]').text()).toBe('4 · für 2')
+    expect(wrapper.get('.tally .sr-only').text()).toBe('4 Zutaten, für 2 Portionen')
+    // Without `heading` the sheet (h2) names the slip, and the steps are h3.
+    expect(wrapper.find('.title').exists()).toBe(false)
+    expect(wrapper.findAll('.step').map((s) => s.element.tagName)).toEqual(['H3', 'H3', 'H3'])
+  })
+
+  it('names every other step that needs the same ingredient', () => {
+    const wrapper = mountSlip({
+      steps: ['A', 'B', 'C'],
+      ingredients: [ing('Öl', 1), ing('Öl', 2), ing('Öl', 3), ing('Salz', 1), ing('Salz', 3)],
+    })
+
+    expect(rows(wrapper)).toEqual([
+      ['', 'Öl · auch Schritte 2, 3'],
+      ['', 'Salz · auch Schritt 3'],
+    ])
+  })
+
+  it.each([
+    { locale: 'de' as const, want: ['0,3 l', '1,2 kg'] },
+    { locale: 'en' as const, want: ['0.3 l', '1.2 kg'] },
+  ])('writes quantities with the decimal sign of $locale', ({ locale, want }) => {
+    const wrapper = mountSlip(
+      {
+        steps: ['A'],
+        ingredients: [
+          ing('Milch', 1, { quantity: 0.3, unit: 'l' }),
+          ing('Mehl', 1, { quantity: 1.2, unit: 'kg' }),
+        ],
+      },
+      { locale },
+    )
+
+    expect(rows(wrapper).map(([quantity]) => quantity)).toEqual(want)
+  })
+
+  it('asks for a step by its index when "ändern" is tapped', async () => {
+    const wrapper = mountSlip({ steps: ['A', 'B'], ingredients: [ing('Öl', 2)] })
+
+    await wrapper.get('button[aria-label="Zutaten von Schritt 2 ändern"]').trigger('click')
+
+    expect(wrapper.emitted('change')).toEqual([[1]])
+  })
+
+  it('names itself with `heading` and says when it is empty', () => {
+    const wrapper = mountSlip({}, { heading: true })
+
+    expect(wrapper.get('h3').text()).toBe('Dein Zutaten-Zettel')
+    expect(wrapper.get('.tally .sr-only').text()).toBe('keine Zutaten, für 4 Portionen')
+    expect(wrapper.get('.empty').text()).toContain('Noch leer.')
+    expect(wrapper.find('.row').exists()).toBe(false)
+  })
+
+  it('shows ingredients without a step without a step heading', () => {
+    const wrapper = mountSlip({
+      steps: [''],
+      ingredients: [ing('Mehl', null, { quantity: 500, unit: 'g' })],
+    })
+
+    expect(wrapper.find('.step').exists()).toBe(false)
+    expect(rows(wrapper)).toEqual([['500 g', 'Mehl']])
+  })
+
+  it('speaks English', () => {
+    const wrapper = mountSlip(
+      {
+        steps: ['A', 'B'],
+        ingredients: [
+          ing('oil', 1, { quantity: 1.5, unit: 'tbsp' }),
+          ing('oil', 2, { quantity: 1, unit: 'tbsp' }),
+        ],
+      },
+      { locale: 'en' },
+    )
+
+    expect(rows(wrapper)).toEqual([['2½ tbsp', 'oil · also step 2']])
+    expect(wrapper.get('.tally [aria-hidden="true"]').text()).toBe('1 · serves 4')
+  })
+})

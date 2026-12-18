@@ -1,26 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import { useLineFormat } from '@/composables/useLineFormat'
+import { useIngredientLines } from '@/composables/useIngredientLines'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
-import {
-  INGREDIENT_NAME_MAX,
-  INGREDIENT_NOTE_MAX,
-  ingredientLine,
-  ingredientLineProblem,
-  parseIngredientLine,
-  parseIngredientLines,
-  type IngredientLineFields,
-} from '@/services/ingredientLine'
+import { ingredientLine, parseIngredientLine } from '@/services/ingredientLine'
 import { trimSpace } from '@/services/recipeContent'
-import {
-  addIngredients,
-  INGREDIENTS_MAX,
-  ingredientRoom,
-  replaceIngredient,
-} from '@/services/recipeEditor'
+import { addIngredients, replaceIngredient } from '@/services/recipeEditor'
 import type { RecipeIngredientInput } from '@/types/api'
 
 // The field of the open step that takes an ingredient as one line ("2 EL
@@ -34,7 +21,7 @@ const props = defineProps<{ index: number; placeholder: string }>()
 
 const { t } = useI18n()
 const draft = useRecipeDraft()
-const format = useLineFormat()
+const { format, problemText, roomText, readLines } = useIngredientLines()
 const input = useTemplateRef<HTMLInputElement>('input')
 const errorId = useId()
 
@@ -47,6 +34,16 @@ const correctionLine = ref('')
 const error = ref<string | null>(null)
 // Said by screen readers after an ingredient was added; the focus stays.
 const announcement = ref('')
+
+// A screen reader only speaks a change: the same text again ("Salz
+// hinzugefügt" twice) needs the region empty in between.
+async function announce(text: string) {
+  if (text === announcement.value) {
+    announcement.value = ''
+    await nextTick()
+  }
+  announcement.value = text
+}
 
 const line = computed({
   get: () => (correcting.value ? correctionLine.value : draft.editor.value.line),
@@ -65,25 +62,6 @@ watch(
     error.value = null
   },
 )
-
-function problemText(fields: IngredientLineFields): string | null {
-  const problem = ingredientLineProblem(fields)
-  if (problem === 'nameTooLong') {
-    return t('recipes.editor.ingredient.nameTooLong', { max: INGREDIENT_NAME_MAX })
-  }
-  if (problem === 'noteTooLong') {
-    return t('recipes.editor.ingredient.noteTooLong', { max: INGREDIENT_NOTE_MAX })
-  }
-  return null
-}
-
-function roomText(wanted: number): string | null {
-  const room = ingredientRoom(draft.content.value)
-  if (wanted <= room) return null
-  return room === 0
-    ? t('recipes.editor.ingredient.full', { max: INGREDIENTS_MAX })
-    : t('recipes.editor.ingredient.room', room)
-}
 
 /**
  * Adds the typed line to the step, or puts a corrected one in its place, as
@@ -106,27 +84,13 @@ function commitLine(): boolean {
   }
   if (at >= 0) {
     draft.change(replaceIngredient(draft.content.value, at, fields))
-    announcement.value = t('recipes.editor.ingredient.corrected', { name: fields.name })
+    void announce(t('recipes.editor.ingredient.corrected', { name: fields.name }))
   } else {
     draft.change(addIngredients(draft.content.value, props.index, [fields]))
-    announcement.value = t('recipes.editor.ingredient.added', { name: fields.name })
+    void announce(t('recipes.editor.ingredient.added', { name: fields.name }))
   }
   correcting.value = null
   line.value = ''
-  return true
-}
-
-/** Adds every ingredient of `text` (one per line) to the step; false if none was added. */
-function addLines(text: string): boolean {
-  const all = parseIngredientLines(text, format.value.decimalSeparator)
-  if (all.length === 0) {
-    error.value = t('recipes.editor.ingredient.unreadable')
-    return false
-  }
-  error.value = all.map(problemText).find((p) => p !== null) ?? roomText(all.length)
-  if (error.value) return false
-  draft.change(addIngredients(draft.content.value, props.index, all))
-  announcement.value = t('recipes.editor.ingredient.addedMany', all.length)
   return true
 }
 
@@ -136,7 +100,11 @@ function onPaste(event: ClipboardEvent) {
   const text = event.clipboardData?.getData('text') ?? ''
   if (!/\n/.test(trimSpace(text))) return
   event.preventDefault()
-  addLines(text)
+  const read = readLines(text)
+  error.value = read.error
+  if (!read.ingredients) return
+  draft.change(addIngredients(draft.content.value, props.index, read.ingredients))
+  void announce(t('recipes.editor.ingredient.addedMany', read.ingredients.length))
 }
 
 function cancelCorrection() {
@@ -161,7 +129,7 @@ function focus() {
   input.value?.focus()
 }
 
-defineExpose({ correct, commitLine, addLines, focus, correcting })
+defineExpose({ correct, commitLine, focus, correcting })
 </script>
 
 <template>

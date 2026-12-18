@@ -22,6 +22,7 @@ defineEmits<{ next: [] }>()
   position: sticky;
   bottom: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.625rem;
   padding: 0.625rem var(--space-3) calc(0.875rem + env(safe-area-inset-bottom));
@@ -30,7 +31,8 @@ defineEmits<{ next: [] }>()
 }
 
 .next {
-  flex: 1;
+  /* Below the slip button once both do not fit (large fonts). */
+  flex: 1 1 10rem;
   min-width: 0;
   display: flex;
   align-items: center;

@@ -260,15 +260,40 @@ export function ingredientLine(
   return parts.join(', ')
 }
 
-/** Reads pasted text, one ingredient per line; lines without one are skipped. */
+// A list sign in front of a pasted line ("- ", "• ", "1. ", "2) "), as in a
+// message or a web page. Only with a space after it, so "1.5 kg" stays a
+// quantity; a line of only such a sign names no ingredient.
+const LIST_MARK = /^\s*(?:[-–•*·]|\d{1,2}[.)])(?:\s+|$)/
+
+/** An ingredient read from pasted text and its line there, counted from 1. */
+export interface NumberedIngredient {
+  line: number
+  fields: IngredientLineFields
+}
+
+/**
+ * Reads pasted text, one ingredient per line, without list signs in front;
+ * lines without an ingredient (empty, headings) are skipped. Each keeps its
+ * line number, so a message can name the line.
+ */
+export function readIngredientLines(
+  text: string,
+  decimalSeparator: DecimalSeparator,
+): NumberedIngredient[] {
+  const read: NumberedIngredient[] = []
+  text.split(/\r?\n/).forEach((line, i) => {
+    const fields = parseIngredientLine(line.replace(LIST_MARK, ''), decimalSeparator)
+    if (fields) read.push({ line: i + 1, fields })
+  })
+  return read
+}
+
+/** The ingredients of pasted text, as readIngredientLines reads them. */
 export function parseIngredientLines(
   text: string,
   decimalSeparator: DecimalSeparator,
 ): IngredientLineFields[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => parseIngredientLine(line, decimalSeparator))
-    .filter((i): i is IngredientLineFields => i !== null)
+  return readIngredientLines(text, decimalSeparator).map((read) => read.fields)
 }
 
 /** Why the server would refuse this ingredient, or null if it fits. */

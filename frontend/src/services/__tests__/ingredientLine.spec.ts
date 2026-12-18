@@ -11,6 +11,7 @@ import {
   parseIngredientLine,
   parseIngredientLines,
   quantityText,
+  readIngredientLines,
 } from '../ingredientLine'
 import type { DecimalSeparator } from '../quickAdd'
 
@@ -298,6 +299,37 @@ describe('parseIngredientLines', () => {
     )
 
     expect(got.map((i) => i.name)).toEqual(['gelbe Currypaste', 'rote Linsen', 'Kokosmilch'])
+  })
+
+  it.each<{ line: string; sep: DecimalSeparator; want: [number | null, string] | null }>([
+    { line: '- 2 Eier', sep: ',', want: [2, 'Eier'] },
+    { line: '– 2 Eier', sep: ',', want: [2, 'Eier'] },
+    { line: '• 200 g Mehl', sep: ',', want: [200, 'Mehl'] },
+    { line: '* 1 Prise Salz', sep: ',', want: [1, 'Salz'] },
+    { line: '· 1 Zwiebel', sep: ',', want: [1, 'Zwiebel'] },
+    { line: '1. 200 g Mehl', sep: ',', want: [200, 'Mehl'] },
+    { line: '12) 2 Eier', sep: ',', want: [2, 'Eier'] },
+    { line: '  -   Butter', sep: ',', want: [null, 'Butter'] },
+    { line: '1.5 kg Kartoffeln', sep: '.', want: [1.5, 'Kartoffeln'] },
+    { line: '1,5 kg Kartoffeln', sep: ',', want: [1.5, 'Kartoffeln'] },
+    { line: '2) ', sep: ',', want: null },
+    { line: '- ', sep: ',', want: null },
+    { line: '-', sep: ',', want: null },
+    { line: '•', sep: ',', want: null },
+    { line: '- Zutaten:', sep: ',', want: null },
+  ])('reads "$line" without its list sign', ({ line, sep, want }) => {
+    const got = parseIngredientLines(line, sep)
+
+    expect(got.map((i) => [i.quantity, i.name])).toEqual(want ? [want] : [])
+  })
+
+  it('numbers the lines it reads as they stand in the text, empty ones too', () => {
+    const got = readIngredientLines('Für den Teig:\n- 200 g Mehl\n\n1. 2 Eier', ',')
+
+    expect(got.map((r) => [r.line, r.fields.name])).toEqual([
+      [2, 'Mehl'],
+      [4, 'Eier'],
+    ])
   })
 })
 

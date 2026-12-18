@@ -860,6 +860,29 @@
         "keep": "Als Entwurf behalten",
         "continue": "Weiterschreiben",
         "discard": "Entwurf verwerfen"
+      },
+      "slip": {
+        "open": "Zettel · {count}",
+        "title": "Dein Zutaten-Zettel",
+        "intro": "Sammelt sich aus deinen Schritten, in der Reihenfolge, in der du die Zutaten brauchst. Gleiche Zutaten zählt der Zettel zusammen.",
+        "summary": "{count} · für {servings}",
+        "empty": "Noch leer. Was du an einem Schritt einträgst, landet hier von selbst.",
+        "step": "Schritt {n}",
+        "change": "ändern",
+        "changeLabel": "Zutaten von Schritt {n} ändern",
+        "also": "auch Schritt {steps} | auch Schritte {steps}",
+        "openUnit": "Zutaten | Zutat | Zutaten",
+        "summaryLabel": "{ingredients}, {servings}"
+      },
+      "paste": {
+        "open": "Mehrere Zeilen einfügen",
+        "text": "Eine Zeile pro Zutat, zum Beispiel aus einem Kochbuch oder einer Nachricht.",
+        "label": "Zutaten, eine pro Zeile",
+        "placeholder": "250 g rote Linsen\n1 Dose Kokosmilch",
+        "count": "Noch keine Zeile erkannt. | 1 Zutat erkannt. | {count} Zutaten erkannt.",
+        "add": "An Schritt {n} legen",
+        "lineProblem": "Zeile {line}: {problem}",
+        "none": "In keiner Zeile steht eine Zutat."
       }
     }
   },

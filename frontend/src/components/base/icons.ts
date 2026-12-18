@@ -174,6 +174,10 @@ export const ICONS = {
   ],
   chevronDown: ['m6 9 6 6 6-6'],
   chevronUp: ['m18 15-6-6-6 6'],
+  stickyNote: [
+    'M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z',
+    'M15 3v4a2 2 0 0 0 2 2h4',
+  ],
   history: ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5', 'M12 7v5l4 2'],
   share: [
     'M15 5a3 3 0 1 0 6 0a3 3 0 1 0-6 0',

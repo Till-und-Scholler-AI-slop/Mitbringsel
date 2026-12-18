@@ -370,6 +370,269 @@ describe('RecipeEditor, steps', () => {
   })
 })
 
+describe('RecipeEditor, slip and paste', () => {
+  const openSheet = () => document.querySelector<HTMLDialogElement>('dialog[open]')
+  const pasteField = (w: Mounted) => w.get<HTMLTextAreaElement>('textarea.lines')
+  const countText = (w: Mounted) => w.get('dialog .count').text()
+  const slipButton = (w: Mounted) => w.get('.footer button[aria-haspopup="dialog"]')
+
+  async function openPaste(w: Mounted) {
+    await w.get('.step button[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
+  }
+
+  it('shows the slip from the bar and opens a step from it', async () => {
+    const wrapper = await mountEditor(
+      storedDraft(
+        {
+          steps: ['A', 'B'],
+          ingredients: [ing('Zwiebel', 1), ing('Linsen', 2), ing('Zwiebel', 2)],
+        },
+        { v: 1, screen: 'steps', active: 1, line: '' },
+      ),
+    )
+    const slipButton = wrapper.get('.footer button[aria-haspopup="dialog"]')
+    expect(slipButton.text()).toBe('Zettel · 2 Zutaten')
+    expect(slipButton.get('.sr-only').text()).toBe('Zutaten')
+
+    await slipButton.trigger('click')
+    await flushPromises()
+    expect(openSheet()?.querySelector('h2')?.textContent).toBe('Dein Zutaten-Zettel')
+    expect(
+      [...openSheet()!.querySelectorAll('.row .name')].map((n) =>
+        n.textContent?.trim().replace(/\s+/g, ' '),
+      ),
+    ).toEqual(['Zwiebel · auch Schritt 2', 'Linsen'])
+
+    await button(wrapper, 'Zutaten von Schritt 1 ändern').trigger('click')
+    await flushPromises()
+
+    expect(openSheet()).toBeNull()
+    expect(wrapper.get('.step h2').text()).toBe('Schritt 1')
+    expect(document.activeElement).toBe(wrapper.get('.step textarea').element)
+  })
+
+  it('adds pasted lines from the sheet to the open step and keeps them at once', async () => {
+    const start = storedDraft({ steps: ['A', 'B'] }, { v: 1, screen: 'steps', active: 1, line: '' })
+    vi.useFakeTimers()
+    const wrapper = await mountEditor(start)
+    const update = vi.spyOn(fake.stores.recipes, 'updateDraft')
+
+    await openPaste(wrapper)
+    expect(openSheet()?.querySelector('h2')?.textContent).toBe('Mehrere Zeilen einfügen')
+    expect(countText(wrapper)).toBe('Noch keine Zeile erkannt.')
+    // The focus starts in the field, not on the close button.
+    expect(pasteField(wrapper).attributes('autofocus')).toBeDefined()
+
+    await pasteField(wrapper).setValue('2 EL gelbe Currypaste\n\n250 g rote Linsen')
+    expect(countText(wrapper)).toBe('2 Zutaten erkannt.')
+
+    await wrapper.get('dialog .add').trigger('click')
+    await flushPromises()
+
+    // Stored without waiting for the delay of typing.
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(openSheet()).toBeNull()
+    expect(rowNames(wrapper)).toEqual(['gelbe Currypaste', 'rote Linsen'])
+    expect(wrapper.text()).toContain('2 Zutaten hinzugefügt')
+    expect(content()?.ingredients.map((i) => [i.name, i.step])).toEqual([
+      ['gelbe Currypaste', 2],
+      ['rote Linsen', 2],
+    ])
+  })
+
+  it('drops list signs and headings of pasted lines', async () => {
+    const wrapper = await mountEditor(fake.stores.recipes.startNew())
+
+    await openPaste(wrapper)
+    await pasteField(wrapper).setValue('- 2 Eier\n1. 200 g Mehl\nZutaten:\n• 3 Zwiebeln\n- ')
+    expect(countText(wrapper)).toBe('3 Zutaten erkannt.')
+    await wrapper.get('dialog .add').trigger('click')
+    await flushPromises()
+
+    expect(content()?.ingredients.map((i) => [i.quantity, i.unit, i.name])).toEqual([
+      [2, 'piece', 'Eier'],
+      [200, 'g', 'Mehl'],
+      [3, 'piece', 'Zwiebeln'],
+    ])
+  })
+
+  it('reads pasted lines in English with a decimal point', async () => {
+    const wrapper = await mountEditor(fake.stores.recipes.startNew(), 'en')
+
+    await openPaste(wrapper)
+    await pasteField(wrapper).setValue('1.5 kg potatoes\n0.5 l milk')
+    expect(countText(wrapper)).toBe('2 ingredients recognized.')
+    expect(wrapper.get('dialog .add').text()).toBe('Add to step 1')
+    await wrapper.get('dialog .add').trigger('click')
+    await flushPromises()
+
+    expect(content()?.ingredients.map((i) => [i.quantity, i.unit, i.name])).toEqual([
+      [1.5, 'kg', 'potatoes'],
+      [0.5, 'l', 'milk'],
+    ])
+  })
+
+  it('names the line that does not fit, adds nothing and stays open', async () => {
+    const wrapper = await mountEditor(fake.stores.recipes.startNew())
+
+    await openPaste(wrapper)
+    await pasteField(wrapper).setValue(`1 Zwiebel\n\n${'x'.repeat(101)}`)
+    await wrapper.get('dialog .add').trigger('click')
+    await flushPromises()
+
+    expect(openSheet()).not.toBeNull()
+    expect(wrapper.get('dialog [role="alert"]').text()).toBe(
+      'Zeile 3: Der Name einer Zutat darf höchstens 100 Zeichen haben.',
+    )
+    expect(countText(wrapper)).toBe('2 Zutaten erkannt.')
+    expect(pasteField(wrapper).attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('.ingredients').exists()).toBe(false)
+  })
+
+  it('says how many still fit, next to the count, and when the recipe is full', async () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ing(`z${i}`, 1))
+    const wrapper = await mountEditor(
+      storedDraft({ steps: [''], ingredients: many(INGREDIENTS_MAX - 2) }),
+    )
+
+    await openPaste(wrapper)
+    await pasteField(wrapper).setValue('1 Zwiebel\n2 Möhren\n1 Lauch\n1 Sellerie')
+    await wrapper.get('dialog .add').trigger('click')
+
+    expect(wrapper.get('dialog [role="alert"]').text()).toBe('Es passen nur noch 2 Zutaten dazu.')
+    expect(countText(wrapper)).toBe('4 Zutaten erkannt.')
+    expect(content()?.ingredients).toHaveLength(INGREDIENTS_MAX - 2)
+
+    await pasteField(wrapper).setValue('1 Zwiebel\n2 Möhren')
+    await wrapper.get('dialog .add').trigger('click')
+    await openPaste(wrapper)
+    await pasteField(wrapper).setValue('1 Lauch\n1 Sellerie')
+    await wrapper.get('dialog .add').trigger('click')
+
+    expect(wrapper.get('dialog [role="alert"]').text()).toBe(
+      'Mehr als 100 Zutaten hat ein Rezept nicht.',
+    )
+    expect(content()?.ingredients).toHaveLength(INGREDIENTS_MAX)
+  })
+
+  it('says when no pasted line names an ingredient', async () => {
+    const wrapper = await mountEditor(fake.stores.recipes.startNew())
+
+    await openPaste(wrapper)
+    await wrapper.get('dialog .add').trigger('click')
+    expect(wrapper.get('dialog [role="alert"]').text()).toBe('In keiner Zeile steht eine Zutat.')
+    expect(countText(wrapper)).toBe('')
+
+    await pasteField(wrapper).setValue('Für den Teig:')
+    expect(countText(wrapper)).toBe('Noch keine Zeile erkannt.')
+    await wrapper.get('dialog .add').trigger('click')
+    expect(wrapper.get('dialog [role="alert"]').text()).toBe('In keiner Zeile steht eine Zutat.')
+    expect(openSheet()).not.toBeNull()
+  })
+
+  it('keeps the text when the sheet closes, until its ingredients were added', async () => {
+    const wrapper = await mountEditor(fake.stores.recipes.startNew())
+
+    await openPaste(wrapper)
+    await pasteField(wrapper).setValue(`1 Zwiebel\n${'x'.repeat(101)}`)
+    await wrapper.get('dialog .add').trigger('click')
+    openSheet()!.querySelector<HTMLButtonElement>('button[aria-label="Schließen"]')!.click()
+    await flushPromises()
+    expect(openSheet()).toBeNull()
+
+    await openPaste(wrapper)
+    expect(pasteField(wrapper).element.value).toBe(`1 Zwiebel\n${'x'.repeat(101)}`)
+    // A message of before does not come back with it.
+    expect(wrapper.find('dialog [role="alert"]').exists()).toBe(false)
+
+    await pasteField(wrapper).setValue('1 Zwiebel\n2 Möhren')
+    await wrapper.get('dialog .add').trigger('click')
+    await flushPromises()
+    await openPaste(wrapper)
+    expect(pasteField(wrapper).element.value).toBe('')
+  })
+
+  it('shows the slip at the end and goes from there to a step', async () => {
+    const wrapper = await mountEditor(
+      storedDraft(
+        { title: 'Curry', steps: ['A', 'B'], ingredients: [ing('Öl', 2)] },
+        { v: 1, screen: 'end', active: 0, line: '' },
+      ),
+    )
+
+    expect(wrapper.get('.end h3').text()).toBe('Dein Zutaten-Zettel')
+    await button(wrapper, 'Zutaten von Schritt 2 ändern').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('h1').text()).toBe('Neues Rezept')
+    expect(wrapper.get('.step h2').text()).toBe('Schritt 2')
+    expect(fake.stores.recipes.draft(draft.id)?.editor).toMatchObject({
+      screen: 'steps',
+      active: 1,
+    })
+  })
+
+  it('adds a new line after "ändern" of the step whose ingredient is being corrected', async () => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: ['A'], ingredients: [ing('Zwiebel', 1), ing('Öl', 1)] }),
+    )
+
+    await button(wrapper, 'Zwiebel, zum Korrigieren antippen').trigger('click')
+    expect(lineField(wrapper).element.value).toBe('Zwiebel')
+    await slipButton(wrapper).trigger('click')
+    await button(wrapper, 'Zutaten von Schritt 1 ändern').trigger('click')
+    await flushPromises()
+
+    expect(openSheet()).toBeNull()
+    expect(lineField(wrapper).element.value).toBe('')
+    await typeLine(wrapper, '2 Knoblauchzehen')
+
+    expect(rowNames(wrapper)).toEqual(['Zwiebel', 'Öl', 'Knoblauchzehen'])
+  })
+
+  it('closes the slip but stays in the step when the typed line names no ingredient', async () => {
+    const wrapper = await mountEditor(
+      storedDraft(
+        { steps: ['A', 'B'], ingredients: [ing('Öl', 1)] },
+        { v: 1, screen: 'steps', active: 1, line: 'Für die Soße:' },
+      ),
+    )
+
+    await slipButton(wrapper).trigger('click')
+    await button(wrapper, 'Zutaten von Schritt 1 ändern').trigger('click')
+    await flushPromises()
+
+    expect(openSheet()).toBeNull()
+    expect(openHeading(wrapper)).toBe('Schritt 2')
+    expect(errorText(wrapper)).toBe('In dieser Zeile steht keine Zutat.')
+    expect(lineField(wrapper).element.value).toBe('Für die Soße:')
+  })
+
+  it('opens the right step from the slip after a step was moved', async () => {
+    const wrapper = await mountEditor(
+      storedDraft(
+        { steps: ['A', 'B'], ingredients: [ing('Öl', 1), ing('Salz', 2)] },
+        { v: 1, screen: 'steps', active: 1, line: '' },
+      ),
+    )
+
+    await button(wrapper, 'Schritt nach oben schieben').trigger('click')
+    await slipButton(wrapper).trigger('click')
+    await flushPromises()
+    expect([...openSheet()!.querySelectorAll('.step')].map((h) => h.textContent?.trim())).toEqual([
+      'Schritt 1',
+      'Schritt 2',
+    ])
+    await button(wrapper, 'Zutaten von Schritt 2 ändern').trigger('click')
+    await flushPromises()
+
+    expect(openHeading(wrapper)).toBe('Schritt 2')
+    expect(wrapper.get<HTMLTextAreaElement>('.step textarea').element.value).toBe('A')
+    expect(rowNames(wrapper)).toEqual(['Öl'])
+  })
+})
+
 describe('RecipeEditor, storing the draft', () => {
   it('stores typing 400 ms after the last key, and at once when a field loses the focus', async () => {
     vi.useFakeTimers()
