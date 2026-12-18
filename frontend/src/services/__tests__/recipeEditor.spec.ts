@@ -288,8 +288,8 @@ describe('slipOf', () => {
         [
           ing('Zwiebel', 1, { quantity: 1, unit: 'piece' }),
           ing('Öl', 1, { quantity: 1, unit: 'tbsp', note: 'neutral' }),
-          ing('öl ', 2, { quantity: 2, unit: 'tbsp' }),
-          ing('Öl', 3, { quantity: 1, unit: 'tbsp' }),
+          ing('öl ', 2, { quantity: 2, unit: 'tbsp', note: ' Neutral' }),
+          ing('Öl', 3, { quantity: 1, unit: 'tbsp', note: 'neutral' }),
           ing('Zwiebel', 3, { quantity: 1, unit: 'piece' }),
         ],
       ),
@@ -319,6 +319,66 @@ describe('slipOf', () => {
       },
     ])
     expect(slipCount(slip)).toBe(2)
+  })
+
+  it('keeps the same ingredient with a different note apart', () => {
+    const slip = slipOf(
+      content(
+        ['A', 'B', 'C'],
+        [
+          ing('Zwiebel', 1, { quantity: 1, unit: 'piece', optional: true }),
+          ing('Zwiebel', 3, { quantity: 2, unit: 'piece', note: 'rot' }),
+        ],
+      ),
+    )
+
+    expect(slip).toEqual([
+      {
+        step: 1,
+        rows: [
+          {
+            name: 'Zwiebel',
+            quantity: 1,
+            unit: 'piece',
+            note: null,
+            optional: true,
+            alsoSteps: [],
+          },
+        ],
+      },
+      {
+        step: 3,
+        rows: [
+          {
+            name: 'Zwiebel',
+            quantity: 2,
+            unit: 'piece',
+            note: 'rot',
+            optional: false,
+            alsoSteps: [],
+          },
+        ],
+      },
+    ])
+  })
+
+  it.each([
+    { name: 'optional first', first: true, later: false, want: false },
+    { name: 'optional later', first: false, later: true, want: false },
+    { name: 'both optional', first: true, later: true, want: true },
+    { name: 'neither optional', first: false, later: false, want: false },
+  ])('a sum is optional only if all of it is: $name', ({ first, later, want }) => {
+    const slip = slipOf(
+      content(
+        ['A', 'B'],
+        [
+          ing('Zwiebel', 1, { quantity: 1, unit: 'piece', optional: first }),
+          ing('Zwiebel', 2, { quantity: 2, unit: 'piece', optional: later }),
+        ],
+      ),
+    )
+
+    expect(slip.flatMap((g) => g.rows.map((r) => [r.quantity, r.optional]))).toEqual([[3, want]])
   })
 
   it('keeps different units apart', () => {

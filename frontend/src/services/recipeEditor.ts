@@ -164,9 +164,12 @@ export interface SlipGroup {
 /**
  * The slip: every ingredient once, grouped by the first step that needs it.
  * The same ingredient (name without case and outer space) with the same
- * unit is added up and names the later steps; without a quantity on both
- * it is listed once. Note and optional come from the first one. A step
- * whose ingredients all add up into earlier rows gets no group.
+ * unit and the same note (also without case and outer space) is added up
+ * and names the later steps; without a quantity on both it is listed once.
+ * A different note keeps it a row of its own ("2 Zwiebeln, rot" next to
+ * "1 Zwiebel"), so no note gets lost. A row is optional only if every
+ * ingredient in it is. A step whose ingredients all add up into earlier
+ * rows gets no group.
  */
 export function slipOf(content: RecipeContent): SlipGroup[] {
   const groups: SlipGroup[] = []
@@ -177,12 +180,21 @@ export function slipOf(content: RecipeContent): SlipGroup[] {
     const step = ingredient.step ?? null
     const quantity = ingredient.quantity ?? null
     const unit = ingredient.unit ?? null
-    const key = `${trimSpace(ingredient.name).toLocaleLowerCase()}|${unit ?? ''}|${quantity === null ? 'none' : 'some'}`
+    const note = trimSpace(ingredient.note ?? '')
+    const optional = ingredient.optional ?? false
+    // JSON, so no name or note can make two keys equal by containing the separator.
+    const key = JSON.stringify([
+      trimSpace(ingredient.name).toLocaleLowerCase(),
+      unit,
+      quantity === null,
+      note.toLocaleLowerCase(),
+    ])
     const first = seen.get(key)
     if (first) {
       if (first.row.quantity !== null && quantity !== null) {
         first.row.quantity = Math.round((first.row.quantity + quantity) * factor) / factor
       }
+      first.row.optional = first.row.optional && optional
       if (step !== null && step !== first.step && !first.row.alsoSteps.includes(step)) {
         first.row.alsoSteps.push(step)
       }
@@ -192,8 +204,8 @@ export function slipOf(content: RecipeContent): SlipGroup[] {
       name: trimSpace(ingredient.name),
       quantity,
       unit,
-      note: ingredient.note ?? null,
-      optional: ingredient.optional ?? false,
+      note: note === '' ? null : note,
+      optional,
       alsoSteps: [],
     }
     seen.set(key, { row, step })
