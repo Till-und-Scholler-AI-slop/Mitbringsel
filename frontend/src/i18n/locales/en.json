@@ -973,6 +973,7 @@
       "leaveEdit": {
         "title": "Changes not saved",
         "text": "Your changes to “{title}” are not saved yet. Until then, the recipe stays as it was.",
+        "textUntitled": "Your changes to this recipe are not saved yet. Until then, the recipe stays as it was.",
         "save": "Save and close",
         "keep": "Keep as draft",
         "discard": "Discard changes"

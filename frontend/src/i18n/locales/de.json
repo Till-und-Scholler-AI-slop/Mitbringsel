@@ -973,6 +973,7 @@
       "leaveEdit": {
         "title": "Änderungen nicht gespeichert",
         "text": "Deine Änderungen an „{title}“ sind noch nicht gespeichert. Das Rezept bleibt bis dahin, wie es war.",
+        "textUntitled": "Deine Änderungen an diesem Rezept sind noch nicht gespeichert. Das Rezept bleibt bis dahin, wie es war.",
         "save": "Speichern und schließen",
         "keep": "Als Entwurf behalten",
         "discard": "Änderungen verwerfen"

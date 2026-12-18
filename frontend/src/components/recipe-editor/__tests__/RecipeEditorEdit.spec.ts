@@ -5,6 +5,7 @@ import { RouterView } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
+import { contentOf, type RecipeDraft } from '@/services/recipeContent'
 import type { SaveResult } from '@/stores/recipes'
 import { useToastsStore } from '@/stores/toasts'
 import { makeGroup, makeRecipe, makeUser } from '@/test/fixtures'
@@ -63,6 +64,13 @@ const header = () => document.querySelector<HTMLButtonElement>('header.bar .acti
 const status = () => textOf(document.querySelector('header.bar .status'))
 const hint = () => textOf(document.querySelector('.footer .hint'))
 const stored = () => fake.stores.recipes.draft('r1')
+const lineField = () => document.querySelector<HTMLInputElement>('input.line')!
+
+async function typeInto(input: HTMLInputElement, text: string) {
+  input.value = text
+  input.dispatchEvent(new Event('input'))
+  await flushPromises()
+}
 
 function byText(text: string, root: ParentNode = document) {
   return [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => textOf(b) === text)!
@@ -79,9 +87,14 @@ async function goOffline() {
   await flushPromises()
 }
 
-/** The editor of the saved recipe, opened with "Bearbeiten" on its read page. */
-async function editing(recipe: Recipe = curry()) {
+/**
+ * The editor of the saved recipe, opened with "Bearbeiten" on its read page;
+ * the server has the same version, unless `drafts` holds a change already.
+ */
+async function editing(recipe: Recipe = curry(), drafts: RecipeDraft[] = []) {
   fake.storage.readRecipes.mockResolvedValue([recipe])
+  fake.storage.readRecipeDrafts.mockResolvedValue(drafts)
+  fake.services.recipes.get.mockResolvedValue(recipe)
   const router = createTestRouter([
     { path: '/', name: 'home', component: STUB },
     // The sidebar names the household.
@@ -217,6 +230,65 @@ describe('RecipeEditor, editing a saved recipe', () => {
       expect(router.currentRoute.value.name).toBe('recipe-edit')
     })
 
+    it('says "this recipe" when the name was cleared', async () => {
+      const { wrapper } = await editing(
+        curry({ steps: ['Zwiebel schneiden.'], ingredients: [ing('Zwiebel', 1)] }),
+      )
+      await click(byText('Schritte'))
+      await wrapper.get('input.title').setValue('')
+      await click(header())
+
+      await close()
+
+      expect(textOf(dialog()?.querySelector('.text'))).toBe(
+        'Deine Änderungen an diesem Rezept sind noch nicht gespeichert. Das Rezept bleibt bis dahin, wie es war.',
+      )
+    })
+
+    it('asks about a correction running in the ingredient field', async () => {
+      const { router } = await editing()
+      await click(byText('Schritte'))
+      // "1 Zwiebel" back into the field, as it is: nothing to ask about yet.
+      await click(document.querySelector<HTMLButtonElement>('.ingredients .edit')!)
+      expect(lineField().value).toBe('1 Zwiebel')
+      await router.push('/')
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe('home')
+
+      await router.push('/recipes/r1/edit')
+      await flushPromises()
+      await click(byText('Schritte'))
+      await click(document.querySelector<HTMLButtonElement>('.ingredients .edit')!)
+      await typeInto(lineField(), '2 Zwiebel')
+      await router.push('/')
+      await flushPromises()
+
+      expect(router.currentRoute.value.name).toBe('recipe-edit')
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Änderungen nicht gespeichert')
+    })
+
+    it('asks when the change is based on an older version than the one saved now', async () => {
+      // Saved meanwhile on another device; this draft still says the old version.
+      const old = curry()
+      const draft: RecipeDraft = {
+        id: 'r1',
+        baseSeq: old.serverSeq,
+        content: contentOf(old),
+        editor: null,
+        createdAt: '2026-01-02T10:00:00Z',
+        updatedAt: '2026-01-02T10:05:00Z',
+      }
+      const { router } = await editing(curry({ title: 'Linsencurry scharf', serverSeq: 5 }), [
+        draft,
+      ])
+
+      await close()
+
+      expect(router.currentRoute.value.name).toBe('recipe-edit')
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Änderungen nicht gespeichert')
+      expect(stored()?.content.title).toBe('Linsencurry')
+    })
+
     it('keeps the changes as a draft and leaves', async () => {
       const { router } = await editing()
       await change()
@@ -277,6 +349,66 @@ describe('RecipeEditor, editing a saved recipe', () => {
       expect(router.currentRoute.value.fullPath).toBe('/recipes/r1')
       expect(stored()).toBeNull()
       expect(toasts().map((x) => x.text)).toEqual(['Linsencurry gespeichert'])
+    })
+
+    it('saves a line typed into the ingredient field with "Speichern und schließen"', async () => {
+      fake.services.recipes.replace.mockImplementation(async (id, _seq, content) =>
+        curry({ ...content, id, serverSeq: 4 } as Partial<Recipe>),
+      )
+      const { router } = await editing()
+      await click(byText('Schritte'))
+      await typeInto(lineField(), '200 g Feta')
+      await router.push('/')
+      await flushPromises()
+
+      await click(byText('Speichern und schließen'))
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipe'))
+
+      const sent = fake.services.recipes.replace.mock.calls[0]![2]
+      expect(sent.ingredients.map((i) => [i.name, i.quantity, i.unit, i.step])).toEqual([
+        ['Zwiebel', 1, null, 1],
+        ['Feta', 200, 'g', 1],
+        ['Linsen', null, null, 2],
+      ])
+    })
+
+    it('stays at the field when the typed line names no ingredient', async () => {
+      const { router } = await editing()
+      await click(byText('Schritte'))
+      await typeInto(lineField(), '200')
+      await router.push('/')
+      await flushPromises()
+
+      await click(byText('Speichern und schließen'))
+
+      expect(fake.services.recipes.replace).not.toHaveBeenCalled()
+      expect(dialog()).toBeNull()
+      expect(router.currentRoute.value.name).toBe('recipe-edit')
+      expect(lineField().getAttribute('aria-invalid')).toBe('true')
+    })
+
+    it('keeps a newer draft of another tab after saving', async () => {
+      const newer: RecipeDraft = {
+        id: 'r1',
+        baseSeq: 3,
+        content: contentOf(curry({ title: 'Linsencurry aus Tab 2' })),
+        editor: null,
+        createdAt: '2026-01-02T10:00:00Z',
+        updatedAt: new Date(Date.now() + 60_000).toISOString(),
+      }
+      fake.services.recipes.replace.mockImplementation(async (id, _seq, content) => {
+        // Written by the other tab while this one saved.
+        fake.storage.readRecipeDrafts.mockResolvedValue([newer])
+        return curry({ ...content, id, serverSeq: 4 } as Partial<Recipe>)
+      })
+      const { router } = await editing()
+      await change()
+
+      await click(byText('Speichern'))
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipe'))
+
+      expect(stored()?.content.title).toBe('Linsencurry aus Tab 2')
+      expect(stored()?.baseSeq).toBe(4)
     })
 
     it.each<[string, SaveResult, string]>([

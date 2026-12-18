@@ -269,8 +269,12 @@ function onHeader() {
 
 // "Speichern und schließen" of the leave sheet: saved, the editor goes to
 // the read page; otherwise it stays with the sheet or toast of the result.
+// A line typed into the ingredient field goes with what is saved, as
+// "Speichern" at the end takes it too; one that names no ingredient keeps
+// the user at the field with its message.
 function saveAndClose() {
   leave.asking.value = false
+  if (!lineTaken()) return
   void save()
 }
 

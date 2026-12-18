@@ -2,11 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 
+import { contentOf, type RecipeDraft } from '@/services/recipeContent'
 import { addStep, setStepText } from '@/services/recipeEditor'
+import { makeRecipe } from '@/test/fixtures'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 
 import {
   DRAFT_SAVE_DELAY_MS,
+  draftChanges,
   editorStateOf,
   provideRecipeDraft,
   type RecipeDraftControl,
@@ -198,5 +201,43 @@ describe('editorStateOf', () => {
       active: 1,
       line: '',
     })
+  })
+})
+
+describe('draftChanges', () => {
+  const recipe = makeRecipe({ id: 'r1', title: 'Linsencurry', steps: ['Kochen.'], serverSeq: 3 })
+
+  function draftOf(content = contentOf(recipe), editor: unknown = null): RecipeDraft {
+    return {
+      id: 'r1',
+      baseSeq: 3,
+      content,
+      editor,
+      createdAt: '2026-01-02T10:00:00Z',
+      updatedAt: '2026-01-02T10:05:00Z',
+    }
+  }
+
+  it('finds a draft opened and left as it was no change', () => {
+    expect(draftChanges(draftOf(), recipe)).toBe(false)
+    // As the editor stores it after a step was opened.
+    const opened = { v: 1, screen: 'steps', active: 0, line: '' }
+    expect(draftChanges(draftOf(contentOf(recipe), opened), recipe)).toBe(false)
+  })
+
+  it('finds other content or a typed line a change', () => {
+    expect(draftChanges(draftOf({ ...contentOf(recipe), title: 'Linsensuppe' }), recipe)).toBe(true)
+    const typed = { v: 1, screen: 'steps', active: 0, line: '200 g Feta' }
+    expect(draftChanges(draftOf(contentOf(recipe), typed), recipe)).toBe(true)
+  })
+
+  it('compares with the recipe as saved now, also when the draft is based on an older one', () => {
+    const newer = { ...recipe, title: 'Linsencurry scharf', serverSeq: 5 }
+
+    expect(draftChanges(draftOf(), newer)).toBe(true)
+  })
+
+  it('counts any draft of a recipe that is not here', () => {
+    expect(draftChanges(draftOf(), null)).toBe(true)
   })
 })

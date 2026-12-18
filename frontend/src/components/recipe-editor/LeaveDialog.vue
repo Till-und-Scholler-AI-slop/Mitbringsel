@@ -23,10 +23,10 @@ const { t } = useI18n()
 const hintId = useId()
 const name = computed(() => trimSpace(props.title))
 const text = computed(() => {
-  if (props.edit) return t('recipes.editor.leaveEdit.text', { title: name.value })
+  const kind = props.edit ? 'leaveEdit' : 'leave'
   return name.value
-    ? t('recipes.editor.leave.text', { title: name.value })
-    : t('recipes.editor.leave.textUntitled')
+    ? t(`recipes.editor.${kind}.text`, { title: name.value })
+    : t(`recipes.editor.${kind}.textUntitled`)
 })
 </script>
 

@@ -4,7 +4,7 @@ import { onBeforeRouteLeave, useRouter, type RouteLocationNormalized } from 'vue
 import { isOverlayRoute } from '@/router/overlayReturn'
 import { useRecipesStore } from '@/stores/recipes'
 
-import type { RecipeDraftControl } from './useRecipeDraft'
+import { draftChanges, type RecipeDraftControl } from './useRecipeDraft'
 
 /**
  * Asks before the editor is left (X, the browser's back, the sidebar):
@@ -23,6 +23,11 @@ import type { RecipeDraftControl } from './useRecipeDraft'
  *
  * While `saving`, the editor is left without a question: what is sent is
  * the draft as it is, and the answer still comes as a toast (useRecipeSave).
+ *
+ * What is thrown away is the draft as stored on this device, so it is that
+ * one that must be unchanged. After flush() it is what the editor shows,
+ * unless the store kept a newer one: written in another tab while this one
+ * saved. That one stays (the read page offers to go on with it).
  */
 export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<boolean>) {
   const router = useRouter()
@@ -38,7 +43,7 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<bool
     // Gone meanwhile (reset() after the user changed): nothing left to ask about.
     if (!recipes.draft(draft.id)) return true
     if (draft.unchanged.value) {
-      recipes.discardDraft(draft.id)
+      discardIfUnchanged()
       return true
     }
     pending = to
@@ -46,8 +51,16 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<bool
     return false
   })
 
+  // A new recipe's draft is the editor's alone; a change is compared as stored.
+  function discardIfUnchanged() {
+    const stored = recipes.draft(draft.id)
+    if (!stored) return
+    if (draft.edit && draftChanges(stored, recipes.get(draft.id))) return
+    recipes.discardDraft(draft.id)
+  }
+
   onScopeDispose(() => {
-    if (draft.unchanged.value) recipes.discardDraft(draft.id)
+    if (draft.unchanged.value) discardIfUnchanged()
   })
 
   watch(asking, (open) => {

@@ -19,7 +19,7 @@ import {
   type SaveProblem,
 } from '@/services/recipeEditor'
 import { useRecipesStore } from '@/stores/recipes'
-import type { RecipeContent } from '@/types/api'
+import type { Recipe, RecipeContent } from '@/types/api'
 
 /** How long after the last change the draft is stored on the device. */
 export const DRAFT_SAVE_DELAY_MS = 400
@@ -63,6 +63,21 @@ export function editorStateOf(
     : start
 }
 
+/**
+ * Whether a draft stored on this device changes the saved `recipe`: its
+ * content says something else (unchangedFrom), or a line is typed into its
+ * ingredient field. A draft of a recipe that is not here (never saved, or
+ * gone) always counts. A change opened and left as it was is none, e.g. one
+ * stored when the editor showed a step and then closed without its leave
+ * guard (the app was closed).
+ */
+export function draftChanges(draft: RecipeDraft, recipe: Recipe | null): boolean {
+  if (!recipe) return true
+  const content = forEditing(draft.content)
+  const { line } = editorStateOf(draft.editor, content.steps?.length ?? 0)
+  return trimSpace(line) !== '' || !unchangedFrom(recipe, content)
+}
+
 /** The draft as the parts of the editor share it. */
 export interface RecipeDraftControl {
   id: string
@@ -74,8 +89,15 @@ export interface RecipeDraftControl {
   /** Whether anything was written: a title, a step text, an ingredient or a typed line. */
   hasInput: ComputedRef<boolean>
   /**
+   * Set by the ingredient field while it corrects an ingredient and its line
+   * says something else. The line is not in the draft (see IngredientInput),
+   * so leaving would lose it: it counts as a change.
+   */
+  correcting: Ref<boolean>
+  /**
    * Whether leaving loses nothing: a new recipe without input, a change
-   * that still says what the saved recipe says (unchangedFrom).
+   * that still says what the saved recipe says (unchangedFrom), and no
+   * correction running in the ingredient field.
    */
   unchanged: ComputedRef<boolean>
   /** What is still missing before saving (missingForSave), as the content is now. */
@@ -130,6 +152,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   )
 
   const tried = ref(false)
+  const correcting = ref(false)
   const rejected = ref<string | null>(null)
   let pending = false
   // A ref, so `unchanged` turns false with it.
@@ -183,7 +206,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   // A closed draft is thrown away already: nothing to throw away again
   // (the next draft may have the same ID).
   const unchanged = computed(() => {
-    if (closed.value) return false
+    if (closed.value || correcting.value) return false
     if (!edit) return !hasInput.value
     const saved = recipes.get(draft.id)
     return (
@@ -210,6 +233,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     content,
     editor,
     hasInput,
+    correcting,
     unchanged,
     missing,
     tried,
