@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -18,7 +18,7 @@ import {
   stepIngredients,
   type SaveProblem,
 } from '@/services/recipeEditor'
-import { formatWhen, startOfDay } from '@/services/relativeTime'
+import { formatWhen, savedAt } from '@/services/relativeTime'
 import { useRecipesStore } from '@/stores/recipes'
 
 import EditorFooter from './EditorFooter.vue'
@@ -26,6 +26,8 @@ import EditorHeader from './EditorHeader.vue'
 import FinishOverview from './FinishOverview.vue'
 import LeaveDialog from './LeaveDialog.vue'
 import OfflineCard from './OfflineCard.vue'
+import RecipeConflictDialog from './RecipeConflictDialog.vue'
+import RecipeGoneDialog from './RecipeGoneDialog.vue'
 import ResumeNotice from './ResumeNotice.vue'
 import SaveFooter from './SaveFooter.vue'
 import SlipSheet from './SlipSheet.vue'
@@ -42,7 +44,12 @@ import TitleCard from './TitleCard.vue'
 /** A draft opened again after this long says when it was and where the user was. */
 const RESUME_AFTER_MS = 10 * 60 * 1000
 
-const props = defineProps<{ draft: RecipeDraft }>()
+const props = withDefaults(defineProps<{ draft: RecipeDraft; saveAtStart?: boolean }>(), {
+  saveAtStart: false,
+})
+// Another draft in place of this one (after a conflict or `gone`); the page
+// swaps the editor, and `save` asks the new one to save at once.
+const emit = defineEmits<{ replace: [draft: RecipeDraft, save: boolean] }>()
 
 const { t, locale } = useI18n()
 const router = useRouter()
@@ -54,8 +61,21 @@ const errorText = useErrorText()
 const stepEditor = useTemplateRef<InstanceType<typeof StepEditor>>('stepEditor')
 const titleCard = useTemplateRef<InstanceType<typeof TitleCard>>('titleCard')
 const end = useTemplateRef<InstanceType<typeof FinishOverview>>('end')
-const { saving, save } = useRecipeSave(draft, { showMissing, showTitle: fixTitle })
+const saver = useRecipeSave(draft, {
+  showMissing,
+  showTitle: fixTitle,
+  replaceDraft: (next, save) => emit('replace', next, save),
+})
+const { saving, save } = saver
 const leave = useLeaveRecipeEditor(draft, saving)
+// The draft of a recipe saved before: a change to it, not a new one.
+const heading = computed(() =>
+  props.draft.baseSeq === null ? t('recipes.editor.newTitle') : t('recipes.editor.editTitle'),
+)
+
+onMounted(() => {
+  if (props.saveAtStart) void save()
+})
 
 const steps = computed(() => content.value.steps ?? [])
 const active = computed(() => editor.value.active)
@@ -77,21 +97,14 @@ const endHint = computed(() => {
   return t('recipes.editor.end.hint')
 })
 
-function when(iso: string): string {
-  const at = new Date(iso)
-  const now = new Date()
-  if (startOfDay(at) === startOfDay(now)) {
-    return new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit' }).format(at)
-  }
-  return formatWhen(at, now, locale.value)
-}
-
 const status = computed(() => {
   if (!online.value) return t('recipes.editor.status.offline')
   const stored = recipes.draft(draft.id)
   // A draft is stored with its first change (updatedAt moves on).
   if (!stored || stored.updatedAt === stored.createdAt) return t('recipes.editor.status.nothing')
-  return t('recipes.editor.status.saved', { when: when(stored.updatedAt) })
+  return t('recipes.editor.status.saved', {
+    when: savedAt(new Date(stored.updatedAt), new Date(), locale.value),
+  })
 })
 
 // Only for a draft written a while ago and left in its steps; one left at
@@ -186,7 +199,7 @@ function close() {
          would not be in what is sent. -->
     <EditorHeader
       :inert="saving || undefined"
-      :title="onSteps ? t('recipes.editor.newTitle') : t('recipes.editor.endTitle')"
+      :title="onSteps ? heading : t('recipes.editor.endTitle')"
       :status="status"
       :back="!onSteps"
       :button-label="onSteps ? t('recipes.editor.close') : t('recipes.editor.backToSteps')"
@@ -249,6 +262,20 @@ function close() {
       :title="content.title"
       @keep="leave.keep"
       @discard="leave.discard"
+    />
+    <RecipeConflictDialog
+      :current="saver.conflict.value"
+      :locked="!online"
+      @keep="saver.overwrite"
+      @reload="saver.reload"
+      @close="saver.conflict.value = null"
+    />
+    <RecipeGoneDialog
+      v-model:open="saver.gone.value"
+      :title="content.title"
+      :locked="!online"
+      @keep="saver.keepAsNew"
+      @discard="saver.discard"
     />
   </div>
 </template>

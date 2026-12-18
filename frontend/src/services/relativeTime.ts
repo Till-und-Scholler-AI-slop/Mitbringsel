@@ -96,3 +96,14 @@ export function formatWhen(at: Date, now: Date, locale: string): string {
   }
   return `${day}, ${time}`
 }
+
+/**
+ * When something was saved, as short as it stays clear: the time alone for
+ * today ("18:42"), otherwise as formatWhen ("yesterday, 18:42").
+ */
+export function savedAt(at: Date, now: Date, locale: string): string {
+  if (dayDiff(at, now) === 0) {
+    return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(at)
+  }
+  return formatWhen(at, now, locale)
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { dayLabel, entryTime, formatWhen, timeAgo, timeLeft } from '../relativeTime'
+import { dayLabel, entryTime, formatWhen, savedAt, timeAgo, timeLeft } from '../relativeTime'
 
 const NOW = new Date('2026-11-04T12:00:00Z')
 
@@ -75,6 +75,15 @@ describe('formatWhen', () => {
     expect(formatWhen(new Date(2025, 11, 31, 9, 12), new Date(2026, 0, 1, 8, 0), 'de')).toBe(
       'gestern, 09:12',
     )
+  })
+})
+
+describe('savedAt', () => {
+  const now = new Date(2026, 11, 9, 14, 30)
+
+  it('says only the time for today, else the day as well', () => {
+    expect(savedAt(new Date(2026, 11, 9, 9, 12), now, 'de')).toBe('09:12')
+    expect(savedAt(new Date(2026, 11, 8, 18, 42), now, 'de')).toBe('gestern, 18:42')
   })
 })
 
