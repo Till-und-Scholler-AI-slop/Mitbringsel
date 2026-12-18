@@ -227,7 +227,7 @@ export function defineRecipesStore(
      * Reads the recipes and drafts stored on this device, once per user,
      * without the network; later calls get the same promise. They only fill
      * in what this store does not hold and did not change. The recipe list
-     * uses it until the collection exists on every server (A4b of #285).
+     * uses it to show the stored state at once, before sync() answers.
      */
     function loadLocal(): Promise<void> {
       restoring ??= (async () => {
@@ -273,15 +273,20 @@ export function defineRecipesStore(
      * Brings the own recipes up to date: asks for the collection and loads
      * the own recipes that are missing or changed (serverSeq), in batches of
      * MAX_RECIPES_PER_GET. Own recipes the collection no longer names are
-     * removed here, unless they were saved while it ran. Drafts stay as they
-     * are. Never throws: a failure sets `status` 'error' and `errorCode`,
-     * and the stored state stays. A sync while one runs joins it.
+     * removed here, unless they were saved while it ran; a recipe removed
+     * here while it ran does not come back. Drafts stay as they are.
+     * Never throws: a failure sets `status` 'error' and `errorCode`, and
+     * the stored state stays. A sync while one runs joins it.
      */
     function sync(): Promise<void> {
-      syncing ??= runSync().finally(() => {
-        syncing = null
+      if (syncing) return syncing
+      // Cleared only if it is still this one: after a user change, a late
+      // end of the previous sync must not clear the sync of the next user.
+      const promise = runSync().finally(() => {
+        if (syncing === promise) syncing = null
       })
-      return syncing
+      syncing = promise
+      return promise
     }
 
     async function runSync() {
@@ -309,7 +314,12 @@ export function defineRecipesStore(
         const loaded = (await Promise.all(batches.map((ids) => service.getMany(ids)))).flat()
         if (started !== generation) return
 
-        for (const recipe of loaded) setRecipe(recipe)
+        for (const recipe of loaded) {
+          // Not brought back if it was removed here while the sync ran.
+          const removedMeanwhile =
+            (changedAtClock.get(recipe.id) ?? 0) > startedAt && !recipes.value[recipe.id]
+          if (!removedMeanwhile) setRecipe(recipe)
+        }
         // Requested but not answered: deleted since the collection was read.
         const answered = new Set(loaded.map((r) => r.id))
         for (const id of requested) if (!answered.has(id)) own.delete(id)

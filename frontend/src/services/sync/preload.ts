@@ -19,6 +19,10 @@ export interface PreloadTarget {
   loadSuggestions(groupId: string): Promise<void>
   /** Loads again every list whose items were loaded, except those in `skip`. */
   reloadItems(skip: ReadonlySet<string>): void
+  /** Whether the server serves recipes to the user (features.recipes). */
+  recipesEnabled(): boolean
+  /** Brings the own recipes up to date (never throws). */
+  syncRecipes(): Promise<void>
 }
 
 /**
@@ -32,6 +36,10 @@ export interface PreloadTarget {
  * (archived lists the user opened, households whose request failed) load
  * one by one, as far as they were loaded before.
  *
+ * The own recipes are synced alongside, where the server serves them
+ * (elsewhere their routes answer 404); households and recipes do not wait
+ * for each other.
+ *
  * Only on `ready`, not at the start: with a network, `ready` follows the
  * sign-in at once, and without one there is nothing to load. Returns a
  * function that stops listening.
@@ -41,6 +49,9 @@ export function installPreload(events: ServerEvents, target: PreloadTarget): Uns
     const userId = target.userId()
     if (!userId) {
       return
+    }
+    if (target.recipesEnabled()) {
+      void target.syncRecipes()
     }
     await target.loadGroups()
     // Another user signed in meanwhile: these are not their households,

@@ -765,7 +765,7 @@
     "list": {
       "loading": "Loading recipes …",
       "empty": "No recipes yet",
-      "hint": "For now, this only lists recipes you wrote or opened on this device.",
+      "hint": "Your own recipes. Those of your households and saved ones come later.",
       "offline": "You can write new recipes; saving needs a connection.",
       "untitled": "Untitled",
       "draft": "Draft",

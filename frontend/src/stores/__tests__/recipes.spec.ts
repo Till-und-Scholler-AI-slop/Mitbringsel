@@ -744,6 +744,54 @@ describe('recipes store', () => {
       expect(stores.recipes.get(id)).not.toBeNull()
     })
 
+    it('does not bring back a recipe removed while it ran', async () => {
+      const { stores, services, storage } = setup()
+      services.recipes.get.mockResolvedValueOnce(recipe({ serverSeq: 1 }))
+      await stores.recipes.fetch(R1)
+      const newer = recipe({ serverSeq: 2, title: 'Crêpes' })
+      services.recipes.collection.mockResolvedValueOnce([summary(newer)])
+      const many = deferred<Recipe[]>()
+      services.recipes.getMany.mockReturnValueOnce(many.promise)
+      const syncing = stores.recipes.sync()
+      await flushPromises()
+      expect(services.recipes.getMany).toHaveBeenCalledWith([R1])
+      services.recipes.remove.mockResolvedValueOnce()
+      await stores.recipes.remove(R1)
+
+      many.resolve([newer])
+      await syncing
+      await flushPromises()
+
+      expect(stores.recipes.get(R1)).toBeNull()
+      expect(stores.recipes.mine).toEqual([])
+      expect(storage.writeRecipes).toHaveBeenLastCalledWith(ME, [], [R1])
+    })
+
+    it('removes nothing and keeps the stored versions when one batch fails', async () => {
+      const { stores, services, storage } = setup()
+      const held = Array.from({ length: 51 }, (_, i) =>
+        recipe({ id: `r${String(i).padStart(3, '0')}`, serverSeq: 1 }),
+      )
+      const changed = held.map((r) => ({ ...r, serverSeq: 2 }))
+      storage.readRecipes.mockResolvedValueOnce(held)
+      services.recipes.collection.mockResolvedValueOnce(changed.map((r) => summary(r)))
+      services.recipes.getMany
+        .mockResolvedValueOnce(changed.slice(0, 50))
+        .mockRejectedValueOnce(offline())
+
+      await stores.recipes.sync()
+
+      expect(services.recipes.getMany.mock.calls.map(([ids]) => ids.length)).toEqual([50, 1])
+      expect(stores.recipes.status).toBe('error')
+      expect(stores.recipes.errorCode).toBe(ERROR_CODE_NETWORK)
+      expect(stores.recipes.mine.map((e) => e.recipe)).toEqual(
+        expect.arrayContaining(
+          held.map((r) => expect.objectContaining({ id: r.id, serverSeq: 1 })),
+        ),
+      )
+      expect(stores.recipes.mine).toHaveLength(51)
+    })
+
     it('never touches drafts', async () => {
       const { stores, services, storage } = setup()
       storage.readRecipeDrafts.mockResolvedValue([storedDraft()])
@@ -925,6 +973,28 @@ describe('recipes store', () => {
 
       expect(stores.recipes.mine).toEqual([])
       expect(stores.recipes.status).toBe('idle')
+    })
+
+    it('lets a late end of the previous sync not start a second one for the next user', async () => {
+      const userId = ref<string | null>(ME)
+      const { stores, services } = setup(() => userId.value)
+      const previous = deferred<RecipeSummary[]>()
+      const next = deferred<RecipeSummary[]>()
+      services.recipes.collection
+        .mockReturnValueOnce(previous.promise)
+        .mockReturnValueOnce(next.promise)
+      const syncingPrevious = stores.recipes.sync()
+      userId.value = 'u2'
+      await flushPromises()
+      const syncingNext = stores.recipes.sync()
+
+      previous.resolve([])
+      await syncingPrevious
+      const joined = stores.recipes.sync()
+      next.resolve([])
+      await Promise.all([syncingNext, joined])
+
+      expect(services.recipes.collection).toHaveBeenCalledTimes(2)
     })
   })
 })

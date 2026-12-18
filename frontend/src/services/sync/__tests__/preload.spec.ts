@@ -15,9 +15,11 @@ const READY: ServerMessage = { type: 'ready' }
  */
 function fakeTarget() {
   const user = { id: 'anna' as string | null }
+  const features = { recipes: true }
   const covered: Record<string, string[]> = { g1: ['l1', 'l2'], g2: ['l3'] }
   return {
     user,
+    features,
     userId: vi.fn<PreloadTarget['userId']>(() => user.id),
     loadGroups: vi.fn<PreloadTarget['loadGroups']>(() => Promise.resolve()),
     groupIds: vi.fn<PreloadTarget['groupIds']>(() => ['g1', 'g2']),
@@ -27,6 +29,8 @@ function fakeTarget() {
     ),
     loadSuggestions: vi.fn<PreloadTarget['loadSuggestions']>(() => Promise.resolve()),
     reloadItems: vi.fn<PreloadTarget['reloadItems']>(),
+    recipesEnabled: vi.fn<PreloadTarget['recipesEnabled']>(() => features.recipes),
+    syncRecipes: vi.fn<PreloadTarget['syncRecipes']>(() => Promise.resolve()),
   }
 }
 
@@ -123,6 +127,52 @@ describe('installPreload', () => {
     await flushPromises()
 
     expect(target.loadGroups).not.toHaveBeenCalled()
+    expect(target.syncRecipes).not.toHaveBeenCalled()
+  })
+
+  describe('recipes', () => {
+    it('syncs the own recipes once after every ready', async () => {
+      const { target, events } = setup()
+
+      events.emit(READY)
+      await flushPromises()
+      expect(target.syncRecipes).toHaveBeenCalledTimes(1)
+
+      events.emit(READY)
+      await flushPromises()
+      expect(target.syncRecipes).toHaveBeenCalledTimes(2)
+    })
+
+    it('syncs nothing where the server does not serve recipes', async () => {
+      const target = fakeTarget()
+      target.features.recipes = false
+      const { events } = setup(target)
+
+      events.emit(READY)
+      await flushPromises()
+
+      expect(target.syncRecipes).not.toHaveBeenCalled()
+      // The rest loads as before.
+      expect(target.loadGroups).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not wait for the households, nor they for the recipes', async () => {
+      const target = fakeTarget()
+      const groups = deferred<void>()
+      const recipes = deferred<void>()
+      target.loadGroups.mockReturnValueOnce(groups.promise)
+      target.syncRecipes.mockReturnValueOnce(recipes.promise)
+      const { events } = setup(target)
+
+      events.emit(READY)
+      await flushPromises()
+      expect(target.syncRecipes).toHaveBeenCalledTimes(1)
+
+      groups.resolve()
+      await flushPromises()
+      expect(target.reloadItems).toHaveBeenCalledTimes(1)
+      recipes.resolve()
+    })
   })
 
   it('stops when another user signed in while the households loaded', async () => {

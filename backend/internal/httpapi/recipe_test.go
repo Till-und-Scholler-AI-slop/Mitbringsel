@@ -968,6 +968,53 @@ func TestRecipeRoutes(t *testing.T) {
 		}
 	})
 
+	// A wrong method on a recipe path is a 405 that names the right ones.
+	// Production does not route these paths, so it answers 404 as for any
+	// unknown path, never a 405 that would give the routes away.
+	wrongMethods := []struct {
+		method    string
+		path      string
+		wantAllow string
+	}{
+		{http.MethodPatch, recipesPath, "POST, GET"},
+		{http.MethodPost, myRecipesPath, "GET"},
+		{http.MethodPost, recipePathFor(), "GET, PUT, DELETE"},
+		{http.MethodGet, recipeSavePathFor(), "PUT, DELETE"},
+	}
+
+	t.Run("wrong method → 405 with Allow", func(t *testing.T) {
+		for _, tt := range wrongMethods {
+			recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+			router := NewRouter(recipeDeps(config.EnvDevelopment, recipes))
+
+			rec := sendRecipeRequest(router, config.EnvDevelopment, tt.method, tt.path, "")
+
+			if rec.Code != http.StatusMethodNotAllowed {
+				t.Errorf("%s %s: status = %d, want 405", tt.method, tt.path, rec.Code)
+			}
+			if got := rec.Header().Get("Allow"); got != tt.wantAllow {
+				t.Errorf("%s %s: Allow = %q, want %q", tt.method, tt.path, got, tt.wantAllow)
+			}
+			if len(recipes.calls) != 0 {
+				t.Errorf("%s %s: calls = %q, want none", tt.method, tt.path, recipes.calls)
+			}
+		}
+	})
+
+	t.Run("wrong method on production → 404", func(t *testing.T) {
+		for _, tt := range wrongMethods {
+			recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+			router := NewRouter(recipeDeps(config.EnvProduction, recipes))
+
+			rec := sendRecipeRequest(router, config.EnvProduction, tt.method, tt.path, "")
+
+			requireErrorCode(t, rec, http.StatusNotFound, apigen.ErrorCodeNotFound)
+			if got := rec.Header().Get("Allow"); got != "" {
+				t.Errorf("%s %s: Allow = %q, want none", tt.method, tt.path, got)
+			}
+		}
+	})
+
 	// Until recipes are released (A17 of #285), production does not route
 	// them at all, like the dev login outside development.
 	for _, tt := range []struct {

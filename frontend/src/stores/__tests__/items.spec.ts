@@ -3418,6 +3418,8 @@ describe('items store: real outbox integration', () => {
       loadGroupItems: (groupId) => store.loadGroup(groupId),
       loadSuggestions: () => Promise.resolve(),
       reloadItems: (skip) => store.reloadLoaded(skip),
+      recipesEnabled: () => false,
+      syncRecipes: () => Promise.resolve(),
     })
 
     try {
@@ -3506,6 +3508,8 @@ describe('items store: real outbox integration', () => {
       loadGroupItems: (groupId) => store.loadGroup(groupId),
       loadSuggestions: () => Promise.resolve(),
       reloadItems: (skip) => store.reloadLoaded(skip),
+      recipesEnabled: () => false,
+      syncRecipes: () => Promise.resolve(),
     })
 
     try {
