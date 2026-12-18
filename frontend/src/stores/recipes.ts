@@ -11,10 +11,11 @@ import {
 } from '@/services/recipeContent'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
+import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
-import { newerByServerSeq, type LoadStatus } from '@/stores/storeHelpers'
-import type { ApiErrorCode, Recipe, RecipeContent } from '@/types/api'
+import { newerByServerSeq, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
+import type { ApiErrorCode, Recipe, RecipeContent, RecipeSummary } from '@/types/api'
 
 export type { RecipeDraft } from '@/services/recipeContent'
 
@@ -61,6 +62,9 @@ export type RecipesLocal = Pick<
   'readRecipes' | 'writeRecipes' | 'readRecipeDrafts' | 'writeRecipeDraft' | 'removeRecipeDraft'
 >
 
+/** How old the last successful sync may be before syncIfStale() syncs again (ADR 0016). */
+export const COLLECTION_MAX_AGE_MS = 60_000
+
 const RECIPE_OUTDATED: ApiErrorCode = 'RECIPE_OUTDATED'
 const RECIPE_NOT_FOUND: ApiErrorCode = 'RECIPE_NOT_FOUND'
 // The persistQueue key of the own recipes; drafts have one key each.
@@ -103,17 +107,26 @@ function changedAt(entry: MineEntry): number {
  * fetch() or startEdit(). It only fills in what the store does not hold yet
  * and never sets `ready`. On a user change (`currentUserId`) reset() drops everything,
  * writes not done yet and late answers.
+ *
+ * sync() also keeps the summaries of the whole collection (own, households'
+ * and saved recipes) as `collection`, in memory only: only the own recipes
+ * live on the device. Membership decides what the collection holds, so
+ * `groupChanged` and `groupRemoved` (from `events`) sync again.
  */
 export function defineRecipesStore(
   service: RecipesService,
   currentUserId: () => string | null,
   storage: RecipesLocal = localData,
+  events: ServerEvents = liveSocket,
 ) {
   return defineStore('recipes', () => {
     const recipes = ref<Record<string, Recipe>>({})
     const drafts = ref<Record<string, RecipeDraft>>({})
     const status = ref<LoadStatus>('idle')
     const errorCode = ref<string | null>(null)
+    // The summaries of the last collection answer; never stored on the device.
+    const collection = ref<RecipeSummary[]>([])
+    const collectionStatus = ref<LoadStatus>('idle')
 
     // Bumped on reset: answers of an older generation are dropped.
     let generation = 0
@@ -132,6 +145,10 @@ export function defineRecipesStore(
     const saving = new Map<string, Promise<SaveResult>>()
     let restoring: Promise<void> | null = null
     let syncing: Promise<void> | null = null
+    // Date.now() when the last sync succeeded; null before the first one.
+    let syncedAt: number | null = null
+    // The sync queued after a running one by a household event.
+    let resyncing: Promise<void> | null = null
 
     const persistQueue = createPersistQueue()
     // Recipes whose stored copy has to be written or removed.
@@ -143,6 +160,10 @@ export function defineRecipesStore(
       drafts.value = {}
       status.value = 'idle'
       errorCode.value = null
+      collection.value = []
+      collectionStatus.value = 'idle'
+      syncedAt = null
+      resyncing = null
       changedAtClock.clear()
       touchedRecipes.clear()
       touchedDrafts.clear()
@@ -275,8 +296,10 @@ export function defineRecipesStore(
      * MAX_RECIPES_PER_GET. Own recipes the collection no longer names are
      * removed here, unless they were saved while it ran; a recipe removed
      * here while it ran does not come back. Drafts stay as they are.
-     * Never throws: a failure sets `status` 'error' and `errorCode`, and
-     * the stored state stays. A sync while one runs joins it.
+     * Keeps the summaries of the answer as `collection`, in memory only.
+     * Never throws: a failure sets `status` and `collectionStatus` 'error'
+     * and `errorCode`; the stored state and the last collection stay. A sync
+     * while one runs joins it.
      */
     function sync(): Promise<void> {
       if (syncing) return syncing
@@ -294,15 +317,16 @@ export function defineRecipesStore(
       const startedAt = ++clock
       const restored = loadLocal()
       if (status.value !== 'ready') status.value = 'loading'
+      if (collectionStatus.value !== 'ready') collectionStatus.value = 'loading'
       errorCode.value = null
       try {
-        const collection = await service.collection()
+        const summaries = await service.collection()
         // The stored state first, so what the server no longer names is
         // removed from it as well.
         await restored
         if (started !== generation) return
-        const own = new Set(collection.filter((s) => s.relations.includes('mine')).map((s) => s.id))
-        const outdated = collection.filter((s) => {
+        const own = new Set(summaries.filter((s) => s.relations.includes('mine')).map((s) => s.id))
+        const outdated = summaries.filter((s) => {
           const held = recipes.value[s.id]
           return own.has(s.id) && (!held || held.serverSeq < s.serverSeq)
         })
@@ -326,14 +350,52 @@ export function defineRecipesStore(
         for (const id of Object.keys(recipes.value)) {
           if (!own.has(id) && (changedAtClock.get(id) ?? 0) < startedAt) dropRecipe(id)
         }
+        collection.value = summaries
         status.value = 'ready'
+        collectionStatus.value = 'ready'
+        syncedAt = Date.now()
       } catch (err) {
         await restored
         if (started !== generation) return
         status.value = 'error'
+        collectionStatus.value = 'error'
         errorCode.value = apiErrorCode(err)
       }
     }
+
+    /**
+     * Syncs only if the last successful sync is older than
+     * COLLECTION_MAX_AGE_MS (or there was none), e.g. when the recipes area
+     * opens (ADR 0016). Joins a sync that runs already.
+     */
+    function syncIfStale(): Promise<void> {
+      const fresh = syncedAt !== null && Date.now() - syncedAt <= COLLECTION_MAX_AGE_MS
+      if (fresh && !syncing) return Promise.resolve()
+      return sync()
+    }
+
+    // After a household event. A running sync may have asked before the
+    // change, so one more follows it, shared by every event until then
+    // (like coalesce in storeHelpers). Only after a first sync: before it
+    // the server may not serve recipes at all (features.recipes).
+    function syncAfterHouseholdChange() {
+      if (collectionStatus.value === 'idle') return
+      if (!syncing) {
+        void sync()
+        return
+      }
+      const started = generation
+      resyncing ??= syncing.then(() => {
+        if (started !== generation) return
+        resyncing = null
+        return sync()
+      })
+    }
+
+    unsubscribeOnDispose([
+      events.on('groupChanged', syncAfterHouseholdChange),
+      events.on('groupRemoved', syncAfterHouseholdChange),
+    ])
 
     /**
      * Loads one recipe fresh, e.g. when it is opened. An own recipe is kept
@@ -600,11 +662,14 @@ export function defineRecipesStore(
       drafts,
       status,
       errorCode,
+      collection,
+      collectionStatus,
       mine,
       get,
       draft,
       loadLocal,
       sync,
+      syncIfStale,
       fetch,
       startNew,
       startEdit,

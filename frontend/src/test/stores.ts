@@ -383,7 +383,7 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
       ),
       suggestions,
       recipes: registerOrOverride(targetPinia, 'recipes', overrides.recipes, () =>
-        defineRecipesStore(services.recipes, currentUserId, storage)(targetPinia),
+        defineRecipesStore(services.recipes, currentUserId, storage, events)(targetPinia),
       ),
     }
   }
