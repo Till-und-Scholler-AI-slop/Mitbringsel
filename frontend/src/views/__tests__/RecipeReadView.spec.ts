@@ -152,7 +152,8 @@ describe('RecipeReadView', () => {
     expect(wrapper.find('.missing').exists()).toBe(false)
   })
 
-  it('says so when it is not on this device and cannot load', async () => {
+  it('says so when it is not on this device and cannot load, and loads with the connection', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     fake.services.recipes.get.mockRejectedValue(new ApiError('NETWORK'))
 
     const { wrapper } = await mountView()
@@ -160,6 +161,12 @@ describe('RecipeReadView', () => {
     expect(wrapper.get('.missing p').text()).toBe(
       'Dieses Rezept ist nicht auf diesem Gerät. Mit Verbindung lädt es.',
     )
+
+    fake.services.recipes.get.mockResolvedValue(curry())
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    window.dispatchEvent(new Event('online'))
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Linsencurry')
   })
 
   it('says when the recipe is gone, removes the copy and leads to the list', async () => {

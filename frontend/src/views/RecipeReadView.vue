@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 
@@ -9,6 +9,7 @@ import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
 import { useDurationText } from '@/composables/useDurationText'
 import { useLineFormat } from '@/composables/useLineFormat'
+import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { usePageReplace } from '@/composables/usePageReplace'
 import { backOrReplace } from '@/router/historyNav'
 import { quantityText } from '@/services/ingredientLine'
@@ -32,6 +33,7 @@ const recipes = useRecipesStore()
 const replacePage = usePageReplace()
 const format = useLineFormat()
 const durationText = useDurationText()
+const { online } = useOnlineStatus()
 
 const fetched = shallowRef<Recipe | null>(null)
 const done = ref(false)
@@ -47,13 +49,23 @@ onMounted(async () => {
     replacePage({ name: 'recipe-edit', params: { id: props.id } })
     return
   }
+  await load()
+})
+
+async function load() {
   try {
     fetched.value = await recipes.fetch(props.id)
+    failed.value = false
   } catch {
     failed.value = true
   } finally {
     done.value = true
   }
+}
+
+// Not loaded for want of a connection: again once it is back.
+watch(online, (now) => {
+  if (now && failed.value) void load()
 })
 
 // The own copy follows the store (e.g. saved from another tab); someone
@@ -243,21 +255,32 @@ function toList() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-2) var(--space-3);
-  padding: 0.625rem 0.875rem;
+  padding: 0.625rem 0.625rem 0.625rem 0.875rem;
   border-radius: 1.125rem;
   background: var(--color-muted-bg);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
 }
 
+.draft span {
+  flex: 1 1 10rem;
+}
+
 .resume {
+  flex: none;
   display: flex;
   align-items: center;
   min-height: var(--size-touch);
-  color: var(--color-success);
+  box-sizing: border-box;
+  margin-left: auto;
+  padding: 0 var(--space-4);
+  border: var(--border-width-sm) solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-weight: var(--font-weight-black);
+  text-decoration: none;
 }
 
 .facts p {
