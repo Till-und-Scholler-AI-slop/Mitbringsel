@@ -1,0 +1,156 @@
+import {
+  computed,
+  inject,
+  onScopeDispose,
+  provide,
+  shallowRef,
+  type ComputedRef,
+  type InjectionKey,
+  type ShallowRef,
+} from 'vue'
+
+import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
+import { forEditing } from '@/services/recipeEditor'
+import { useRecipesStore } from '@/stores/recipes'
+import type { RecipeContent } from '@/types/api'
+
+/** How long after the last change the draft is stored on the device. */
+export const DRAFT_SAVE_DELAY_MS = 400
+
+/** The version of EditorState; a later one may add fields. */
+const EDITOR_STATE_VERSION = 1
+
+/**
+ * Where the editor was, kept in the draft (`draft.editor`), so it opens
+ * there again: the screen, the open step (0-based) and the line typed into
+ * the ingredient field.
+ */
+export interface EditorState {
+  v: typeof EDITOR_STATE_VERSION
+  screen: 'steps' | 'end'
+  active: number
+  line: string
+}
+
+/** The editor state stored in a draft if it fits `stepCount` steps, else the start. */
+export function editorStateOf(stored: unknown, stepCount: number): EditorState {
+  const start: EditorState = { v: EDITOR_STATE_VERSION, screen: 'steps', active: 0, line: '' }
+  if (typeof stored !== 'object' || stored === null) return start
+  const s = stored as Partial<Record<keyof EditorState, unknown>>
+  const fits =
+    s.v === EDITOR_STATE_VERSION &&
+    (s.screen === 'steps' || s.screen === 'end') &&
+    Number.isInteger(s.active) &&
+    (s.active as number) >= 0 &&
+    (s.active as number) < stepCount &&
+    typeof s.line === 'string'
+  return fits
+    ? ({ ...start, screen: s.screen, active: s.active, line: s.line } as EditorState)
+    : start
+}
+
+/** The draft as the parts of the editor share it. */
+export interface RecipeDraftControl {
+  id: string
+  /** The recipe as the editor shows it; change it only through change(). */
+  content: ShallowRef<RecipeContent>
+  editor: ShallowRef<EditorState>
+  /** Whether anything was written: a title, a step text, an ingredient or a typed line. */
+  hasInput: ComputedRef<boolean>
+  /** Takes new content (from the functions in recipeEditor.ts) and stores it soon. */
+  change(next: RecipeContent): void
+  /** Changes the editor state; a new screen is stored at once, the rest soon. */
+  setEditor(patch: Partial<Omit<EditorState, 'v'>>): void
+  /** Stores a change that is still waiting, now. */
+  flush(): void
+}
+
+const KEY: InjectionKey<RecipeDraftControl> = Symbol('recipeDraft')
+
+/**
+ * Holds the draft the editor works on and stores it on the device
+ * (`updateDraft`): DRAFT_SAVE_DELAY_MS after the last change, and at once
+ * when the screen changes, when the page is hidden or left (`pagehide`,
+ * `visibilitychange`), on flush() (the editor calls it when a field loses
+ * the focus and before leaving) and when the editor goes away. So a reload
+ * or a closed tab loses at most the last keystrokes.
+ *
+ * The editor works on a copy of the content, as the store keeps its own
+ * copy of each draft. Called by the editor's root component; the parts
+ * below take it with useRecipeDraft().
+ */
+export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
+  const recipes = useRecipesStore()
+  const content = shallowRef(forEditing(draft.content))
+  const editor = shallowRef(editorStateOf(draft.editor, content.value.steps?.length ?? 0))
+
+  let pending = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  function flush() {
+    clearTimeout(timer)
+    timer = undefined
+    if (!pending) return
+    pending = false
+    recipes.updateDraft(draft.id, content.value, editor.value)
+  }
+
+  function schedule() {
+    pending = true
+    clearTimeout(timer)
+    timer = setTimeout(flush, DRAFT_SAVE_DELAY_MS)
+  }
+
+  function change(next: RecipeContent) {
+    if (next === content.value) return
+    content.value = next
+    schedule()
+  }
+
+  function setEditor(patch: Partial<Omit<EditorState, 'v'>>) {
+    const screenChanged = patch.screen !== undefined && patch.screen !== editor.value.screen
+    editor.value = { ...editor.value, ...patch }
+    schedule()
+    if (screenChanged) flush()
+  }
+
+  const hasInput = computed(() => {
+    const c = content.value
+    return (
+      trimSpace(c.title) !== '' ||
+      (c.steps ?? []).some((s) => trimSpace(s) !== '') ||
+      c.ingredients.length > 0 ||
+      trimSpace(editor.value.line) !== ''
+    )
+  })
+
+  function onVisibilityChange() {
+    if (document.visibilityState === 'hidden') flush()
+  }
+  window.addEventListener('pagehide', flush)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  onScopeDispose(() => {
+    window.removeEventListener('pagehide', flush)
+    document.removeEventListener('visibilitychange', onVisibilityChange)
+    flush()
+  })
+
+  const control: RecipeDraftControl = {
+    id: draft.id,
+    content,
+    editor,
+    hasInput,
+    change,
+    setEditor,
+    flush,
+  }
+  provide(KEY, control)
+  return control
+}
+
+/** The draft of the editor around this component (provideRecipeDraft). */
+export function useRecipeDraft(): RecipeDraftControl {
+  const control = inject(KEY)
+  if (!control) throw new Error('useRecipeDraft() needs provideRecipeDraft() in a parent')
+  return control
+}

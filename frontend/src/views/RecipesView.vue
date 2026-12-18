@@ -15,7 +15,8 @@ import { useRecipesStore, type MineEntry } from '@/stores/recipes'
 // The own recipes and drafts of this device, as a plain list: a stopgap
 // entry to the recipes until the collection (A4b of #285) can list them
 // from the server. It reads only what is stored here, so it has no network
-// error; offline it only says what still works.
+// error; offline it only says what still works. "Neues Rezept" opens the
+// editor with a new draft.
 
 const { t } = useI18n()
 const recipes = useRecipesStore()
@@ -81,6 +82,11 @@ const rows = computed(() => recipes.mine.map(rowOf))
 
       <main class="content">
         <BaseOfflineNotice v-if="!online" class="offline" :text="t('recipes.list.offline')" />
+
+        <RouterLink class="new press-sticker" :to="{ name: 'recipe-new' }">
+          <BaseIcon name="plus" :size="20" :stroke-width="2.75" />
+          {{ t('recipes.new') }}
+        </RouterLink>
 
         <BaseLoadingState v-if="loading" :text="t('recipes.list.loading')" />
 
@@ -167,6 +173,24 @@ const rows = computed(() => recipes.mine.map(rowOf))
   box-sizing: border-box;
   margin: 0 auto;
   padding: var(--space-5) var(--space-4) var(--space-8);
+}
+
+.new {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-touch);
+  box-sizing: border-box;
+  padding: 0 var(--space-5) 0 var(--space-4);
+  border: var(--border-width-md) solid var(--color-primary-contrast);
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+  box-shadow: var(--shadow-sticker);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-black);
+  text-decoration: none;
 }
 
 .rows {

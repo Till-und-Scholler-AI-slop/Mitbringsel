@@ -1,0 +1,132 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import BaseIcon from '@/components/base/BaseIcon.vue'
+import { useLineFormat } from '@/composables/useLineFormat'
+import { ingredientLine, quantityText } from '@/services/ingredientLine'
+import type { RecipeIngredientInput } from '@/types/api'
+
+// One ingredient of the open step: quantity, name, note, "optional" and ×.
+// A tap on the row puts its line back into the field to correct it.
+const props = defineProps<{ ingredient: RecipeIngredientInput; correcting: boolean }>()
+defineEmits<{ edit: []; remove: [] }>()
+
+const { t } = useI18n()
+const format = useLineFormat()
+const quantity = computed(() => quantityText(props.ingredient, format.value))
+const line = computed(() => ingredientLine(props.ingredient, format.value))
+</script>
+
+<template>
+  <li :class="['row', { 'row--correcting': correcting }]">
+    <button
+      type="button"
+      class="edit"
+      :aria-label="t(`recipes.editor.ingredient.${correcting ? 'correcting' : 'edit'}`, { line })"
+      @click="$emit('edit')"
+    >
+      <span v-if="quantity" class="quantity">{{ quantity }}</span>
+      <span v-else class="no-quantity">{{ t('recipes.editor.ingredient.noQuantity') }}</span>
+      <span class="name">
+        {{ ingredient.name }}
+        <span v-if="ingredient.note" class="extra">{{ ingredient.note }}</span>
+        <span v-if="ingredient.optional" class="extra">
+          {{ t('recipes.editor.ingredient.optional') }}
+        </span>
+      </span>
+    </button>
+    <button
+      type="button"
+      class="remove"
+      :aria-label="t('recipes.editor.ingredient.remove', { name: ingredient.name })"
+      @click="$emit('remove')"
+    >
+      <BaseIcon name="close" :size="18" :stroke-width="2.75" />
+    </button>
+  </li>
+</template>
+
+<style scoped>
+.row {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  border-top: 1.5px solid var(--color-divider);
+}
+
+.row:first-child {
+  border-top-color: transparent;
+}
+
+/* The row whose line is in the field to be corrected. */
+.row--correcting {
+  border-radius: var(--radius-md);
+  background: var(--color-row-selected-bg);
+}
+
+.edit {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 5.25rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.625rem;
+  min-height: var(--size-touch);
+  padding: 0 0 0 var(--space-1-5);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.quantity {
+  font-size: 1.0625rem;
+  font-weight: var(--font-weight-black);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.no-quantity {
+  justify-self: end;
+  padding: 1px var(--space-2);
+  border: 1.5px dashed var(--color-text-muted);
+  border-radius: var(--radius-full);
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-heavy);
+  white-space: nowrap;
+}
+
+.name {
+  min-width: 0;
+  font-size: 1.0625rem;
+  font-weight: var(--font-weight-bold);
+  line-height: 1.375rem;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+.extra {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+</style>

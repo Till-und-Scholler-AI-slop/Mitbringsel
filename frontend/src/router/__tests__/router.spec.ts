@@ -3,6 +3,7 @@ import { createMemoryHistory } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 
 import type { AuthStatus } from '@/stores/auth'
+import { useRecipesStore } from '@/stores/recipes'
 
 import { createAppRouter, type AuthGuardStore } from '../index'
 import { closeOverlay } from '../overlayReturn'
@@ -133,13 +134,34 @@ describe('recipe routes', () => {
   it.each([
     { path: '/recipes', recipes: true, want: 'recipes' },
     { path: '/recipes', recipes: false, want: 'home' },
-    // Until the editor and the read page exist, they lead to the list.
+    // Until the read page exists, it leads to the list.
     { path: '/recipes/r1', recipes: true, want: 'recipes' },
     { path: '/recipes/r1', recipes: false, want: 'home' },
-    { path: '/recipes/r1/edit', recipes: true, want: 'recipes' },
+    { path: '/recipes/r1/edit', recipes: true, want: 'recipe-edit' },
     { path: '/recipes/r1/edit', recipes: false, want: 'home' },
+    { path: '/recipes/new', recipes: false, want: 'home' },
   ])('$path with recipes $recipes ends on $want', async ({ path, recipes, want }) => {
     expect(await navigate(fakeAuth('authenticated', false, recipes), path)).toBe(want)
+  })
+
+  it('starts a new draft for /recipes/new and opens it in the editor in its place', async () => {
+    const history = createMemoryHistory()
+    const router = createAppRouter(() => fakeAuth('authenticated', false, true), history)
+    await router.push('/recipes')
+
+    await router.push('/recipes/new')
+
+    const recipes = useRecipesStore()
+    const [entry] = recipes.mine
+    expect(recipes.mine).toHaveLength(1)
+    expect(entry!.draft?.baseSeq).toBeNull()
+    expect(router.currentRoute.value.name).toBe('recipe-edit')
+    expect(router.currentRoute.value.params.id).toBe(entry!.id)
+    // No entry of /recipes/new: back leads to the list.
+    const back = new Promise<void>((resolve) => router.afterEach(() => resolve()))
+    router.back()
+    await back
+    expect(router.currentRoute.value.name).toBe('recipes')
   })
 
   it('sends anonymous visitors to the login first, with the recipes as next page', async () => {

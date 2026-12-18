@@ -56,6 +56,7 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | `BaseIconButton` | Button nur mit Icon und verpflichtendem `aria-label` |
 | `BaseInput` / `BaseTextarea` | Label, Fehlermeldung, `v-model` |
 | `BaseSelect` | Auswahl, z.B. für Einheiten |
+| `BaseStepper` | −, Wert, + für eine ganze Zahl zwischen zwei Grenzen (Portionen eines Rezepts); Wert als Live-Region, an der Grenze per `aria-disabled` gesperrt und fokussierbar |
 | `BaseCheckbox` | Abhaken von Artikeln |
 | `BaseModal` / `BaseBottomSheet` | Dialoge; Bottom Sheet auf dem Smartphone. `BaseDialog` hat die Prop `locked`: Während eine Anfrage läuft (Konto löschen) schließen weder Escape (auch nicht ein zweites) noch Klick auf den Hintergrund, und der Schließen-Button ist gesperrt |
 | `BaseToast` | Hinweise, z.B. bei abgelehnten Änderungen; gezeigt über `useToastsStore`, gestapelt in `AppToasts` |

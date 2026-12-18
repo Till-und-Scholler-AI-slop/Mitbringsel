@@ -8,6 +8,7 @@ import type { IngredientLineFields } from '../ingredientLine'
 import {
   addIngredients,
   addStep,
+  dropEmptySteps,
   forEditing,
   forSaving,
   INGREDIENTS_MAX,
@@ -16,11 +17,14 @@ import {
   moveStep,
   removeIngredient,
   removeStep,
+  replaceIngredient,
+  restoreStep,
   setStepText,
   slipCount,
   slipOf,
   stepIngredients,
   STEPS_MAX,
+  stepToRemove,
 } from '../recipeEditor'
 import { emptyRecipeContent, normalizeRecipeContent } from '../recipeContent'
 
@@ -213,6 +217,82 @@ describe('steps', () => {
     expect(got.ingredients).toEqual([])
   })
 
+  it('puts a removed step back at its place with its text and ingredients', () => {
+    const c = content(['A', 'B', 'C'], [ing('a', 1), ing('b1', 2), ing('b2', 2), ing('c', 3)])
+    const removed = stepToRemove(c, 1)
+
+    const got = restoreStep(removeStep(c, 1), removed)
+
+    expect(got).toEqual(c)
+  })
+
+  it('keeps what was written since a step was removed', () => {
+    const c = content(['A', 'B', 'C'], [ing('a', 1), ing('b', 2), ing('c', 3)])
+    const removed = stepToRemove(c, 1)
+    let after = removeStep(c, 1)
+    after = setStepText(after, 1, 'C2')
+    after = addIngredients(after, 0, [line('a2')])
+    after = addStep(after)
+
+    const got = restoreStep(after, removed)
+
+    expect(got.steps).toEqual(['A', 'B', 'C2', ''])
+    expect(got.ingredients.map((i) => [i.name, i.step])).toEqual([
+      ['a', 1],
+      ['a2', 1],
+      ['b', 2],
+      ['c', 3],
+    ])
+  })
+
+  it('puts a removed step at the end when fewer steps are left', () => {
+    const c = content(['A', 'B', 'C'], [ing('c', 3)])
+    const removed = stepToRemove(c, 2)
+
+    const got = restoreStep(content(['A'], []), removed)
+
+    expect(got.steps).toEqual(['A', 'C'])
+    expect(got.ingredients.map((i) => [i.name, i.step])).toEqual([['c', 2]])
+  })
+
+  it('does not put a step back that does not fit any more', () => {
+    const removed = stepToRemove(content(['A', 'B'], [ing('b', 2)]), 1)
+    const fullSteps = content(
+      Array.from({ length: STEPS_MAX }, () => 'x'),
+      [],
+    )
+    const fullIngredients = content(
+      ['A'],
+      Array.from({ length: INGREDIENTS_MAX }, () => ing('a', 1)),
+    )
+
+    expect(restoreStep(fullSteps, removed)).toBe(fullSteps)
+    expect(restoreStep(fullIngredients, removed)).toBe(fullIngredients)
+  })
+
+  it('drops blank steps without ingredients and numbers the rest anew', () => {
+    const c = content(['A', ' ', '', 'D', ''], [ing('a', 1), ing('c', 3), ing('d', 4)])
+
+    const got = dropEmptySteps(c)
+
+    expect(got.steps).toEqual(['A', '', 'D'])
+    expect(got.ingredients.map((i) => [i.name, i.step])).toEqual([
+      ['a', 1],
+      ['c', 2],
+      ['d', 3],
+    ])
+  })
+
+  it('keeps one empty step when every step is empty', () => {
+    expect(dropEmptySteps(content(['', ' '], [])).steps).toEqual([''])
+  })
+
+  it('gives the same content back when no step is empty', () => {
+    const c = content(['A', ''], [ing('b', 2)])
+
+    expect(dropEmptySteps(c)).toBe(c)
+  })
+
   it('leaves the content it gets unchanged', () => {
     const c = content(['A', 'B'], [ing('a', 1), ing('b', 2)])
     const before = structuredClone(c)
@@ -221,6 +301,7 @@ describe('steps', () => {
     setStepText(c, 0, 'X')
     moveStep(c, 0, 1)
     removeStep(c, 0)
+    restoreStep(c, stepToRemove(c, 0))
     addIngredients(c, 0, [line('x')])
     removeIngredient(c, 0)
 
@@ -256,6 +337,28 @@ describe('ingredients', () => {
     const c = content(['A'], [ing('a', 1), ing('b', 1)])
 
     expect(removeIngredient(c, 0).ingredients.map((i) => i.name)).toEqual(['b'])
+  })
+
+  it('replaces an ingredient in its place, keeping its step and section', () => {
+    const c = content(
+      ['A', 'B'],
+      [ing('a', 1), ing('b', 1, { section: 'Teig' }), ing('c', 1), ing('d', 2)],
+    )
+
+    const got = replaceIngredient(c, 1, line('Butter', { quantity: 50, unit: 'g', note: 'weich' }))
+
+    expect(got.ingredients.map((i) => i.name)).toEqual(['a', 'Butter', 'c', 'd'])
+    expect(got.ingredients[1]).toEqual(
+      ing('Butter', 1, { quantity: 50, unit: 'g', note: 'weich', section: 'Teig' }),
+    )
+    expect(c.ingredients[1]!.name).toBe('b')
+  })
+
+  it('replaces nothing outside the ingredients', () => {
+    const c = content(['A'], [ing('a', 1)])
+
+    expect(replaceIngredient(c, 1, line('x'))).toBe(c)
+    expect(replaceIngredient(c, -1, line('x'))).toBe(c)
   })
 
   it('adds nothing when the ingredients would not fit', () => {

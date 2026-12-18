@@ -3,12 +3,14 @@ import { createRouter, createWebHistory, type RouterHistory } from 'vue-router'
 import { DESKTOP_SETTINGS_QUERY } from '@/components/app-settings/sections'
 import SettingsSectionList from '@/components/app-settings/SettingsSectionList.vue'
 import { useAuthStore, type AuthStatus } from '@/stores/auth'
+import { useRecipesStore } from '@/stores/recipes'
 
 import AccountSettingsView from '../views/AccountSettingsView.vue'
 import GeneralSettingsView from '../views/GeneralSettingsView.vue'
 import GroupSettingsView from '../views/GroupSettingsView.vue'
 import InviteView from '../views/InviteView.vue'
 import ListView from '../views/ListView.vue'
+import RecipeEditorView from '../views/RecipeEditorView.vue'
 import RecipesView from '../views/RecipesView.vue'
 import SettingsView from '../views/SettingsView.vue'
 import StartView from '../views/StartView.vue'
@@ -121,10 +123,23 @@ export function createAppRouter(
         meta: { requiresAuth: true, requiresRecipes: true },
       },
       {
-        // The editor (PR 3 of the recipes editor plan), likewise.
+        // Starts the draft of a new recipe and opens it in the editor
+        // instead (a redirect: /recipes/new gets no history entry), so a
+        // reload opens the same draft.
+        path: '/recipes/new',
+        name: 'recipe-new',
+        component: RecipeEditorView,
+        meta: { requiresAuth: true, requiresRecipes: true },
+        beforeEnter: () => ({
+          name: 'recipe-edit',
+          params: { id: useRecipesStore().startNew().id },
+        }),
+      },
+      {
         path: '/recipes/:id/edit',
         name: 'recipe-edit',
-        redirect: { name: 'recipes' },
+        component: RecipeEditorView,
+        props: true,
         meta: { requiresAuth: true, requiresRecipes: true },
       },
       { path: '/login', name: 'login', component: LoginView },
