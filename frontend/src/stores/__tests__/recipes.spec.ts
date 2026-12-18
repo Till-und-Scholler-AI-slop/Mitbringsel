@@ -1,0 +1,1042 @@
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { ref } from 'vue'
+
+import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
+import type { RecipesService } from '@/services/api/recipes'
+import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
+import { createLocalData, type LocalData } from '@/services/storage/localData'
+import { defineRecipesStore } from '@/stores/recipes'
+import { makeRecipe, makeUser } from '@/test/fixtures'
+import { deferred } from '@/test/helpers'
+import { createFakeStores } from '@/test/stores'
+import type { Recipe, RecipeContent, RecipeSummary } from '@/types/api'
+
+const ME = 'u1'
+const R1 = '0190a8c4-0000-7000-8000-0000000000e1'
+const R2 = '0190a8c4-0000-7000-8000-0000000000e2'
+const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+function recipe(overrides: Partial<Recipe> = {}): Recipe {
+  return makeRecipe({
+    id: R1,
+    author: { id: ME, displayName: 'Lena', avatarUrl: null },
+    ...overrides,
+  })
+}
+
+function summary(r: Recipe, relations: RecipeSummary['relations'] = ['mine']): RecipeSummary {
+  return {
+    id: r.id,
+    serverSeq: r.serverSeq,
+    relations,
+    author: r.author,
+    visibility: r.visibility,
+    title: r.title,
+    servings: r.servings,
+    durationMinutes: r.durationMinutes,
+    course: r.course,
+    diets: r.diets,
+    difficulty: r.difficulty,
+    seasons: r.seasons,
+    cuisine: r.cuisine,
+    ingredientNames: r.ingredients.map((i) => i.name),
+    saved: r.saved,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  }
+}
+
+function content(title: string): RecipeContent {
+  return { ...emptyRecipeContent(), title }
+}
+
+function storedDraft(overrides: Partial<RecipeDraft> = {}): RecipeDraft {
+  return {
+    id: R1,
+    baseSeq: 1,
+    content: content('Pfannkuchen vom Handy'),
+    editor: null,
+    createdAt: '2026-01-02T10:00:00Z',
+    updatedAt: '2026-01-02T10:00:00Z',
+    ...overrides,
+  }
+}
+
+// The server's answer to content: a recipe as it would store it.
+function stored(id: string, c: RecipeContent, serverSeq: number): Recipe {
+  return recipe({ id, title: c.title, servings: c.servings, visibility: c.visibility, serverSeq })
+}
+
+const offline = () => new ApiError(ERROR_CODE_NETWORK)
+const apiError = (code: string, status: number) => new ApiError(code, status)
+
+function setup(userId: string | null | (() => string | null) = ME) {
+  return createFakeStores({ userId })
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('recipes store', () => {
+  describe('new recipe', () => {
+    it('starts a draft with a UUIDv7, empty content and no baseSeq', () => {
+      const { stores, storage } = setup()
+
+      const draft = stores.recipes.startNew()
+
+      expect(draft.id).toMatch(UUIDV7)
+      expect(draft).toMatchObject({ baseSeq: null, content: emptyRecipeContent(), editor: null })
+      expect(stores.recipes.draft(draft.id)).toEqual(draft)
+      expect(stores.recipes.mine).toEqual([{ id: draft.id, recipe: null, draft }])
+      // Stored with its first change only.
+      expect(storage.writeRecipeDraft).not.toHaveBeenCalled()
+    })
+
+    it('stores a draft on this device when it changes, as a copy', async () => {
+      const { stores, storage } = setup()
+      const { id } = stores.recipes.startNew()
+      const changed = content('Pfannkuchen')
+
+      stores.recipes.updateDraft(id, changed, { step: 2 })
+      changed.title = 'changed afterwards'
+      await flushPromises()
+
+      expect(stores.recipes.draft(id)).toMatchObject({
+        content: content('Pfannkuchen'),
+        editor: { step: 2 },
+      })
+      expect(storage.writeRecipeDraft).toHaveBeenCalledWith(
+        ME,
+        expect.objectContaining({ id, content: content('Pfannkuchen'), editor: { step: 2 } }),
+      )
+    })
+
+    it('keeps the editor state when an update leaves it out', () => {
+      const { stores } = setup()
+      const { id } = stores.recipes.startNew()
+
+      stores.recipes.updateDraft(id, content('A'), { step: 3 })
+      stores.recipes.updateDraft(id, content('B'))
+
+      expect(stores.recipes.draft(id)).toMatchObject({ content: content('B'), editor: { step: 3 } })
+    })
+
+    it('ignores an update of an unknown draft', async () => {
+      const { stores, storage } = setup()
+
+      stores.recipes.updateDraft(R1, content('Late'))
+      await flushPromises()
+
+      expect(stores.recipes.draft(R1)).toBeNull()
+      expect(storage.writeRecipeDraft).not.toHaveBeenCalled()
+    })
+
+    it('creates the recipe with the draft ID, then holds it and drops the draft', async () => {
+      const { stores, services, storage } = setup()
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('Pfannkuchen'))
+      const answer = stored(id, content('Pfannkuchen'), 5)
+      services.recipes.create.mockResolvedValueOnce(answer)
+
+      await expect(stores.recipes.saveDraft(id)).resolves.toEqual({ kind: 'saved', recipe: answer })
+      await flushPromises()
+
+      expect(services.recipes.create).toHaveBeenCalledWith({ id, recipe: content('Pfannkuchen') })
+      expect(stores.recipes.get(id)).toEqual(answer)
+      expect(stores.recipes.draft(id)).toBeNull()
+      expect(storage.writeRecipes).toHaveBeenLastCalledWith(ME, [answer], [])
+      expect(storage.removeRecipeDraft).toHaveBeenLastCalledWith(ME, id)
+    })
+
+    it('sends one request for a double tap', async () => {
+      const { stores, services } = setup()
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('Pfannkuchen'))
+      const answer = deferred<Recipe>()
+      services.recipes.create.mockReturnValueOnce(answer.promise)
+
+      const first = stores.recipes.saveDraft(id)
+      const second = stores.recipes.saveDraft(id)
+      answer.resolve(stored(id, content('Pfannkuchen'), 5))
+
+      expect(await second).toEqual(await first)
+      expect(services.recipes.create).toHaveBeenCalledTimes(1)
+    })
+
+    it('replaces the stored recipe when a repeated create answers older content', async () => {
+      // The first try arrived, its answer got lost, then the user wrote on.
+      const { stores, services } = setup()
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('Pfannkuchen mit Zucker'))
+      services.recipes.create.mockResolvedValueOnce(stored(id, content('Pfannkuchen'), 5))
+      const replaced = stored(id, content('Pfannkuchen mit Zucker'), 6)
+      services.recipes.replace.mockResolvedValueOnce(replaced)
+
+      await expect(stores.recipes.saveDraft(id)).resolves.toEqual({
+        kind: 'saved',
+        recipe: replaced,
+      })
+
+      expect(services.recipes.replace).toHaveBeenCalledWith(
+        id,
+        5,
+        content('Pfannkuchen mit Zucker'),
+      )
+      expect(stores.recipes.get(id)).toEqual(replaced)
+    })
+
+    it('is a conflict when a repeated create answers a version changed since', async () => {
+      // The first try arrived, its answer got lost; another device changed
+      // the recipe since. Replacing it blindly would lose that change.
+      const { stores, services } = setup()
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('Pfannkuchen'))
+      const current = {
+        ...stored(id, content('Pfannkuchen vom Laptop'), 7),
+        updatedAt: '2026-01-03T10:00:00Z',
+      }
+      services.recipes.create.mockResolvedValueOnce(current)
+
+      await expect(stores.recipes.saveDraft(id)).resolves.toEqual({ kind: 'conflict', current })
+
+      expect(services.recipes.replace).not.toHaveBeenCalled()
+      expect(stores.recipes.get(id)).toEqual(current)
+      expect(stores.recipes.draft(id)).toMatchObject({
+        baseSeq: null,
+        content: content('Pfannkuchen'),
+      })
+
+      // Keeping the own version replaces the one the user saw.
+      const answer = stored(id, content('Pfannkuchen'), 8)
+      services.recipes.replace.mockResolvedValueOnce(answer)
+      await expect(stores.recipes.saveDraft(id, { overwrite: 7 })).resolves.toEqual({
+        kind: 'saved',
+        recipe: answer,
+      })
+      expect(services.recipes.replace).toHaveBeenCalledWith(id, 7, content('Pfannkuchen'))
+    })
+
+    it('keeps a draft that changed while it was saved, based on the saved version', async () => {
+      const { stores, services, storage } = setup()
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('Pfannkuchen'))
+      const answer = deferred<Recipe>()
+      services.recipes.create.mockReturnValueOnce(answer.promise)
+
+      const saving = stores.recipes.saveDraft(id)
+      stores.recipes.updateDraft(id, content('Pfannkuchen mit Zucker'))
+      answer.resolve(stored(id, content('Pfannkuchen'), 5))
+      await saving
+      await flushPromises()
+
+      expect(stores.recipes.draft(id)).toMatchObject({
+        baseSeq: 5,
+        content: content('Pfannkuchen mit Zucker'),
+      })
+      expect(storage.writeRecipeDraft).toHaveBeenLastCalledWith(
+        ME,
+        expect.objectContaining({ id, baseSeq: 5 }),
+      )
+    })
+  })
+
+  describe('editing', () => {
+    async function withRecipe(r: Recipe = recipe({ serverSeq: 4 })) {
+      const context = setup()
+      context.services.recipes.get.mockResolvedValueOnce(r)
+      await context.stores.recipes.fetch(r.id)
+      return context
+    }
+
+    it('starts a draft from the recipe with its serverSeq', async () => {
+      const r = recipe({ serverSeq: 4, title: 'Pfannkuchen' })
+      const { stores } = await withRecipe(r)
+
+      const draft = await stores.recipes.startEdit(R1)
+
+      expect(draft).toMatchObject({ id: R1, baseSeq: 4, content: contentOf(r) })
+      expect(stores.recipes.mine).toEqual([{ id: R1, recipe: r, draft }])
+    })
+
+    it('continues an existing draft', async () => {
+      const { stores } = await withRecipe()
+      await stores.recipes.startEdit(R1)
+      stores.recipes.updateDraft(R1, content('Changed'))
+
+      const draft = await stores.recipes.startEdit(R1)
+
+      expect(draft?.content).toEqual(content('Changed'))
+    })
+
+    it('reads the draft again on opening, so the newer one of another tab wins', async () => {
+      const { stores, storage } = await withRecipe()
+      vi.useFakeTimers({ now: new Date('2026-01-01T12:00:00Z'), toFake: ['Date'] })
+      await stores.recipes.startEdit(R1)
+      stores.recipes.updateDraft(R1, content('This tab'))
+      storage.readRecipeDrafts.mockResolvedValueOnce([
+        storedDraft({ content: content('Other tab'), updatedAt: '2026-01-01T12:05:00Z' }),
+      ])
+
+      const draft = await stores.recipes.startEdit(R1)
+
+      expect(draft?.content).toEqual(content('Other tab'))
+    })
+
+    it('answers null for a recipe it does not know', async () => {
+      const { stores } = setup()
+
+      await expect(stores.recipes.startEdit(R1)).resolves.toBeNull()
+    })
+
+    it('replaces the recipe with the baseSeq of the draft', async () => {
+      const { stores, services } = await withRecipe()
+      await stores.recipes.startEdit(R1)
+      stores.recipes.updateDraft(R1, content('Crêpes'))
+      const answer = stored(R1, content('Crêpes'), 9)
+      services.recipes.replace.mockResolvedValueOnce(answer)
+
+      await expect(stores.recipes.saveDraft(R1)).resolves.toEqual({ kind: 'saved', recipe: answer })
+
+      expect(services.recipes.replace).toHaveBeenCalledWith(R1, 4, content('Crêpes'))
+      expect(stores.recipes.get(R1)).toEqual(answer)
+      expect(stores.recipes.draft(R1)).toBeNull()
+    })
+
+    it('keeps newer changes another tab stored meanwhile, based on the saved version', async () => {
+      const { stores, services, storage } = await withRecipe()
+      vi.useFakeTimers({ now: new Date('2026-01-01T12:00:00Z'), toFake: ['Date'] })
+      await stores.recipes.startEdit(R1)
+      stores.recipes.updateDraft(R1, content('This tab'))
+      await flushPromises()
+      // The other tab wrote on after this tab's last change.
+      const other = storedDraft({
+        content: content('Other tab'),
+        baseSeq: 4,
+        updatedAt: '2026-01-01T12:05:00Z',
+      })
+      storage.readRecipeDrafts.mockResolvedValueOnce([other])
+      storage.removeRecipeDraft.mockClear()
+      services.recipes.replace.mockResolvedValueOnce(stored(R1, content('This tab'), 9))
+
+      await expect(stores.recipes.saveDraft(R1)).resolves.toMatchObject({ kind: 'saved' })
+      await flushPromises()
+
+      expect(stores.recipes.draft(R1)).toEqual({ ...other, baseSeq: 9 })
+      expect(storage.writeRecipeDraft).toHaveBeenLastCalledWith(ME, { ...other, baseSeq: 9 })
+      expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+    })
+
+    it('drops the draft after saving when the stored one is not newer', async () => {
+      const { stores, services, storage } = await withRecipe()
+      vi.useFakeTimers({ now: new Date('2026-01-01T12:00:00Z'), toFake: ['Date'] })
+      await stores.recipes.startEdit(R1)
+      stores.recipes.updateDraft(R1, content('This tab'))
+      storage.readRecipeDrafts.mockResolvedValueOnce([
+        storedDraft({ content: content('Older'), updatedAt: '2026-01-01T11:00:00Z' }),
+      ])
+      services.recipes.replace.mockResolvedValueOnce(stored(R1, content('This tab'), 9))
+
+      await stores.recipes.saveDraft(R1)
+      await flushPromises()
+
+      expect(stores.recipes.draft(R1)).toBeNull()
+      expect(storage.removeRecipeDraft).toHaveBeenLastCalledWith(ME, R1)
+    })
+
+    describe('RECIPE_OUTDATED', () => {
+      it('counts as saved if the newest version says what the draft says', async () => {
+        // The save arrived, its answer got lost, and the retry is outdated.
+        const { stores, services } = await withRecipe()
+        await stores.recipes.startEdit(R1)
+        stores.recipes.updateDraft(R1, content('Crêpes'))
+        services.recipes.replace.mockRejectedValueOnce(apiError('RECIPE_OUTDATED', 409))
+        const current = stored(R1, content('Crêpes'), 9)
+        services.recipes.get.mockResolvedValueOnce(current)
+
+        await expect(stores.recipes.saveDraft(R1)).resolves.toEqual({
+          kind: 'saved',
+          recipe: current,
+        })
+        expect(stores.recipes.draft(R1)).toBeNull()
+        expect(stores.recipes.get(R1)).toEqual(current)
+      })
+
+      it('is a conflict otherwise: the draft stays, the newest version is held', async () => {
+        const { stores, services } = await withRecipe()
+        await stores.recipes.startEdit(R1)
+        stores.recipes.updateDraft(R1, content('Crêpes'))
+        services.recipes.replace.mockRejectedValueOnce(apiError('RECIPE_OUTDATED', 409))
+        const current = stored(R1, content('Pancakes from the laptop'), 9)
+        services.recipes.get.mockResolvedValueOnce(current)
+
+        await expect(stores.recipes.saveDraft(R1)).resolves.toEqual({ kind: 'conflict', current })
+        expect(stores.recipes.draft(R1)).toMatchObject({ baseSeq: 4, content: content('Crêpes') })
+        expect(stores.recipes.get(R1)).toEqual(current)
+      })
+
+      it('overwrites the newest version when asked to', async () => {
+        const { stores, services } = await withRecipe()
+        await stores.recipes.startEdit(R1)
+        stores.recipes.updateDraft(R1, content('Crêpes'))
+        services.recipes.replace.mockRejectedValueOnce(apiError('RECIPE_OUTDATED', 409))
+        services.recipes.get.mockResolvedValueOnce(stored(R1, content('Laptop'), 9))
+        await stores.recipes.saveDraft(R1)
+        const answer = stored(R1, content('Crêpes'), 10)
+        services.recipes.replace.mockResolvedValueOnce(answer)
+
+        await expect(stores.recipes.saveDraft(R1, { overwrite: 9 })).resolves.toEqual({
+          kind: 'saved',
+          recipe: answer,
+        })
+        expect(services.recipes.replace).toHaveBeenLastCalledWith(R1, 9, content('Crêpes'))
+        expect(stores.recipes.draft(R1)).toBeNull()
+      })
+
+      it('does not overwrite a version newer than the one the user saw', async () => {
+        const { stores, services } = await withRecipe()
+        await stores.recipes.startEdit(R1)
+        stores.recipes.updateDraft(R1, content('Crêpes'))
+        services.recipes.replace.mockRejectedValueOnce(apiError('RECIPE_OUTDATED', 409))
+        services.recipes.get.mockResolvedValueOnce(stored(R1, content('Laptop'), 9))
+        await stores.recipes.saveDraft(R1)
+        // Before the user decides, version 10 arrives from another device.
+        const newer = stored(R1, content('Tablet'), 10)
+        services.recipes.get.mockResolvedValueOnce(newer)
+        await stores.recipes.fetch(R1)
+        services.recipes.replace.mockRejectedValueOnce(apiError('RECIPE_OUTDATED', 409))
+        services.recipes.get.mockResolvedValueOnce(newer)
+
+        await expect(stores.recipes.saveDraft(R1, { overwrite: 9 })).resolves.toEqual({
+          kind: 'conflict',
+          current: newer,
+        })
+        expect(services.recipes.replace).toHaveBeenLastCalledWith(R1, 9, content('Crêpes'))
+        expect(stores.recipes.draft(R1)?.content).toEqual(content('Crêpes'))
+      })
+
+      it('takes the other version by throwing the draft away', async () => {
+        const { stores, services } = await withRecipe()
+        await stores.recipes.startEdit(R1)
+        stores.recipes.updateDraft(R1, content('Crêpes'))
+        services.recipes.replace.mockRejectedValueOnce(apiError('RECIPE_OUTDATED', 409))
+        const current = stored(R1, content('Laptop'), 9)
+        services.recipes.get.mockResolvedValueOnce(current)
+        await stores.recipes.saveDraft(R1)
+
+        stores.recipes.discardDraft(R1)
+
+        expect(stores.recipes.mine).toEqual([{ id: R1, recipe: current, draft: null }])
+      })
+
+      it('is offline if loading the newest version fails', async () => {
+        const { stores, services } = await withRecipe()
+        await stores.recipes.startEdit(R1)
+        services.recipes.replace.mockRejectedValueOnce(apiError('RECIPE_OUTDATED', 409))
+        services.recipes.get.mockRejectedValueOnce(offline())
+
+        await expect(stores.recipes.saveDraft(R1)).resolves.toEqual({ kind: 'offline' })
+        expect(stores.recipes.draft(R1)).not.toBeNull()
+      })
+    })
+
+    describe('deleted elsewhere', () => {
+      it('is gone: the local copy goes, the draft stays', async () => {
+        const { stores, services, storage } = await withRecipe()
+        await stores.recipes.startEdit(R1)
+        stores.recipes.updateDraft(R1, content('Crêpes'))
+        services.recipes.replace.mockRejectedValueOnce(apiError('RECIPE_NOT_FOUND', 404))
+
+        await expect(stores.recipes.saveDraft(R1)).resolves.toEqual({ kind: 'gone' })
+        await flushPromises()
+
+        expect(stores.recipes.get(R1)).toBeNull()
+        expect(stores.recipes.draft(R1)?.content).toEqual(content('Crêpes'))
+        expect(storage.writeRecipes).toHaveBeenLastCalledWith(ME, [], [R1])
+      })
+
+      it('keeps the draft as a new recipe with a new ID, stored on the device', async () => {
+        const { stores, services, storage } = await withRecipe()
+        await stores.recipes.startEdit(R1)
+        stores.recipes.updateDraft(R1, content('Crêpes'), { step: 2 })
+        services.recipes.replace.mockRejectedValueOnce(apiError('RECIPE_NOT_FOUND', 404))
+        await stores.recipes.saveDraft(R1)
+
+        const renamed = stores.recipes.keepAsNew(R1)
+        await flushPromises()
+
+        expect(renamed?.id).toMatch(UUIDV7)
+        expect(renamed).toMatchObject({
+          baseSeq: null,
+          content: content('Crêpes'),
+          editor: { step: 2 },
+        })
+        expect(stores.recipes.draft(R1)).toBeNull()
+        expect(stores.recipes.mine).toEqual([{ id: renamed!.id, recipe: null, draft: renamed }])
+        expect(storage.writeRecipeDraft).toHaveBeenLastCalledWith(ME, renamed)
+        expect(storage.removeRecipeDraft).toHaveBeenLastCalledWith(ME, R1)
+
+        // Saving it is an ordinary create with the new ID.
+        const answer = stored(renamed!.id, content('Crêpes'), 11)
+        services.recipes.create.mockResolvedValueOnce(answer)
+        await expect(stores.recipes.saveDraft(renamed!.id)).resolves.toEqual({
+          kind: 'saved',
+          recipe: answer,
+        })
+        expect(services.recipes.create).toHaveBeenLastCalledWith({
+          id: renamed!.id,
+          recipe: content('Crêpes'),
+        })
+      })
+
+      it('keeps nothing as new for an unknown draft', () => {
+        const { stores } = setup()
+
+        expect(stores.recipes.keepAsNew(R1)).toBeNull()
+      })
+    })
+
+    it('is offline without a network, and the draft stays', async () => {
+      const { stores, services } = await withRecipe()
+      await stores.recipes.startEdit(R1)
+      stores.recipes.updateDraft(R1, content('Crêpes'))
+      services.recipes.replace.mockRejectedValueOnce(offline())
+
+      await expect(stores.recipes.saveDraft(R1)).resolves.toEqual({ kind: 'offline' })
+      expect(stores.recipes.draft(R1)?.content).toEqual(content('Crêpes'))
+    })
+
+    it.each([
+      ['RECIPE_TITLE_INVALID', 400],
+      ['TOO_MANY_RECIPES', 409],
+      ['RECIPE_PUBLIC_DISABLED', 403],
+      ['INTERNAL_ERROR', 500],
+    ])('passes %s on as rejected, and the draft stays', async (code, httpStatus) => {
+      const { stores, services } = setup()
+      const { id } = stores.recipes.startNew()
+      services.recipes.create.mockRejectedValueOnce(apiError(code, httpStatus))
+
+      await expect(stores.recipes.saveDraft(id)).resolves.toEqual({ kind: 'rejected', code })
+      expect(stores.recipes.draft(id)).not.toBeNull()
+    })
+
+    it('answers noDraft for a draft that does not exist', async () => {
+      const { stores, services } = setup()
+
+      await expect(stores.recipes.saveDraft(R1)).resolves.toEqual({ kind: 'noDraft' })
+      expect(services.recipes.create).not.toHaveBeenCalled()
+      expect(services.recipes.replace).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('remove', () => {
+    it('deletes on the server, then the recipe and its draft here', async () => {
+      const { stores, services, storage } = setup()
+      services.recipes.get.mockResolvedValueOnce(recipe())
+      await stores.recipes.fetch(R1)
+      await stores.recipes.startEdit(R1)
+      stores.recipes.updateDraft(R1, content('Changed'))
+      services.recipes.remove.mockResolvedValueOnce()
+
+      await stores.recipes.remove(R1)
+      await flushPromises()
+
+      expect(services.recipes.remove).toHaveBeenCalledWith(R1)
+      expect(stores.recipes.mine).toEqual([])
+      expect(storage.writeRecipes).toHaveBeenLastCalledWith(ME, [], [R1])
+      expect(storage.removeRecipeDraft).toHaveBeenLastCalledWith(ME, R1)
+    })
+
+    it('counts a recipe that is gone already as deleted', async () => {
+      const { stores, services } = setup()
+      services.recipes.get.mockResolvedValueOnce(recipe())
+      await stores.recipes.fetch(R1)
+      services.recipes.remove.mockRejectedValueOnce(apiError('RECIPE_NOT_FOUND', 404))
+
+      await stores.recipes.remove(R1)
+
+      expect(stores.recipes.get(R1)).toBeNull()
+    })
+
+    it('throws on any other failure and keeps the recipe', async () => {
+      const { stores, services } = setup()
+      services.recipes.get.mockResolvedValueOnce(recipe())
+      await stores.recipes.fetch(R1)
+      services.recipes.remove.mockRejectedValueOnce(offline())
+
+      await expect(stores.recipes.remove(R1)).rejects.toMatchObject({ code: ERROR_CODE_NETWORK })
+      expect(stores.recipes.get(R1)).not.toBeNull()
+    })
+
+    it('waits for a running save, so a create on the way cannot bring the recipe back', async () => {
+      const { stores, services } = setup()
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('Pfannkuchen'))
+      const answer = deferred<Recipe>()
+      services.recipes.create.mockReturnValueOnce(answer.promise)
+      services.recipes.remove.mockResolvedValueOnce()
+
+      const saving = stores.recipes.saveDraft(id)
+      const removing = stores.recipes.remove(id)
+      await flushPromises()
+      expect(services.recipes.remove).not.toHaveBeenCalled()
+
+      answer.resolve(stored(id, content('Pfannkuchen'), 5))
+      await saving
+      await removing
+
+      expect(services.recipes.remove).toHaveBeenCalledWith(id)
+      expect(stores.recipes.mine).toEqual([])
+    })
+
+    it('throws a draft never saved away here, without the network', async () => {
+      const { stores, services, storage } = setup()
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('Pfannkuchen'))
+
+      await stores.recipes.remove(id)
+      await flushPromises()
+
+      expect(services.recipes.remove).not.toHaveBeenCalled()
+      expect(stores.recipes.mine).toEqual([])
+      expect(storage.removeRecipeDraft).toHaveBeenLastCalledWith(ME, id)
+    })
+  })
+
+  describe('fetch', () => {
+    it('keeps an own recipe and stores it', async () => {
+      const { stores, services, storage } = setup()
+      services.recipes.get.mockResolvedValueOnce(recipe())
+
+      await expect(stores.recipes.fetch(R1)).resolves.toEqual(recipe())
+      await flushPromises()
+
+      expect(stores.recipes.get(R1)).toEqual(recipe())
+      expect(storage.writeRecipes).toHaveBeenCalledWith(ME, [recipe()], [])
+    })
+
+    it('only returns a recipe of someone else', async () => {
+      const { stores, services } = setup()
+      const other = recipe({ author: { id: 'u2', displayName: 'Ben', avatarUrl: null } })
+      services.recipes.get.mockResolvedValueOnce(other)
+
+      await expect(stores.recipes.fetch(R1)).resolves.toEqual(other)
+      expect(stores.recipes.get(R1)).toBeNull()
+    })
+
+    it('removes the local copy of a recipe that is gone, not its draft', async () => {
+      const { stores, services } = setup()
+      services.recipes.get.mockResolvedValueOnce(recipe())
+      await stores.recipes.fetch(R1)
+      await stores.recipes.startEdit(R1)
+      services.recipes.get.mockRejectedValueOnce(apiError('RECIPE_NOT_FOUND', 404))
+
+      await expect(stores.recipes.fetch(R1)).resolves.toBeNull()
+
+      expect(stores.recipes.get(R1)).toBeNull()
+      expect(stores.recipes.draft(R1)).not.toBeNull()
+    })
+
+    it('throws on any other failure', async () => {
+      const { stores, services } = setup()
+      services.recipes.get.mockRejectedValueOnce(offline())
+
+      await expect(stores.recipes.fetch(R1)).rejects.toMatchObject({ code: ERROR_CODE_NETWORK })
+    })
+  })
+
+  describe('sync', () => {
+    it('loads the own recipes that are missing or changed, nothing else', async () => {
+      const { stores, services } = setup()
+      const unchanged = recipe({ id: R1, serverSeq: 3 })
+      services.recipes.get.mockResolvedValueOnce(unchanged)
+      await stores.recipes.fetch(R1)
+      const added = recipe({ id: R2, serverSeq: 2 })
+      const household = recipe({
+        id: 'h1',
+        author: { id: 'u2', displayName: 'Ben', avatarUrl: null },
+      })
+      services.recipes.collection.mockResolvedValueOnce([
+        summary(unchanged),
+        summary(added),
+        summary(household, ['household']),
+      ])
+      services.recipes.getMany.mockResolvedValueOnce([added])
+
+      await stores.recipes.sync()
+
+      expect(services.recipes.getMany).toHaveBeenCalledTimes(1)
+      expect(services.recipes.getMany).toHaveBeenCalledWith([R2])
+      expect(stores.recipes.status).toBe('ready')
+      expect(stores.recipes.get(R2)).toEqual(added)
+      expect(stores.recipes.get('h1')).toBeNull()
+    })
+
+    it('loads a recipe whose serverSeq changed', async () => {
+      const { stores, services } = setup()
+      services.recipes.get.mockResolvedValueOnce(recipe({ serverSeq: 3 }))
+      await stores.recipes.fetch(R1)
+      const changed = recipe({ serverSeq: 7, title: 'Crêpes' })
+      services.recipes.collection.mockResolvedValueOnce([summary(changed)])
+      services.recipes.getMany.mockResolvedValueOnce([changed])
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.get(R1)).toEqual(changed)
+    })
+
+    it('asks in batches of 50', async () => {
+      const { stores, services } = setup()
+      const all = Array.from({ length: 120 }, (_, i) =>
+        recipe({ id: `r${String(i).padStart(3, '0')}` }),
+      )
+      services.recipes.collection.mockResolvedValueOnce(all.map((r) => summary(r)))
+      services.recipes.getMany.mockImplementation((ids) =>
+        Promise.resolve(all.filter((r) => ids.includes(r.id))),
+      )
+
+      await stores.recipes.sync()
+
+      expect(services.recipes.getMany.mock.calls.map(([ids]) => ids.length)).toEqual([50, 50, 20])
+      expect(stores.recipes.mine).toHaveLength(120)
+    })
+
+    it('removes own recipes the collection no longer names, here and on the device', async () => {
+      const { stores, services, storage } = setup()
+      storage.readRecipes.mockResolvedValueOnce([recipe({ id: R1 }), recipe({ id: R2 })])
+      services.recipes.collection.mockResolvedValueOnce([summary(recipe({ id: R2 }))])
+      services.recipes.getMany.mockResolvedValue([])
+
+      await stores.recipes.sync()
+      await flushPromises()
+
+      expect(stores.recipes.mine.map((e) => e.id)).toEqual([R2])
+      expect(storage.writeRecipes).toHaveBeenLastCalledWith(ME, [], [R1])
+    })
+
+    it('removes a recipe that was named but not answered (deleted in between)', async () => {
+      const { stores, services } = setup()
+      services.recipes.collection.mockResolvedValueOnce([summary(recipe({ id: R1 }))])
+      services.recipes.getMany.mockResolvedValueOnce([])
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.get(R1)).toBeNull()
+    })
+
+    it('keeps a recipe saved while it ran', async () => {
+      const { stores, services } = setup()
+      const collection = deferred<RecipeSummary[]>()
+      services.recipes.collection.mockReturnValueOnce(collection.promise)
+      const syncing = stores.recipes.sync()
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('New'))
+      services.recipes.create.mockResolvedValueOnce(stored(id, content('New'), 1))
+      await stores.recipes.saveDraft(id)
+
+      collection.resolve([])
+      await syncing
+
+      expect(stores.recipes.get(id)).not.toBeNull()
+    })
+
+    it('never touches drafts', async () => {
+      const { stores, services, storage } = setup()
+      storage.readRecipeDrafts.mockResolvedValue([storedDraft()])
+      services.recipes.collection.mockResolvedValueOnce([])
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.draft(R1)).toEqual(storedDraft())
+      expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+    })
+
+    it('never throws: a failure keeps the stored state and reports the error', async () => {
+      const { stores, services, storage } = setup()
+      storage.readRecipes.mockResolvedValueOnce([recipe()])
+      storage.readRecipeDrafts.mockResolvedValueOnce([storedDraft({ id: R2, baseSeq: null })])
+      services.recipes.collection.mockRejectedValueOnce(offline())
+
+      await expect(stores.recipes.sync()).resolves.toBeUndefined()
+
+      expect(stores.recipes.status).toBe('error')
+      expect(stores.recipes.errorCode).toBe(ERROR_CODE_NETWORK)
+      expect(stores.recipes.get(R1)).toEqual(recipe())
+      expect(stores.recipes.draft(R2)).not.toBeNull()
+    })
+
+    it('does not set ready from the stored state', async () => {
+      const { stores, services, storage } = setup()
+      storage.readRecipes.mockResolvedValueOnce([recipe()])
+      const collection = deferred<RecipeSummary[]>()
+      services.recipes.collection.mockReturnValueOnce(collection.promise)
+
+      const syncing = stores.recipes.sync()
+      await flushPromises()
+
+      expect(stores.recipes.status).toBe('loading')
+      expect(stores.recipes.get(R1)).toEqual(recipe())
+      collection.resolve([summary(recipe())])
+      await syncing
+      expect(stores.recipes.status).toBe('ready')
+    })
+
+    it('reads the stored state only once, and it does not replace what changed here', async () => {
+      const { stores, services, storage } = setup()
+      const read = deferred<Recipe[] | null>()
+      storage.readRecipes.mockReturnValueOnce(read.promise)
+      services.recipes.collection.mockRejectedValue(offline())
+      const newer = recipe({ serverSeq: 9, title: 'Newer' })
+      services.recipes.get.mockResolvedValueOnce(newer)
+
+      const syncing = stores.recipes.sync()
+      await stores.recipes.fetch(R1)
+      read.resolve([recipe({ serverSeq: 3 })])
+      await syncing
+      await stores.recipes.sync()
+
+      expect(stores.recipes.get(R1)).toEqual(newer)
+      expect(storage.readRecipes).toHaveBeenCalledTimes(1)
+    })
+
+    it('joins a sync that runs already', async () => {
+      const { stores, services } = setup()
+      services.recipes.collection.mockResolvedValue([])
+
+      await Promise.all([stores.recipes.sync(), stores.recipes.sync()])
+
+      expect(services.recipes.collection).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('mine', () => {
+    it('lists recipes and drafts once per ID, newest change first', async () => {
+      const { stores, services, storage } = setup()
+      const older = recipe({ id: R1, updatedAt: '2026-01-01T10:00:00Z' })
+      const newer = recipe({ id: R2, updatedAt: '2026-01-03T10:00:00Z' })
+      const draftOnly = storedDraft({ id: 'd1', baseSeq: null, updatedAt: '2026-01-02T10:00:00Z' })
+      const draftOfOlder = storedDraft({ id: R1, updatedAt: '2026-01-04T10:00:00Z' })
+      storage.readRecipes.mockResolvedValueOnce([older, newer])
+      storage.readRecipeDrafts.mockResolvedValueOnce([draftOnly, draftOfOlder])
+      services.recipes.collection.mockRejectedValueOnce(offline())
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.mine).toEqual([
+        { id: R1, recipe: older, draft: draftOfOlder },
+        { id: R2, recipe: newer, draft: null },
+        { id: 'd1', recipe: null, draft: draftOnly },
+      ])
+    })
+  })
+
+  describe('user change', () => {
+    it('drops everything and writes nothing for the next user', async () => {
+      const userId = ref<string | null>(ME)
+      const { stores, storage } = setup(() => userId.value)
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('Secret'))
+
+      userId.value = 'u2'
+      await flushPromises()
+
+      expect(stores.recipes.mine).toEqual([])
+      expect(stores.recipes.status).toBe('idle')
+      // Written for the previous user only, while it was theirs.
+      expect(storage.writeRecipeDraft.mock.calls.map(([user]) => user)).not.toContain('u2')
+    })
+
+    it('drops writes not done yet on reset', async () => {
+      const { stores, storage } = setup()
+      const { id } = stores.recipes.startNew()
+
+      stores.recipes.updateDraft(id, content('Secret'))
+      stores.recipes.reset()
+      await flushPromises()
+
+      expect(storage.writeRecipeDraft).not.toHaveBeenCalled()
+    })
+
+    it('drops a late save answer', async () => {
+      const userId = ref<string | null>(ME)
+      const { stores, services, storage } = setup(() => userId.value)
+      const { id } = stores.recipes.startNew()
+      const answer = deferred<Recipe>()
+      services.recipes.create.mockReturnValueOnce(answer.promise)
+      const saving = stores.recipes.saveDraft(id)
+      await flushPromises()
+
+      userId.value = 'u2'
+      await flushPromises()
+      answer.resolve(stored(id, emptyRecipeContent(), 1))
+      await saving
+      await flushPromises()
+
+      expect(stores.recipes.mine).toEqual([])
+      expect(storage.writeRecipes).not.toHaveBeenCalled()
+    })
+
+    it('drops a late sync answer', async () => {
+      const userId = ref<string | null>(ME)
+      const { stores, services } = setup(() => userId.value)
+      const collection = deferred<RecipeSummary[]>()
+      services.recipes.collection.mockReturnValueOnce(collection.promise)
+      services.recipes.getMany.mockResolvedValue([recipe()])
+      const syncing = stores.recipes.sync()
+
+      userId.value = 'u2'
+      await flushPromises()
+      collection.resolve([summary(recipe())])
+      await syncing
+
+      expect(stores.recipes.mine).toEqual([])
+      expect(stores.recipes.status).toBe('idle')
+    })
+  })
+})
+
+// The store on the real localData (fake-indexeddb): what a reload brings
+// back, and how saving goes on from there.
+describe('recipes store: after a reload', () => {
+  // A small server: create answers an existing recipe unchanged (200),
+  // replace checks baseSeq. loseNextAnswer() applies the next request but
+  // loses its answer, like a connection that drops.
+  function fakeServer() {
+    const held = new Map<string, Recipe>()
+    let lose = false
+    const answer = (r: Recipe): Promise<Recipe> => {
+      if (!lose) return Promise.resolve(structuredClone(r))
+      lose = false
+      return Promise.reject(offline())
+    }
+    const notFound = () => Promise.reject(apiError('RECIPE_NOT_FOUND', 404))
+    const service: RecipesService = {
+      create: vi.fn(({ id, recipe: c }) => {
+        const existing = held.get(id!)
+        if (existing) return answer(existing)
+        held.set(id!, stored(id!, c, 1))
+        return answer(held.get(id!)!)
+      }),
+      get: vi.fn((id: string) => (held.has(id) ? answer(held.get(id)!) : notFound())),
+      replace: vi.fn((id: string, baseSeq: number, c: RecipeContent) => {
+        const existing = held.get(id)
+        if (!existing) return notFound()
+        if (existing.serverSeq !== baseSeq) {
+          return Promise.reject(apiError('RECIPE_OUTDATED', 409))
+        }
+        held.set(id, {
+          ...stored(id, c, existing.serverSeq + 1),
+          updatedAt: '2026-01-03T10:00:00Z',
+        })
+        return answer(held.get(id)!)
+      }),
+      getMany: vi.fn(() => Promise.resolve([])),
+      collection: vi.fn(() => Promise.resolve([])),
+      remove: vi.fn(() => Promise.resolve()),
+    }
+    return {
+      service,
+      held,
+      loseNextAnswer: () => {
+        lose = true
+      },
+    }
+  }
+
+  // One run of the app: a new connection to the same IndexedDB and a new
+  // store, as after a reload.
+  const opened: { $dispose(): void }[] = []
+  function openApp(service: RecipesService) {
+    const data = createLocalData()
+    const store = defineRecipesStore(service, () => ME, data)(createPinia())
+    opened.push(store)
+    return { store, data }
+  }
+
+  // Waits until the writes the store scheduled are done: a read on the same
+  // connection runs after them.
+  async function written(data: LocalData) {
+    await flushPromises()
+    await data.readRecipeDrafts(ME)
+  }
+
+  beforeEach(async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    await createLocalData().claim(makeUser({ id: ME }))
+  })
+
+  afterEach(() => {
+    for (const store of opened.splice(0)) store.$dispose()
+    vi.unstubAllGlobals()
+  })
+
+  it('brings back a new recipe whose create answer got lost, and saving it counts', async () => {
+    const server = fakeServer()
+    const first = openApp(server.service)
+    const { id } = first.store.startNew()
+    first.store.updateDraft(id, content('Pfannkuchen'))
+    server.loseNextAnswer()
+    await expect(first.store.saveDraft(id)).resolves.toEqual({ kind: 'offline' })
+    await written(first.data)
+
+    const second = openApp(server.service)
+    const draft = await second.store.startEdit(id)
+    expect(draft).toMatchObject({ id, baseSeq: null, content: content('Pfannkuchen') })
+    const result = await second.store.saveDraft(id)
+    await written(second.data)
+
+    expect(result).toEqual({ kind: 'saved', recipe: server.held.get(id) })
+    expect(server.service.replace).not.toHaveBeenCalled()
+    expect(second.store.draft(id)).toBeNull()
+    expect(await second.data.readRecipeDrafts(ME)).toEqual([])
+    expect(await second.data.readRecipes(ME)).toEqual([server.held.get(id)])
+  })
+
+  it('replaces a lost create with what was written after it, after a reload', async () => {
+    const server = fakeServer()
+    const first = openApp(server.service)
+    const { id } = first.store.startNew()
+    first.store.updateDraft(id, content('Pfannkuchen'))
+    server.loseNextAnswer()
+    await first.store.saveDraft(id)
+    first.store.updateDraft(id, content('Pfannkuchen mit Zucker'))
+    await written(first.data)
+
+    const second = openApp(server.service)
+    await second.store.startEdit(id)
+    const result = await second.store.saveDraft(id)
+    await written(second.data)
+
+    expect(result).toMatchObject({ kind: 'saved', recipe: { title: 'Pfannkuchen mit Zucker' } })
+    expect(server.held.get(id)?.title).toBe('Pfannkuchen mit Zucker')
+    expect(await second.data.readRecipeDrafts(ME)).toEqual([])
+  })
+
+  it('brings back a change whose replace answer got lost, and saving it counts', async () => {
+    const server = fakeServer()
+    server.held.set(R1, stored(R1, content('Pfannkuchen'), 4))
+    const first = openApp(server.service)
+    await first.store.fetch(R1)
+    await first.store.startEdit(R1)
+    first.store.updateDraft(R1, content('Crêpes'))
+    server.loseNextAnswer()
+    await expect(first.store.saveDraft(R1)).resolves.toEqual({ kind: 'offline' })
+    await written(first.data)
+
+    const second = openApp(server.service)
+    const draft = await second.store.startEdit(R1)
+    expect(draft).toMatchObject({ baseSeq: 4, content: content('Crêpes') })
+    // The replace arrived: baseSeq 4 is outdated, the newest version says the same.
+    const result = await second.store.saveDraft(R1)
+    await written(second.data)
+
+    expect(result).toMatchObject({ kind: 'saved', recipe: { serverSeq: 5, title: 'Crêpes' } })
+    expect(second.store.get(R1)).toMatchObject({ serverSeq: 5 })
+    expect(await second.data.readRecipeDrafts(ME)).toEqual([])
+    expect(await second.data.readRecipes(ME)).toEqual([server.held.get(R1)])
+  })
+})

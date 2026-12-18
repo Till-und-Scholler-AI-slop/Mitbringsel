@@ -10,6 +10,7 @@ import type { GroupsService } from '@/services/api/groups'
 import type { InvitesService } from '@/services/api/invites'
 import type { ItemsService } from '@/services/api/items'
 import type { ListsService } from '@/services/api/lists'
+import type { RecipesService } from '@/services/api/recipes'
 import type { SuggestionsService } from '@/services/api/suggestions'
 import type { PendingPreferences, PreferencesStorage, Theme } from '@/services/preferences'
 import type { SignedInMarker } from '@/services/signedInMarker'
@@ -29,6 +30,7 @@ import { defineItemsStore } from '@/stores/items'
 import { defineListsStore } from '@/stores/lists'
 import { definePreferencesStore } from '@/stores/preferences'
 import { defineRecentChangesStore } from '@/stores/recentChanges'
+import { defineRecipesStore } from '@/stores/recipes'
 import { createSuggestionRecorder, defineSuggestionsStore } from '@/stores/suggestions'
 import type { SyncIndicator } from '@/stores/sync'
 
@@ -48,6 +50,7 @@ export interface FakeServices {
   items: MockedService<ItemsService>
   activity: MockedService<ActivityService>
   suggestions: MockedService<SuggestionsService>
+  recipes: MockedService<RecipesService>
 }
 
 export type AuthStore = ReturnType<ReturnType<typeof defineAuthStore>>
@@ -60,6 +63,7 @@ export type ActivityStore = ReturnType<ReturnType<typeof defineActivityStore>>
 export type PreferencesStore = ReturnType<ReturnType<typeof definePreferencesStore>>
 export type RecentChangesStore = ReturnType<ReturnType<typeof defineRecentChangesStore>>
 export type SuggestionsStore = ReturnType<ReturnType<typeof defineSuggestionsStore>>
+export type RecipesStore = ReturnType<ReturnType<typeof defineRecipesStore>>
 
 export interface FakeSyncStore {
   status: SocketStatus
@@ -89,6 +93,7 @@ export interface StoreOverrides {
   preferences?: StoreStub<PreferencesStore>
   recentChanges?: StoreStub<RecentChangesStore>
   suggestions?: StoreStub<SuggestionsStore>
+  recipes?: StoreStub<RecipesStore>
 }
 
 export interface FakeStoresOptions {
@@ -114,6 +119,7 @@ export interface FakeStores {
   preferences: PreferencesStore
   recentChanges: RecentChangesStore
   suggestions: SuggestionsStore
+  recipes: RecipesStore
 }
 
 export interface FakeStoresContext {
@@ -270,6 +276,14 @@ function createFakeServices(): FakeServices {
       list: vi.fn<SuggestionsService['list']>(),
       remove: vi.fn<SuggestionsService['remove']>(),
     },
+    recipes: {
+      create: vi.fn<RecipesService['create']>(),
+      get: vi.fn<RecipesService['get']>(),
+      getMany: vi.fn<RecipesService['getMany']>(),
+      collection: vi.fn<RecipesService['collection']>(),
+      replace: vi.fn<RecipesService['replace']>(),
+      remove: vi.fn<RecipesService['remove']>(),
+    },
   }
 }
 
@@ -368,6 +382,9 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
         defineRecentChangesStore(currentUserId, events)(targetPinia),
       ),
       suggestions,
+      recipes: registerOrOverride(targetPinia, 'recipes', overrides.recipes, () =>
+        defineRecipesStore(services.recipes, currentUserId, storage)(targetPinia),
+      ),
     }
   }
 
