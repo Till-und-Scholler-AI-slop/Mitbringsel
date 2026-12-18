@@ -1,0 +1,179 @@
+{
+  "comment": "Shared test cases for the validation of a recipe (RecipeContent in api/openapi.yaml, #285), read by backend/internal/recipe/validate_test.go and later by the recipe editor's tests, so both check a recipe the same way. Each case is 'base' with the fields of 'in' put over it (top-level fields only: 'ingredients' replaces the whole list). A valid case lists in 'want' the fields it expects after normalising, in the shape of the answer (Recipe: every field present, empty ones null or []); fields it does not list are not compared. An invalid case names the API error code in 'error'. Two helpers keep long values short: {\"repeat\": \"ä\", \"times\": 101} is the string repeated (after an optional \"prefix\"), and {\"repeatList\": <value>, \"times\": 51} is a list of 51 copies of the value. Cases that only apply to one side (NUL characters, invalid UTF-8, NaN) stay in that side's test.",
+  "base": {
+    "title": "Pfannkuchen",
+    "servings": 4,
+    "visibility": "private",
+    "ingredients": []
+  },
+  "valid": [
+    {
+      "name": "minimal recipe, every optional field empty",
+      "in": {},
+      "want": {
+        "title": "Pfannkuchen",
+        "servings": 4,
+        "visibility": "private",
+        "description": null,
+        "durationMinutes": null,
+        "sourceUrl": null,
+        "course": null,
+        "diets": [],
+        "difficulty": null,
+        "seasons": [],
+        "cuisine": null,
+        "ingredients": [],
+        "steps": []
+      }
+    },
+    {
+      "name": "full recipe",
+      "in": {
+        "title": "Kürbissuppe mit Ingwer",
+        "servings": 2,
+        "visibility": "households",
+        "description": "Cremig, wärmt im Herbst.",
+        "durationMinutes": 45,
+        "sourceUrl": "https://example.com/kuerbissuppe?von=oma#zutaten",
+        "course": "soup",
+        "diets": ["vegan", "glutenFree"],
+        "difficulty": "easy",
+        "seasons": ["autumn", "winter"],
+        "cuisine": "german",
+        "ingredients": [
+          { "name": "Hokkaido-Kürbis", "quantity": 1, "unit": "piece", "note": "ca. 1 kg", "optional": false, "section": "Suppe", "step": 1 },
+          { "name": "Ingwer", "quantity": 20, "unit": "g", "note": null, "optional": true, "section": "Suppe", "step": 2 },
+          { "name": "Salz" }
+        ],
+        "steps": ["Kürbis würfeln.", "Mit Ingwer weich kochen und pürieren."]
+      },
+      "want": {
+        "title": "Kürbissuppe mit Ingwer",
+        "servings": 2,
+        "visibility": "households",
+        "description": "Cremig, wärmt im Herbst.",
+        "durationMinutes": 45,
+        "sourceUrl": "https://example.com/kuerbissuppe?von=oma#zutaten",
+        "course": "soup",
+        "diets": ["vegetarian", "vegan", "glutenFree"],
+        "difficulty": "easy",
+        "seasons": ["autumn", "winter"],
+        "cuisine": "german",
+        "ingredients": [
+          { "name": "Hokkaido-Kürbis", "quantity": 1, "unit": "piece", "note": "ca. 1 kg", "optional": false, "section": "Suppe", "step": 1 },
+          { "name": "Ingwer", "quantity": 20, "unit": "g", "note": null, "optional": true, "section": "Suppe", "step": 2 },
+          { "name": "Salz", "quantity": null, "unit": null, "note": null, "optional": false, "section": null, "step": null }
+        ],
+        "steps": ["Kürbis würfeln.", "Mit Ingwer weich kochen und pürieren."]
+      }
+    },
+    { "name": "title is trimmed", "in": { "title": "  Pfannkuchen \t\n" }, "want": { "title": "Pfannkuchen" } },
+    { "name": "title of 100 characters", "in": { "title": { "repeat": "ä", "times": 100 } }, "want": { "title": { "repeat": "ä", "times": 100 } } },
+    { "name": "emoji counts once", "in": { "title": { "repeat": "🍳", "times": 100 } }, "want": { "title": { "repeat": "🍳", "times": 100 } } },
+    { "name": "one serving", "in": { "servings": 1 }, "want": { "servings": 1 } },
+    { "name": "100 servings", "in": { "servings": 100 }, "want": { "servings": 100 } },
+    { "name": "description is trimmed", "in": { "description": "  Schnell gemacht. " }, "want": { "description": "Schnell gemacht." } },
+    { "name": "blank description is none", "in": { "description": " \n " }, "want": { "description": null } },
+    { "name": "description of 1000 characters", "in": { "description": { "repeat": "ä", "times": 1000 } }, "want": { "description": { "repeat": "ä", "times": 1000 } } },
+    { "name": "http link", "in": { "sourceUrl": "http://example.com" }, "want": { "sourceUrl": "http://example.com" } },
+    { "name": "link is trimmed", "in": { "sourceUrl": "  https://example.com/rezept  " }, "want": { "sourceUrl": "https://example.com/rezept" } },
+    { "name": "link scheme in capitals is kept", "in": { "sourceUrl": "HTTPS://example.com/rezept" }, "want": { "sourceUrl": "HTTPS://example.com/rezept" } },
+    { "name": "blank link is none", "in": { "sourceUrl": "   " }, "want": { "sourceUrl": null } },
+    { "name": "link of 2000 characters", "in": { "sourceUrl": { "prefix": "https://example.com/", "repeat": "a", "times": 1980 } }, "want": { "sourceUrl": { "prefix": "https://example.com/", "repeat": "a", "times": 1980 } } },
+    { "name": "duration of 1 minute", "in": { "durationMinutes": 1 }, "want": { "durationMinutes": 1 } },
+    { "name": "duration of 1440 minutes", "in": { "durationMinutes": 1440 }, "want": { "durationMinutes": 1440 } },
+    { "name": "null fields are empty", "in": { "description": null, "durationMinutes": null, "sourceUrl": null, "course": null, "difficulty": null, "cuisine": null }, "want": { "description": null, "durationMinutes": null, "sourceUrl": null, "course": null, "difficulty": null, "cuisine": null } },
+    { "name": "course, difficulty and cuisine", "in": { "course": "dessert", "difficulty": "elaborate", "cuisine": "middleEastern" }, "want": { "course": "dessert", "difficulty": "elaborate", "cuisine": "middleEastern" } },
+    { "name": "vegan adds vegetarian (assumption of the concept)", "in": { "diets": ["vegan"] }, "want": { "diets": ["vegetarian", "vegan"] } },
+    { "name": "vegetarian alone stays", "in": { "diets": ["vegetarian"] }, "want": { "diets": ["vegetarian"] } },
+    { "name": "diets in fixed order", "in": { "diets": ["lactoseFree", "glutenFree", "vegetarian"] }, "want": { "diets": ["vegetarian", "glutenFree", "lactoseFree"] } },
+    { "name": "duplicate diets drop out", "in": { "diets": ["glutenFree", "glutenFree"] }, "want": { "diets": ["glutenFree"] } },
+    { "name": "seasons in fixed order without duplicates", "in": { "seasons": ["winter", "spring", "winter"] }, "want": { "seasons": ["spring", "winter"] } },
+    { "name": "steps are trimmed", "in": { "steps": ["  Teig rühren. ", "\tBacken.\n"] }, "want": { "steps": ["Teig rühren.", "Backen."] } },
+    { "name": "50 steps", "in": { "steps": { "repeatList": "Rühren.", "times": 50 } }, "want": { "steps": { "repeatList": "Rühren.", "times": 50 } } },
+    { "name": "step of 2000 characters", "in": { "steps": [{ "repeat": "ä", "times": 2000 }] }, "want": { "steps": [{ "repeat": "ä", "times": 2000 }] } },
+    { "name": "no ingredients (assumption of the concept: only the title is required)", "in": { "ingredients": [] }, "want": { "ingredients": [] } },
+    { "name": "100 ingredients", "in": { "ingredients": { "repeatList": { "name": "Mehl" }, "times": 100 } }, "want": {} },
+    {
+      "name": "ingredient text is trimmed, blank is none",
+      "in": { "ingredients": [{ "name": "  Mehl ", "note": "  gesiebt ", "section": " Teig " }, { "name": "Milch", "note": "  ", "section": "" }] },
+      "want": {
+        "ingredients": [
+          { "name": "Mehl", "quantity": null, "unit": null, "note": "gesiebt", "optional": false, "section": "Teig", "step": null },
+          { "name": "Milch", "quantity": null, "unit": null, "note": null, "optional": false, "section": null, "step": null }
+        ]
+      }
+    },
+    {
+      "name": "ingredient limits",
+      "in": {
+        "ingredients": [
+          { "name": { "repeat": "ä", "times": 100 }, "quantity": 100000, "unit": "kg", "note": { "repeat": "ä", "times": 200 }, "section": { "repeat": "ä", "times": 50 } },
+          { "name": "Salz", "quantity": 0.5, "unit": "pinch" }
+        ]
+      },
+      "want": {
+        "ingredients": [
+          { "name": { "repeat": "ä", "times": 100 }, "quantity": 100000, "unit": "kg", "note": { "repeat": "ä", "times": 200 }, "optional": false, "section": { "repeat": "ä", "times": 50 }, "step": null },
+          { "name": "Salz", "quantity": 0.5, "unit": "pinch", "note": null, "optional": false, "section": null, "step": null }
+        ]
+      }
+    },
+    {
+      "name": "quantity without a unit",
+      "in": { "ingredients": [{ "name": "Eier", "quantity": 3 }] },
+      "want": { "ingredients": [{ "name": "Eier", "quantity": 3, "unit": null, "note": null, "optional": false, "section": null, "step": null }] }
+    },
+    {
+      "name": "ingredient points at the last step",
+      "in": { "steps": ["Rühren.", "Backen."], "ingredients": [{ "name": "Butter", "step": 2 }] },
+      "want": { "ingredients": [{ "name": "Butter", "quantity": null, "unit": null, "note": null, "optional": false, "section": null, "step": 2 }] }
+    }
+  ],
+  "invalid": [
+    { "name": "empty title", "in": { "title": "" }, "error": "RECIPE_TITLE_INVALID" },
+    { "name": "blank title", "in": { "title": " \t\n " }, "error": "RECIPE_TITLE_INVALID" },
+    { "name": "title of 101 characters", "in": { "title": { "repeat": "ä", "times": 101 } }, "error": "RECIPE_TITLE_INVALID" },
+    { "name": "no servings", "in": { "servings": 0 }, "error": "RECIPE_SERVINGS_INVALID" },
+    { "name": "negative servings", "in": { "servings": -2 }, "error": "RECIPE_SERVINGS_INVALID" },
+    { "name": "101 servings", "in": { "servings": 101 }, "error": "RECIPE_SERVINGS_INVALID" },
+    { "name": "unknown visibility", "in": { "visibility": "friends" }, "error": "RECIPE_VISIBILITY_INVALID" },
+    { "name": "empty visibility", "in": { "visibility": "" }, "error": "RECIPE_VISIBILITY_INVALID" },
+    { "name": "public is not available yet", "in": { "visibility": "public" }, "error": "RECIPE_PUBLIC_DISABLED" },
+    { "name": "description of 1001 characters", "in": { "description": { "repeat": "ä", "times": 1001 } }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "link of 2001 characters", "in": { "sourceUrl": { "prefix": "https://example.com/", "repeat": "a", "times": 1981 } }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "link without scheme", "in": { "sourceUrl": "example.com/rezept" }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "ftp link", "in": { "sourceUrl": "ftp://example.com/rezept" }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "javascript link", "in": { "sourceUrl": "javascript:alert(1)" }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "link without host", "in": { "sourceUrl": "https:///rezept" }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "link with a port but no host name", "in": { "sourceUrl": "http://:80/rezept" }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "link with space in the host", "in": { "sourceUrl": "https://exam ple.com" }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "duration of 0 minutes", "in": { "durationMinutes": 0 }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "duration of 1441 minutes", "in": { "durationMinutes": 1441 }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "unknown course", "in": { "course": "lunch" }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "unknown difficulty", "in": { "difficulty": "hard" }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "unknown cuisine", "in": { "cuisine": "french" }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "unknown diet", "in": { "diets": ["vegan", "paleo"] }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "unknown season", "in": { "seasons": ["monsoon"] }, "error": "RECIPE_FIELD_INVALID" },
+    { "name": "51 steps", "in": { "steps": { "repeatList": "Rühren.", "times": 51 } }, "error": "RECIPE_STEPS_INVALID" },
+    { "name": "empty step", "in": { "steps": ["Rühren.", ""] }, "error": "RECIPE_STEPS_INVALID" },
+    { "name": "blank step", "in": { "steps": [" \n "] }, "error": "RECIPE_STEPS_INVALID" },
+    { "name": "step of 2001 characters", "in": { "steps": [{ "repeat": "ä", "times": 2001 }] }, "error": "RECIPE_STEPS_INVALID" },
+    { "name": "101 ingredients", "in": { "ingredients": { "repeatList": { "name": "Mehl" }, "times": 101 } }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "ingredient without name", "in": { "ingredients": [{ "name": "" }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "ingredient with blank name", "in": { "ingredients": [{ "name": "Mehl" }, { "name": "  " }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "ingredient name of 101 characters", "in": { "ingredients": [{ "name": { "repeat": "ä", "times": 101 } }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "quantity of 0", "in": { "ingredients": [{ "name": "Mehl", "quantity": 0 }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "negative quantity", "in": { "ingredients": [{ "name": "Mehl", "quantity": -1 }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "quantity above 100000", "in": { "ingredients": [{ "name": "Mehl", "quantity": 100000.5 }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "unit without a quantity", "in": { "ingredients": [{ "name": "Mehl", "unit": "g" }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "unknown unit", "in": { "ingredients": [{ "name": "Mehl", "quantity": 1, "unit": "cup" }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "note of 201 characters", "in": { "ingredients": [{ "name": "Mehl", "note": { "repeat": "ä", "times": 201 } }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "section of 51 characters", "in": { "ingredients": [{ "name": "Mehl", "section": { "repeat": "ä", "times": 51 } }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "step 0", "in": { "steps": ["Rühren."], "ingredients": [{ "name": "Mehl", "step": 0 }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "step without steps", "in": { "ingredients": [{ "name": "Mehl", "step": 1 }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "step after the last one", "in": { "steps": ["Rühren."], "ingredients": [{ "name": "Mehl", "step": 2 }] }, "error": "RECIPE_INGREDIENTS_INVALID" },
+    { "name": "the first problem wins: title before servings", "in": { "title": "", "servings": 0 }, "error": "RECIPE_TITLE_INVALID" },
+    { "name": "the first problem wins: steps before ingredients", "in": { "steps": [""], "ingredients": [{ "name": "" }] }, "error": "RECIPE_STEPS_INVALID" }
+  ]
+}
