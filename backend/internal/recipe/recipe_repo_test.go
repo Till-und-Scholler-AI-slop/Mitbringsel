@@ -671,6 +671,32 @@ func TestPostgresRepository_collection(t *testing.T) {
 		}
 	})
 
+	t.Run("the same created_at: ordered by ID", func(t *testing.T) {
+		// Each recipe above has its own now(), so there are no ties there.
+		// These are inserted in descending ID order and then get the same
+		// created_at, so only the ID can bring them into order.
+		viewer := newUser(t, pool, "ties")
+		ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New(), uuid.New()}
+		slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(b[:], a[:]) })
+		for _, id := range ids {
+			insert(t, repo, id, viewer, minimalContent())
+		}
+		exec(t, pool, `UPDATE recipes SET created_at = '2026-01-01T12:00:00Z' WHERE author_id = $1`, viewer)
+
+		all, err := repo.Collection(ctx, viewer)
+		if err != nil {
+			t.Fatalf("Collection() error = %v", err)
+		}
+		gotIDs := make([]uuid.UUID, len(all))
+		for i, s := range all {
+			gotIDs[i] = s.ID
+		}
+		slices.Reverse(ids)
+		if !slices.Equal(gotIDs, ids) {
+			t.Errorf("order = %v, want by ID %v", gotIDs, ids)
+		}
+	})
+
 	t.Run("every field, ingredient names in order, the author's current name", func(t *testing.T) {
 		id := uuid.Must(uuid.NewV7())
 		insert(t, repo, id, mate, fullContent())
