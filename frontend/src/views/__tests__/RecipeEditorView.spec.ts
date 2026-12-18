@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
+import { ApiError } from '@/services/api/client'
 import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
@@ -71,17 +72,40 @@ describe('RecipeEditorView', () => {
     expect(wrapper.find('.editor').exists()).toBe(false)
   })
 
-  it('leads to the list for a saved recipe, without starting a draft of it', async () => {
+  it('starts editing a saved recipe at its overview, without storing a draft yet', async () => {
     const recipe = makeRecipe({
       id: 'r1',
+      title: 'Linsencurry',
       author: { id: ME, displayName: 'Lena', avatarUrl: null },
     })
     fake.storage.readRecipes.mockResolvedValue([recipe])
 
+    const { wrapper, router } = await mountView('r1')
+
+    expect(router.currentRoute.value.name).toBe('recipe-edit')
+    expect(wrapper.get('h1').text()).toBe('Rezept bearbeiten')
+    expect(wrapper.get('.end h2').text()).toBe('Linsencurry')
+    expect(fake.stores.recipes.draft('r1')?.baseSeq).toBe(recipe.serverSeq)
+    expect(fake.storage.writeRecipeDraft).not.toHaveBeenCalled()
+  })
+
+  it('loads a saved recipe that is not on this device first', async () => {
+    fake.services.recipes.get.mockResolvedValue(
+      makeRecipe({ id: 'r1', author: { id: ME, displayName: 'Lena', avatarUrl: null } }),
+    )
+
+    const { router } = await mountView('r1')
+
+    expect(fake.services.recipes.get).toHaveBeenCalledWith('r1')
+    expect(router.currentRoute.value.name).toBe('recipe-edit')
+  })
+
+  it('leads to the list for a recipe that cannot be loaded', async () => {
+    fake.services.recipes.get.mockRejectedValue(new ApiError('NETWORK'))
+
     const { router } = await mountView('r1')
 
     expect(router.currentRoute.value.name).toBe('recipes')
-    expect(fake.stores.recipes.draft('r1')).toBeNull()
   })
 
   it('opens the draft of a saved recipe that is here, e.g. reloaded after a conflict', async () => {
@@ -95,7 +119,7 @@ describe('RecipeEditorView', () => {
       {
         id: 'r1',
         baseSeq: recipe.serverSeq,
-        content: { ...emptyRecipeContent(), title: 'Linsencurry', steps: ['A'] },
+        content: { ...emptyRecipeContent(), title: 'Linsencurry neu', steps: ['A'] },
         editor: null,
         createdAt: '2026-01-02T10:00:00Z',
         updatedAt: '2026-01-02T10:05:00Z',
@@ -106,6 +130,6 @@ describe('RecipeEditorView', () => {
 
     expect(router.currentRoute.value.name).toBe('recipe-edit')
     expect(wrapper.get('h1').text()).toBe('Rezept bearbeiten')
-    expect(wrapper.get<HTMLInputElement>('input.title').element.value).toBe('Linsencurry')
+    expect(wrapper.get('.end h2').text()).toBe('Linsencurry neu')
   })
 })

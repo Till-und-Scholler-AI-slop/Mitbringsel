@@ -190,7 +190,7 @@ describe('RecipeEditor, required fields', () => {
 })
 
 describe('RecipeEditor, saving', () => {
-  it('sends what the server takes, then goes to the list with a toast', async () => {
+  it('sends what the server takes, then goes to the read page with a toast', async () => {
     const { router, draft } = await atEnd({
       title: 'Linsencurry',
       steps: [''],
@@ -208,7 +208,7 @@ describe('RecipeEditor, saving', () => {
     expect(sent.id).toBe(draft.id)
     expect(sent.recipe.steps).toEqual([])
     expect(sent.recipe.ingredients).toMatchObject([{ name: 'Linsen', step: null }])
-    expect(router.currentRoute.value.name).toBe('recipes')
+    expect(router.currentRoute.value.fullPath).toBe(`/recipes/${draft.id}`)
     expect(toasts()).toMatchObject([
       { kind: 'success', text: 'Linsencurry gespeichert', detail: 'Sichtbar für deine Haushalte.' },
     ])
@@ -279,8 +279,8 @@ describe('RecipeEditor, saving', () => {
     expect(sent.recipe.durationMinutes).toBe(30)
   })
 
-  it('locks the editor while saving and then goes to the list without asking', async () => {
-    const { router } = await atEnd(CURRY)
+  it('locks the editor while saving and then goes to the read page without asking', async () => {
+    const { router, draft } = await atEnd(CURRY)
     const done = answerLater()
 
     await click(saveButton())
@@ -294,7 +294,7 @@ describe('RecipeEditor, saving', () => {
     done()
     await flushPromises()
 
-    expect(router.currentRoute.value.name).toBe('recipes')
+    expect(router.currentRoute.value.fullPath).toBe(`/recipes/${draft.id}`)
     expect(document.querySelector('dialog[open]')).toBeNull()
   })
 

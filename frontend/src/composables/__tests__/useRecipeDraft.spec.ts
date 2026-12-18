@@ -180,4 +180,14 @@ describe('editorStateOf', () => {
   ])('starts at the first step for %s', (_name, stored) => {
     expect(editorStateOf(stored, 3)).toEqual({ v: 1, screen: 'steps', active: 0, line: '' })
   })
+
+  it('starts at the given screen, e.g. the overview of a saved recipe', () => {
+    expect(editorStateOf(null, 3, 'end')).toEqual({ v: 1, screen: 'end', active: 0, line: '' })
+    expect(editorStateOf({ v: 1, screen: 'steps', active: 1, line: '' }, 3, 'end')).toEqual({
+      v: 1,
+      screen: 'steps',
+      active: 1,
+      line: '',
+    })
+  })
 })

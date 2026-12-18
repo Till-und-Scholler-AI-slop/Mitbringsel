@@ -85,6 +85,7 @@ async function atEnd(content: Partial<RecipeContent> = CURRY) {
   const router = createTestRouter([
     { path: '/', name: 'home', component: STUB },
     { path: '/recipes', name: 'recipes', component: STUB },
+    { path: '/recipes/:id', name: 'recipe', component: STUB },
     { path: '/recipes/:id/edit', name: 'recipe-edit', component: RecipeEditorView, props: true },
   ])
   await router.push('/recipes')
@@ -158,10 +159,13 @@ describe('RecipeEditor, saved on another device meanwhile', () => {
     expect(fake.services.recipes.replace).toHaveBeenCalledTimes(1)
     const [id, seq, sent] = fake.services.recipes.replace.mock.calls[0]!
     expect([id, seq, sent.title]).toEqual([draft.id, 7, 'Linsencurry'])
-    expect(router.currentRoute.value.name).toBe('recipes')
+    expect(router.currentRoute.value.fullPath).toBe(`/recipes/${draft.id}`)
     expect(fake.stores.recipes.draft(draft.id)).toBeNull()
     expect(fake.stores.recipes.get(draft.id)?.title).toBe('Linsencurry')
-    expect(toasts().map((t) => t.text)).toEqual(['Linsencurry gespeichert'])
+    // The sentence of the board after "Diese Fassung speichern".
+    expect(toasts().map((t) => [t.text, t.detail])).toEqual([
+      ['Gespeichert', 'Deine Fassung gilt jetzt auf allen Geräten.'],
+    ])
   })
 
   it('asks again if the other version changed once more', async () => {
@@ -197,6 +201,7 @@ describe('RecipeEditor, saved on another device meanwhile', () => {
     // The steps of the reloaded version are a change to a saved recipe.
     await click(wrapper.get<HTMLButtonElement>('.top .steps').element)
     expect(wrapper.get('h1').text()).toBe('Rezept bearbeiten')
+    expect(wrapper.get('header.bar .status').text()).toBe('Fassung von 18:42 geladen')
   })
 
   it('saves the reloaded version as a change to the other one', async () => {
@@ -211,7 +216,7 @@ describe('RecipeEditor, saved on another device meanwhile', () => {
     expect(fake.services.recipes.create).toHaveBeenCalledTimes(1)
     const [id, seq, sent] = fake.services.recipes.replace.mock.calls[0]!
     expect([id, seq, sent.title]).toEqual([draft.id, 7, 'Linsencurry vom Handy'])
-    expect(router.currentRoute.value.name).toBe('recipes')
+    expect(router.currentRoute.value.fullPath).toBe(`/recipes/${draft.id}`)
   })
 
   it('keeps the draft as it is when the sheet is closed', async () => {
@@ -410,8 +415,8 @@ describe('RecipeEditor, deleted on another device meanwhile', () => {
     expect(sent.recipe.title).toBe('Linsencurry')
     expect(fake.stores.recipes.draft(draft.id)).toBeNull()
     expect(fake.stores.recipes.get(sent.id!)?.title).toBe('Linsencurry')
-    expect(router.currentRoute.value.name).toBe('recipes')
-    // The old address went: back from the list does not open it.
+    expect(router.currentRoute.value.fullPath).toBe(`/recipes/${sent.id}`)
+    // The old address went: back from the read page does not open it.
     expect(router.options.history.state.back).not.toBe(before)
     expect(toasts().map((t) => t.text)).toEqual(['Linsencurry gespeichert'])
   })

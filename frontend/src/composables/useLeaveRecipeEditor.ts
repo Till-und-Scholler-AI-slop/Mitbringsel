@@ -7,16 +7,18 @@ import { useRecipesStore } from '@/stores/recipes'
 import type { RecipeDraftControl } from './useRecipeDraft'
 
 /**
- * Asks before the editor of a new recipe is left (X, the browser's back,
- * the sidebar): every way out runs through the route's leave guard. The
- * draft is stored first. Without any input the draft is thrown away and
- * the editor closes without a question; otherwise `asking` opens the sheet
- * "Noch nicht gespeichert", and keep() or discard() go on to where the user
+ * Asks before the editor is left (X, the browser's back, the sidebar):
+ * every way out runs through the route's leave guard. The draft is stored
+ * first. If leaving loses nothing (`draft.unchanged`: a new recipe without
+ * input, a change that still says what the saved recipe says) the draft is
+ * thrown away and the editor closes without a question; otherwise `asking`
+ * opens the sheet ("Noch nicht gespeichert", for a change "Änderungen
+ * nicht gespeichert"), and keep() or discard() go on to where the user
  * wanted to go. Closing the sheet stays in the editor.
  *
  * A window that opens over the editor (the settings on the desktop) is no
  * leaving: the editor stays open behind it. If the editor goes away without
- * the guard (e.g. from such a window to another page), a draft without input
+ * the guard (e.g. from such a window to another page), an unchanged draft
  * is thrown away all the same, so no empty draft stays in the list.
  *
  * While `saving`, the editor is left without a question: what is sent is
@@ -35,7 +37,7 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<bool
     if (isOverlayRoute(to)) return true
     // Gone meanwhile (reset() after the user changed): nothing left to ask about.
     if (!recipes.draft(draft.id)) return true
-    if (!draft.hasInput.value) {
+    if (draft.unchanged.value) {
       recipes.discardDraft(draft.id)
       return true
     }
@@ -45,7 +47,7 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<bool
   })
 
   onScopeDispose(() => {
-    if (!draft.hasInput.value) recipes.discardDraft(draft.id)
+    if (draft.unchanged.value) recipes.discardDraft(draft.id)
   })
 
   watch(asking, (open) => {

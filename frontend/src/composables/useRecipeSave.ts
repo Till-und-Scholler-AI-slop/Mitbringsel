@@ -31,17 +31,20 @@ export interface SaveTargets {
   showTitle(): void
   /**
    * Goes on with another draft in place of this one: the reloaded version
-   * after a conflict, or the draft of a new recipe after `gone`, which
-   * `save` saves at once.
+   * after a conflict, or the draft of a new recipe after `gone`, which is
+   * to be saved at once.
    */
-  replaceDraft(next: RecipeDraft, save: boolean): void
+  replaceDraft(next: RecipeDraft, how: DraftSwap): void
 }
+
+/** Why the editor goes on with another draft (SaveTargets.replaceDraft). */
+export type DraftSwap = 'reloaded' | 'saveAsNew'
 
 /**
  * "Speichern" of the recipe editor (plan of the editor, #285): stores the
  * draft on the device, checks what is required (draft.missing) and only
  * then sends what the server takes (forSaving) with saveDraft. Every
- * SaveResult has its answer: saved goes to the list with a toast, offline
+ * SaveResult has its answer: saved goes to the read page with a toast, offline
  * and errors the editor cannot place at a field are toasts, a refusal of
  * the name or the content goes to the field or the card (`targets`). A
  * conflict and a recipe deleted elsewhere open a sheet (`conflict`, `gone`)
@@ -70,8 +73,13 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
   })
 
   function leave() {
-    // PR 5 of the editor plan sends `saved` to the read page instead.
     if (open) void backOrReplace(router, { name: 'recipes' })
+  }
+
+  // To the read page of the saved recipe; back from there is where the
+  // editor was opened from, not the editor.
+  function toRecipe(id: string) {
+    if (open) void backOrReplace(router, { name: 'recipe', params: { id } })
   }
 
   // Who sees a saved recipe: without a household (as far as the loaded
@@ -83,15 +91,24 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
       : t('recipes.editor.save.savedHouseholds')
   }
 
-  function answer(result: SaveResult) {
+  function answer(result: SaveResult, overwrote: boolean) {
     switch (result.kind) {
       case 'saved':
-        toasts.show({
-          kind: 'success',
-          text: t('recipes.editor.save.saved', { title: result.recipe.title }),
-          detail: seenBy(result.recipe.visibility),
-        })
-        return leave()
+        // Over the version of another device (design "konflikt-a").
+        if (overwrote) {
+          toasts.show({
+            kind: 'success',
+            text: t('recipes.editor.save.overwritten'),
+            detail: t('recipes.editor.save.overwrittenDetail'),
+          })
+        } else {
+          toasts.show({
+            kind: 'success',
+            text: t('recipes.editor.save.saved', { title: result.recipe.title }),
+            detail: seenBy(result.recipe.visibility),
+          })
+        }
+        return toRecipe(result.recipe.id)
       case 'offline':
         toasts.show({ kind: 'info', icon: 'cloudOff', text: t('recipes.editor.save.offline') })
         return
@@ -137,7 +154,7 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
   async function send(options?: SaveOptions) {
     saving.value = true
     try {
-      answer(await recipes.saveDraft(draft.id, options))
+      answer(await recipes.saveDraft(draft.id, options), options?.overwrite !== undefined)
     } finally {
       saving.value = false
     }
@@ -185,7 +202,7 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
           when: savedAt(new Date(current.updatedAt), new Date(), locale.value),
         }),
       })
-      if (open) targets.replaceDraft(fresh, false)
+      if (open) targets.replaceDraft(fresh, 'reloaded')
     } finally {
       saving.value = false
     }
@@ -197,7 +214,7 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     draft.flush()
     const renamed = recipes.keepAsNew(draft.id)
     if (!renamed) return leave()
-    targets.replaceDraft(renamed, true)
+    targets.replaceDraft(renamed, 'saveAsNew')
   }
 
   /** Closes either sheet: the draft stays as it is, the next save asks again. */

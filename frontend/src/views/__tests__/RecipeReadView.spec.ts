@@ -237,6 +237,21 @@ describe('RecipeReadView', () => {
       ])
     })
 
+    it('goes to the list also when the fresh copy has not come yet', async () => {
+      fake.storage.readRecipes.mockResolvedValue([curry()])
+      fake.services.recipes.get.mockReturnValue(deferred<Recipe>().promise)
+      fake.services.recipes.remove.mockResolvedValue(undefined)
+      const { wrapper, router } = await mountView()
+
+      await wrapper.get('button.delete').trigger('click')
+      await flushPromises()
+      dialog()!.querySelector<HTMLButtonElement>('.confirm')!.click()
+      await flushPromises()
+
+      expect(router.currentRoute.value.name).toBe('recipes')
+      expect(dialog()).toBeNull()
+    })
+
     it('names no one for a private recipe', async () => {
       fake.services.recipes.get.mockResolvedValue(curry({ visibility: 'private' }))
       const { wrapper } = await mountView()

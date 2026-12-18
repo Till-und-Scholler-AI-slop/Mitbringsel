@@ -12,7 +12,12 @@ import {
 } from 'vue'
 
 import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
-import { forEditing, missingForSave, type SaveProblem } from '@/services/recipeEditor'
+import {
+  forEditing,
+  missingForSave,
+  unchangedFrom,
+  type SaveProblem,
+} from '@/services/recipeEditor'
 import { useRecipesStore } from '@/stores/recipes'
 import type { RecipeContent } from '@/types/api'
 
@@ -34,9 +39,16 @@ export interface EditorState {
   line: string
 }
 
-/** The editor state stored in a draft if it fits `stepCount` steps, else the start. */
-export function editorStateOf(stored: unknown, stepCount: number): EditorState {
-  const start: EditorState = { v: EDITOR_STATE_VERSION, screen: 'steps', active: 0, line: '' }
+/**
+ * The editor state stored in a draft if it fits `stepCount` steps, else the
+ * start: the first step, or the end as the overview of a saved recipe.
+ */
+export function editorStateOf(
+  stored: unknown,
+  stepCount: number,
+  screen: EditorState['screen'] = 'steps',
+): EditorState {
+  const start: EditorState = { v: EDITOR_STATE_VERSION, screen, active: 0, line: '' }
   if (typeof stored !== 'object' || stored === null) return start
   const s = stored as Partial<Record<keyof EditorState, unknown>>
   const fits =
@@ -54,11 +66,18 @@ export function editorStateOf(stored: unknown, stepCount: number): EditorState {
 /** The draft as the parts of the editor share it. */
 export interface RecipeDraftControl {
   id: string
+  /** Whether this is a change to a saved recipe (baseSeq), not a new one. */
+  edit: boolean
   /** The recipe as the editor shows it; change it only through change(). */
   content: ShallowRef<RecipeContent>
   editor: ShallowRef<EditorState>
   /** Whether anything was written: a title, a step text, an ingredient or a typed line. */
   hasInput: ComputedRef<boolean>
+  /**
+   * Whether leaving loses nothing: a new recipe without input, a change
+   * that still says what the saved recipe says (unchangedFrom).
+   */
+  unchanged: ComputedRef<boolean>
   /** What is still missing before saving (missingForSave), as the content is now. */
   missing: ComputedRef<SaveProblem[]>
   /**
@@ -103,8 +122,12 @@ const KEY: InjectionKey<RecipeDraftControl> = Symbol('recipeDraft')
  */
 export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const recipes = useRecipesStore()
+  const edit = draft.baseSeq !== null
   const content = shallowRef(forEditing(draft.content))
-  const editor = shallowRef(editorStateOf(draft.editor, content.value.steps?.length ?? 0))
+  // A saved recipe opens at the end, as the overview of what it says.
+  const editor = shallowRef(
+    editorStateOf(draft.editor, content.value.steps?.length ?? 0, edit ? 'end' : 'steps'),
+  )
 
   const tried = ref(false)
   const rejected = ref<string | null>(null)
@@ -156,6 +179,14 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     )
   })
 
+  const unchanged = computed(() => {
+    if (!edit) return !hasInput.value
+    const saved = recipes.get(draft.id)
+    return (
+      saved !== null && trimSpace(editor.value.line) === '' && unchangedFrom(saved, content.value)
+    )
+  })
+
   const missing = computed(() => missingForSave(content.value))
 
   function onVisibilityChange() {
@@ -171,9 +202,11 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
 
   const control: RecipeDraftControl = {
     id: draft.id,
+    edit,
     content,
     editor,
     hasInput,
+    unchanged,
     missing,
     tried,
     rejected,

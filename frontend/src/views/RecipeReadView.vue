@@ -37,6 +37,9 @@ const fetched = shallowRef<Recipe | null>(null)
 const done = ref(false)
 const failed = ref(false)
 const deleting = ref(false)
+// The recipe the delete sheet opened with: once deleted, the store no
+// longer has it, and the sheet must stay to say so.
+const toDelete = shallowRef<Recipe | null>(null)
 
 onMounted(async () => {
   await recipes.loadLocal()
@@ -88,6 +91,11 @@ function extraOf(row: RecipeIngredient): string {
   return [row.note, optional].filter(Boolean).join(', ')
 }
 
+function askDelete() {
+  toDelete.value = recipe.value
+  deleting.value = true
+}
+
 function toList() {
   void backOrReplace(router, { name: 'recipes' })
 }
@@ -123,7 +131,7 @@ function toList() {
               <BaseIcon name="pencil" :size="18" :stroke-width="2.75" />
               {{ t('recipes.read.edit') }}
             </RouterLink>
-            <button type="button" class="delete" @click="deleting = true">
+            <button type="button" class="delete" @click="askDelete">
               <BaseIcon name="trash" :size="18" :stroke-width="2.5" />
               {{ t('recipes.read.delete') }}
             </button>
@@ -161,7 +169,12 @@ function toList() {
         </div>
       </main>
     </div>
-    <RecipeDeleteDialog v-if="recipe" v-model:open="deleting" :recipe="recipe" @deleted="toList" />
+    <RecipeDeleteDialog
+      v-if="toDelete"
+      v-model:open="deleting"
+      :recipe="toDelete"
+      @deleted="toList"
+    />
   </AppFrame>
 </template>
 
