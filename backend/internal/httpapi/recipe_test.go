@@ -685,8 +685,14 @@ func TestRecipeRoutes(t *testing.T) {
 func TestRecipeWrites_rateLimitedPerUser(t *testing.T) {
 	recipes := &fakeRecipes{recipe: testRecipe(), created: true}
 	router := NewRouter(recipeDeps(config.EnvDevelopment, recipes))
-	send := func(method, path, body string) *httptest.ResponseRecorder {
-		return sendRecipeRequest(router, config.EnvDevelopment, method, path, body)
+	// sendFrom sends as the same logged-in user from the given address.
+	sendFrom := func(ip, method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.RemoteAddr = ip + ":1234"
+		req.AddCookie(&http.Cookie{Name: sessionCookieName(config.EnvDevelopment), Value: groupToken})
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
 	}
 	writes := []struct{ method, path, body string }{
 		{http.MethodPost, recipesPath, createRecipeBody(minimalRecipeContentJSON)},
@@ -697,19 +703,21 @@ func TestRecipeWrites_rateLimitedPerUser(t *testing.T) {
 	// Create, replace and delete share one budget.
 	for i := range recipeWriteRateLimit {
 		w := writes[i%len(writes)]
-		if rec := send(w.method, w.path, w.body); rec.Code/100 != 2 {
+		if rec := sendFrom("192.0.2.1", w.method, w.path, w.body); rec.Code/100 != 2 {
 			t.Fatalf("write %d (%s): status = %d", i+1, w.method, rec.Code)
 		}
 	}
+	// The same user from another address is still the same user, so the
+	// budget belongs to the user and not to the address.
 	for _, w := range writes {
-		requireRateLimited(t, send(w.method, w.path, w.body))
+		requireRateLimited(t, sendFrom("192.0.2.2", w.method, w.path, w.body))
 	}
 	if len(recipes.calls) != recipeWriteRateLimit {
 		t.Errorf("service calls = %d, want %d", len(recipes.calls), recipeWriteRateLimit)
 	}
 
 	// Reading is not limited.
-	if rec := send(http.MethodGet, recipePathFor(), ""); rec.Code != http.StatusOK {
+	if rec := sendFrom("192.0.2.1", http.MethodGet, recipePathFor(), ""); rec.Code != http.StatusOK {
 		t.Errorf("get after the limit: status = %d, want 200", rec.Code)
 	}
 }

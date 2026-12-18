@@ -76,6 +76,7 @@ Sprache (`locale`) und Farbschema (`theme`) werden im Nutzerprofil gespeichert u
   | `GET /invites/{token}` | Client-IP | 30 |
   | `POST /invites/{token}/accept` | Nutzer | 10 |
   | `GET /ws` (Verbindungsaufbau) | Nutzer | 30 |
+  | `POST /recipes`, `PUT` und `DELETE /recipes/{recipeId}` (gemeinsam; bis A17 von #285 nur Development und Staging) | Nutzer | 30 |
 
   Die Client-IP ist der **letzte** Eintrag von `X-Forwarded-For`: Traefik hängt dort die Adresse an, die er gesehen hat, alles davor schreibt der Client. In Entwicklung (ohne Proxy) gilt `RemoteAddr`. Der Zähler liegt im Speicher und passt zu einer Backend-Instanz pro Umgebung; bei mehreren müsste er in eine geteilte Ablage.
 
