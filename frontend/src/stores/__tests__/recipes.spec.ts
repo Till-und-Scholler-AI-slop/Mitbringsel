@@ -813,6 +813,36 @@ describe('recipes store', () => {
     })
   })
 
+  describe('loadLocal', () => {
+    it('reads the stored recipes and drafts without the network', async () => {
+      const { stores, services, storage } = setup()
+      const draftOnly = storedDraft({ id: R2, baseSeq: null })
+      storage.readRecipes.mockResolvedValueOnce([recipe()])
+      storage.readRecipeDrafts.mockResolvedValueOnce([draftOnly])
+
+      await stores.recipes.loadLocal()
+
+      expect(stores.recipes.mine.map((entry) => entry.id).sort()).toEqual([R1, R2].sort())
+      expect(stores.recipes.draft(R2)).toEqual(draftOnly)
+      // Not a sync: nothing asked, and the state is not ready.
+      expect(services.recipes.collection).not.toHaveBeenCalled()
+      expect(services.recipes.get).not.toHaveBeenCalled()
+      expect(stores.recipes.status).toBe('idle')
+    })
+
+    it('reads only once per user, also when sync, fetch or startEdit follow', async () => {
+      const { stores, services, storage } = setup()
+      services.recipes.collection.mockRejectedValue(offline())
+
+      await Promise.all([stores.recipes.loadLocal(), stores.recipes.loadLocal()])
+      await stores.recipes.sync()
+      await stores.recipes.startEdit(R1)
+
+      expect(storage.readRecipes).toHaveBeenCalledTimes(1)
+      expect(storage.readRecipeDrafts).toHaveBeenCalledTimes(2) // once more by startEdit
+    })
+  })
+
   describe('mine', () => {
     it('lists recipes and drafts once per ID, newest change first', async () => {
       const { stores, services, storage } = setup()

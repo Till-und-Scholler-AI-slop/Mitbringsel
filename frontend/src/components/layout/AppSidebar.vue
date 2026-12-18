@@ -17,15 +17,23 @@ import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
 import type { List } from '@/types/api'
 
-// The green navigation on the left of the desktop layout: start, the
-// households, the lists of the open household, founding one, the profile.
+// The green navigation on the left of the desktop layout: start, the recipes,
+// the households, the lists of the open household, founding one, the profile.
 //
-// groupId, listId: what is open; neither on the start page. pinnedListId: the
-// list pinned in the context column (#176), marked with a pin. The dialogs for
+// groupId, listId: what is open; neither on the start page. section: the open
+// area outside the households (the recipes, #285); not set on the start page.
+// pinnedListId: the list pinned in the context column (#176), marked with a
+// pin. All of them come as props, not from useRoute(): behind the desktop
+// settings window the route is the settings route (App.vue). The dialogs for
 // founding and list actions belong to the parents, so they stay open when the
 // sidebar is hidden. List actions open on right click or the context menu key
 // (ContextMenu / Shift+F10) on a list entry; normal clicks navigate as usual.
-const props = defineProps<{ groupId?: string; listId?: string; pinnedListId?: string }>()
+const props = defineProps<{
+  groupId?: string
+  listId?: string
+  section?: 'recipes'
+  pinnedListId?: string
+}>()
 const emit = defineEmits<{ create: []; listActions: [list: List] }>()
 
 const { t } = useI18n()
@@ -43,6 +51,11 @@ const {
   confirmLogout,
 } = useLogout()
 const listHintId = useId()
+
+// Start is the current page only on the start page itself: the recipes
+// share the frame without a household, too.
+const startCurrent = computed(() => !props.groupId && !props.section)
+const recipesCurrent = computed(() => props.section === 'recipes')
 
 const current = computed(() => (props.groupId ? groups.byId(props.groupId) : undefined))
 const currentLists = computed(() => (props.groupId ? lists.activeLists(props.groupId) : []))
@@ -68,12 +81,25 @@ function onListKeydown(event: KeyboardEvent, list: List) {
     <BrandLogo class="logo" />
 
     <RouterLink
-      :class="['entry', { 'entry--current': !groupId }]"
+      :class="['entry', { 'entry--current': startCurrent }]"
       :to="{ name: 'home' }"
-      :aria-current="groupId ? undefined : 'page'"
+      :aria-current="startCurrent ? 'page' : undefined"
     >
       <span class="dot dot--start" aria-hidden="true"><BaseIcon name="grid" :size="20" /></span>
       <span class="entry-name">{{ t('nav.start') }}</span>
+    </RouterLink>
+
+    <!-- Only where the server serves recipes (#285). -->
+    <RouterLink
+      v-if="auth.recipesEnabled"
+      :class="['entry', { 'entry--current': recipesCurrent }]"
+      :to="{ name: 'recipes' }"
+      :aria-current="recipesCurrent ? 'page' : undefined"
+    >
+      <span class="dot dot--recipes" aria-hidden="true"
+        ><BaseIcon name="chefHat" :size="20"
+      /></span>
+      <span class="entry-name">{{ t('nav.recipes') }}</span>
     </RouterLink>
 
     <div class="households">
@@ -240,6 +266,11 @@ function onListKeydown(event: KeyboardEvent, list: List) {
 
 .dot--start {
   background: var(--color-accent-sun);
+  color: var(--color-on-accent);
+}
+
+.dot--recipes {
+  background: var(--color-accent-lilac);
   color: var(--color-on-accent);
 }
 

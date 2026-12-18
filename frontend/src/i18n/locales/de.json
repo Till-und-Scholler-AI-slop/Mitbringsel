@@ -63,6 +63,11 @@
     },
     "join": {
       "open": "Einladungslink einfügen"
+    },
+    "recipes": {
+      "title": "Rezepte",
+      "description": "Deine Rezepte und Entwürfe",
+      "label": "Rezepte: deine Rezepte und Entwürfe"
     }
   },
   "join": {
@@ -739,9 +744,24 @@
       }
     }
   },
+  "recipes": {
+    "title": "Rezepte",
+    "home": "Zur Startseite",
+    "list": {
+      "loading": "Rezepte werden geladen …",
+      "empty": "Noch keine Rezepte",
+      "hint": "Hier stehen vorerst nur Rezepte, die du auf diesem Gerät geschrieben oder geöffnet hast.",
+      "offline": "Die Liste kommt von diesem Gerät, sie geht auch ohne Verbindung.",
+      "untitled": "Ohne Namen",
+      "draft": "Entwurf",
+      "servings": "für {count} Portion | für {count} Portionen",
+      "ingredients": "keine Zutaten | {count} Zutat | {count} Zutaten"
+    }
+  },
   "nav": {
     "label": "Navigation",
     "start": "Start",
+    "recipes": "Rezepte",
     "households": "Haushalte",
     "lists": "Listen von {name}",
     "listActionsHint": "Rechtsklick oder Kontextmenütaste (Umschalt+F10) zum Bearbeiten, Archivieren oder Löschen",

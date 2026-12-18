@@ -1655,7 +1655,7 @@ components:
 
     Me:
       type: object
-      required: [id, email, displayName, displayNameSet, avatarUrl, locale, theme, preferencesSet]
+      required: [id, email, displayName, displayNameSet, avatarUrl, locale, theme, preferencesSet, features]
       properties:
         id:
           type: string
@@ -1690,6 +1690,22 @@ components:
           description: >-
             false until the user saved locale or theme once; until then
             `locale` and `theme` are only server defaults.
+        features:
+          $ref: "#/components/schemas/Features"
+
+    Features:
+      type: object
+      description: >-
+        Parts of the app that are not released everywhere yet. The client
+        shows them only if the flag is true; a stored profile without the
+        field counts as false.
+      required: [recipes]
+      properties:
+        recipes:
+          type: boolean
+          description: >-
+            true where the server routes the recipe endpoints (development
+            and staging until recipes are released, #285).
 
     SetDisplayNameRequest:
       type: object

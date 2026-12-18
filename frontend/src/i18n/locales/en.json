@@ -63,6 +63,11 @@
     },
     "join": {
       "open": "Paste invite link"
+    },
+    "recipes": {
+      "title": "Recipes",
+      "description": "Your recipes and drafts",
+      "label": "Recipes: your recipes and drafts"
     }
   },
   "join": {
@@ -739,9 +744,24 @@
       }
     }
   },
+  "recipes": {
+    "title": "Recipes",
+    "home": "To the start page",
+    "list": {
+      "loading": "Loading recipes …",
+      "empty": "No recipes yet",
+      "hint": "For now, this only lists recipes you wrote or opened on this device.",
+      "offline": "This list comes from this device, so it works without a connection.",
+      "untitled": "Untitled",
+      "draft": "Draft",
+      "servings": "serves {count} | serves {count}",
+      "ingredients": "no ingredients | {count} ingredient | {count} ingredients"
+    }
+  },
   "nav": {
     "label": "Navigation",
     "start": "Start",
+    "recipes": "Recipes",
     "households": "Households",
     "lists": "Lists of {name}",
     "listActionsHint": "Right-click or press Context Menu (Shift+F10) to edit, archive or delete",

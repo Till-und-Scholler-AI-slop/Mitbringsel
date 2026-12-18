@@ -806,6 +806,68 @@ describe('display name', () => {
   })
 })
 
+describe('features', () => {
+  it('turns recipes on only where the server says so', async () => {
+    const service = fakeService('anna@example.com')
+    const store = defineAuthStore(
+      service,
+      null,
+      fakeMarker(),
+      fakeLocal(),
+      createFakeServerEvents(),
+    )()
+    expect(store.recipesEnabled).toBe(false)
+
+    service.getMe.mockResolvedValueOnce({ ...me('anna@example.com'), features: { recipes: true } })
+    await store.load()
+    expect(store.recipesEnabled).toBe(true)
+
+    await store.logout()
+    expect(store.recipesEnabled).toBe(false)
+  })
+
+  it('treats a stored profile without features as recipes off', async () => {
+    const service = {
+      ...fakeService('anna@example.com'),
+      getMe: vi.fn((): Promise<MeResponse> => Promise.reject(new ApiError('NETWORK'))),
+    }
+    const old = me('anna@example.com') as Partial<MeResponse>
+    delete old.features
+    const store = defineAuthStore(
+      service,
+      null,
+      fakeMarker(true),
+      fakeLocal(old as MeResponse),
+      createFakeServerEvents(),
+    )()
+
+    await store.load()
+
+    expect(store.status).toBe('authenticated')
+    expect(store.user?.features).toEqual({ recipes: false })
+    expect(store.recipesEnabled).toBe(false)
+  })
+
+  it('keeps recipes on offline with a stored profile that has them', async () => {
+    const service = {
+      ...fakeService('anna@example.com'),
+      getMe: vi.fn((): Promise<MeResponse> => Promise.reject(new ApiError('NETWORK'))),
+    }
+    const stored = { ...me('anna@example.com'), features: { recipes: true } }
+    const store = defineAuthStore(
+      service,
+      null,
+      fakeMarker(true),
+      fakeLocal(stored),
+      createFakeServerEvents(),
+    )()
+
+    await store.load()
+
+    expect(store.recipesEnabled).toBe(true)
+  })
+})
+
 describe('stale /me answers', () => {
   function setup() {
     const service = fakeService('anna@example.com')

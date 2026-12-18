@@ -9,6 +9,7 @@ import GeneralSettingsView from '../views/GeneralSettingsView.vue'
 import GroupSettingsView from '../views/GroupSettingsView.vue'
 import InviteView from '../views/InviteView.vue'
 import ListView from '../views/ListView.vue'
+import RecipesView from '../views/RecipesView.vue'
 import SettingsView from '../views/SettingsView.vue'
 import StartView from '../views/StartView.vue'
 import LoginView from '../views/LoginView.vue'
@@ -21,6 +22,11 @@ declare module 'vue-router' {
     requiresAuth?: boolean
     /** Marks the /settings route group for return-path tracking. */
     isSettings?: boolean
+    /**
+     * Only where the server serves recipes (features.recipes in GET /me,
+     * #285); elsewhere the route leads to the start page.
+     */
+    requiresRecipes?: boolean
   }
 }
 
@@ -29,6 +35,8 @@ export interface AuthGuardStore {
   status: AuthStatus
   /** The user was signed in and the session ran out; the login page says so. */
   sessionExpired: boolean
+  /** The server serves recipes to this user (features.recipes). */
+  recipesEnabled: boolean
   load(): Promise<void>
 }
 
@@ -90,6 +98,27 @@ export function createAppRouter(
           { path: ':pathMatch(.*)*', redirect: '/settings' },
         ],
       },
+      {
+        path: '/recipes',
+        name: 'recipes',
+        component: RecipesView,
+        meta: { requiresAuth: true, requiresRecipes: true },
+      },
+      {
+        // The read page (PR 5 of the recipes editor plan) is not built
+        // yet: until then the list stands in for it.
+        path: '/recipes/:id',
+        name: 'recipe',
+        redirect: { name: 'recipes' },
+        meta: { requiresAuth: true, requiresRecipes: true },
+      },
+      {
+        // The editor (PR 3 of the recipes editor plan), likewise.
+        path: '/recipes/:id/edit',
+        name: 'recipe-edit',
+        redirect: { name: 'recipes' },
+        meta: { requiresAuth: true, requiresRecipes: true },
+      },
       { path: '/login', name: 'login', component: LoginView },
     ],
   })
@@ -105,6 +134,11 @@ export function createAppRouter(
     // page shows the error instead of pretending the user is logged out.
     if (to.meta.requiresAuth && auth.status === 'anonymous') {
       return loginRoute(auth.sessionExpired, to.fullPath)
+    }
+    // Also without a profile (server not reachable, nothing stored): the
+    // start page shows that error instead.
+    if (to.meta.requiresRecipes && !auth.recipesEnabled) {
+      return { name: 'home' }
     }
     if (to.name === 'login' && auth.status === 'authenticated') {
       return loginNext(to.query) ?? { name: 'home' }

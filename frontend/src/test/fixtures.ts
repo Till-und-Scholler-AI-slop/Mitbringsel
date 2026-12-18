@@ -25,6 +25,7 @@ export function makeUser(overrides: Partial<MeResponse> = {}): MeResponse {
     locale: 'de',
     theme: 'system',
     preferencesSet: true,
+    features: { recipes: false },
     ...overrides,
   }
 }

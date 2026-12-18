@@ -9,6 +9,7 @@ import AppFrame from '@/components/layout/AppFrame.vue'
 import { createAppI18n } from '@/i18n'
 import { installSettingsReturn, settingsBackground } from '@/router/settingsReturn'
 import { ApiError } from '@/services/api/client'
+import { useAuthStore } from '@/stores/auth'
 import { useToastsStore } from '@/stores/toasts'
 import { makeGroup, makeList, makeUser } from '@/test/fixtures'
 import { createTestRouter, stubMatchMedia } from '@/test/helpers'
@@ -495,6 +496,73 @@ describe('App settings overlay with a page that leaves by itself', () => {
     await wrapper.get('.close-btn').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l9')
+  })
+})
+
+describe('App settings overlay over a framed page', () => {
+  // The real AppFrame and AppSidebar behind the desktop window: the sidebar
+  // keeps marking the page behind it, not the settings route.
+  async function openSettingsOver(path: string) {
+    fake.services.auth.getMe.mockResolvedValue(
+      makeUser({ locale: 'en', features: { recipes: true } }),
+    )
+    await useAuthStore().load()
+    stubMatchMedia(true)
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: framePage() },
+        {
+          path: '/recipes',
+          name: 'recipes',
+          component: defineComponent({
+            setup: () => () => h(AppFrame, { section: 'recipes' }, () => h('p', 'Recipes')),
+          }),
+        },
+        { path: '/groups/:groupId', name: 'group', component: PlainPage },
+        {
+          path: '/settings',
+          component: SettingsView,
+          meta: { isSettings: true },
+          children: [
+            { path: '', name: 'settings', component: PlainPage },
+            { path: 'general', name: 'settings-general', component: PlainPage },
+            { path: 'account', name: 'settings-account', component: PlainPage },
+          ],
+        },
+      ],
+    })
+    installSettingsReturn(router)
+    await router.push(path)
+
+    const wrapper = mount(App, {
+      global: {
+        plugins: [fake.pinia, createAppI18n(['en'], null), router],
+        stubs: { CreateGroupDialog: true },
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await router.push('/settings/general')
+    await flushPromises()
+    expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
+    return wrapper
+  }
+
+  const currentEntries = (wrapper: Awaited<ReturnType<typeof openSettingsOver>>) =>
+    wrapper.findAll('nav .entry[aria-current="page"]').map((e) => e.text())
+
+  it('keeps start current behind the window over the start page', async () => {
+    const wrapper = await openSettingsOver('/')
+
+    expect(currentEntries(wrapper)).toEqual(['Start'])
+  })
+
+  it('keeps recipes current behind the window over the recipes', async () => {
+    const wrapper = await openSettingsOver('/recipes')
+
+    expect(currentEntries(wrapper)).toEqual(['Recipes'])
   })
 })
 

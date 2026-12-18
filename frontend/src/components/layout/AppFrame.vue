@@ -13,9 +13,12 @@ import type { Group, List } from '@/types/api'
 // bottomBar: the page keeps a bar at the bottom of the phone screen (the
 // quick-add bar of the list view), so AppToasts moves above it.
 // pinnedListId: the list pinned in the context column, marked in the sidebar.
+// section: the open area outside the households (the recipes), current in the
+// sidebar.
 const props = defineProps<{
   groupId?: string
   listId?: string
+  section?: 'recipes'
   pinnedListId?: string
   bottomBar?: boolean
 }>()
@@ -38,6 +41,7 @@ function openCreated(group: Group) {
         class="sidebar"
         :group-id="groupId"
         :list-id="listId"
+        :section="section"
         :pinned-list-id="pinnedListId"
         @create="createOpen = true"
         @list-actions="emit('listActions', $event)"

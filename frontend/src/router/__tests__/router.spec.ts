@@ -13,10 +13,15 @@ beforeEach(() => {
 })
 
 /** A fake auth store whose load() ends in the given status. */
-function fakeAuth(statusAfterLoad: AuthStatus, sessionExpired = false): AuthGuardStore {
+function fakeAuth(
+  statusAfterLoad: AuthStatus,
+  sessionExpired = false,
+  recipesEnabled = false,
+): AuthGuardStore {
   const auth: AuthGuardStore = {
     status: 'unknown',
     sessionExpired,
+    recipesEnabled,
     load: vi.fn(() => {
       auth.status = statusAfterLoad
       return Promise.resolve()
@@ -121,6 +126,29 @@ describe('auth guard', () => {
     await router.push('/')
 
     expect(router.currentRoute.value.query).toEqual({})
+  })
+})
+
+describe('recipe routes', () => {
+  it.each([
+    { path: '/recipes', recipes: true, want: 'recipes' },
+    { path: '/recipes', recipes: false, want: 'home' },
+    // Until the editor and the read page exist, they lead to the list.
+    { path: '/recipes/r1', recipes: true, want: 'recipes' },
+    { path: '/recipes/r1', recipes: false, want: 'home' },
+    { path: '/recipes/r1/edit', recipes: true, want: 'recipes' },
+    { path: '/recipes/r1/edit', recipes: false, want: 'home' },
+  ])('$path with recipes $recipes ends on $want', async ({ path, recipes, want }) => {
+    expect(await navigate(fakeAuth('authenticated', false, recipes), path)).toBe(want)
+  })
+
+  it('sends anonymous visitors to the login first, with the recipes as next page', async () => {
+    const router = createAppRouter(() => fakeAuth('anonymous'), createMemoryHistory())
+
+    await router.push('/recipes')
+
+    expect(router.currentRoute.value.name).toBe('login')
+    expect(router.currentRoute.value.query).toEqual({ next: '/recipes' })
   })
 })
 

@@ -14,6 +14,7 @@ import CreateGroupDialog from '@/components/start/CreateGroupDialog.vue'
 import GroupCard from '@/components/start/GroupCard.vue'
 import JoinGroupDialog from '@/components/start/JoinGroupDialog.vue'
 import ProfileMenu from '@/components/start/ProfileMenu.vue'
+import RecipesCard from '@/components/start/RecipesCard.vue'
 import StartEmpty from '@/components/start/StartEmpty.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useLogout } from '@/composables/useLogout'
@@ -176,6 +177,18 @@ watch(online, (isOnline) => {
               </div>
             </div>
           </template>
+        </section>
+
+        <!-- Only where the server serves recipes (#285). Its own section, so
+             heading navigation does not put it under the households; the
+             heading is for screen readers only, the card names itself. In a
+             grid like the household cards, so on the desktop it is as wide as
+             one of them. -->
+        <section v-if="auth.recipesEnabled" aria-labelledby="recipes-title">
+          <h2 id="recipes-title" class="sr-only">{{ t('start.recipes.title') }}</h2>
+          <div class="grid">
+            <RecipesCard />
+          </div>
         </section>
       </main>
 

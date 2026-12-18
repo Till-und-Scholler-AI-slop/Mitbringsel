@@ -118,6 +118,35 @@ describe('StartView', () => {
     expect(wrapper.get('h1').text()).toBe('Hello Lena')
   })
 
+  it('shows no recipes card where the server does not serve recipes', async () => {
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('.recipes-card').exists()).toBe(false)
+  })
+
+  it('shows the recipes card below the households where the server serves recipes', async () => {
+    authService.getMe.mockResolvedValue({ ...ME, features: { recipes: true } })
+    groupsService.list.mockResolvedValue([group('g1', 'WG Kaiserstraße')])
+    const { wrapper } = await mountView()
+
+    const card = wrapper.get('.recipes-card')
+    expect(card.attributes('href')).toBe('/recipes')
+    expect(card.attributes('aria-label')).toBe('Recipes: your recipes and drafts')
+    expect(card.text()).toContain('Your recipes and drafts')
+    const groups = wrapper.get('.groups').element
+    expect(groups.compareDocumentPosition(card.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    // Its own section with a heading for screen readers, not part of the
+    // households in the outline.
+    expect(groups.contains(card.element)).toBe(false)
+    const section = card.element.closest('section')!
+    const heading = section.querySelector(`#${section.getAttribute('aria-labelledby')}`)!
+    expect(heading.tagName).toBe('H2')
+    expect(heading.textContent).toBe('Recipes')
+    expect(heading.classList).toContain('sr-only')
+  })
+
   it('shows the groups of the user', async () => {
     groupsService.list.mockResolvedValue([group('g1', 'WG Kaiserstraße'), group('g2', 'Home')])
     const { wrapper } = await mountView()
