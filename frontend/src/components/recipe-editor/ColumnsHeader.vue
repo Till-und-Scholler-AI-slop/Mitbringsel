@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue'
+import { computed, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
@@ -15,7 +15,8 @@ import SaveButton from './SaveButton.vue'
 // the name the recipe is saved with), the status line, and "Abbrechen" and
 // "Speichern" as the bar at the end of the phone has them. Leaving runs
 // through the editor's leave guard, the link too. While saving, only
-// "Speichern" stays usable, busy.
+// "Speichern" stays usable, busy; offline the status line says why it is
+// locked.
 defineProps<{ status: string; saving: boolean }>()
 defineEmits<{ close: []; save: [] }>()
 
@@ -25,6 +26,7 @@ const draft = useRecipeDraft()
 const recipes = useRecipesStore()
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const saveButton = useTemplateRef<InstanceType<typeof SaveButton>>('saveButton')
+const statusId = useId()
 
 const crumb = computed(() => {
   if (!draft.edit) return t('recipes.editor.newTitle')
@@ -53,7 +55,7 @@ defineExpose({
           </li>
         </ol>
       </nav>
-      <p class="status">{{ status }}</p>
+      <p :id="statusId" class="status">{{ status }}</p>
     </div>
     <div class="actions">
       <button type="button" class="cancel" :inert="saving || undefined" @click="$emit('close')">
@@ -64,6 +66,7 @@ defineExpose({
         compact
         :locked="!online"
         :saving="saving"
+        :reason="statusId"
         @save="$emit('save')"
       />
     </div>

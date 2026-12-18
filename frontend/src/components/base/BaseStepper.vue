@@ -17,8 +17,13 @@ const props = withDefaults(
     step?: number
     /** How the value reads, e.g. "30 Min."; the number itself by default. */
     valueText?: string
+    /**
+     * The value stands elsewhere (e.g. in a label next to it): here it is
+     * only read out, so the stepper takes the room of its two buttons.
+     */
+    valueHidden?: boolean
   }>(),
-  { step: 1, valueText: undefined },
+  { step: 1, valueText: undefined, valueHidden: false },
 )
 
 const model = defineModel<number>({ required: true })
@@ -43,7 +48,9 @@ function change(direction: -1 | 1) {
     >
       <BaseIcon name="minus" :size="20" :stroke-width="2.75" />
     </button>
-    <span class="value" aria-live="polite">{{ valueText ?? model }}</span>
+    <span :class="valueHidden ? 'sr-only' : 'value'" aria-live="polite">{{
+      valueText ?? model
+    }}</span>
     <button
       type="button"
       class="step step--up press-sticker"

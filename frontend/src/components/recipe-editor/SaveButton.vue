@@ -9,10 +9,12 @@ import BaseSpinner from '@/components/base/BaseSpinner.vue'
 // smaller (`compact`), in the head of the two columns (EditorColumns).
 // Saving can always be tried, the editor then says what is missing; only
 // offline it is locked (aria-disabled, so it keeps the focus and the hint
-// says why). While saving it stays where it is, busy.
-withDefaults(defineProps<{ locked: boolean; saving: boolean; compact?: boolean }>(), {
-  compact: false,
-})
+// says why; `reason` names the element that says it, where it is not next
+// to the button). While saving it stays where it is, busy.
+withDefaults(
+  defineProps<{ locked: boolean; saving: boolean; compact?: boolean; reason?: string }>(),
+  { compact: false, reason: undefined },
+)
 defineEmits<{ save: [] }>()
 
 const { t } = useI18n()
@@ -28,6 +30,7 @@ defineExpose({ focus: () => button.value?.focus() })
     :class="['save', { 'save--compact': compact }, locked ? 'save--locked' : 'press-sticker']"
     :aria-disabled="locked || saving || undefined"
     :aria-busy="saving || undefined"
+    :aria-describedby="(locked && reason) || undefined"
     @click="!locked && !saving && $emit('save')"
   >
     <BaseIcon v-if="locked" name="cloudOff" :size="20" :stroke-width="2.5" />

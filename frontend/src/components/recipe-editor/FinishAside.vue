@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import RecipeCover from '@/components/recipes/RecipeCover.vue'
@@ -19,13 +20,17 @@ defineEmits<{ change: [step: number]; delete: [] }>()
 
 const { t } = useI18n()
 const draft = useRecipeDraft()
+const headingId = useId()
 </script>
 
 <template>
-  <aside class="finish" :aria-label="t('recipes.editor.aside')">
+  <!-- A heading of its own, so its headings (the slip, the duration) are
+       not under the one of the open step. -->
+  <aside class="finish" :aria-labelledby="headingId">
+    <h2 :id="headingId" class="sr-only">{{ t('recipes.editor.aside') }}</h2>
     <RecipeCover :recipe-id="draft.id" :title="draft.content.value.title" />
     <IngredientSlip heading :content="draft.content.value" @change="$emit('change', $event)" />
-    <DurationRow />
+    <DurationRow narrow />
     <ClassifyCard />
     <VisibilityPicker />
     <p class="hint" aria-live="polite">{{ hint }}</p>

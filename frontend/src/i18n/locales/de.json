@@ -904,6 +904,7 @@
       },
       "duration": {
         "label": "Dauer",
+        "labelWithValue": "Dauer: {value}",
         "optional": "freiwillig",
         "add": "Dauer",
         "addLabel": "Dauer eintragen",

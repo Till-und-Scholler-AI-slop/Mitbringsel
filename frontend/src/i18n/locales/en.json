@@ -904,6 +904,7 @@
       },
       "duration": {
         "label": "Time",
+        "labelWithValue": "Time: {value}",
         "optional": "optional",
         "add": "Time",
         "addLabel": "Add time",

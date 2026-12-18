@@ -36,7 +36,7 @@ const stepList = useTemplateRef<InstanceType<typeof StepList>>('stepList')
 const titleCard = useTemplateRef<InstanceType<typeof TitleCard>>('titleCard')
 const missingCard = useTemplateRef<InstanceType<typeof MissingCard>>('missingCard')
 
-const { steps, isEmpty, full, lineTaken, open } = useEditorSteps(stepList)
+const { steps, isEmpty, lineTaken, open } = useEditorSteps(stepList)
 const { nameError, endHint, fix, showMissing } = useRecipeFinish({
   openStep: open,
   fixTitle,
@@ -44,6 +44,7 @@ const { nameError, endHint, fix, showMissing } = useRecipeFinish({
 })
 const { shown: showCard, rejected } = useMissingCard()
 
+// No room for another step: the hint says so, whichever step is open.
 const canAdd = computed(() => steps.value.length < STEPS_MAX)
 
 async function fixTitle() {
@@ -98,7 +99,7 @@ defineExpose<EditorLayout>({
           />
           <TitleCard ref="titleCard" open wide :error="nameError" />
           <StepList ref="stepList" @open="open" />
-          <p v-if="full" class="full">
+          <p v-if="!canAdd" class="full">
             {{ t('recipes.editor.step.tooMany', { max: STEPS_MAX }) }}
           </p>
           <button v-if="canAdd" type="button" class="next press-sticker" @click="nextStep">
