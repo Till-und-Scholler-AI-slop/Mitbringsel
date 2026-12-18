@@ -99,9 +99,9 @@ function changedAt(entry: MineEntry): number {
  * nothing is sent later on its own. Recipes go through the API directly
  * (ADR 0016); no live events, the store compares serverSeq instead.
  *
- * The stored state is read once per user, by the first sync(), fetch() or
- * startEdit(). It only fills in what the store does not hold yet and never
- * sets `ready`. On a user change (`currentUserId`) reset() drops everything,
+ * The stored state is read once per user, by the first loadLocal(), sync(),
+ * fetch() or startEdit(). It only fills in what the store does not hold yet
+ * and never sets `ready`. On a user change (`currentUserId`) reset() drops everything,
  * writes not done yet and late answers.
  */
 export function defineRecipesStore(
@@ -223,9 +223,13 @@ export function defineRecipesStore(
       return (await storage.readRecipeDrafts(userId))?.find((d) => d.id === id)
     }
 
-    // Reads the stored recipes and drafts once per user. They only fill in
-    // what this store does not hold and did not change.
-    function restore(): Promise<void> {
+    /**
+     * Reads the recipes and drafts stored on this device, once per user,
+     * without the network; later calls get the same promise. They only fill
+     * in what this store does not hold and did not change. The recipe list
+     * uses it until the collection exists on every server (A4b of #285).
+     */
+    function loadLocal(): Promise<void> {
       restoring ??= (async () => {
         const started = generation
         const userId = currentUserId()
@@ -283,7 +287,7 @@ export function defineRecipesStore(
     async function runSync() {
       const started = generation
       const startedAt = ++clock
-      const restored = restore()
+      const restored = loadLocal()
       if (status.value !== 'ready') status.value = 'loading'
       errorCode.value = null
       try {
@@ -329,7 +333,7 @@ export function defineRecipesStore(
      */
     async function fetch(id: string): Promise<Recipe | null> {
       const started = generation
-      void restore()
+      void loadLocal()
       try {
         const recipe = await service.get(id)
         if (started === generation && recipe.author.id === currentUserId()) setRecipe(recipe)
@@ -366,7 +370,7 @@ export function defineRecipesStore(
      */
     async function startEdit(id: string): Promise<RecipeDraft | null> {
       const started = generation
-      await restore()
+      await loadLocal()
       const stored = await readStoredDraft(id)
       if (started !== generation) return null
       const held = drafts.value[id]
@@ -589,6 +593,7 @@ export function defineRecipesStore(
       mine,
       get,
       draft,
+      loadLocal,
       sync,
       fetch,
       startNew,
