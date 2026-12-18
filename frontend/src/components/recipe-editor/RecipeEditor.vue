@@ -100,8 +100,10 @@ const endHint = computed(() => {
 const status = computed(() => {
   if (!online.value) return t('recipes.editor.status.offline')
   const stored = recipes.draft(draft.id)
-  // A draft is stored with its first change (updatedAt moves on).
-  if (!stored || stored.updatedAt === stored.createdAt) return t('recipes.editor.status.nothing')
+  // A new draft is stored with its first change (updatedAt moves on); one
+  // of a saved recipe (reloaded after a conflict) is stored from the start.
+  const fresh = stored?.baseSeq === null && stored.updatedAt === stored.createdAt
+  if (!stored || fresh) return t('recipes.editor.status.nothing')
   return t('recipes.editor.status.saved', {
     when: savedAt(new Date(stored.updatedAt), new Date(), locale.value),
   })

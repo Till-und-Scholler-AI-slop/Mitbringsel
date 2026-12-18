@@ -2,10 +2,10 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import BaseDialog from '@/components/base/BaseDialog.vue'
 import { savedAt, startOfDay } from '@/services/relativeTime'
 import type { Recipe } from '@/types/api'
 
+import ChoiceSheet from './ChoiceSheet.vue'
 import DialogChoice from './DialogChoice.vue'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -43,40 +43,24 @@ const version = computed(() => savedAt(at.value, new Date(), locale.value))
 </script>
 
 <template>
-  <BaseDialog v-model:open="open" :title="t('recipes.editor.conflict.title')">
-    <p class="text">{{ t('recipes.editor.conflict.text', { when }) }}</p>
-    <div class="choices">
-      <DialogChoice
-        primary
-        :locked="locked"
-        :title="t('recipes.editor.conflict.keep')"
-        :detail="t('recipes.editor.conflict.keepDetail', { when: version })"
-        @choose="emit('keep')"
-      />
-      <DialogChoice
-        :title="t('recipes.editor.conflict.reload')"
-        :detail="t('recipes.editor.conflict.reloadDetail')"
-        @choose="emit('reload')"
-      />
-    </div>
-  </BaseDialog>
+  <ChoiceSheet
+    v-model:open="open"
+    :title="t('recipes.editor.conflict.title')"
+    :text="t('recipes.editor.conflict.text', { when })"
+    icon="sync"
+    tone="sun"
+  >
+    <DialogChoice
+      primary
+      :locked="locked"
+      :title="t('recipes.editor.conflict.keep')"
+      :detail="t('recipes.editor.conflict.keepDetail', { when: version })"
+      @choose="emit('keep')"
+    />
+    <DialogChoice
+      :title="t('recipes.editor.conflict.reload')"
+      :detail="t('recipes.editor.conflict.reloadDetail')"
+      @choose="emit('reload')"
+    />
+  </ChoiceSheet>
 </template>
-
-<style scoped>
-.text {
-  margin: 0;
-  padding: var(--space-3) 0.875rem;
-  border-radius: var(--radius-md);
-  background: var(--color-bg);
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.375rem;
-  overflow-wrap: break-word;
-}
-
-.choices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-</style>

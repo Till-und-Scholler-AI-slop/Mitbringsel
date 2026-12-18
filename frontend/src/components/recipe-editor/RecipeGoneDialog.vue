@@ -2,9 +2,9 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import BaseDialog from '@/components/base/BaseDialog.vue'
 import { trimSpace } from '@/services/recipeContent'
 
+import ChoiceSheet from './ChoiceSheet.vue'
 import DialogChoice from './DialogChoice.vue'
 
 // The recipe was deleted elsewhere while this draft was written (plan of
@@ -20,40 +20,24 @@ const text = computed(() => t('recipes.editor.gone.text', { title: trimSpace(pro
 </script>
 
 <template>
-  <BaseDialog v-model:open="open" :title="t('recipes.editor.gone.title')">
-    <p class="text">{{ text }}</p>
-    <div class="choices">
-      <DialogChoice
-        primary
-        :locked="locked"
-        :title="t('recipes.editor.gone.keep')"
-        :detail="t('recipes.editor.gone.keepDetail')"
-        @choose="emit('keep')"
-      />
-      <DialogChoice
-        :title="t('recipes.editor.gone.discard')"
-        :detail="t('recipes.editor.gone.discardDetail')"
-        @choose="emit('discard')"
-      />
-    </div>
-  </BaseDialog>
+  <ChoiceSheet
+    v-model:open="open"
+    :title="t('recipes.editor.gone.title')"
+    :text="text"
+    icon="trash"
+    tone="tomato"
+  >
+    <DialogChoice
+      primary
+      :locked="locked"
+      :title="t('recipes.editor.gone.keep')"
+      :detail="t('recipes.editor.gone.keepDetail')"
+      @choose="emit('keep')"
+    />
+    <DialogChoice
+      :title="t('recipes.editor.gone.discard')"
+      :detail="t('recipes.editor.gone.discardDetail')"
+      @choose="emit('discard')"
+    />
+  </ChoiceSheet>
 </template>
-
-<style scoped>
-.text {
-  margin: 0;
-  padding: var(--space-3) 0.875rem;
-  border-radius: var(--radius-md);
-  background: var(--color-bg);
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.375rem;
-  overflow-wrap: break-word;
-}
-
-.choices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-</style>
