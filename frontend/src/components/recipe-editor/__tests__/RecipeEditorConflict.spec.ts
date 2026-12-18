@@ -8,9 +8,10 @@ import { ApiError } from '@/services/api/client'
 import { normalizeRecipeContent } from '@/services/recipeContent'
 import { useToastsStore } from '@/stores/toasts'
 import { makeRecipe, makeUser } from '@/test/fixtures'
-import { createTestRouter } from '@/test/helpers'
+import { createTestRouter, deferred } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { Recipe, RecipeContent } from '@/types/api'
+import type { SaveResult } from '@/stores/recipes'
 import RecipeEditorView from '@/views/RecipeEditorView.vue'
 
 import { ing, storedDraft } from './editorHarness'
@@ -63,6 +64,21 @@ async function click(el: HTMLElement) {
   await flushPromises()
 }
 
+/** Escape in the open sheet: the browser cancels and closes the <dialog>. */
+async function escape() {
+  const open = dialog()!
+  open.dispatchEvent(new Event('cancel', { cancelable: true }))
+  open.close()
+  open.dispatchEvent(new Event('close'))
+  await flushPromises()
+}
+
+async function goOffline(offline: boolean) {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(!offline)
+  window.dispatchEvent(new Event(offline ? 'offline' : 'online'))
+  await flushPromises()
+}
+
 /** The page at /recipes/:id/edit with a draft of a new recipe at the end. */
 async function atEnd(content: Partial<RecipeContent> = CURRY) {
   const draft = storedDraft(fake, content, AT_END)
@@ -73,12 +89,18 @@ async function atEnd(content: Partial<RecipeContent> = CURRY) {
   ])
   await router.push('/recipes')
   await router.push({ name: 'recipe-edit', params: { id: draft.id } })
+  const wrapper = await mountPage(router)
+  return { wrapper, router, draft }
+}
+
+/** The page at the route the router is at, as after a reload of the tab. */
+async function mountPage(router: ReturnType<typeof createTestRouter>) {
   const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), {
     global: { plugins: [createAppI18n(['de'], null), router, fake.pinia] },
     attachTo: document.body,
   })
   await flushPromises()
-  return { wrapper, router, draft }
+  return wrapper
 }
 
 /** What another device saved under the ID of the draft. */
@@ -205,19 +227,107 @@ describe('RecipeEditor, saved on another device meanwhile', () => {
     expect(fake.services.recipes.replace).not.toHaveBeenCalled()
   })
 
-  it('locks saving over it offline, reloading still works', async () => {
+  it('keeps the draft as it is on Escape', async () => {
+    const { router, draft } = await atEnd()
+    fake.services.recipes.create.mockResolvedValue(otherVersion(draft.id))
+    await click(saveButton())
+
+    await escape()
+
+    expect(dialog()).toBeNull()
+    expect(router.currentRoute.value.name).toBe('recipe-edit')
+    expect(fake.stores.recipes.draft(draft.id)?.content.title).toBe('Linsencurry')
+    expect(fake.services.recipes.replace).not.toHaveBeenCalled()
+  })
+
+  it('locks saving over it offline and says why, reloading still works', async () => {
     const { draft } = await atEnd()
     fake.services.recipes.create.mockResolvedValue(otherVersion(draft.id))
     await click(saveButton())
-    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    window.dispatchEvent(new Event('offline'))
-    await flushPromises()
+
+    await goOffline(true)
 
     const keep = choice('Diese Fassung speichern')
     expect(keep.getAttribute('aria-disabled')).toBe('true')
+    expect(detailOf(keep)).toBe('Offline. Speichern geht wieder mit Verbindung.')
     await click(keep)
     expect(fake.services.recipes.replace).not.toHaveBeenCalled()
     expect(choice('Verwerfen und neu laden').hasAttribute('aria-disabled')).toBe(false)
+
+    // Back online, the open sheet lets it save again.
+    await goOffline(false)
+    expect(keep.hasAttribute('aria-disabled')).toBe(false)
+    expect(detailOf(keep)).toBe('Ersetzt die Fassung von 18:42.')
+  })
+
+  it('writes nothing of the old draft while the other version is read', async () => {
+    const { wrapper, draft } = await atEnd()
+    // After atEnd: storedDraft sets and resets fake timers of its own.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fake.services.recipes.create.mockResolvedValue(otherVersion(draft.id))
+      await click(saveButton())
+      const read = deferred<Awaited<ReturnType<typeof fake.storage.readRecipeDrafts>>>()
+      fake.storage.readRecipeDrafts.mockReturnValueOnce(read.promise)
+
+      await click(choice('Verwerfen und neu laden'))
+      // Reading takes a moment: a change and "Speichern" in the old editor
+      // must not reach the reloaded draft (same ID) nor the server.
+      expect(wrapper.find('main').attributes('inert')).toBeDefined()
+      await click(wrapper.get<HTMLButtonElement>('.end .add').element)
+      await click(saveButton())
+      read.resolve(null)
+      await flushPromises()
+      vi.advanceTimersByTime(1000)
+
+      expect(wrapper.get('.end h2').text()).toBe('Linsencurry vom Handy')
+      const reloaded = fake.stores.recipes.draft(draft.id)!
+      expect([reloaded.baseSeq, reloaded.content.title]).toEqual([7, 'Linsencurry vom Handy'])
+      expect(reloaded.content.durationMinutes).toBeNull()
+      expect(fake.services.recipes.create).toHaveBeenCalledTimes(1)
+      expect(fake.services.recipes.replace).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('takes the focus at the name of the reloaded version', async () => {
+    const { draft } = await atEnd()
+    fake.services.recipes.create.mockResolvedValue(otherVersion(draft.id))
+    await click(saveButton())
+
+    await click(choice('Verwerfen und neu laden'))
+
+    expect(document.activeElement).toBe(document.querySelector('.end h2'))
+  })
+
+  it('goes to the list if the recipe cannot be read any more', async () => {
+    const { router, draft } = await atEnd()
+    fake.services.recipes.create.mockResolvedValue(otherVersion(draft.id))
+    await click(saveButton())
+    vi.spyOn(fake.stores.recipes, 'startEdit').mockResolvedValueOnce(null)
+
+    await click(choice('Verwerfen und neu laden'))
+
+    expect(router.currentRoute.value.name).toBe('recipes')
+    expect(fake.stores.recipes.draft(draft.id)).toBeNull()
+  })
+
+  it('says it in a toast once the editor was left meanwhile', async () => {
+    const { router, draft } = await atEnd()
+    const answer = deferred<Recipe>()
+    fake.services.recipes.create.mockReturnValue(answer.promise)
+    await click(saveButton())
+
+    await router.push({ name: 'recipes' })
+    answer.resolve(otherVersion(draft.id))
+    await flushPromises()
+
+    expect(dialog()).toBeNull()
+    expect(toasts().map((t) => t.text)).toEqual([
+      'Das Rezept wurde inzwischen auf einem anderen Gerät gespeichert. Lade es neu, bevor du speicherst.',
+    ])
+    expect(fake.stores.recipes.draft(draft.id)?.content.title).toBe('Linsencurry')
   })
 })
 
@@ -228,6 +338,53 @@ describe('RecipeEditor, deleted on another device meanwhile', () => {
     await click(saveButton())
     return mounted
   }
+
+  it('keeps the draft as it is when the sheet is closed or on Escape', async () => {
+    const { router, draft } = await gone()
+
+    await click(dialog()!.querySelector<HTMLButtonElement>('button[aria-label="Schließen"]')!)
+    expect(dialog()).toBeNull()
+    vi.spyOn(fake.stores.recipes, 'saveDraft').mockResolvedValueOnce({ kind: 'gone' })
+    await click(saveButton())
+    await escape()
+
+    expect(dialog()).toBeNull()
+    expect(router.currentRoute.value.name).toBe('recipe-edit')
+    expect(fake.stores.recipes.draft(draft.id)?.content.title).toBe('Linsencurry')
+    expect(fake.services.recipes.create).not.toHaveBeenCalled()
+  })
+
+  it('locks saving it as new offline and says why, discarding still works', async () => {
+    await gone()
+
+    await goOffline(true)
+
+    const keep = choice('Als neues Rezept speichern')
+    expect(keep.getAttribute('aria-disabled')).toBe('true')
+    expect(detailOf(keep)).toBe('Offline. Speichern geht wieder mit Verbindung.')
+    await click(keep)
+    expect(fake.services.recipes.create).not.toHaveBeenCalled()
+    expect(choice('Verwerfen').hasAttribute('aria-disabled')).toBe(false)
+    await goOffline(false)
+    expect(keep.hasAttribute('aria-disabled')).toBe(false)
+  })
+
+  it('says it in a toast once the editor was left meanwhile', async () => {
+    const { router, draft } = await atEnd()
+    const answer = deferred<SaveResult>()
+    vi.spyOn(fake.stores.recipes, 'saveDraft').mockReturnValueOnce(answer.promise)
+    await click(saveButton())
+
+    await router.push({ name: 'recipes' })
+    answer.resolve({ kind: 'gone' })
+    await flushPromises()
+
+    expect(dialog()).toBeNull()
+    expect(toasts().map((t) => t.text)).toEqual([
+      'Dieses Rezept gibt es nicht (mehr), oder du darfst es nicht sehen.',
+    ])
+    expect(fake.stores.recipes.draft(draft.id)).not.toBeNull()
+  })
 
   it('says so with the name of the recipe', async () => {
     await gone()
@@ -260,7 +417,7 @@ describe('RecipeEditor, deleted on another device meanwhile', () => {
   })
 
   it('stays at the new recipe when saving it does not work out', async () => {
-    const { router, draft } = await gone()
+    const { wrapper, router, draft } = await gone()
     fake.services.recipes.create.mockRejectedValue(new ApiError('NETWORK'))
 
     await click(choice('Als neues Rezept speichern'))
@@ -269,7 +426,16 @@ describe('RecipeEditor, deleted on another device meanwhile', () => {
     expect(router.currentRoute.value.params.id).toBe(id)
     expect(fake.stores.recipes.draft(id)?.baseSeq).toBeNull()
     expect(fake.stores.recipes.draft(draft.id)).toBeNull()
-    expect(document.querySelector('.end h2')?.textContent).toBe('Linsencurry')
+    expect(document.querySelector('.end h2')?.textContent?.trim()).toBe('Linsencurry')
+    // The focus went with the editor, to the button that saved.
+    expect(document.activeElement).toBe(saveButton())
+    // The new draft is on the device: the new address opens it again.
+    const stored = fake.storage.writeRecipeDraft.mock.calls.map(([, d]) => d.id)
+    expect(stored).toContain(id)
+    wrapper.unmount()
+    await mountPage(router)
+    expect(router.currentRoute.value.params.id).toBe(id)
+    expect(document.querySelector('.end h2')?.textContent?.trim()).toBe('Linsencurry')
   })
 
   it('throws the draft away and goes to the list', async () => {

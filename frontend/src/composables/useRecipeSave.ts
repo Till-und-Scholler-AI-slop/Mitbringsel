@@ -154,31 +154,41 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
   /** After a conflict: throws the draft away and goes on from the newest version. */
   async function reload() {
     const current = conflict.value
-    if (!current) return
+    if (!current || saving.value) return
     conflict.value = null
-    // Nothing of this draft may be written after it is gone (same ID).
-    draft.flush()
-    recipes.discardDraft(draft.id)
-    // The store holds `current` since the conflict: the new draft starts
-    // from it, and opens at the end, where the user was.
-    const started = await recipes.startEdit(draft.id)
-    if (!started) return leave()
-    recipes.updateDraft(started.id, started.content, {
-      ...draft.editor.value,
-      screen: 'end',
-      active: 0,
-      line: '',
-    })
-    const fresh = recipes.draft(started.id) ?? started
-    toasts.show({
-      kind: 'success',
-      icon: 'retry',
-      text: t('recipes.editor.conflict.reloaded'),
-      detail: t('recipes.editor.conflict.reloadedDetail', {
-        when: savedAt(new Date(current.updatedAt), new Date(), locale.value),
-      }),
-    })
-    if (open) targets.replaceDraft(fresh, false)
+    // Busy until the new draft is read: the editor stays locked (inert)
+    // and "Speichern" does nothing, as in send().
+    saving.value = true
+    try {
+      // Nothing of this draft may be written after it is gone: the
+      // reloaded draft has the same ID, and a late write (a change in
+      // the window, the flush when this editor goes away) would put this
+      // version over it, on the base of the other one.
+      draft.close()
+      recipes.discardDraft(draft.id)
+      // The store holds `current` since the conflict: the new draft starts
+      // from it, and opens at the end, where the user was.
+      const started = await recipes.startEdit(draft.id)
+      if (!started) return leave()
+      recipes.updateDraft(started.id, started.content, {
+        ...draft.editor.value,
+        screen: 'end',
+        active: 0,
+        line: '',
+      })
+      const fresh = recipes.draft(started.id) ?? started
+      toasts.show({
+        kind: 'success',
+        icon: 'retry',
+        text: t('recipes.editor.conflict.reloaded'),
+        detail: t('recipes.editor.conflict.reloadedDetail', {
+          when: savedAt(new Date(current.updatedAt), new Date(), locale.value),
+        }),
+      })
+      if (open) targets.replaceDraft(fresh, false)
+    } finally {
+      saving.value = false
+    }
   }
 
   /** After `gone`: saves the draft as a new recipe, with a new ID. */
@@ -190,6 +200,12 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     targets.replaceDraft(renamed, true)
   }
 
+  /** Closes either sheet: the draft stays as it is, the next save asks again. */
+  function dismiss() {
+    conflict.value = null
+    gone.value = false
+  }
+
   /** After `gone`: throws the draft away and goes to the list. */
   function discard() {
     gone.value = false
@@ -197,5 +213,8 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     leave()
   }
 
-  return { saving, save, conflict, gone, overwrite, reload, keepAsNew, discard }
+  return { saving, save, conflict, gone, overwrite, reload, keepAsNew, discard, dismiss }
 }
+
+/** "Speichern" of an editor and the ways out of its sheets (useRecipeSave). */
+export type RecipeSaver = ReturnType<typeof useRecipeSave>

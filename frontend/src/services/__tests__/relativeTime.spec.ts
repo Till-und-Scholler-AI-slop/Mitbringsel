@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { dayLabel, entryTime, formatWhen, savedAt, timeAgo, timeLeft } from '../relativeTime'
+import {
+  dayDiff,
+  dayLabel,
+  entryTime,
+  formatWhen,
+  savedAt,
+  timeAgo,
+  timeLeft,
+} from '../relativeTime'
 
 const NOW = new Date('2026-11-04T12:00:00Z')
 
@@ -84,6 +92,20 @@ describe('savedAt', () => {
   it('says only the time for today, else the day as well', () => {
     expect(savedAt(new Date(2026, 11, 9, 9, 12), now, 'de')).toBe('09:12')
     expect(savedAt(new Date(2026, 11, 8, 18, 42), now, 'de')).toBe('gestern, 18:42')
+  })
+})
+
+describe('dayDiff', () => {
+  it('counts calendar days, not 24-hour spans', () => {
+    const now = new Date(2026, 11, 9, 0, 30)
+    expect(dayDiff(new Date(2026, 11, 9, 0, 5), now)).toBe(0)
+    expect(dayDiff(new Date(2026, 11, 8, 23, 50), now)).toBe(1)
+    expect(dayDiff(new Date(2026, 11, 3, 9, 0), now)).toBe(6)
+  })
+
+  it('stays whole over a change to daylight saving time', () => {
+    expect(dayDiff(new Date(2026, 2, 28, 12, 0), new Date(2026, 2, 30, 12, 0))).toBe(2)
+    expect(dayDiff(new Date(2026, 9, 24, 12, 0), new Date(2026, 9, 26, 12, 0))).toBe(2)
   })
 })
 

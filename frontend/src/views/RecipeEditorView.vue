@@ -26,6 +26,8 @@ const draft = shallowRef<RecipeDraft | null>(null)
 // Remounts the editor for another draft with the same ID (reloaded).
 const generation = ref(0)
 const saveAtStart = ref(false)
+// Whether the editor replaced another one, which had the focus.
+const swapped = ref(false)
 
 onMounted(async () => {
   await recipes.loadLocal()
@@ -44,6 +46,7 @@ onMounted(async () => {
 function replace(next: RecipeDraft, save: boolean) {
   draft.value = next
   saveAtStart.value = save
+  swapped.value = true
   generation.value++
   if (next.id !== props.id) replacePage({ name: 'recipe-edit', params: { id: next.id } })
 }
@@ -56,6 +59,7 @@ function replace(next: RecipeDraft, save: boolean) {
       :key="`${draft.id}-${generation}`"
       :draft="draft"
       :save-at-start="saveAtStart"
+      :take-focus="swapped"
       @replace="replace"
     />
     <BaseLoadingState v-else class="loading" :text="t('recipes.editor.loading')" />

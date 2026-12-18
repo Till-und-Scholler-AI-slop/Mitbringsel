@@ -4,8 +4,8 @@ import { useId } from 'vue'
 // One of the ways out of a sheet with two choices (design
 // "rezepte-zustand2-konflikt-a"): a large button with what it does and,
 // below, what follows from it. `locked` keeps it focusable but off
-// (aria-disabled), e.g. offline. The button is named by what it does; what
-// follows is its description.
+// (aria-disabled), e.g. offline; `detail` then says why. The button is named
+// by what it does; the detail is its description.
 withDefaults(
   defineProps<{ title: string; detail: string; primary?: boolean; locked?: boolean }>(),
   { primary: false, locked: false },

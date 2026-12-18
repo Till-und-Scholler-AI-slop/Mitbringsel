@@ -918,9 +918,9 @@
         "keep": "Save this version",
         "keepDetail": "Replaces the version from {when}.",
         "reload": "Discard and reload",
-        "reloadDetail": "Your changes here are lost.",
+        "reloadDetail": "Your changes here will be lost.",
         "reloaded": "Reloaded",
-        "reloadedDetail": "Version from {when}. Your changes here are discarded."
+        "reloadedDetail": "Version from {when}. Your changes here were discarded."
       },
       "gone": {
         "title": "Recipe was deleted",
@@ -928,7 +928,7 @@
         "keep": "Save as a new recipe",
         "keepDetail": "Creates it again with your version.",
         "discard": "Discard",
-        "discardDetail": "Your version is lost."
+        "discardDetail": "Your version will be lost."
       },
       "leave": {
         "title": "Not saved yet",

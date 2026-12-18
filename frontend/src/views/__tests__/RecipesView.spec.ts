@@ -175,7 +175,9 @@ describe('RecipesView', () => {
     expect(rowTexts(wrapper)).toEqual([['Linsencurry', null, 'für 4 Portionen · 1 Zutat']])
   })
 
-  it('opens a draft never saved in the editor and everything else on the read page', async () => {
+  // Until PR 5 of the editor plan, which opens saved recipes on the read
+  // page again: that page cannot open a draft yet.
+  it('opens every draft in the editor, a recipe without one on the read page', async () => {
     fake.storage.readRecipes.mockResolvedValueOnce([
       recipe({ id: 'r1', updatedAt: '2026-01-03T10:00:00Z' }),
       recipe({ id: 'r2', updatedAt: '2026-01-02T10:00:00Z' }),
@@ -190,7 +192,7 @@ describe('RecipesView', () => {
     expect(rows(wrapper).map((r) => r.attributes('href'))).toEqual([
       '/recipes/d1/edit',
       '/recipes/r1',
-      '/recipes/r2',
+      '/recipes/r2/edit',
     ])
   })
 

@@ -26,10 +26,9 @@ import EditorHeader from './EditorHeader.vue'
 import FinishOverview from './FinishOverview.vue'
 import LeaveDialog from './LeaveDialog.vue'
 import OfflineCard from './OfflineCard.vue'
-import RecipeConflictDialog from './RecipeConflictDialog.vue'
-import RecipeGoneDialog from './RecipeGoneDialog.vue'
 import ResumeNotice from './ResumeNotice.vue'
 import SaveFooter from './SaveFooter.vue'
+import SaveSheets from './SaveSheets.vue'
 import SlipSheet from './SlipSheet.vue'
 import StepEditor from './StepEditor.vue'
 import StepRow from './StepRow.vue'
@@ -44,11 +43,13 @@ import TitleCard from './TitleCard.vue'
 /** A draft opened again after this long says when it was and where the user was. */
 const RESUME_AFTER_MS = 10 * 60 * 1000
 
-const props = withDefaults(defineProps<{ draft: RecipeDraft; saveAtStart?: boolean }>(), {
-  saveAtStart: false,
-})
+const props = withDefaults(
+  defineProps<{ draft: RecipeDraft; saveAtStart?: boolean; takeFocus?: boolean }>(),
+  { saveAtStart: false, takeFocus: false },
+)
 // Another draft in place of this one (after a conflict or `gone`); the page
-// swaps the editor, and `save` asks the new one to save at once.
+// swaps the editor, `save` asks the new one to save at once, and
+// `takeFocus` lets it take the focus the old one had in its sheet.
 const emit = defineEmits<{ replace: [draft: RecipeDraft, save: boolean] }>()
 
 const { t, locale } = useI18n()
@@ -61,6 +62,7 @@ const errorText = useErrorText()
 const stepEditor = useTemplateRef<InstanceType<typeof StepEditor>>('stepEditor')
 const titleCard = useTemplateRef<InstanceType<typeof TitleCard>>('titleCard')
 const end = useTemplateRef<InstanceType<typeof FinishOverview>>('end')
+const saveFooter = useTemplateRef<InstanceType<typeof SaveFooter>>('saveFooter')
 const saver = useRecipeSave(draft, {
   showMissing,
   showTitle: fixTitle,
@@ -74,6 +76,14 @@ const heading = computed(() =>
 )
 
 onMounted(() => {
+  // The sheet that swapped the editor gave the focus back to the old one,
+  // which is gone: the new one takes it, at the button that saves now (the
+  // rest is locked while saving) or at the name.
+  if (props.takeFocus) {
+    if (props.saveAtStart) saveFooter.value?.focus()
+    else if (onSteps.value) stepEditor.value?.focusText()
+    else end.value?.focus()
+  }
   if (props.saveAtStart) void save()
 })
 
@@ -257,7 +267,14 @@ function close() {
     >
       <SlipSheet @change="openStep" />
     </EditorFooter>
-    <SaveFooter v-else :hint="endHint" :locked="!online" :saving="saving" @save="save" />
+    <SaveFooter
+      v-else
+      ref="saveFooter"
+      :hint="endHint"
+      :locked="!online"
+      :saving="saving"
+      @save="save"
+    />
 
     <LeaveDialog
       v-model:open="leave.asking.value"
@@ -265,20 +282,7 @@ function close() {
       @keep="leave.keep"
       @discard="leave.discard"
     />
-    <RecipeConflictDialog
-      :current="saver.conflict.value"
-      :locked="!online"
-      @keep="saver.overwrite"
-      @reload="saver.reload"
-      @close="saver.conflict.value = null"
-    />
-    <RecipeGoneDialog
-      v-model:open="saver.gone.value"
-      :title="content.title"
-      :locked="!online"
-      @keep="saver.keepAsNew"
-      @discard="saver.discard"
-    />
+    <SaveSheets :saver="saver" :title="content.title" />
   </div>
 </template>
 

@@ -9,7 +9,8 @@ import DialogChoice from './DialogChoice.vue'
 
 // The recipe was deleted elsewhere while this draft was written (plan of
 // the editor, #285): save the draft as a new recipe, or throw it away.
-// Closing the sheet keeps the draft as it is. Saving is locked offline.
+// Closing the sheet keeps the draft as it is. Saving is locked offline and
+// then says why.
 const props = defineProps<{ title: string; locked: boolean }>()
 const emit = defineEmits<{ keep: []; discard: [] }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -31,7 +32,7 @@ const text = computed(() => t('recipes.editor.gone.text', { title: trimSpace(pro
       primary
       :locked="locked"
       :title="t('recipes.editor.gone.keep')"
-      :detail="t('recipes.editor.gone.keepDetail')"
+      :detail="locked ? t('recipes.editor.end.hintOffline') : t('recipes.editor.gone.keepDetail')"
       @choose="emit('keep')"
     />
     <DialogChoice

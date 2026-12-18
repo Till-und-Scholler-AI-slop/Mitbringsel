@@ -48,9 +48,11 @@ function rowOf(entry: MineEntry): Row {
   const title = content?.title.trim() || entry.recipe?.title || t('recipes.list.untitled')
   const servings = content?.servings ?? 0
   const ingredients = content?.ingredients?.length ?? 0
-  // A draft that was never saved has nothing to read yet: it opens the
-  // editor. Everything else opens the read page.
-  const neverSaved = entry.recipe === null && entry.draft?.baseSeq === null
+  // A draft opens the editor, a recipe without one the read page. Until
+  // PR 5 of the editor plan (#285) that holds for the draft of a saved
+  // recipe too (reloaded after a conflict), as the read page cannot open
+  // it yet; PR 5 turns saved recipes back to the read page.
+  const editing = entry.draft !== null
   return {
     id: entry.id,
     title,
@@ -59,7 +61,7 @@ function rowOf(entry: MineEntry): Row {
       t('recipes.list.servings', { count: servings }),
       t('recipes.list.ingredients', { count: ingredients }),
     ].join(' · '),
-    to: { name: neverSaved ? 'recipe-edit' : 'recipe', params: { id: entry.id } },
+    to: { name: editing ? 'recipe-edit' : 'recipe', params: { id: entry.id } },
   }
 }
 

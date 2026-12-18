@@ -130,6 +130,23 @@ describe('useRecipeDraft', () => {
     expect(update).toHaveBeenCalledTimes(1)
   })
 
+  it('stores what is waiting on close and nothing after it, not even when it goes away', () => {
+    const { update, control, wrapper } = mountDraft()
+    control.change(setStepText(control.content.value, 0, 'Zwiebeln'))
+
+    control.close()
+    expect(update).toHaveBeenCalledTimes(1)
+    control.change(setStepText(control.content.value, 0, 'Knoblauch'))
+    control.setEditor({ screen: 'end' })
+    control.flush()
+    vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
+    window.dispatchEvent(new Event('pagehide'))
+    wrapper.unmount()
+
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(control.content.value.steps).toEqual(['Zwiebeln'])
+  })
+
   it('counts a title, a step text, an ingredient or a typed line as input, servings not', () => {
     const { control } = mountDraft()
 
