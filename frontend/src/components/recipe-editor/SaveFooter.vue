@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -12,12 +13,16 @@ defineProps<{ hint: string; locked: boolean; saving: boolean }>()
 defineEmits<{ save: [] }>()
 
 const { t } = useI18n()
+const button = useTemplateRef<HTMLButtonElement>('button')
+
+defineExpose({ focus: () => button.value?.focus() })
 </script>
 
 <template>
   <div class="footer">
     <p class="hint" aria-live="polite">{{ hint }}</p>
     <button
+      ref="button"
       type="button"
       :class="['save', locked ? 'save--locked' : 'press-sticker']"
       :aria-disabled="locked || saving || undefined"

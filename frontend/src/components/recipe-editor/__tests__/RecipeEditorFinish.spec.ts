@@ -378,21 +378,6 @@ describe('RecipeEditor, saving', () => {
     expect(toasts()).toMatchObject([{ kind: 'info', text: 'Dieser Entwurf wurde verworfen.' }])
   })
 
-  it('says for now that the recipe changed or is gone', async () => {
-    const { router } = await atEnd(CURRY)
-    const saveDraft = answerWith({ kind: 'conflict', current: makeRecipe() })
-
-    await click(saveButton())
-    saveDraft.mockResolvedValue({ kind: 'gone' })
-    await click(saveButton())
-
-    expect(router.currentRoute.value.name).toBe('recipe-edit')
-    expect(toasts().map((t) => t.text)).toEqual([
-      'Das Rezept wurde inzwischen auf einem anderen Gerät gespeichert. Lade es neu, bevor du speicherst.',
-      'Dieses Rezept gibt es nicht (mehr), oder du darfst es nicht sehen.',
-    ])
-  })
-
   it('sends once for a double tap', async () => {
     await atEnd(CURRY)
     let done: (r: SaveResult) => void = () => {}

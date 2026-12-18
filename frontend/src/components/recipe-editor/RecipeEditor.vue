@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -18,7 +18,7 @@ import {
   stepIngredients,
   type SaveProblem,
 } from '@/services/recipeEditor'
-import { formatWhen, startOfDay } from '@/services/relativeTime'
+import { formatWhen, savedAt } from '@/services/relativeTime'
 import { useRecipesStore } from '@/stores/recipes'
 
 import EditorFooter from './EditorFooter.vue'
@@ -28,6 +28,7 @@ import LeaveDialog from './LeaveDialog.vue'
 import OfflineCard from './OfflineCard.vue'
 import ResumeNotice from './ResumeNotice.vue'
 import SaveFooter from './SaveFooter.vue'
+import SaveSheets from './SaveSheets.vue'
 import SlipSheet from './SlipSheet.vue'
 import StepEditor from './StepEditor.vue'
 import StepRow from './StepRow.vue'
@@ -42,7 +43,14 @@ import TitleCard from './TitleCard.vue'
 /** A draft opened again after this long says when it was and where the user was. */
 const RESUME_AFTER_MS = 10 * 60 * 1000
 
-const props = defineProps<{ draft: RecipeDraft }>()
+const props = withDefaults(
+  defineProps<{ draft: RecipeDraft; saveAtStart?: boolean; takeFocus?: boolean }>(),
+  { saveAtStart: false, takeFocus: false },
+)
+// Another draft in place of this one (after a conflict or `gone`); the page
+// swaps the editor, `save` asks the new one to save at once, and
+// `takeFocus` lets it take the focus the old one had in its sheet.
+const emit = defineEmits<{ replace: [draft: RecipeDraft, save: boolean] }>()
 
 const { t, locale } = useI18n()
 const router = useRouter()
@@ -54,8 +62,30 @@ const errorText = useErrorText()
 const stepEditor = useTemplateRef<InstanceType<typeof StepEditor>>('stepEditor')
 const titleCard = useTemplateRef<InstanceType<typeof TitleCard>>('titleCard')
 const end = useTemplateRef<InstanceType<typeof FinishOverview>>('end')
-const { saving, save } = useRecipeSave(draft, { showMissing, showTitle: fixTitle })
+const saveFooter = useTemplateRef<InstanceType<typeof SaveFooter>>('saveFooter')
+const saver = useRecipeSave(draft, {
+  showMissing,
+  showTitle: fixTitle,
+  replaceDraft: (next, save) => emit('replace', next, save),
+})
+const { saving, save } = saver
 const leave = useLeaveRecipeEditor(draft, saving)
+// The draft of a recipe saved before: a change to it, not a new one.
+const heading = computed(() =>
+  props.draft.baseSeq === null ? t('recipes.editor.newTitle') : t('recipes.editor.editTitle'),
+)
+
+onMounted(() => {
+  // The sheet that swapped the editor gave the focus back to the old one,
+  // which is gone: the new one takes it, at the button that saves now (the
+  // rest is locked while saving) or at the name.
+  if (props.takeFocus) {
+    if (props.saveAtStart) saveFooter.value?.focus()
+    else if (onSteps.value) stepEditor.value?.focusText()
+    else end.value?.focus()
+  }
+  if (props.saveAtStart) void save()
+})
 
 const steps = computed(() => content.value.steps ?? [])
 const active = computed(() => editor.value.active)
@@ -77,21 +107,16 @@ const endHint = computed(() => {
   return t('recipes.editor.end.hint')
 })
 
-function when(iso: string): string {
-  const at = new Date(iso)
-  const now = new Date()
-  if (startOfDay(at) === startOfDay(now)) {
-    return new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit' }).format(at)
-  }
-  return formatWhen(at, now, locale.value)
-}
-
 const status = computed(() => {
   if (!online.value) return t('recipes.editor.status.offline')
   const stored = recipes.draft(draft.id)
-  // A draft is stored with its first change (updatedAt moves on).
-  if (!stored || stored.updatedAt === stored.createdAt) return t('recipes.editor.status.nothing')
-  return t('recipes.editor.status.saved', { when: when(stored.updatedAt) })
+  // A new draft is stored with its first change (updatedAt moves on); one
+  // of a saved recipe (reloaded after a conflict) is stored from the start.
+  const fresh = stored?.baseSeq === null && stored.updatedAt === stored.createdAt
+  if (!stored || fresh) return t('recipes.editor.status.nothing')
+  return t('recipes.editor.status.saved', {
+    when: savedAt(new Date(stored.updatedAt), new Date(), locale.value),
+  })
 })
 
 // Only for a draft written a while ago and left in its steps; one left at
@@ -186,7 +211,7 @@ function close() {
          would not be in what is sent. -->
     <EditorHeader
       :inert="saving || undefined"
-      :title="onSteps ? t('recipes.editor.newTitle') : t('recipes.editor.endTitle')"
+      :title="onSteps ? heading : t('recipes.editor.endTitle')"
       :status="status"
       :back="!onSteps"
       :button-label="onSteps ? t('recipes.editor.close') : t('recipes.editor.backToSteps')"
@@ -242,7 +267,14 @@ function close() {
     >
       <SlipSheet @change="openStep" />
     </EditorFooter>
-    <SaveFooter v-else :hint="endHint" :locked="!online" :saving="saving" @save="save" />
+    <SaveFooter
+      v-else
+      ref="saveFooter"
+      :hint="endHint"
+      :locked="!online"
+      :saving="saving"
+      @save="save"
+    />
 
     <LeaveDialog
       v-model:open="leave.asking.value"
@@ -250,6 +282,7 @@ function close() {
       @keep="leave.keep"
       @discard="leave.discard"
     />
+    <SaveSheets :saver="saver" :title="content.title" />
   </div>
 </template>
 

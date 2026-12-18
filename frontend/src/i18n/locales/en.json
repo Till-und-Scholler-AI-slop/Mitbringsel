@@ -775,6 +775,7 @@
     "new": "New recipe",
     "editor": {
       "newTitle": "New recipe",
+      "editTitle": "Edit recipe",
       "endTitle": "Final touches",
       "loading": "Loading draft …",
       "close": "Close",
@@ -907,6 +908,27 @@
         "savedHouseholds": "Visible to your households.",
         "offline": "No connection. Your draft stays on this device.",
         "noDraft": "This draft was discarded."
+      },
+      "conflict": {
+        "title": "Changed on another device",
+        "text": "{when}, this recipe was saved on another device while you were editing it here. The two versions can't be merged.",
+        "today": "Today at {time}",
+        "yesterday": "Yesterday at {time}",
+        "earlier": "On {date} at {time}",
+        "keep": "Save this version",
+        "keepDetail": "Replaces the version from {when}.",
+        "reload": "Discard and reload",
+        "reloadDetail": "Your changes here will be lost.",
+        "reloaded": "Reloaded",
+        "reloadedDetail": "Version from {when}. Your changes here were discarded."
+      },
+      "gone": {
+        "title": "Recipe was deleted",
+        "text": "“{title}” was deleted on another device while you were editing it here. Your version is still here.",
+        "keep": "Save as a new recipe",
+        "keepDetail": "Creates it again with your version.",
+        "discard": "Discard",
+        "discardDetail": "Your version will be lost."
       },
       "leave": {
         "title": "Not saved yet",

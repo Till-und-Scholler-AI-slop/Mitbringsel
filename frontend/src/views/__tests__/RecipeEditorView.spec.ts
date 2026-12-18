@@ -83,4 +83,29 @@ describe('RecipeEditorView', () => {
     expect(router.currentRoute.value.name).toBe('recipes')
     expect(fake.stores.recipes.draft('r1')).toBeNull()
   })
+
+  it('opens the draft of a saved recipe that is here, e.g. reloaded after a conflict', async () => {
+    const recipe = makeRecipe({
+      id: 'r1',
+      title: 'Linsencurry',
+      author: { id: ME, displayName: 'Lena', avatarUrl: null },
+    })
+    fake.storage.readRecipes.mockResolvedValue([recipe])
+    fake.storage.readRecipeDrafts.mockResolvedValue([
+      {
+        id: 'r1',
+        baseSeq: recipe.serverSeq,
+        content: { ...emptyRecipeContent(), title: 'Linsencurry', steps: ['A'] },
+        editor: null,
+        createdAt: '2026-01-02T10:00:00Z',
+        updatedAt: '2026-01-02T10:05:00Z',
+      },
+    ])
+
+    const { wrapper, router } = await mountView('r1')
+
+    expect(router.currentRoute.value.name).toBe('recipe-edit')
+    expect(wrapper.get('h1').text()).toBe('Rezept bearbeiten')
+    expect(wrapper.get<HTMLInputElement>('input.title').element.value).toBe('Linsencurry')
+  })
 })

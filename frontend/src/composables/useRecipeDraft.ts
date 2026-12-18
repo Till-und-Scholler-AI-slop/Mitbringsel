@@ -78,6 +78,13 @@ export interface RecipeDraftControl {
   setEditor(patch: Partial<Omit<EditorState, 'v'>>): void
   /** Stores a change that is still waiting, now. */
   flush(): void
+  /**
+   * Stores a change that is still waiting and then nothing more: change(),
+   * setEditor() and flush() do nothing from then on. For a draft that is
+   * thrown away while its editor is still shown (reloaded after a conflict):
+   * a late write would land in the next draft with the same ID.
+   */
+  close(): void
 }
 
 const KEY: InjectionKey<RecipeDraftControl> = Symbol('recipeDraft')
@@ -102,12 +109,13 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const tried = ref(false)
   const rejected = ref<string | null>(null)
   let pending = false
+  let closed = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function flush() {
     clearTimeout(timer)
     timer = undefined
-    if (!pending) return
+    if (!pending || closed) return
     pending = false
     recipes.updateDraft(draft.id, content.value, editor.value)
   }
@@ -118,14 +126,20 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     timer = setTimeout(flush, DRAFT_SAVE_DELAY_MS)
   }
 
+  function close() {
+    flush()
+    closed = true
+  }
+
   function change(next: RecipeContent) {
-    if (next === content.value) return
+    if (closed || next === content.value) return
     content.value = next
     rejected.value = null
     schedule()
   }
 
   function setEditor(patch: Partial<Omit<EditorState, 'v'>>) {
+    if (closed) return
     const screenChanged = patch.screen !== undefined && patch.screen !== editor.value.screen
     editor.value = { ...editor.value, ...patch }
     schedule()
@@ -166,6 +180,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     change,
     setEditor,
     flush,
+    close,
   }
   provide(KEY, control)
   return control

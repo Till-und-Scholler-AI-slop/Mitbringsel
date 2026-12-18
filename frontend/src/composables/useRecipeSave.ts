@@ -1,13 +1,15 @@
-import { onScopeDispose, ref } from 'vue'
+import { onScopeDispose, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 import { backOrReplace } from '@/router/historyNav'
+import type { RecipeDraft } from '@/services/recipeContent'
 import { forSaving } from '@/services/recipeEditor'
+import { savedAt } from '@/services/relativeTime'
 import { useGroupsStore } from '@/stores/groups'
-import { useRecipesStore, type SaveResult } from '@/stores/recipes'
+import { useRecipesStore, type SaveOptions, type SaveResult } from '@/stores/recipes'
 import { useToastsStore } from '@/stores/toasts'
-import type { RecipeVisibility } from '@/types/api'
+import type { Recipe, RecipeVisibility } from '@/types/api'
 
 import { useErrorText } from './useErrorMessage'
 import type { RecipeDraftControl } from './useRecipeDraft'
@@ -27,6 +29,12 @@ export interface SaveTargets {
   showMissing(): void
   /** The name field, with the refusal at it. */
   showTitle(): void
+  /**
+   * Goes on with another draft in place of this one: the reloaded version
+   * after a conflict, or the draft of a new recipe after `gone`, which
+   * `save` saves at once.
+   */
+  replaceDraft(next: RecipeDraft, save: boolean): void
 }
 
 /**
@@ -35,19 +43,25 @@ export interface SaveTargets {
  * then sends what the server takes (forSaving) with saveDraft. Every
  * SaveResult has its answer: saved goes to the list with a toast, offline
  * and errors the editor cannot place at a field are toasts, a refusal of
- * the name or the content goes to the field or the card (`targets`). The
- * draft stays in every case but `saved`.
+ * the name or the content goes to the field or the card (`targets`). A
+ * conflict and a recipe deleted elsewhere open a sheet (`conflict`, `gone`)
+ * whose ways out are overwrite() or reload(), keepAsNew() or discard(). The
+ * draft stays in every case but `saved` and the ways that throw it away.
  *
  * Called by the editor's root component, below provideRecipeDraft.
  */
 export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const router = useRouter()
   const recipes = useRecipesStore()
   const toasts = useToastsStore()
   const errorText = useErrorText()
   const groups = useGroupsStore()
   const saving = ref(false)
+  /** The newest version after a conflict, while its sheet is open. */
+  const conflict = shallowRef<Recipe | null>(null)
+  /** Whether the sheet for a recipe deleted elsewhere is open. */
+  const gone = ref(false)
   // The editor may be left while a save is on the way: its answer still
   // shows as a toast, but goes nowhere.
   let open = true
@@ -82,12 +96,12 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
         toasts.show({ kind: 'info', icon: 'cloudOff', text: t('recipes.editor.save.offline') })
         return
       case 'conflict':
-        // The dialog for both versions comes with the next part (PR 4b).
-        toasts.show({ kind: 'error', text: errorText('RECIPE_OUTDATED') })
+        if (open) conflict.value = result.current
+        else toasts.show({ kind: 'error', text: errorText('RECIPE_OUTDATED') })
         return
       case 'gone':
-        // The dialog to keep it as a new recipe comes with the next part (PR 4b).
-        toasts.show({ kind: 'error', text: errorText('RECIPE_NOT_FOUND') })
+        if (open) gone.value = true
+        else toasts.show({ kind: 'error', text: errorText('RECIPE_NOT_FOUND') })
         return
       case 'rejected':
         if (!open) {
@@ -117,13 +131,90 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     // What the server takes: blank steps out, a single step without text
     // none at all. The editor itself keeps its steps.
     recipes.updateDraft(draft.id, forSaving(draft.content.value))
+    await send()
+  }
+
+  async function send(options?: SaveOptions) {
     saving.value = true
     try {
-      answer(await recipes.saveDraft(draft.id))
+      answer(await recipes.saveDraft(draft.id, options))
     } finally {
       saving.value = false
     }
   }
 
-  return { saving, save }
+  /** After a conflict: saves this draft over the version the sheet showed. */
+  async function overwrite() {
+    const current = conflict.value
+    if (!current || saving.value) return
+    conflict.value = null
+    await send({ overwrite: current.serverSeq })
+  }
+
+  /** After a conflict: throws the draft away and goes on from the newest version. */
+  async function reload() {
+    const current = conflict.value
+    if (!current || saving.value) return
+    conflict.value = null
+    // Busy until the new draft is read: the editor stays locked (inert)
+    // and "Speichern" does nothing, as in send().
+    saving.value = true
+    try {
+      // Nothing of this draft may be written after it is gone: the
+      // reloaded draft has the same ID, and a late write (a change in
+      // the window, the flush when this editor goes away) would put this
+      // version over it, on the base of the other one.
+      draft.close()
+      recipes.discardDraft(draft.id)
+      // The store holds `current` since the conflict: the new draft starts
+      // from it, and opens at the end, where the user was.
+      const started = await recipes.startEdit(draft.id)
+      if (!started) return leave()
+      recipes.updateDraft(started.id, started.content, {
+        ...draft.editor.value,
+        screen: 'end',
+        active: 0,
+        line: '',
+      })
+      const fresh = recipes.draft(started.id) ?? started
+      toasts.show({
+        kind: 'success',
+        icon: 'retry',
+        text: t('recipes.editor.conflict.reloaded'),
+        detail: t('recipes.editor.conflict.reloadedDetail', {
+          when: savedAt(new Date(current.updatedAt), new Date(), locale.value),
+        }),
+      })
+      if (open) targets.replaceDraft(fresh, false)
+    } finally {
+      saving.value = false
+    }
+  }
+
+  /** After `gone`: saves the draft as a new recipe, with a new ID. */
+  function keepAsNew() {
+    gone.value = false
+    draft.flush()
+    const renamed = recipes.keepAsNew(draft.id)
+    if (!renamed) return leave()
+    targets.replaceDraft(renamed, true)
+  }
+
+  /** Closes either sheet: the draft stays as it is, the next save asks again. */
+  function dismiss() {
+    conflict.value = null
+    gone.value = false
+  }
+
+  /** After `gone`: throws the draft away and goes to the list. */
+  function discard() {
+    gone.value = false
+    recipes.discardDraft(draft.id)
+    leave()
+  }
+
+  return { saving, save, conflict, gone, overwrite, reload, keepAsNew, discard, dismiss }
 }
+
+/** "Speichern" of an editor and the ways out of its sheets (useRecipeSave). */
+export type RecipeSaver = ReturnType<typeof useRecipeSave>

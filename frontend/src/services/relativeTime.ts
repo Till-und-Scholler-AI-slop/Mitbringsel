@@ -43,7 +43,8 @@ export function startOfDay(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
 }
 
-function dayDiff(at: Date, now: Date): number {
+/** How many calendar days `at` lies before `now`, in the local time zone: 0 today, 1 yesterday. */
+export function dayDiff(at: Date, now: Date): number {
   // Rounded, as a day with a daylight-saving change is 23 or 25 hours long.
   return Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS)
 }
@@ -95,4 +96,15 @@ export function formatWhen(at: Date, now: Date, locale: string): string {
     day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', ...year }).format(at)
   }
   return `${day}, ${time}`
+}
+
+/**
+ * When something was saved, as short as it stays clear: the time alone for
+ * today ("18:42"), otherwise as formatWhen ("yesterday, 18:42").
+ */
+export function savedAt(at: Date, now: Date, locale: string): string {
+  if (dayDiff(at, now) === 0) {
+    return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(at)
+  }
+  return formatWhen(at, now, locale)
 }

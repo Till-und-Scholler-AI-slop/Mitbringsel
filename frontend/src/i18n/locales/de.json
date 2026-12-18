@@ -775,6 +775,7 @@
     "new": "Neues Rezept",
     "editor": {
       "newTitle": "Neues Rezept",
+      "editTitle": "Rezept bearbeiten",
       "endTitle": "Zum Schluss",
       "loading": "Entwurf wird geladen …",
       "close": "Schließen",
@@ -907,6 +908,27 @@
         "savedHouseholds": "Sichtbar für deine Haushalte.",
         "offline": "Keine Verbindung. Dein Entwurf bleibt auf diesem Gerät.",
         "noDraft": "Dieser Entwurf wurde verworfen."
+      },
+      "conflict": {
+        "title": "Auf einem anderen Gerät geändert",
+        "text": "{when} wurde dieses Rezept auf einem anderen Gerät gespeichert, während du hier bearbeitet hast. Beide Fassungen lassen sich nicht mischen.",
+        "today": "Heute um {time}",
+        "yesterday": "Gestern um {time}",
+        "earlier": "Am {date} um {time}",
+        "keep": "Diese Fassung speichern",
+        "keepDetail": "Ersetzt die Fassung von {when}.",
+        "reload": "Verwerfen und neu laden",
+        "reloadDetail": "Deine Änderungen hier gehen verloren.",
+        "reloaded": "Neu geladen",
+        "reloadedDetail": "Fassung von {when}. Deine Änderungen hier sind verworfen."
+      },
+      "gone": {
+        "title": "Rezept wurde gelöscht",
+        "text": "„{title}“ wurde auf einem anderen Gerät gelöscht, während du hier bearbeitet hast. Deine Fassung ist noch hier.",
+        "keep": "Als neues Rezept speichern",
+        "keepDetail": "Legt es mit deiner Fassung neu an.",
+        "discard": "Verwerfen",
+        "discardDetail": "Deine Fassung geht verloren."
       },
       "leave": {
         "title": "Noch nicht gespeichert",
