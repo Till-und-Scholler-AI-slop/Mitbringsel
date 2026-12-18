@@ -13,6 +13,7 @@ Diese Datei beschreibt die Grundlagen: Prinzipien, Konfliktauflösung und die Ab
 | [Client: Verbindung](sync/client-connection.md) | WebSocket im Frontend: Status, Backoff, Fristen, Session-Prüfung, Handler-Registry, Grenze ab dem 11. Tab |
 | [Client: Artikel-Store](sync/client-items.md) | Reihenfolge, Tombstones, ausstehende Änderungen, Laden, Entfernen, Bearbeiten |
 | [Client: Listen und Gruppen](sync/client-lists-groups.md) | Listen- und Gruppen-Store, Vorladen nach `ready` |
+| [Client: Rezepte](sync/client-recipes.md) | Eigene Rezepte und Entwürfe, Speichern mit `baseSeq`, Abgleich |
 | [Offline](sync/offline.md) | Speicher auf dem Gerät (IndexedDB), Outbox, PWA und Service Worker |
 | [Oberfläche](sync/ui.md) | Sync-Wolke, Offline-Hinweise, „Gerade geändert“ |
 
