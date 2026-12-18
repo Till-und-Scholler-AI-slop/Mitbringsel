@@ -30,16 +30,20 @@ export type SaveResult =
   | { kind: 'offline' }
   /** Saved elsewhere since the draft started; `current` is the newest version. */
   | { kind: 'conflict'; current: Recipe }
-  /** Deleted elsewhere; saveDraft(id, { asNew: true }) keeps it as a new recipe. */
+  /** Deleted elsewhere; keepAsNew(id) turns the draft into a new recipe. */
   | { kind: 'gone' }
   /** Refused by the server, e.g. a validation error or TOO_MANY_RECIPES. */
   | { kind: 'rejected'; code: string }
+  /** There is no draft with this ID (any more), e.g. after discardDraft. */
+  | { kind: 'noDraft' }
 
 export interface SaveOptions {
-  /** After a conflict: replace the newest version (`current`) with the draft. */
-  overwrite?: boolean
-  /** After `gone`: create the draft as a new recipe with a new ID. */
-  asNew?: boolean
+  /**
+   * After a conflict: the serverSeq of the version the user saw
+   * (`current.serverSeq`), which the draft replaces. If it changed again
+   * since, the result is a new conflict, not a blind overwrite.
+   */
+  overwrite?: number
 }
 
 /** One entry of the user's own recipes: a saved recipe, a draft, or both. */
@@ -126,9 +130,6 @@ export function defineRecipesStore(
     const draftRevisions = new Map<string, number>()
     // One running save per draft ID; a second tap gets the same promise.
     const saving = new Map<string, Promise<SaveResult>>()
-    // The new ID of a draft saved with asNew, kept while it is not saved,
-    // so trying again sends the same ID and cannot create a second recipe.
-    const asNewIds = new Map<string, string>()
     let restoring: Promise<void> | null = null
     let syncing: Promise<void> | null = null
 
@@ -147,7 +148,6 @@ export function defineRecipesStore(
       touchedDrafts.clear()
       draftRevisions.clear()
       saving.clear()
-      asNewIds.clear()
       restoring = null
       syncing = null
       dirtyRecipes.clear()
@@ -213,8 +213,14 @@ export function defineRecipesStore(
       delete drafts.value[id]
       touchedDrafts.add(id)
       draftRevisions.set(id, (draftRevisions.get(id) ?? 0) + 1)
-      asNewIds.delete(id)
       persistDraft(id)
+    }
+
+    // The draft of `id` as stored on this device, e.g. by another tab.
+    async function readStoredDraft(id: string): Promise<RecipeDraft | undefined> {
+      const userId = currentUserId()
+      if (!userId) return undefined
+      return (await storage.readRecipeDrafts(userId))?.find((d) => d.id === id)
     }
 
     // Reads the stored recipes and drafts once per user. They only fill in
@@ -360,11 +366,8 @@ export function defineRecipesStore(
      */
     async function startEdit(id: string): Promise<RecipeDraft | null> {
       const started = generation
-      const userId = currentUserId()
       await restore()
-      const stored = userId
-        ? (await storage.readRecipeDrafts(userId))?.find((d) => d.id === id)
-        : undefined
+      const stored = await readStoredDraft(id)
       if (started !== generation) return null
       const held = drafts.value[id]
       if (stored && (!held || Date.parse(stored.updatedAt) > Date.parse(held.updatedAt))) {
@@ -417,6 +420,26 @@ export function defineRecipesStore(
     }
 
     /**
+     * After `gone`: turns the draft into the draft of a new recipe, with a
+     * new ID and no baseSeq, stored on this device. Saving it is then an
+     * ordinary create that can be repeated, also after a reload. The editor
+     * goes on with the returned draft (its new ID). null for an unknown draft.
+     */
+    function keepAsNew(id: string): RecipeDraft | null {
+      const held = drafts.value[id]
+      if (!held) return null
+      const renamed: RecipeDraft = {
+        ...toRaw(held),
+        id: uuidv7(),
+        baseSeq: null,
+        updatedAt: new Date().toISOString(),
+      }
+      dropDraft(id)
+      setDraft(renamed, true)
+      return renamed
+    }
+
+    /**
      * Saves a draft. A new recipe is created with the draft's ID, a changed
      * one replaced with its baseSeq. Only one save per draft runs; a second
      * call while it runs gets the same result. See SaveResult for the
@@ -426,7 +449,7 @@ export function defineRecipesStore(
       const running = saving.get(id)
       if (running) return running
       const held = drafts.value[id]
-      if (!held) return Promise.reject(new Error(`no recipe draft ${id}`))
+      if (!held) return Promise.resolve({ kind: 'noDraft' })
       const promise = save(toRaw(held), options).finally(() => {
         if (saving.get(id) === promise) saving.delete(id)
       })
@@ -438,95 +461,116 @@ export function defineRecipesStore(
       const started = generation
       const revision = draftRevisions.get(sent.id)
       const content = copyOf(sent.content)
-      let targetId = sent.id
-      if (options.asNew) {
-        targetId = asNewIds.get(sent.id) ?? uuidv7()
-        asNewIds.set(sent.id, targetId)
-      }
-      const isNew = options.asNew || sent.baseSeq === null
       try {
         let recipe: Recipe
-        if (isNew) {
-          recipe = await service.create({ id: targetId, recipe: content })
-          // 200: an earlier try arrived and only its answer got lost. If the
-          // draft changed since, the stored recipe is older: replace it.
+        if (options.overwrite !== undefined) {
+          // After a conflict: replace the version the user saw, and only it.
+          recipe = await service.replace(sent.id, options.overwrite, content)
+        } else if (sent.baseSeq === null) {
+          recipe = await service.create({ id: sent.id, recipe: content })
           if (!sameContent(recipe, content)) {
-            recipe = await service.replace(targetId, recipe.serverSeq, content)
+            // 200: the recipe exists already. Unchanged since it was created
+            // (createdAt = updatedAt), it is an earlier try of this draft whose
+            // answer got lost, and the draft changed since: replace it.
+            // Changed since, someone else (e.g. another device) saved over it:
+            // that is a conflict, not something to overwrite blindly.
+            if (Date.parse(recipe.updatedAt) !== Date.parse(recipe.createdAt)) {
+              return conflict(started, recipe)
+            }
+            recipe = await service.replace(sent.id, recipe.serverSeq, content)
           }
         } else {
-          // After a conflict the newest version is held here.
-          const baseSeq = options.overwrite
-            ? (recipes.value[targetId]?.serverSeq ?? sent.baseSeq!)
-            : sent.baseSeq!
-          recipe = await service.replace(targetId, baseSeq, content)
+          recipe = await service.replace(sent.id, sent.baseSeq, content)
         }
-        return saved(started, sent.id, revision, recipe)
+        return await saved(started, sent, revision, recipe)
       } catch (err) {
         if (err instanceof ApiError && err.code === RECIPE_OUTDATED) {
-          return outdated(started, sent.id, revision, targetId, content)
+          return outdated(started, sent, revision, content)
         }
-        return failed(started, targetId, err)
+        return failed(started, sent.id, err)
       }
     }
 
     // RECIPE_OUTDATED: loads the newest version. If it says what the draft
     // says (e.g. the answer of an earlier try got lost), it counts as saved;
-    // otherwise it is a conflict, and the newest version is held here.
+    // otherwise it is a conflict.
     async function outdated(
       started: number,
-      draftId: string,
+      sent: RecipeDraft,
       revision: number | undefined,
-      targetId: string,
       content: RecipeContent,
     ): Promise<SaveResult> {
       let current: Recipe
       try {
-        current = await service.get(targetId)
+        current = await service.get(sent.id)
       } catch (err) {
-        return failed(started, targetId, err)
+        return failed(started, sent.id, err)
       }
-      if (sameContent(current, content)) return saved(started, draftId, revision, current)
+      if (sameContent(current, content)) return saved(started, sent, revision, current)
+      return conflict(started, current)
+    }
+
+    // The draft stays; the newest version replaces the local copy.
+    function conflict(started: number, current: Recipe): SaveResult {
       if (started === generation) setRecipe(current)
       return { kind: 'conflict', current }
     }
 
-    function failed(started: number, targetId: string, err: unknown): SaveResult {
+    function failed(started: number, id: string, err: unknown): SaveResult {
       if (isOffline(err)) return { kind: 'offline' }
       if (isNotFound(err)) {
-        if (started === generation && recipes.value[targetId]) dropRecipe(targetId)
+        if (started === generation && recipes.value[id]) dropRecipe(id)
         return { kind: 'gone' }
       }
       return { kind: 'rejected', code: apiErrorCode(err) }
     }
 
     // Holds the saved recipe. The draft goes, unless it changed while the
-    // save was on the way: then it stays, now based on the saved version.
-    function saved(
+    // save was on the way, here or in another tab (stored on the device
+    // after `sent`): then the newer one stays, now based on the saved version.
+    async function saved(
       started: number,
-      draftId: string,
+      sent: RecipeDraft,
       revision: number | undefined,
       recipe: Recipe,
-    ): SaveResult {
-      if (started !== generation) return { kind: 'saved', recipe }
+    ): Promise<SaveResult> {
+      const result: SaveResult = { kind: 'saved', recipe }
+      if (started !== generation) return result
       setRecipe(recipe)
-      asNewIds.delete(draftId)
-      const held = drafts.value[draftId]
-      if (held && draftRevisions.get(draftId) !== revision) {
-        if (draftId !== recipe.id) dropDraft(draftId)
-        setDraft({ ...toRaw(held), id: recipe.id, baseSeq: recipe.serverSeq }, true)
-      } else if (held) {
-        dropDraft(draftId)
+      if (draftRevisions.get(sent.id) === revision) {
+        const stored = await readStoredDraft(sent.id)
+        if (started !== generation) return result
+        if (draftRevisions.get(sent.id) === revision) {
+          if (stored && Date.parse(stored.updatedAt) > Date.parse(sent.updatedAt)) {
+            setDraft({ ...stored, baseSeq: recipe.serverSeq }, true)
+          } else if (drafts.value[sent.id]) {
+            dropDraft(sent.id)
+          }
+          return result
+        }
       }
-      return { kind: 'saved', recipe }
+      // Changed here meanwhile (unless it was thrown away).
+      const held = drafts.value[sent.id]
+      if (held) setDraft({ ...toRaw(held), baseSeq: recipe.serverSeq }, true)
+      return result
     }
 
     /**
      * Deletes an own recipe on the server, then here; a draft of it goes
-     * too. Online only: throws an ApiError if it fails. A recipe that is
-     * gone already counts as deleted.
+     * too. Waits for a save of it that is running. A draft that was never
+     * saved is only thrown away here, without the network. Otherwise online
+     * only: throws an ApiError if it fails. A recipe that is gone already
+     * counts as deleted.
      */
     async function remove(id: string) {
       const started = generation
+      // Otherwise a create still on the way would bring the recipe back.
+      await saving.get(id)
+      if (started !== generation) return
+      if (!recipes.value[id] && drafts.value[id]?.baseSeq === null) {
+        dropDraft(id)
+        return
+      }
       try {
         await service.remove(id)
       } catch (err) {
@@ -551,6 +595,7 @@ export function defineRecipesStore(
       startEdit,
       updateDraft,
       discardDraft,
+      keepAsNew,
       saveDraft,
       remove,
       reset,
