@@ -3,6 +3,7 @@ package seed
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -290,6 +291,29 @@ func TestRun(t *testing.T) {
 		}
 		if _, err := s.recipes.Get(ctx, outsider.ID, foreignRecipe.ID); err != nil {
 			t.Errorf("Get foreign recipe: %v", err)
+		}
+	})
+
+	t.Run("saves are replaced, not duplicated", func(t *testing.T) {
+		if second.Saves != len(saveSpecs) {
+			t.Errorf("Run() saved %d recipes, want %d", second.Saves, len(saveSpecs))
+		}
+		for _, sv := range saveSpecs {
+			all, err := s.recipes.Collection(ctx, userIDs[sv.User])
+			if err != nil {
+				t.Fatalf("Collection of %s: %v", sv.User, err)
+			}
+			idx := slices.IndexFunc(all, func(r recipe.Summary) bool { return r.ID == sv.Recipe })
+			if idx < 0 || !all[idx].Saved || all[idx].SavedAt == nil {
+				t.Errorf("%s: recipe %s not saved in the collection (index %d)", sv.User, sv.Recipe, idx)
+			}
+		}
+		var count int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM recipe_saves`).Scan(&count); err != nil {
+			t.Fatalf("count saves: %v", err)
+		}
+		if count != len(saveSpecs) {
+			t.Errorf("%d saves in database, want %d", count, len(saveSpecs))
 		}
 	})
 

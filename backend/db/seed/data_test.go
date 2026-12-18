@@ -4,6 +4,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"tuolino/internal/group"
 	"tuolino/internal/item"
 	"tuolino/internal/list"
@@ -96,5 +98,22 @@ func TestData(t *testing.T) {
 	}
 	if !titleAtLimit {
 		t.Errorf("no recipe title has exactly %d characters", recipe.MaxTitleLength)
+	}
+	// Whether the user may read the recipe is checked by the service when
+	// TestRun saves it.
+	authors := make(map[uuid.UUID]string)
+	for _, r := range recipeSpecs {
+		authors[r.ID] = r.Author
+	}
+	for _, sv := range saveSpecs {
+		author, ok := authors[sv.Recipe]
+		switch {
+		case !known[sv.User]:
+			t.Errorf("save of %s: user %s is not a seed user", sv.Recipe, sv.User)
+		case !ok:
+			t.Errorf("save by %s: recipe %s is not a seed recipe", sv.User, sv.Recipe)
+		case author == sv.User:
+			t.Errorf("save by %s: recipe %s is their own", sv.User, sv.Recipe)
+		}
 	}
 }
