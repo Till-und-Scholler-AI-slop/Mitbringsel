@@ -152,12 +152,12 @@ async function remove(c: Classification, index: number) {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
   column-gap: var(--space-2);
 }
 
 .all-title {
+  flex: none;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-black);
 }

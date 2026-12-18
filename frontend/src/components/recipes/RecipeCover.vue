@@ -136,7 +136,7 @@ const color = computed(() => coverColor(props.recipeId))
   box-sizing: border-box;
   padding: 0 var(--space-2);
   border: 3px solid var(--color-on-accent);
-  border-radius: 1.25rem;
+  border-radius: 20px;
   background: var(--cover-mark);
   color: var(--color-on-accent);
   box-shadow: 0 4px 0 var(--color-on-accent);

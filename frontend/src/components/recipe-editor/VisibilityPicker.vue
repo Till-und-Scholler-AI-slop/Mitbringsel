@@ -60,7 +60,7 @@ const who = computed(() => {
       </label>
     </div>
     <p :id="whoId" class="who">
-      <BaseIcon name="users" :size="20" />
+      <BaseIcon class="who-icon" name="users" :size="20" />
       <span>{{ who }}</span>
     </p>
   </fieldset>
@@ -135,6 +135,10 @@ const who = computed(() => {
 
 .option--households .icon {
   background: var(--color-accent-sky);
+}
+
+.who-icon {
+  flex: none;
 }
 
 .who {

@@ -94,7 +94,8 @@ defineExpose({
 }
 
 .names {
-  flex: 1;
+  /* Below the name once both do not fit side by side (large fonts). */
+  flex: 1 1 12rem;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -107,6 +108,7 @@ defineExpose({
   line-height: 2.0625rem;
   letter-spacing: -0.03em;
   overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .title--untitled {
