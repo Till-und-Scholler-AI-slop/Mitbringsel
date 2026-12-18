@@ -77,8 +77,10 @@ defineEmits<{ action: [] }>()
   white-space: nowrap;
 }
 
-/* A window low for its font size (large fonts, a phone held sideways):
-   the head would take much of its height, so it scrolls with the page. */
+/* A window low for its font size (large fonts, a phone held sideways, the
+   keyboard open on Android): the head would take much of its height, so it
+   scrolls with the page. The bar at the bottom stays: it holds the way on
+   and "Speichern". */
 @media (max-height: 32rem) {
   .bar {
     position: static;
