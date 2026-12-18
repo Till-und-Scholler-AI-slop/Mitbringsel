@@ -81,7 +81,7 @@ Jede Phase endet mit einem lauffähigen, getesteten Stand. Offene Schritte haben
     - **A1** Vertrag und Schema: OpenAPI, Migration `00014`, Fehlertexte (bis zur Antwort des Owners gelten die Annahmen An2 bis An5 und An7)
     - **A2** Rezept-Service: anlegen, ersetzen, löschen, Prüfung des Rezepts, Leseregel mit Test-Matrix (Annahme An6)
     - **A3** Sammlung, Sammelabruf, Merken, Kopier-Verweis
-    - **A4** Handler, Rate Limit, Seed-Daten
+    - **A4** Handler, Rate Limit, Seed-Daten. Erledigt ([#356](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/356), [#377](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/377))
     - **A5** Konto löschen: Vorschau mit Rezeptzahl, Nachtrag zu [ADR 0012](adr/0012-kontoloeschung.md)
     - **A6** Store und Speicher im Client, nur eigene Rezepte offline
     - **A7** Einstieg, Sammlung und Rezept lesen (Entscheidungen zu Bereich und Ansicht, danach das Design). Vorläufig: Eingang, Liste der Rezepte dieses Geräts und schlichte Lese-Seite ([#361](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/361), [#373](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/373)); Sammlung und Rezeptansicht fehlen
