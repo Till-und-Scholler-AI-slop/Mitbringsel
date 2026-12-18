@@ -16,16 +16,22 @@ export type CoverColor = (typeof COVER_COLORS)[number]
 // several code points stays whole.
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
+// A character that starts with a letter of any script ("Ä", "Б", "ラ").
+const letter = /^\p{L}/u
+
 /**
  * Two letters of the title: the first character in upper case and the next
- * one in lower case, white space left out ("Linsencurry" → "Li"). Empty for
- * a blank title.
+ * one in lower case, white space left out ("Linsencurry" → "Li"). Leading
+ * characters that are not letters (emoji, digits, punctuation) are skipped,
+ * so "🍲 Suppe" gives "Su" like any other recipe; a title without a letter
+ * keeps them ("🍕" → "🍕"). Empty for a blank title.
  */
 export function coverLetters(title: string): string {
   const chars = Array.from(graphemes.segment(trimSpace(title)), (s) => s.segment).filter(
     (c) => trimSpace(c) !== '',
   )
-  const [first = '', second = ''] = chars
+  const firstLetter = chars.findIndex((c) => letter.test(c))
+  const [first = '', second = ''] = firstLetter > 0 ? chars.slice(firstLetter) : chars
   return first.toLocaleUpperCase() + second.toLocaleLowerCase()
 }
 
