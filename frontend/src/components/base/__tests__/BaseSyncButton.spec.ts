@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
@@ -7,7 +7,7 @@ import { createAppI18n } from '@/i18n'
 
 import BaseSyncButton from '../BaseSyncButton.vue'
 
-type Props = { state: 'synced' | 'offline'; pendingCount: number }
+type Props = { state: 'synced' | 'offline'; pendingCount: number; heldCount?: number }
 
 function mountButton(props: Props, locale: 'de' | 'en' = 'en') {
   return mount(BaseSyncButton, {
@@ -277,18 +277,6 @@ describe('BaseSyncButton', () => {
     },
   )
 
-  it('announces every change of state in a status line, also while closed', async () => {
-    const wrapper = mountButton({ state: 'synced', pendingCount: 0 })
-    const status = () => wrapper.get('[role="status"]')
-
-    await wrapper.setProps({ state: 'offline' })
-    expect(status().text()).toBe('You’re offline')
-
-    await wrapper.setProps({ pendingCount: 1 })
-    expect(status().text()).toBe('Offline · 1 change waiting')
-    expect(popup(wrapper).exists()).toBe(false)
-  })
-
   it('does not announce a change of language without a change of state', async () => {
     const i18n = createAppI18n(['en'], null)
     const wrapper = mount(BaseSyncButton, {
@@ -312,5 +300,226 @@ describe('BaseSyncButton', () => {
 
     await cloud(wrapper).trigger('click')
     expect(wrapper.emitted('update:open')).toEqual([[false]])
+  })
+
+  describe('status line', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    function mountStatus(props: Props) {
+      const wrapper = mountButton(props)
+      const status = () => wrapper.get('[role="status"]').text()
+      return { wrapper, status }
+    }
+
+    it('stays quiet when an online change is sent within 2 s', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+
+      await wrapper.setProps({ pendingCount: 1 })
+      vi.advanceTimersByTime(500)
+      await wrapper.setProps({ pendingCount: 0 })
+      expect(status()).toBe('')
+
+      vi.advanceTimersByTime(5000)
+      await nextTick()
+      expect(status()).toBe('')
+    })
+
+    it('announces sending that takes 2 s once, then All synced', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+
+      await wrapper.setProps({ pendingCount: 1 })
+      vi.advanceTimersByTime(1999)
+      await nextTick()
+      expect(status()).toBe('')
+
+      vi.advanceTimersByTime(1)
+      await nextTick()
+      expect(status()).toBe('1 change is being sent')
+
+      await wrapper.setProps({ pendingCount: 2 })
+      expect(status()).toBe('1 change is being sent')
+
+      await wrapper.setProps({ pendingCount: 0 })
+      expect(status()).toBe('All synced')
+    })
+
+    it('does not restart the 2 s when the count changes meanwhile', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+
+      await wrapper.setProps({ pendingCount: 1 })
+      vi.advanceTimersByTime(1500)
+      await wrapper.setProps({ pendingCount: 2 })
+      vi.advanceTimersByTime(500)
+      await nextTick()
+
+      expect(status()).toBe('2 changes are being sent')
+    })
+
+    it.each([
+      [0, 'You’re offline'],
+      [2, 'Offline · 2 changes waiting'],
+    ] as const)(
+      'announces going offline with %i pending at once, also while closed',
+      async (pendingCount, said) => {
+        const { wrapper, status } = mountStatus({ state: 'synced', pendingCount })
+
+        await wrapper.setProps({ state: 'offline' })
+
+        expect(status()).toBe(said)
+        expect(popup(wrapper).exists()).toBe(false)
+      },
+    )
+
+    it('stays quiet when the count changes while offline', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+      await wrapper.setProps({ state: 'offline' })
+
+      await wrapper.setProps({ pendingCount: 1 })
+      await wrapper.setProps({ pendingCount: 2 })
+      vi.advanceTimersByTime(5000)
+      await nextTick()
+
+      expect(status()).toBe('You’re offline')
+    })
+
+    it('says only All synced when back online and sending is quick', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+      await wrapper.setProps({ state: 'offline' })
+      await wrapper.setProps({ pendingCount: 2 })
+
+      await wrapper.setProps({ state: 'synced' })
+      vi.advanceTimersByTime(500)
+      await wrapper.setProps({ pendingCount: 1 })
+      expect(status()).toBe('You’re offline')
+
+      await wrapper.setProps({ pendingCount: 0 })
+      expect(status()).toBe('All synced')
+    })
+
+    it('announces slow sending after coming back online, then All synced', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+      await wrapper.setProps({ state: 'offline' })
+      await wrapper.setProps({ pendingCount: 2 })
+
+      await wrapper.setProps({ state: 'synced' })
+      vi.advanceTimersByTime(2000)
+      await nextTick()
+      expect(status()).toBe('2 changes are being sent')
+
+      await wrapper.setProps({ pendingCount: 0 })
+      expect(status()).toBe('All synced')
+    })
+
+    it('says All synced when back online after being inserted offline', async () => {
+      const { wrapper, status } = mountStatus({ state: 'offline', pendingCount: 0 })
+
+      await wrapper.setProps({ state: 'synced' })
+
+      expect(status()).toBe('All synced')
+    })
+
+    it('stays quiet while a removal waits for undo, also after 5 s', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+
+      await wrapper.setProps({ pendingCount: 1, heldCount: 1 })
+      vi.advanceTimersByTime(5000)
+      await nextTick()
+      expect(status()).toBe('')
+
+      // Undo: the entry is gone without being sent.
+      await wrapper.setProps({ pendingCount: 0, heldCount: 0 })
+      vi.advanceTimersByTime(5000)
+      await nextTick()
+      expect(status()).toBe('')
+    })
+
+    it('starts the 2 s when a waiting removal is committed', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+      await wrapper.setProps({ pendingCount: 1, heldCount: 1 })
+      vi.advanceTimersByTime(5000)
+
+      await wrapper.setProps({ heldCount: 0 })
+      vi.advanceTimersByTime(1999)
+      await nextTick()
+      expect(status()).toBe('')
+
+      vi.advanceTimersByTime(1)
+      await nextTick()
+      expect(status()).toBe('1 change is being sent')
+    })
+
+    // While only a removal waiting for undo is left, the title still says
+    // "being sent", so "All synced" waits until the undo toast ends (#363).
+    it('waits for the end of a held removal before All synced after slow sending', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+      await wrapper.setProps({ pendingCount: 1 })
+      vi.advanceTimersByTime(2000)
+      await nextTick()
+      expect(status()).toBe('1 change is being sent')
+
+      await wrapper.setProps({ pendingCount: 2, heldCount: 1 })
+      await wrapper.setProps({ pendingCount: 1 })
+      vi.advanceTimersByTime(10_000)
+      await nextTick()
+      expect(status()).toBe('1 change is being sent')
+
+      // Commit, then the removal is sent quickly.
+      await wrapper.setProps({ heldCount: 0 })
+      vi.advanceTimersByTime(500)
+      await wrapper.setProps({ pendingCount: 0 })
+      expect(status()).toBe('All synced')
+    })
+
+    it('waits for the end of a held removal before All synced when back online', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+      await wrapper.setProps({ state: 'offline' })
+      await wrapper.setProps({ pendingCount: 1, heldCount: 1 })
+
+      await wrapper.setProps({ state: 'synced' })
+      vi.advanceTimersByTime(10_000)
+      await nextTick()
+      expect(status()).toBe('You’re offline')
+
+      // Undo: nothing is sent.
+      await wrapper.setProps({ pendingCount: 0, heldCount: 0 })
+      expect(status()).toBe('All synced')
+    })
+
+    it('going offline cancels the 2 s and is announced at once', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+      await wrapper.setProps({ pendingCount: 1 })
+      vi.advanceTimersByTime(1000)
+
+      await wrapper.setProps({ state: 'offline' })
+      expect(status()).toBe('Offline · 1 change waiting')
+
+      vi.advanceTimersByTime(5000)
+      await nextTick()
+      expect(status()).toBe('Offline · 1 change waiting')
+    })
+
+    it('stays quiet when inserted with a full outbox that is then sent', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 3 })
+
+      vi.advanceTimersByTime(5000)
+      await wrapper.setProps({ pendingCount: 0 })
+
+      expect(status()).toBe('')
+    })
+
+    it('leaves no timer behind when removed', async () => {
+      const { wrapper } = mountStatus({ state: 'synced', pendingCount: 0 })
+      await wrapper.setProps({ pendingCount: 1 })
+      expect(vi.getTimerCount()).toBe(1)
+
+      wrapper.unmount()
+
+      expect(vi.getTimerCount()).toBe(0)
+    })
   })
 })

@@ -3712,6 +3712,87 @@ describe('items store: pendingCount and isPending', () => {
   })
 })
 
+describe('items store: heldCount', () => {
+  it('counts the entries of a removal until commit, then they are only pending', async () => {
+    const { store, outbox } = setup(
+      fakeService([item('i1', 'Milch', 'l1', true), item('i2', 'Brot')]),
+    )
+    await store.load('l1')
+    await store.update('i2', { name: 'Vollkornbrot' })
+
+    const removal = store.startRemovingItem('i1')
+    expect(store.heldCount).toBe(1)
+    await flushPromises()
+    expect(store.heldCount).toBe(1)
+    expect(store.pendingCount).toBe(2)
+
+    await removal?.commit()
+    expect(store.heldCount).toBe(0)
+    expect(store.pendingCount).toBe(2)
+
+    outbox.answer({ kind: 'update', item: later(item('i2', 'Vollkornbrot'), 2) })
+    outbox.answer({ kind: 'remove' })
+    await flushPromises()
+    expect(store.heldCount).toBe(0)
+    expect(store.pendingCount).toBe(0)
+  })
+
+  it('counts every block of a removal of checked items until undo', async () => {
+    const many = Array.from({ length: MAX_REMOVE_CHECKED + 1 }, (_, n) =>
+      item(`i${String(n).padStart(4, '0')}`, `Artikel ${n}`, 'l1', true),
+    )
+    const { store } = setup(fakeService(many))
+    await store.load('l1')
+
+    const removal = store.startRemovingChecked('l1')
+    await flushPromises()
+    expect(store.heldCount).toBe(2)
+    expect(store.pendingCount).toBe(2)
+
+    removal?.undo()
+    // Both fall in the same tick: if pendingCount fell later, the sync cloud
+    // would see changes being sent for a moment and start its slow-send timer.
+    expect(store.heldCount).toBe(0)
+    expect(store.pendingCount).toBe(0)
+    await flushPromises()
+    expect(store.heldCount).toBe(0)
+    expect(store.pendingCount).toBe(0)
+  })
+
+  it('does not count the shared hold of a reorder with several keys', async () => {
+    const { store } = setup(
+      fakeService([
+        { ...item('i1', 'Milch'), sortKey: 'a0' },
+        { ...item('i2', 'Brot'), sortKey: 'a1' },
+        { ...item('i3', 'Eier'), sortKey: 'a1' },
+        { ...item('i4', 'Käse'), sortKey: 'a2' },
+      ]),
+    )
+    await store.load('l1')
+
+    const reordering = store.reorder('l1', 'i4', 2)
+    expect(store.heldCount).toBe(0)
+    await reordering
+    expect(store.pendingCount).toBe(2)
+    expect(store.heldCount).toBe(0)
+  })
+
+  it('is 0 after a user switch, also when the removal is committed later', async () => {
+    const { store, user } = setup(fakeService([item('i1', 'Milch', 'l1', true)]))
+    await store.load('l1')
+    const removal = store.startRemovingItem('i1')
+    await flushPromises()
+    expect(store.heldCount).toBe(1)
+
+    user.value = BEN
+    await flushPromises()
+    expect(store.heldCount).toBe(0)
+
+    await removal?.commit()
+    expect(store.heldCount).toBe(0)
+  })
+})
+
 describe('items store: moving an item', () => {
   // i1 in l1 and i2 in l2, both lists loaded, both with the key a0. In the
   // answers below a moved i1 keeps it, so it sorts before i2 by ID.

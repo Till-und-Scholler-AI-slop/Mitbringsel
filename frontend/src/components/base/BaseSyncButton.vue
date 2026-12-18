@@ -9,6 +9,12 @@ import type { IconName } from '@/components/base/icons'
 const MAX_BADGE_COUNT = 99
 
 /**
+ * Online, sending is only announced when it takes this long; most changes
+ * arrive within a moment and would otherwise be announced twice.
+ */
+const SLOW_SEND_ANNOUNCE_MS = 2000
+
+/**
  * The sync cloud of the list header: only an icon, white while online and
  * dark while offline, with a yellow badge for the changes still in the
  * outbox. A press opens a small non-modal pop-up that says what the state
@@ -18,10 +24,15 @@ const MAX_BADGE_COUNT = 99
  * `open` is a model, so a parent may control it (e.g. to close the pop-up
  * when another menu opens); without v-model:open the button keeps it itself.
  */
-const props = defineProps<{
-  state: 'synced' | 'offline'
-  pendingCount: number
-}>()
+const props = withDefaults(
+  defineProps<{
+    state: 'synced' | 'offline'
+    pendingCount: number
+    /** How many of pendingCount wait for an undo and are not being sent yet. */
+    heldCount?: number
+  }>(),
+  { heldCount: 0 },
+)
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -34,6 +45,8 @@ const titleId = useId()
 const pending = computed(() => Math.max(0, props.pendingCount))
 const hasPending = computed(() => pending.value > 0)
 const offline = computed(() => props.state === 'offline')
+// The changes really on their way: without removals whose undo is open.
+const sending = computed(() => Math.max(0, pending.value - Math.max(0, props.heldCount)))
 
 // One key per state for both the title and the text below it.
 const stateKey = computed(() => {
@@ -56,11 +69,49 @@ const badge = computed(() =>
 
 // Text of the hidden status line. It starts empty, so inserting the cloud
 // (opening the list page, signing in) announces nothing; the aria-label
-// still names the state. Only a real change of state fills it. It watches
-// the state, not the title, as the title also changes with the language.
+// still names the state. Then it only says what matters (#334):
+// - going offline, at once (the sync store already waits 2 s);
+// - sending online, once, if it still runs after SLOW_SEND_ANNOUNCE_MS;
+// - "All synced", if the last thing said was not (offline or slow sending).
+// A new count alone stays quiet: the badge and the aria-label have it. It
+// watches the state, not the title, as the title also changes with the
+// language.
 const announcement = ref('')
-watch([stateKey, pending], () => {
+// Whether the user last heard (or, when inserted, met) a state other than
+// "All synced", so the return to it is worth saying.
+let toldUnsynced = offline.value
+let slowSendTimer: ReturnType<typeof setTimeout> | undefined
+
+function announce() {
   announcement.value = title.value
+  toldUnsynced = stateKey.value !== 'synced'
+}
+
+function stopSlowSendTimer() {
+  clearTimeout(slowSendTimer)
+  slowSendTimer = undefined
+}
+
+watch([offline, sending, hasPending], ([isOffline, nowSending], [wasOffline, wasSending]) => {
+  if (isOffline) {
+    stopSlowSendTimer()
+    if (!wasOffline) announce()
+    return
+  }
+  if (nowSending === 0) {
+    stopSlowSendTimer()
+    if (!hasPending.value && toldUnsynced) announce()
+    return
+  }
+  // Starts when sending starts (also back online), not with every new
+  // count, so a burst of changes is announced at most once.
+  if (wasOffline || wasSending === 0) {
+    stopSlowSendTimer()
+    slowSendTimer = setTimeout(() => {
+      slowSendTimer = undefined
+      announce()
+    }, SLOW_SEND_ANNOUNCE_MS)
+  }
 })
 
 function close() {
@@ -108,7 +159,10 @@ function listen(on: boolean) {
 }
 
 watch(open, listen, { immediate: true })
-onBeforeUnmount(() => listen(false))
+onBeforeUnmount(() => {
+  listen(false)
+  stopSlowSendTimer()
+})
 </script>
 
 <template>
@@ -130,9 +184,9 @@ onBeforeUnmount(() => listen(false))
       <span v-if="hasPending" class="badge" aria-hidden="true">{{ badge }}</span>
     </button>
 
-    <!-- Replaces the role="status" of the old chip: screen readers hear every
-         change of state, whether the pop-up is open or not, but not the
-         insertion of the cloud itself (see announcement). -->
+    <!-- Replaces the role="status" of the old chip: screen readers hear the
+         changes of state that matter, whether the pop-up is open or not,
+         but not the insertion of the cloud itself (see announcement). -->
     <span class="sr-only" role="status">{{ announcement }}</span>
 
     <div v-if="open" :id="popupId" class="popup" role="dialog" :aria-labelledby="titleId">

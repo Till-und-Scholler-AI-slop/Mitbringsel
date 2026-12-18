@@ -282,6 +282,9 @@ export function defineItemsStore(
     // Holds this tab already undid: filtered from stored so an in-flight
     // read does not make the items flicker while cancel() removes them.
     const ignoredHolds = shallowRef<ReadonlySet<string>>(new Set())
+    // Holds of removals this tab started and has neither committed nor
+    // undone yet: the undo toast is still open, nothing is being sent.
+    const openHolds = shallowRef<ReadonlySet<string>>(new Set())
     // Holds whose refusal was already reported, so a removal in blocks or a
     // reorder with several keys produces at most one error toast.
     const reportedHolds = new Set<string>()
@@ -307,6 +310,7 @@ export function defineItemsStore(
       local.value = []
       settled.value = new Set()
       ignoredHolds.value = new Set()
+      openHolds.value = new Set()
       reportedHolds.clear()
     }
 
@@ -436,6 +440,18 @@ export function defineItemsStore(
      * held removal entries and changes from other tabs).
      */
     const pendingCount = computed(() => activeStored.value.length + unstoredLocal.value.length)
+
+    /**
+     * How many of pendingCount belong to removals of this tab that still
+     * wait for commit() or undo(), so the sync cloud does not announce them
+     * as being sent. A hold of another tab counts as sending.
+     */
+    const heldCount = computed(
+      () =>
+        [...activeStored.value, ...unstoredLocal.value].filter(
+          (entry) => entry.hold !== undefined && openHolds.value.has(entry.hold),
+        ).length,
+    )
 
     /** Whether the item has an unsynced create, edit, check or removal. */
     function isPending(itemId: string): boolean {
@@ -1197,12 +1213,21 @@ export function defineItemsStore(
         return null
       }
       const { held, current, dropLocal, storing } = enqueueHeldShown(box, changes)
+      openHolds.value = new Set(openHolds.value).add(held.holdId)
 
       let done = false
+
+      function closeHold() {
+        if (!openHolds.value.has(held.holdId)) return
+        const next = new Set(openHolds.value)
+        next.delete(held.holdId)
+        openHolds.value = next
+      }
 
       async function commit() {
         if (done) return
         done = true
+        closeHold()
         held.release()
         await storing
       }
@@ -1210,6 +1235,7 @@ export function defineItemsStore(
       function undo() {
         if (done) return
         done = true
+        closeHold()
         if (!current()) return
         ignoredHolds.value = new Set(ignoredHolds.value).add(held.holdId)
         dropLocal()
@@ -1340,6 +1366,7 @@ export function defineItemsStore(
       byId,
       isDeleted,
       pendingCount,
+      heldCount,
       isPending,
       load,
       loadGroup,
