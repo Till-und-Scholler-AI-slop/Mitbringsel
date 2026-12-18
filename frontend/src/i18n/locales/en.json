@@ -297,6 +297,21 @@
     "l": "l",
     "pack": "pack | packs"
   },
+  "ingredientUnits": {
+    "piece": "piece | pieces",
+    "g": "g",
+    "kg": "kg",
+    "ml": "ml",
+    "l": "l",
+    "pack": "pack | packs",
+    "tsp": "tsp",
+    "tbsp": "tbsp",
+    "pinch": "pinch | pinches",
+    "bunch": "bunch | bunches",
+    "can": "can | cans",
+    "clove": "clove | cloves",
+    "slice": "slice | slices"
+  },
   "list": {
     "home": "To the start page",
     "membersLabel": "Members: {names}",

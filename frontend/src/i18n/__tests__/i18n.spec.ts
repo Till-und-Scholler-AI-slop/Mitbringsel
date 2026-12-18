@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import type { ApiErrorCode } from '@/types/api'
+import type { ApiErrorCode, IngredientUnit } from '@/types/api'
 
 import de from '../locales/de.json'
 import en from '../locales/en.json'
@@ -82,6 +82,30 @@ const API_ERROR_CODES: Record<ApiErrorCode, true> = {
 describe('error messages', () => {
   it.each(Object.keys(API_ERROR_CODES))('translate %s', (code) => {
     expect(Object.keys(de.errors)).toContain(code)
+  })
+})
+
+// As above: a new unit in the contract fails the build until it is listed
+// here and translated.
+const INGREDIENT_UNITS: Record<IngredientUnit, true> = {
+  piece: true,
+  g: true,
+  kg: true,
+  ml: true,
+  l: true,
+  pack: true,
+  tsp: true,
+  tbsp: true,
+  pinch: true,
+  bunch: true,
+  can: true,
+  clove: true,
+  slice: true,
+}
+
+describe('ingredient units', () => {
+  it('translate every unit of the contract and nothing else', () => {
+    expect(Object.keys(de.ingredientUnits).sort()).toEqual(Object.keys(INGREDIENT_UNITS).sort())
   })
 })
 
