@@ -949,6 +949,28 @@ describe('recipes store', () => {
       expect(stores.recipes.mine).toEqual([])
       expect(stores.recipes.status).toBe('idle')
     })
+
+    it('lets a late end of the previous sync not start a second one for the next user', async () => {
+      const userId = ref<string | null>(ME)
+      const { stores, services } = setup(() => userId.value)
+      const previous = deferred<RecipeSummary[]>()
+      const next = deferred<RecipeSummary[]>()
+      services.recipes.collection
+        .mockReturnValueOnce(previous.promise)
+        .mockReturnValueOnce(next.promise)
+      const syncingPrevious = stores.recipes.sync()
+      userId.value = 'u2'
+      await flushPromises()
+      const syncingNext = stores.recipes.sync()
+
+      previous.resolve([])
+      await syncingPrevious
+      const joined = stores.recipes.sync()
+      next.resolve([])
+      await Promise.all([syncingNext, joined])
+
+      expect(services.recipes.collection).toHaveBeenCalledTimes(2)
+    })
   })
 })
 

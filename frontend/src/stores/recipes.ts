@@ -279,10 +279,14 @@ export function defineRecipesStore(
      * the stored state stays. A sync while one runs joins it.
      */
     function sync(): Promise<void> {
-      syncing ??= runSync().finally(() => {
-        syncing = null
+      if (syncing) return syncing
+      // Cleared only if it is still this one: after a user change, a late
+      // end of the previous sync must not clear the sync of the next user.
+      const promise = runSync().finally(() => {
+        if (syncing === promise) syncing = null
       })
-      return syncing
+      syncing = promise
+      return promise
     }
 
     async function runSync() {
