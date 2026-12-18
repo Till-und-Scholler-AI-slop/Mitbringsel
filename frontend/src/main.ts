@@ -17,6 +17,7 @@ import { useGroupsStore } from './stores/groups'
 import { useItemsStore } from './stores/items'
 import { useListsStore } from './stores/lists'
 import { usePreferencesStore } from './stores/preferences'
+import { useRecipesStore } from './stores/recipes'
 import { useSuggestionsStore } from './stores/suggestions'
 import { useSyncStore } from './stores/sync'
 
@@ -40,12 +41,14 @@ usePreferencesStore()
 useSyncStore()
 
 // After every `ready`, load households, lists and items again, those of
-// every household, so they are on the device when the network goes away.
+// every household, so they are on the device when the network goes away,
+// and the own recipes where the server serves them.
 const auth = useAuthStore()
 const groups = useGroupsStore()
 const lists = useListsStore()
 const items = useItemsStore()
 const suggestions = useSuggestionsStore()
+const recipes = useRecipesStore()
 installPreload(liveSocket, {
   userId: () => auth.user?.id ?? null,
   loadGroups: () => groups.load(),
@@ -54,6 +57,8 @@ installPreload(liveSocket, {
   loadGroupItems: (groupId) => items.loadGroup(groupId),
   loadSuggestions: (groupId) => suggestions.load(groupId),
   reloadItems: (skip) => items.reloadLoaded(skip),
+  recipesEnabled: () => auth.recipesEnabled,
+  syncRecipes: () => recipes.sync(),
 })
 
 app.mount('#app')
