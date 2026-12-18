@@ -137,6 +137,14 @@ describe('StartView', () => {
     expect(groups.compareDocumentPosition(card.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
+    // Its own section with a heading for screen readers, not part of the
+    // households in the outline.
+    expect(groups.contains(card.element)).toBe(false)
+    const section = card.element.closest('section')!
+    const heading = section.querySelector(`#${section.getAttribute('aria-labelledby')}`)!
+    expect(heading.tagName).toBe('H2')
+    expect(heading.textContent).toBe('Recipes')
+    expect(heading.classList).toContain('sr-only')
   })
 
   it('shows the groups of the user', async () => {
