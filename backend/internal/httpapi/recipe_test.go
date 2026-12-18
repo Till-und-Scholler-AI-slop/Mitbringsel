@@ -578,6 +578,8 @@ func TestRecipeBadRequests(t *testing.T) {
 		{"a wrong type", `{"baseSeq":1,"recipe":{"title":42}}`},
 		{"an invalid ingredient unit type", `{"baseSeq":1,"recipe":{"ingredients":[{"name":"Salz","unit":3}]}}`},
 		{"a body over 512 KiB", `{"baseSeq":1,"recipe":` + tooLarge + `}`},
+		{"no recipe", `{"baseSeq":1}`},
+		{"a null recipe", `{"baseSeq":1,"recipe":null}`},
 	}
 	for _, route := range []struct{ method, path string }{
 		{http.MethodPost, recipesPath},
@@ -597,16 +599,19 @@ func TestRecipeBadRequests(t *testing.T) {
 		}
 	}
 
-	t.Run("an invalid ID in the create body is 400", func(t *testing.T) {
-		recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+	// The nil UUID would make the service pick a new ID on every repeat.
+	for _, id := range []string{"not-a-uuid", uuid.Nil.String()} {
+		t.Run("the ID "+id+" in the create body is 400", func(t *testing.T) {
+			recipes := &fakeRecipes{recipe: testRecipe(), created: true}
 
-		rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, `{"id":"not-a-uuid","recipe":`+minimalRecipeContentJSON+`}`)
+			rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, `{"id":"`+id+`","recipe":`+minimalRecipeContentJSON+`}`)
 
-		requireErrorCode(t, rec, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
-		if len(recipes.calls) != 0 {
-			t.Errorf("calls = %q, want none", recipes.calls)
-		}
-	})
+			requireErrorCode(t, rec, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+			if len(recipes.calls) != 0 {
+				t.Errorf("calls = %q, want none", recipes.calls)
+			}
+		})
+	}
 
 	t.Run("a big recipe under the limit gets through", func(t *testing.T) {
 		recipes := &fakeRecipes{recipe: testRecipe(), created: true}

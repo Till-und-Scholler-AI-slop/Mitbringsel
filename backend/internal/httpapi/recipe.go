@@ -32,13 +32,23 @@ type RecipeService interface {
 	Delete(ctx context.Context, actor, id uuid.UUID) error
 }
 
+// createRecipeRequest is the body of POST /recipes. Unlike the generated
+// apigen.CreateRecipeRequest, Recipe is a pointer: a missing or null recipe
+// is INVALID_REQUEST and not the first field error of an empty recipe.
+// CopiedFromID is decoded but not passed on yet (see createRecipeHandler).
+type createRecipeRequest struct {
+	ID           *uuid.UUID            `json:"id"`
+	CopiedFromID *uuid.UUID            `json:"copiedFromId"`
+	Recipe       *apigen.RecipeContent `json:"recipe"`
+}
+
 // replaceRecipeRequest is the body of PUT /recipes/{recipeId}. The generated
 // apigen.ReplaceRecipeRequest has BaseSeq as a plain int64, so a missing
-// baseSeq would read as 0 and end as RECIPE_OUTDATED; the pointer tells
-// "left out" apart and answers INVALID_REQUEST instead.
+// baseSeq would read as 0 and end as RECIPE_OUTDATED; the pointers tell
+// "left out" apart and answer INVALID_REQUEST instead.
 type replaceRecipeRequest struct {
-	BaseSeq *int64               `json:"baseSeq"`
-	Recipe  apigen.RecipeContent `json:"recipe"`
+	BaseSeq *int64                `json:"baseSeq"`
+	Recipe  *apigen.RecipeContent `json:"recipe"`
 }
 
 func createRecipeHandler(recipes RecipeService) http.HandlerFunc {
@@ -47,15 +57,22 @@ func createRecipeHandler(recipes RecipeService) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		var req apigen.CreateRecipeRequest
+		var req createRecipeRequest
 		if !decodeBodyMax(w, r, &req, maxRecipeBodyBytes) {
 			return
 		}
+		// The service reads uuid.Nil as "pick an ID". A client that sends
+		// the nil UUID itself would get a new recipe on every repeat, so
+		// repeating would no longer be harmless; refuse it instead.
+		if req.Recipe == nil || (req.ID != nil && *req.ID == uuid.Nil) {
+			writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+			return
+		}
 
-		// uuid.Nil lets the service pick the ID. CopiedFromID is not passed
-		// on yet: the service learns about copies with the collection
-		// (A3/A4b), and the contract allows creating without the pointer.
-		in := recipe.NewRecipe{Content: newRecipeContent(req.Recipe)}
+		// CopiedFromID is not passed on yet: the service learns about copies
+		// with the collection (A3/A4b), and the contract allows creating
+		// without the pointer.
+		in := recipe.NewRecipe{Content: newRecipeContent(*req.Recipe)}
 		if req.ID != nil {
 			in.ID = *req.ID
 		}
@@ -101,12 +118,12 @@ func replaceRecipeHandler(recipes RecipeService) http.HandlerFunc {
 		if !decodeBodyMax(w, r, &req, maxRecipeBodyBytes) {
 			return
 		}
-		if req.BaseSeq == nil {
+		if req.BaseSeq == nil || req.Recipe == nil {
 			writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
 			return
 		}
 
-		rec, err := recipes.Replace(r.Context(), actor, id, *req.BaseSeq, newRecipeContent(req.Recipe))
+		rec, err := recipes.Replace(r.Context(), actor, id, *req.BaseSeq, newRecipeContent(*req.Recipe))
 		if err != nil {
 			writeRecipeError(w, "replace recipe", err)
 			return

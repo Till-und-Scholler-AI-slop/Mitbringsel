@@ -965,7 +965,7 @@ type CreateRecipeRequest struct {
 	CopiedFromID *uuid.UUID `json:"copiedFromId,omitempty"`
 
 	// ID Optional. A UUID chosen by the client (UUIDv7); the server picks
-	// one if it is left out.
+	// one if it is left out. The nil UUID is `INVALID_REQUEST`.
 	ID *uuid.UUID `json:"id,omitempty"`
 
 	// Recipe Everything the author edits, sent as a whole on create and replace.
@@ -1564,7 +1564,9 @@ type RecipeContent struct {
 	DurationMinutes *int `json:"durationMinutes,omitempty"`
 
 	// Ingredients In order, 0 to 100. Otherwise, or if one of them is invalid,
-	// `RECIPE_INGREDIENTS_INVALID`.
+	// `RECIPE_INGREDIENTS_INVALID`. Clients always send it; the server
+	// still reads a missing or `null` list as empty, like every field
+	// of this first version.
 	Ingredients []RecipeIngredientInput `json:"ingredients"`
 
 	// Seasons Optional, empty if left out (all year round).
