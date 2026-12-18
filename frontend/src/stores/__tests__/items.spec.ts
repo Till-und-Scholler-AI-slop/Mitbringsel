@@ -3738,17 +3738,22 @@ describe('items store: heldCount', () => {
   })
 
   it('counts every block of a removal of checked items until undo', async () => {
-    const { store } = setup(
-      fakeService([item('i1', 'Milch', 'l1', true), item('i2', 'Brot', 'l1', true)]),
+    const many = Array.from({ length: MAX_REMOVE_CHECKED + 1 }, (_, n) =>
+      item(`i${String(n).padStart(4, '0')}`, `Artikel ${n}`, 'l1', true),
     )
+    const { store } = setup(fakeService(many))
     await store.load('l1')
 
     const removal = store.startRemovingChecked('l1')
     await flushPromises()
-    expect(store.heldCount).toBe(1)
+    expect(store.heldCount).toBe(2)
+    expect(store.pendingCount).toBe(2)
 
     removal?.undo()
+    // Both fall in the same tick: if pendingCount fell later, the sync cloud
+    // would see changes being sent for a moment and start its slow-send timer.
     expect(store.heldCount).toBe(0)
+    expect(store.pendingCount).toBe(0)
     await flushPromises()
     expect(store.heldCount).toBe(0)
     expect(store.pendingCount).toBe(0)

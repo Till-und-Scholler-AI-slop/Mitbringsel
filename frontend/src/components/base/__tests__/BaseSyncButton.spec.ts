@@ -453,6 +453,43 @@ describe('BaseSyncButton', () => {
       expect(status()).toBe('1 change is being sent')
     })
 
+    // While only a removal waiting for undo is left, the title still says
+    // "being sent", so "All synced" waits until the undo toast ends (#363).
+    it('waits for the end of a held removal before All synced after slow sending', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+      await wrapper.setProps({ pendingCount: 1 })
+      vi.advanceTimersByTime(2000)
+      await nextTick()
+      expect(status()).toBe('1 change is being sent')
+
+      await wrapper.setProps({ pendingCount: 2, heldCount: 1 })
+      await wrapper.setProps({ pendingCount: 1 })
+      vi.advanceTimersByTime(10_000)
+      await nextTick()
+      expect(status()).toBe('1 change is being sent')
+
+      // Commit, then the removal is sent quickly.
+      await wrapper.setProps({ heldCount: 0 })
+      vi.advanceTimersByTime(500)
+      await wrapper.setProps({ pendingCount: 0 })
+      expect(status()).toBe('All synced')
+    })
+
+    it('waits for the end of a held removal before All synced when back online', async () => {
+      const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
+      await wrapper.setProps({ state: 'offline' })
+      await wrapper.setProps({ pendingCount: 1, heldCount: 1 })
+
+      await wrapper.setProps({ state: 'synced' })
+      vi.advanceTimersByTime(10_000)
+      await nextTick()
+      expect(status()).toBe('You’re offline')
+
+      // Undo: nothing is sent.
+      await wrapper.setProps({ pendingCount: 0, heldCount: 0 })
+      expect(status()).toBe('All synced')
+    })
+
     it('going offline cancels the 2 s and is announced at once', async () => {
       const { wrapper, status } = mountStatus({ state: 'synced', pendingCount: 0 })
       await wrapper.setProps({ pendingCount: 1 })
