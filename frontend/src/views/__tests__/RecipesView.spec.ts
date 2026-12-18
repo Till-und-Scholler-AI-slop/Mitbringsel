@@ -175,9 +175,7 @@ describe('RecipesView', () => {
     expect(rowTexts(wrapper)).toEqual([['Linsencurry', null, 'für 4 Portionen · 1 Zutat']])
   })
 
-  // Until PR 5 of the editor plan, which opens saved recipes on the read
-  // page again: that page cannot open a draft yet.
-  it('opens every draft in the editor, a recipe without one on the read page', async () => {
+  it('opens a draft never saved in the editor, a saved recipe on the read page', async () => {
     fake.storage.readRecipes.mockResolvedValueOnce([
       recipe({ id: 'r1', updatedAt: '2026-01-03T10:00:00Z' }),
       recipe({ id: 'r2', updatedAt: '2026-01-02T10:00:00Z' }),
@@ -185,6 +183,8 @@ describe('RecipesView', () => {
     fake.storage.readRecipeDrafts.mockResolvedValueOnce([
       draft({ id: 'd1', updatedAt: '2026-01-04T10:00:00Z' }),
       draft({ id: 'r2', baseSeq: 1, updatedAt: '2026-01-01T10:00:00Z' }),
+      // Of a recipe this device no longer holds (deleted elsewhere).
+      draft({ id: 'r3', baseSeq: 2, updatedAt: '2025-12-31T10:00:00Z' }),
     ])
 
     const wrapper = await mountView()
@@ -192,7 +192,8 @@ describe('RecipesView', () => {
     expect(rows(wrapper).map((r) => r.attributes('href'))).toEqual([
       '/recipes/d1/edit',
       '/recipes/r1',
-      '/recipes/r2/edit',
+      '/recipes/r2',
+      '/recipes/r3/edit',
     ])
   })
 

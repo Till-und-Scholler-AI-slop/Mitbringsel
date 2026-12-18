@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseStepper from '@/components/base/BaseStepper.vue'
+import { useDurationText } from '@/composables/useDurationText'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 
 // How long the recipe takes, optional (design "rezepte-weg3b-c5", without
@@ -27,14 +28,8 @@ const minutes = computed({
   set: (value: number | null) => draft.change({ ...draft.content.value, durationMinutes: value }),
 })
 
-const text = computed(() => {
-  const m = minutes.value ?? 0
-  const hours = Math.floor(m / 60)
-  const rest = m % 60
-  if (hours === 0) return t('recipes.editor.duration.minutes', { minutes: m })
-  if (rest === 0) return t('recipes.editor.duration.hours', { hours })
-  return t('recipes.editor.duration.hoursMinutes', { hours, minutes: rest })
-})
+const durationText = useDurationText()
+const text = computed(() => durationText(minutes.value ?? 0))
 
 async function set(value: number | null, focus: string) {
   minutes.value = value

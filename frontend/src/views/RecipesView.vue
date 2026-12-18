@@ -48,11 +48,9 @@ function rowOf(entry: MineEntry): Row {
   const title = content?.title.trim() || entry.recipe?.title || t('recipes.list.untitled')
   const servings = content?.servings ?? 0
   const ingredients = content?.ingredients?.length ?? 0
-  // A draft opens the editor, a recipe without one the read page. Until
-  // PR 5 of the editor plan (#285) that holds for the draft of a saved
-  // recipe too (reloaded after a conflict), as the read page cannot open
-  // it yet; PR 5 turns saved recipes back to the read page.
-  const editing = entry.draft !== null
+  // A draft never saved opens the editor; a saved recipe its read page,
+  // which offers to go on with its draft.
+  const editing = entry.recipe === null
   return {
     id: entry.id,
     title,
