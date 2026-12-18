@@ -9,7 +9,8 @@ import { trimSpace } from '@/services/recipeContent'
 import { SERVINGS_MAX, SERVINGS_MIN, TITLE_MAX } from '@/services/recipeEditor'
 
 // The name of the recipe and its servings. Once a later step is open it
-// folds into one row with a pencil; a tap opens it again.
+// folds into one row with a pencil; a tap opens it again. Folded, its label
+// says what the button does and the name and servings describe it.
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ open: [] }>()
 
@@ -69,11 +70,14 @@ async function unfold() {
     type="button"
     class="folded"
     :aria-label="t('recipes.editor.name.edit')"
+    :aria-describedby="`${id}-title ${id}-servings`"
     @click="unfold"
   >
     <span class="folded-text">
-      <span class="folded-title">{{ shownTitle }}</span>
-      <span class="folded-servings">{{ t('recipes.list.servings', { count: servings }) }}</span>
+      <span :id="`${id}-title`" class="folded-title">{{ shownTitle }}</span>
+      <span :id="`${id}-servings`" class="folded-servings">{{
+        t('recipes.list.servings', { count: servings })
+      }}</span>
     </span>
     <BaseIcon class="pencil" name="pencil" :size="20" />
   </button>

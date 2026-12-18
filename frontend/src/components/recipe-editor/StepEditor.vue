@@ -105,7 +105,11 @@ function focusText() {
   textarea.value?.focus()
 }
 
-defineExpose({ focusText, addLines: (text: string) => lineInput.value?.addLines(text) ?? false })
+defineExpose({
+  focusText,
+  addLines: (text: string) => lineInput.value?.addLines(text) ?? false,
+  commitLine: () => lineInput.value?.commitLine() ?? true,
+})
 </script>
 
 <template>

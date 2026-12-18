@@ -66,9 +66,11 @@ const status = computed(() => {
   return t('recipes.editor.status.saved', { when: when(stored.updatedAt) })
 })
 
-// Only for a draft written a while ago, and only while its steps show.
+// Only for a draft written a while ago and left in its steps; one left at
+// the end was at no step.
 const resumed = (() => {
   const { createdAt, updatedAt } = props.draft
+  if (!onSteps.value) return null
   if (updatedAt === createdAt || Date.now() - Date.parse(updatedAt) < RESUME_AFTER_MS) return null
   return { when: formatWhen(new Date(updatedAt), new Date(), locale.value), step: active.value + 1 }
 })()
@@ -79,15 +81,20 @@ const currentEmpty = computed(
     stepIngredients(content.value, active.value).length === 0,
 )
 const isLast = computed(() => active.value === steps.value.length - 1)
+// The last step of as many as a recipe can have: no room for another one.
+const full = computed(() => isLast.value && steps.value.length >= STEPS_MAX)
 // An empty step among others, or no room for another step: the way on is the end.
-const nextIsEnd = computed(
-  () =>
-    (currentEmpty.value && steps.value.length > 1) ||
-    (isLast.value && steps.value.length >= STEPS_MAX),
-)
+const nextIsEnd = computed(() => (currentEmpty.value && steps.value.length > 1) || full.value)
 const canFinish = computed(() => !currentEmpty.value || steps.value.length > 1)
 
+// A line typed into the ingredient field goes with the step before another
+// step or view opens; one that names no ingredient keeps the user here.
+function lineTaken(): boolean {
+  return stepEditor.value?.commitLine() ?? true
+}
+
 async function openStep(index: number) {
+  if (!lineTaken()) return
   titleOpen.value = false
   draft.setEditor({ active: index, line: '' })
   await nextTick()
@@ -95,6 +102,7 @@ async function openStep(index: number) {
 }
 
 async function toEnd() {
+  if (!lineTaken()) return
   draft.change(dropEmptySteps(content.value))
   draft.setEditor({ screen: 'end', active: 0, line: '' })
   window.scrollTo(0, 0)
@@ -109,6 +117,7 @@ async function toSteps() {
 }
 
 function next() {
+  if (!lineTaken()) return
   if (nextIsEnd.value) return void toEnd()
   // Nothing written in the only step yet: there is nothing to go on from.
   if (currentEmpty.value) return stepEditor.value?.focusText()
@@ -159,6 +168,7 @@ function close() {
             />
           </li>
         </ol>
+        <p v-if="full" class="full">{{ t('recipes.editor.step.tooMany', { max: STEPS_MAX }) }}</p>
         <button v-if="canFinish" type="button" class="finish" @click="toEnd">
           <BaseIcon name="check" :size="18" :stroke-width="2.75" />
           {{ t('recipes.editor.step.last') }}
@@ -209,6 +219,14 @@ function close() {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.full {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  text-align: center;
 }
 
 .finish {

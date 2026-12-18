@@ -27,7 +27,9 @@ import type { RecipeIngredientInput } from '@/types/api'
 // Öl"): Enter or + adds it to the step, pasting several lines adds them
 // all. correct() puts an ingredient's line into the field; the next Enter
 // replaces it in its place. A line that names no ingredient, is too long or
-// does not fit any more stays in the field with a message.
+// does not fit any more stays in the field with a message. commitLine()
+// takes a typed line over as + would, before the editor opens another step
+// or view, so no line is lost without a word.
 const props = defineProps<{ index: number; placeholder: string }>()
 
 const { t } = useI18n()
@@ -38,15 +40,20 @@ const errorId = useId()
 
 // The ingredient whose line is in the field, as it is in the content.
 const correcting = shallowRef<RecipeIngredientInput | null>(null)
+// The line of a running correction. It stays here and not in the draft:
+// after a reload the ingredient is still in the list, and the line in the
+// field would add it a second time.
+const correctionLine = ref('')
 const error = ref<string | null>(null)
 // Said by screen readers after an ingredient was added; the focus stays.
 const announcement = ref('')
 
 const line = computed({
-  get: () => draft.editor.value.line,
+  get: () => (correcting.value ? correctionLine.value : draft.editor.value.line),
   set: (value: string) => {
     error.value = null
-    draft.setEditor({ line: value })
+    if (correcting.value) correctionLine.value = value
+    else draft.setEditor({ line: value })
   },
 })
 
@@ -78,16 +85,25 @@ function roomText(wanted: number): string | null {
     : t('recipes.editor.ingredient.room', room)
 }
 
-function submit() {
-  if (trimSpace(line.value) === '') return
+/**
+ * Adds the typed line to the step, or puts a corrected one in its place, as
+ * + does. False if the line stays in the field with a message; an empty
+ * field is fine.
+ */
+function commitLine(): boolean {
+  if (trimSpace(line.value) === '') return true
   const fields = parseIngredientLine(line.value, format.value.decimalSeparator)
   if (!fields) {
     error.value = t('recipes.editor.ingredient.unreadable')
-    return
+    input.value?.focus()
+    return false
   }
   const at = correcting.value ? draft.content.value.ingredients.indexOf(correcting.value) : -1
   error.value = problemText(fields) ?? (at < 0 ? roomText(1) : null)
-  if (error.value) return
+  if (error.value) {
+    input.value?.focus()
+    return false
+  }
   if (at >= 0) {
     draft.change(replaceIngredient(draft.content.value, at, fields))
     announcement.value = t('recipes.editor.ingredient.corrected', { name: fields.name })
@@ -97,6 +113,7 @@ function submit() {
   }
   correcting.value = null
   line.value = ''
+  return true
 }
 
 /** Adds every ingredient of `text` (one per line) to the step; false if none was added. */
@@ -128,8 +145,13 @@ function cancelCorrection() {
   line.value = ''
 }
 
-/** Puts the line of an ingredient of this step into the field to correct it. */
+/**
+ * Puts the line of an ingredient of this step into the field to correct it.
+ * A line typed before is taken over first; if it cannot be, it stays.
+ */
 function correct(ingredient: RecipeIngredientInput) {
+  if (!correcting.value && !commitLine()) return
+  if (draft.editor.value.line !== '') draft.setEditor({ line: '' })
   correcting.value = ingredient
   line.value = ingredientLine(ingredient, format.value)
   input.value?.focus()
@@ -139,7 +161,7 @@ function focus() {
   input.value?.focus()
 }
 
-defineExpose({ correct, addLines, focus, correcting })
+defineExpose({ correct, commitLine, addLines, focus, correcting })
 </script>
 
 <template>
@@ -157,7 +179,7 @@ defineExpose({ correct, addLines, focus, correcting })
         autocomplete="off"
         :aria-invalid="error ? true : undefined"
         :aria-describedby="error ? errorId : undefined"
-        @keydown.enter.prevent="submit"
+        @keydown.enter.prevent="commitLine"
         @keydown.esc="cancelCorrection"
         @paste="onPaste"
       />
@@ -168,7 +190,7 @@ defineExpose({ correct, addLines, focus, correcting })
       :aria-label="
         correcting ? t('recipes.editor.ingredient.apply') : t('recipes.editor.ingredient.add')
       "
-      @click="submit"
+      @click="commitLine"
     >
       <BaseIcon :name="correcting ? 'check' : 'plus'" :size="24" :stroke-width="2.75" />
     </button>

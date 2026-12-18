@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -8,11 +8,13 @@ import { trimSpace } from '@/services/recipeContent'
 import StepBadge from './StepBadge.vue'
 
 // A step that is not open: its number, the start of its text and how many
-// ingredients it has. A tap opens it.
+// ingredients it has. A tap opens it. The label says what the button does,
+// the text it shows describes it, so screen readers tell the steps apart.
 const props = defineProps<{ index: number; text: string; ingredientCount: number }>()
 defineEmits<{ open: [] }>()
 
 const { t } = useI18n()
+const id = useId()
 const shown = computed(() => trimSpace(props.text) || t('recipes.editor.step.empty'))
 </script>
 
@@ -21,12 +23,15 @@ const shown = computed(() => trimSpace(props.text) || t('recipes.editor.step.emp
     type="button"
     class="row"
     :aria-label="t('recipes.editor.step.open', { n: index + 1 })"
+    :aria-describedby="`${id}-first ${id}-count`"
     @click="$emit('open')"
   >
     <StepBadge :index="index" />
     <span class="text">
-      <span class="first">{{ shown }}</span>
-      <span class="count">{{ t('recipes.editor.step.ingredients', ingredientCount) }}</span>
+      <span :id="`${id}-first`" class="first">{{ shown }}</span>
+      <span :id="`${id}-count`" class="count">{{
+        t('recipes.editor.step.ingredients', ingredientCount)
+      }}</span>
     </span>
     <BaseIcon class="chevron" name="chevronDown" :size="20" :stroke-width="2.75" />
   </button>

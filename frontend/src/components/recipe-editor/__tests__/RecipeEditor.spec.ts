@@ -1,12 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
+import {
+  createMemoryHistory,
+  createRouter,
+  createWebHistory,
+  RouterView,
+  type Router,
+} from 'vue-router'
 
 import { DRAFT_SAVE_DELAY_MS } from '@/composables/useRecipeDraft'
 import { createAppI18n } from '@/i18n'
 import { START_BEHIND } from '@/router/overlayReturn'
 import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
+import { INGREDIENTS_MAX, STEPS_MAX } from '@/services/recipeEditor'
+import { useToastsStore } from '@/stores/toasts'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { RecipeContent, RecipeIngredientInput } from '@/types/api'
 
@@ -20,6 +28,8 @@ let draft: RecipeDraft
 
 beforeEach(() => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  // Not in jsdom; the editor scrolls to the top for the end.
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   fake = createFakeStores()
 })
 
@@ -53,10 +63,14 @@ function storedDraft(content: Partial<RecipeContent>, editor: unknown = null): R
   return fake.stores.recipes.draft(started.id)!
 }
 
-async function mountEditor(start: RecipeDraft, locale: 'de' | 'en' = 'de') {
+/**
+ * The editor at its route, opened from the list. `web` uses the browser's
+ * history (jsdom), which knows `state.back` as the app's does.
+ */
+async function mountEditor(start: RecipeDraft, locale: 'de' | 'en' = 'de', web = false) {
   draft = start
   router = createRouter({
-    history: createMemoryHistory(),
+    history: web ? createWebHistory() : createMemoryHistory(),
     routes: [
       { path: '/', name: 'home', component: STUB },
       { path: '/recipes', name: 'recipes', component: STUB },
@@ -91,6 +105,9 @@ const footerLabel = (w: Mounted) => w.get('.footer .next').text()
 const rowNames = (w: Mounted) => w.findAll('.ingredients .name').map((n) => n.text())
 const button = (w: Mounted, label: string) => w.get(`button[aria-label="${label}"]`)
 const leaveSheet = () => document.querySelector<HTMLDialogElement>('dialog[open]')
+const errorText = (w: Mounted) => w.find('[role="alert"]').text()
+const openHeading = (w: Mounted) => w.get('.step h2').text()
+const toasts = () => useToastsStore(fake.pinia)
 
 async function typeLine(w: Mounted, text: string) {
   await lineField(w).setValue(text)
@@ -123,7 +140,8 @@ describe('RecipeEditor, steps', () => {
     lineField(wrapper).element.focus()
 
     await typeLine(wrapper, '2 Zehen Knoblauch, fein')
-    await vi.waitFor(() => expect(content()?.ingredients).toHaveLength(1))
+    // Stored at once when the field loses the focus.
+    await lineField(wrapper).trigger('focusout')
 
     expect(content()!.ingredients[0]).toEqual(
       ing('Knoblauch', 1, { quantity: 2, unit: 'clove', note: 'fein' }),
@@ -230,9 +248,51 @@ describe('RecipeEditor, steps', () => {
     await flushPromises()
 
     expect(wrapper.get('.step h2').text()).toBe('Schritt 1')
-    expect(wrapper.get('.step [aria-live]').text()).toBe('Schritt 2 gelöscht')
     expect(rowNames(wrapper)).toEqual(['a'])
     expect(document.activeElement).toBe(wrapper.get('textarea').element)
+    expect(toasts().toasts).toMatchObject([
+      { text: 'Schritt 2 gelöscht', actionLabel: 'Rückgängig' },
+    ])
+  })
+
+  it('puts a deleted step back by undo, keeping what was written since', async () => {
+    const wrapper = await mountEditor(
+      storedDraft(
+        { steps: ['A', 'B', 'C'], ingredients: [ing('a', 1), ing('b', 2), ing('c', 3)] },
+        { v: 1, screen: 'steps', active: 0, line: '' },
+      ),
+    )
+    await button(wrapper, 'Schritt löschen').trigger('click')
+    await flushPromises()
+    expect(openHeading(wrapper)).toBe('Schritt 1')
+    await wrapper.get('textarea').setValue('B2')
+
+    toasts().runAction(toasts().toasts[0]!.id)
+    await flushPromises()
+
+    // The open step stays open; it is step 2 now.
+    expect(openHeading(wrapper)).toBe('Schritt 2')
+    expect(wrapper.get('textarea').element.value).toBe('B2')
+    await wrapper.get('.editor').trigger('focusout')
+    expect(content()?.steps).toEqual(['A', 'B2', 'C'])
+    expect(content()?.ingredients.map((i) => [i.name, i.step])).toEqual([
+      ['a', 1],
+      ['b', 2],
+      ['c', 3],
+    ])
+  })
+
+  it('takes the undo of a deleted step away once the steps view closes', async () => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: ['A', 'B'] }, { v: 1, screen: 'steps', active: 1, line: '' }),
+    )
+    await button(wrapper, 'Schritt löschen').trigger('click')
+    expect(toasts().toasts).toHaveLength(1)
+
+    await wrapper.get('.finish').trigger('click')
+    await flushPromises()
+
+    expect(toasts().toasts).toEqual([])
   })
 
   it('goes to the next step, adds one at the end and offers the end after an empty one', async () => {
@@ -432,7 +492,7 @@ describe('RecipeEditor, leaving', () => {
     expect(leaveSheet()).not.toBeNull()
   })
 
-  it('stays open behind a window such as the settings', async () => {
+  it('asks nothing when a window such as the settings opens over it', async () => {
     const wrapper = await mountEditor(fake.stores.recipes.startNew())
     await wrapper.get('input.title').setValue('Linsencurry')
 
@@ -442,5 +502,279 @@ describe('RecipeEditor, leaving', () => {
     expect(router.currentRoute.value.name).toBe('settings-general')
     expect(leaveSheet()).toBeNull()
     expect(content()?.title).toBe('Linsencurry')
+  })
+})
+
+describe('RecipeEditor, a typed line', () => {
+  it('goes with the step on "Nächster Schritt"', async () => {
+    const wrapper = await mountEditor(fake.stores.recipes.startNew())
+    await wrapper.get('textarea').setValue('Zwiebeln würfeln')
+    await lineField(wrapper).setValue('1 Zwiebel')
+
+    await wrapper.get('.footer .next').trigger('click')
+    await flushPromises()
+
+    expect(openHeading(wrapper)).toBe('Schritt 2')
+    expect(lineField(wrapper).element.value).toBe('')
+    expect(button(wrapper, 'Schritt 1 öffnen').text()).toContain('1 Zutat')
+    await wrapper.get('.editor').trigger('focusout')
+    expect(content()?.ingredients).toEqual([ing('Zwiebel', 1, { quantity: 1, unit: 'piece' })])
+  })
+
+  it('goes with the step when another step opens by its row', async () => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: ['A', 'B'] }, { v: 1, screen: 'steps', active: 1, line: '' }),
+    )
+    await lineField(wrapper).setValue('200 g Mehl')
+
+    await button(wrapper, 'Schritt 1 öffnen').trigger('click')
+
+    expect(openHeading(wrapper)).toBe('Schritt 1')
+    expect(button(wrapper, 'Schritt 2 öffnen').text()).toContain('1 Zutat')
+  })
+
+  it('goes with the step to the end', async () => {
+    const wrapper = await mountEditor(storedDraft({ title: 'Brot', steps: ['Kneten'] }))
+    await lineField(wrapper).setValue('500 g Mehl')
+
+    await wrapper.get('.finish').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('h1').text()).toBe('Zum Schluss')
+    expect(content()?.ingredients.map((i) => i.name)).toEqual(['Mehl'])
+  })
+
+  it('keeps the user in the step when it names no ingredient', async () => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: ['A', 'B'] }, { v: 1, screen: 'steps', active: 1, line: '' }),
+    )
+    await lineField(wrapper).setValue('Für den Teig:')
+
+    await wrapper.get('.footer .next').trigger('click')
+    await button(wrapper, 'Schritt 1 öffnen').trigger('click')
+    await wrapper.get('.finish').trigger('click')
+    await flushPromises()
+
+    expect(openHeading(wrapper)).toBe('Schritt 2')
+    expect(lineField(wrapper).element.value).toBe('Für den Teig:')
+    expect(errorText(wrapper)).toBe('In dieser Zeile steht keine Zutat.')
+    expect(document.activeElement).toBe(lineField(wrapper).element)
+  })
+
+  it('is added before a tapped ingredient goes into the field to be corrected', async () => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: [''], ingredients: [ing('Zwiebel', 1)] }),
+    )
+    await lineField(wrapper).setValue('200 g Mehl')
+
+    await wrapper.get('.ingredients .edit').trigger('click')
+
+    expect(rowNames(wrapper)).toEqual(['Zwiebel', 'Mehl'])
+    expect(lineField(wrapper).element.value).toBe('Zwiebel')
+    expect(wrapper.find('.row--correcting').exists()).toBe(true)
+  })
+
+  it('stays, and no correction starts, when it names no ingredient', async () => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: [''], ingredients: [ing('Zwiebel', 1)] }),
+    )
+    await lineField(wrapper).setValue('Für den Teig:')
+
+    await wrapper.get('.ingredients .edit').trigger('click')
+
+    expect(lineField(wrapper).element.value).toBe('Für den Teig:')
+    expect(wrapper.find('.row--correcting').exists()).toBe(false)
+    expect(errorText(wrapper)).toBe('In dieser Zeile steht keine Zutat.')
+  })
+})
+
+describe('RecipeEditor, corrections', () => {
+  it('ends a correction by Escape and keeps the ingredient', async () => {
+    const wrapper = await mountEditor(storedDraft({ steps: [''], ingredients: [ing('Salz', 1)] }))
+    await wrapper.get('.ingredients .edit').trigger('click')
+    await lineField(wrapper).setValue('2 TL Zucker')
+
+    await lineField(wrapper).trigger('keydown', { key: 'Escape' })
+
+    expect(lineField(wrapper).element.value).toBe('')
+    expect(wrapper.find('.row--correcting').exists()).toBe(false)
+    expect(rowNames(wrapper)).toEqual(['Salz'])
+  })
+
+  it('does not store the line of a running correction, so a reload adds nothing twice', async () => {
+    const wrapper = await mountEditor(
+      storedDraft(
+        { steps: [''], ingredients: [ing('Salz', 1)] },
+        { v: 1, screen: 'steps', active: 0, line: '' },
+      ),
+    )
+    await wrapper.get('.ingredients .edit').trigger('click')
+    await lineField(wrapper).setValue('1 Prise Salz')
+    await wrapper.get('textarea').setValue('Salzen')
+    await wrapper.get('.editor').trigger('focusout')
+    wrapper.unmount()
+
+    const stored = fake.stores.recipes.draft(draft.id)!
+    expect(stored.content.steps).toEqual(['Salzen'])
+    expect(stored.editor).toMatchObject({ line: '' })
+    const again = await mountEditor(stored)
+    expect(lineField(again).element.value).toBe('')
+    expect(rowNames(again)).toEqual(['Salz'])
+  })
+})
+
+describe('RecipeEditor, limits', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ing(`z${i}`, 1))
+
+  it('adds no ingredient past 100', async () => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: [''], ingredients: many(INGREDIENTS_MAX) }),
+    )
+
+    await typeLine(wrapper, '1 Zwiebel')
+
+    expect(errorText(wrapper)).toBe('Mehr als 100 Zutaten hat ein Rezept nicht.')
+    expect(lineField(wrapper).element.value).toBe('1 Zwiebel')
+  })
+
+  it('says how many pasted lines still fit, and adds none of them', async () => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: [''], ingredients: many(INGREDIENTS_MAX - 2) }),
+    )
+
+    paste(wrapper, '1 Zwiebel\n2 Möhren\n1 Lauch')
+    await flushPromises()
+
+    expect(errorText(wrapper)).toBe('Es passen nur noch 2 Zutaten dazu.')
+    expect(rowNames(wrapper)).toHaveLength(INGREDIENTS_MAX - 2)
+  })
+
+  it('keeps a line whose name or note is too long in the field', async () => {
+    const wrapper = await mountEditor(fake.stores.recipes.startNew())
+
+    await typeLine(wrapper, 'x'.repeat(101))
+    expect(errorText(wrapper)).toBe('Der Name einer Zutat darf höchstens 100 Zeichen haben.')
+
+    await typeLine(wrapper, `Salz, ${'x'.repeat(201)}`)
+    expect(errorText(wrapper)).toBe('Die Notiz einer Zutat darf höchstens 200 Zeichen haben.')
+    expect(wrapper.find('.ingredients').exists()).toBe(false)
+  })
+
+  it('says why the last of 50 steps goes on to the end', async () => {
+    const steps = Array.from({ length: STEPS_MAX }, (_, i) => `S${i + 1}`)
+    const wrapper = await mountEditor(
+      storedDraft({ steps }, { v: 1, screen: 'steps', active: STEPS_MAX - 1, line: '' }),
+    )
+
+    expect(footerLabel(wrapper)).toBe('Zum Schluss')
+    expect(wrapper.get('.full').text()).toBe('Mehr als 50 Schritte hat ein Rezept nicht.')
+
+    await button(wrapper, 'Schritt 49 öffnen').trigger('click')
+    expect(wrapper.find('.full').exists()).toBe(false)
+  })
+})
+
+describe('RecipeEditor, opening again', () => {
+  it('opens step 1 when the stored step is not there', async () => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: ['A', 'B'] }, { v: 1, screen: 'steps', active: 5, line: '' }),
+    )
+
+    expect(openHeading(wrapper)).toBe('Schritt 1')
+  })
+
+  it('shows no notice for an older draft left at the end', async () => {
+    const older = storedDraft(
+      { title: 'Linsencurry', steps: ['A', 'B'] },
+      { v: 1, screen: 'end', active: 0, line: '' },
+    )
+    const wrapper = await mountEditor({
+      ...older,
+      updatedAt: new Date(Date.now() - 11 * 60 * 1000).toISOString(),
+    })
+
+    await button(wrapper, 'Zurück zu den Schritten').trigger('click')
+
+    expect(openHeading(wrapper)).toBe('Schritt 1')
+    expect(wrapper.find('.notice').exists()).toBe(false)
+  })
+
+  it('gives a folded step and the folded name their text as description', async () => {
+    const wrapper = await mountEditor(
+      storedDraft(
+        { title: 'Linsencurry', steps: ['Zwiebeln würfeln', 'B'], ingredients: [ing('a', 1)] },
+        { v: 1, screen: 'steps', active: 1, line: '' },
+      ),
+    )
+    const described = (label: string) =>
+      button(wrapper, label)
+        .attributes('aria-describedby')!
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent)
+
+    expect(described('Schritt 1 öffnen')).toEqual(['Zwiebeln würfeln', '1 Zutat'])
+    expect(described('Name und Portionen ändern')).toEqual(['Linsencurry', 'für 4 Portionen'])
+  })
+})
+
+describe('RecipeEditor, leaving more ways', () => {
+  it('throws a stored draft without input away, without a question', async () => {
+    const wrapper = await mountEditor(storedDraft({}))
+
+    await button(wrapper, 'Schließen').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('recipes')
+    expect(fake.stores.recipes.draft(draft.id)).toBeNull()
+  })
+
+  it('throws a draft without input away when the editor goes without its guard', async () => {
+    const empty = await mountEditor(fake.stores.recipes.startNew())
+    const emptyId = draft.id
+    await router.push('/settings/general')
+    empty.unmount()
+    expect(fake.stores.recipes.draft(emptyId)).toBeNull()
+
+    const written = await mountEditor(fake.stores.recipes.startNew())
+    await written.get('input.title').setValue('Linsencurry')
+    written.unmount()
+    expect(fake.stores.recipes.draft(draft.id)?.content.title).toBe('Linsencurry')
+  })
+
+  it('replaces its history entry when the draft is kept on the way elsewhere', async () => {
+    const wrapper = await mountEditor(fake.stores.recipes.startNew())
+    await wrapper.get('input.title').setValue('Linsencurry')
+    await router.push('/')
+    await flushPromises()
+
+    await wrapper.get('.keep').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('home')
+
+    router.back()
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('recipes')
+  })
+
+  it("asks on the browser's back, stays on Weiterschreiben and goes back on Behalten", async () => {
+    const wrapper = await mountEditor(fake.stores.recipes.startNew(), 'de', true)
+    await wrapper.get('input.title').setValue('Linsencurry')
+
+    router.back()
+    await vi.waitFor(() => expect(leaveSheet()).not.toBeNull())
+    await wrapper.get('.continue').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('recipe-edit')
+    expect(leaveSheet()).toBeNull()
+
+    router.back()
+    await vi.waitFor(() => expect(leaveSheet()).not.toBeNull())
+    const length = window.history.length
+    await wrapper.get('.keep').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipes'))
+
+    // Went back: no new entry, the editor is ahead.
+    expect(window.history.length).toBe(length)
+    expect(window.history.state.forward).toBe(`/recipes/${draft.id}/edit`)
   })
 })
