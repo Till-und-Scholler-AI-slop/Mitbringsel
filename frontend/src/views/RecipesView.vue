@@ -11,23 +11,33 @@ import AppFrame from '@/components/layout/AppFrame.vue'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { draftChanges } from '@/composables/useRecipeDraft'
 import { contentOf } from '@/services/recipeContent'
+import { useAuthStore } from '@/stores/auth'
 import { useRecipesStore, type MineEntry } from '@/stores/recipes'
 
-// The own recipes and drafts of this device, as a plain list: a stopgap
-// entry to the recipes until the collection (A4b of #285) can list them
-// from the server. It reads only what is stored here, so it has no network
-// error; offline it only says what still works. "Neues Rezept" opens the
-// editor with a new draft.
+// The own recipes and the drafts of this device, as a plain list: a stopgap
+// entry until the collection area (A7 of #285) also lists the recipes of
+// the households and saved ones. It shows what is stored here at once and
+// syncs the own recipes with the server in the background (online, where
+// the server serves recipes); a failed sync leaves the stored state, so the
+// list shows no network error. Offline it only says what still works.
+// "Neues Rezept" opens the editor with a new draft.
 
 const { t } = useI18n()
+const auth = useAuthStore()
 const recipes = useRecipesStore()
 const { online } = useOnlineStatus()
 
 const loaded = ref(false)
-// Only while nothing is known yet: entries held from earlier show at once.
-const loading = computed(() => !loaded.value && recipes.mine.length === 0)
+// Only while nothing is known yet: entries held from earlier show at once,
+// and a sync only keeps the line up while there is nothing to show.
+const loading = computed(
+  () => recipes.mine.length === 0 && (!loaded.value || recipes.status === 'loading'),
+)
 
 onMounted(async () => {
+  // sync() never throws, and joins a sync that runs already (e.g. the one
+  // after the socket's `ready`). Elsewhere the recipe routes answer 404.
+  if (auth.recipesEnabled && online.value) void recipes.sync()
   try {
     await recipes.loadLocal()
   } finally {

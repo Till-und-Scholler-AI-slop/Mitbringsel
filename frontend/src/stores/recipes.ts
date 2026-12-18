@@ -227,7 +227,7 @@ export function defineRecipesStore(
      * Reads the recipes and drafts stored on this device, once per user,
      * without the network; later calls get the same promise. They only fill
      * in what this store does not hold and did not change. The recipe list
-     * uses it until the collection exists on every server (A4b of #285).
+     * uses it to show the stored state at once, before sync() answers.
      */
     function loadLocal(): Promise<void> {
       restoring ??= (async () => {

@@ -765,7 +765,7 @@
     "list": {
       "loading": "Rezepte werden geladen …",
       "empty": "Noch keine Rezepte",
-      "hint": "Hier stehen vorerst nur Rezepte, die du auf diesem Gerät geschrieben oder geöffnet hast.",
+      "hint": "Deine eigenen Rezepte. Die deiner Haushalte und gemerkte kommen später.",
       "offline": "Neue Rezepte schreiben geht, speichern erst mit Verbindung.",
       "untitled": "Ohne Namen",
       "draft": "Entwurf",

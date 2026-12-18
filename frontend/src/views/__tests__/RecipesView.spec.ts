@@ -6,7 +6,7 @@ import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/reci
 import { makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
-import type { Recipe, RecipeContent, RecipeIngredient } from '@/types/api'
+import type { Recipe, RecipeContent, RecipeIngredient, RecipeSummary } from '@/types/api'
 
 import RecipesView from '../RecipesView.vue'
 
@@ -25,6 +25,29 @@ function draft(overrides: Partial<RecipeDraft> = {}): RecipeDraft {
     createdAt: '2026-01-02T10:00:00Z',
     updatedAt: '2026-01-02T10:00:00Z',
     ...overrides,
+  }
+}
+
+// An own recipe as the collection names it.
+function summary(r: Recipe): RecipeSummary {
+  return {
+    id: r.id,
+    serverSeq: r.serverSeq,
+    relations: ['mine'],
+    author: r.author,
+    visibility: r.visibility,
+    title: r.title,
+    servings: r.servings,
+    durationMinutes: r.durationMinutes,
+    course: r.course,
+    diets: r.diets,
+    difficulty: r.difficulty,
+    seasons: r.seasons,
+    cuisine: r.cuisine,
+    ingredientNames: r.ingredients.map((i) => i.name),
+    saved: r.saved,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
   }
 }
 
@@ -51,7 +74,15 @@ beforeEach(() => {
   fake = createFakeStores({ userId: ME })
   fake.services.auth.getMe.mockResolvedValue(makeUser({ id: ME, features: { recipes: true } }))
   fake.services.groups.list.mockResolvedValue([])
+  fake.services.recipes.collection.mockResolvedValue([])
+  fake.services.recipes.getMany.mockResolvedValue([])
 })
+
+// Signs the user in, as the router guard does before the list opens.
+async function signIn(recipes = true) {
+  fake.services.auth.getMe.mockResolvedValue(makeUser({ id: ME, features: { recipes } }))
+  await fake.stores.auth.load()
+}
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -78,16 +109,139 @@ const rowTexts = (w: Mounted) =>
   ])
 
 describe('RecipesView', () => {
-  it('shows an empty state and the hint when nothing is stored on this device', async () => {
+  it('shows an empty state and the hint when there are no recipes', async () => {
+    await signIn()
     const wrapper = await mountView()
 
     expect(wrapper.get('h1').text()).toBe('Recipes')
     expect(wrapper.get('.empty-state').text()).toContain('No recipes yet')
-    expect(wrapper.text()).toContain('only lists recipes you wrote or opened on this device')
+    expect(wrapper.get('.hint').text()).toBe(
+      'Your own recipes. Those of your households and saved ones come later.',
+    )
     expect(wrapper.find('.rows').exists()).toBe(false)
-    // Reads only what is stored here: no request.
-    expect(fake.services.recipes.collection).not.toHaveBeenCalled()
-    expect(fake.services.recipes.get).not.toHaveBeenCalled()
+  })
+
+  it('says in German which recipes it lists', async () => {
+    await signIn()
+    const wrapper = await mountView('de')
+
+    expect(wrapper.get('.hint').text()).toBe(
+      'Deine eigenen Rezepte. Die deiner Haushalte und gemerkte kommen später.',
+    )
+  })
+
+  describe('sync', () => {
+    it('syncs the own recipes once where the server serves them', async () => {
+      await signIn()
+      await mountView()
+
+      expect(fake.services.recipes.collection).toHaveBeenCalledTimes(1)
+    })
+
+    it('syncs nothing where the server does not serve recipes', async () => {
+      await signIn(false)
+      await mountView()
+
+      expect(fake.services.recipes.collection).not.toHaveBeenCalled()
+    })
+
+    it('syncs nothing offline', async () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      await signIn()
+      await mountView()
+
+      expect(fake.services.recipes.collection).not.toHaveBeenCalled()
+    })
+
+    it('joins a sync that runs already, e.g. after ready: one request', async () => {
+      await signIn()
+      const collection = deferred<RecipeSummary[]>()
+      fake.services.recipes.collection.mockReturnValueOnce(collection.promise)
+      const running = fake.stores.recipes.sync()
+
+      await mountView()
+      collection.resolve([])
+      await running
+
+      expect(fake.services.recipes.collection).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows the stored recipes at once and adds those the sync brings', async () => {
+      await signIn()
+      const here = recipe({ id: 'r1', title: 'Linsencurry', updatedAt: '2026-01-01T10:00:00Z' })
+      const elsewhere = recipe({ id: 'r2', title: 'Brot', updatedAt: '2026-01-05T10:00:00Z' })
+      fake.storage.readRecipes.mockResolvedValueOnce([here])
+      const collection = deferred<RecipeSummary[]>()
+      fake.services.recipes.collection.mockReturnValueOnce(collection.promise)
+      fake.services.recipes.getMany.mockResolvedValueOnce([elsewhere])
+
+      const wrapper = await mountView()
+
+      expect(rowTexts(wrapper).map(([title]) => title)).toEqual(['Linsencurry'])
+      expect(wrapper.find('[role="status"]').exists()).toBe(false)
+
+      collection.resolve([summary(elsewhere), summary(here)])
+      await flushPromises()
+
+      expect(fake.services.recipes.getMany).toHaveBeenCalledWith(['r2'])
+      expect(rowTexts(wrapper).map(([title]) => title)).toEqual(['Brot', 'Linsencurry'])
+      // Written on another device, opened on its read page.
+      expect(rows(wrapper)[0]!.attributes('href')).toBe('/recipes/r2')
+    })
+
+    it('shows the loading line, not "no recipes", while an empty device syncs', async () => {
+      await signIn()
+      const elsewhere = recipe({ id: 'r2', title: 'Brot' })
+      const collection = deferred<RecipeSummary[]>()
+      fake.services.recipes.collection.mockReturnValueOnce(collection.promise)
+      fake.services.recipes.getMany.mockResolvedValueOnce([elsewhere])
+
+      const wrapper = await mountView()
+
+      expect(wrapper.find('[role="status"]').text()).toContain('Loading recipes')
+      expect(wrapper.find('.empty-state').exists()).toBe(false)
+
+      collection.resolve([summary(elsewhere)])
+      await flushPromises()
+
+      expect(wrapper.find('[role="status"]').exists()).toBe(false)
+      expect(rowTexts(wrapper).map(([title]) => title)).toEqual(['Brot'])
+    })
+
+    it('shows the empty state when the sync fails on an empty device', async () => {
+      await signIn()
+      fake.services.recipes.collection.mockRejectedValueOnce(new Error('boom'))
+
+      const wrapper = await mountView()
+
+      expect(wrapper.get('.empty-state').text()).toContain('No recipes yet')
+    })
+
+    it('drops a recipe deleted elsewhere, but keeps a changed draft of it', async () => {
+      await signIn()
+      const kept = recipe({ id: 'r1', title: 'Linsencurry' })
+      const gone = recipe({ id: 'r2', title: 'Brot' })
+      const goneWithDraft = recipe({ id: 'r3', title: 'Suppe' })
+      fake.storage.readRecipes.mockResolvedValueOnce([kept, gone, goneWithDraft])
+      fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+        draft({
+          id: 'r3',
+          baseSeq: goneWithDraft.serverSeq,
+          content: content({ title: 'Suppe mit Brot' }),
+          updatedAt: '2026-01-06T10:00:00Z',
+        }),
+      ])
+      fake.services.recipes.collection.mockResolvedValueOnce([summary(kept)])
+
+      const wrapper = await mountView()
+
+      expect(rowTexts(wrapper).map(([title, badge]) => [title, badge])).toEqual([
+        ['Suppe mit Brot', 'Draft'],
+        ['Linsencurry', null],
+      ])
+      // Saving it again finds it gone and offers to keep it as a new recipe.
+      expect(rows(wrapper)[0]!.attributes('href')).toBe('/recipes/r3/edit')
+    })
   })
 
   it('shows the loading line while the stored state is read', async () => {
