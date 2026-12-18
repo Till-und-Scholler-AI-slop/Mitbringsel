@@ -112,9 +112,10 @@ afterEach(() => {
 async function mountSidebar(
   props: { groupId?: string; listId?: string; pinnedListId?: string } = {},
   locale: 'en' | 'de' = 'en',
+  path = '/',
 ) {
   const router = createTestRouter()
-  await router.push('/')
+  await router.push(path)
   const wrapper = mount(AppSidebar, {
     props,
     global: { plugins: [createAppI18n([locale], null), router] },
@@ -142,6 +143,45 @@ describe('AppSidebar', () => {
     ])
     expect(households.map((h) => h.attributes('href'))).toEqual(['/groups/g1', '/groups/g2'])
     expect(wrapper.find('.lists').exists()).toBe(false)
+  })
+
+  it('shows no recipes entry while the server does not serve recipes', async () => {
+    const { wrapper } = await mountSidebar()
+
+    expect(wrapper.find('a[href="/recipes"]').exists()).toBe(false)
+  })
+
+  describe('with recipes', () => {
+    // A fresh auth store that loads a profile with recipes on.
+    beforeEach(async () => {
+      authService.getMe.mockResolvedValue(makeUser({ locale: 'en', features: { recipes: true } }))
+      fakeStores.reset()
+      await useAuthStore().load()
+    })
+
+    it('shows the recipes entry below start, not current on the start page', async () => {
+      const { wrapper } = await mountSidebar()
+
+      const [start, recipes] = entries(wrapper)
+      expect(start!.text()).toBe('Start')
+      expect(start!.attributes('aria-current')).toBe('page')
+      expect(recipes!.text()).toBe('Recipes')
+      expect(recipes!.attributes('href')).toBe('/recipes')
+      expect(recipes!.attributes('aria-current')).toBeUndefined()
+    })
+
+    it.each(['/recipes', '/recipes/r1', '/recipes/r1/edit'])(
+      'marks recipes as current on %s, and start not',
+      async (path) => {
+        const { wrapper } = await mountSidebar({}, 'en', path)
+
+        const [start, recipes] = entries(wrapper)
+        expect(start!.attributes('aria-current')).toBeUndefined()
+        expect(start!.classes()).not.toContain('entry--current')
+        expect(recipes!.attributes('aria-current')).toBe('page')
+        expect(recipes!.classes()).toContain('entry--current')
+      },
+    )
   })
 
   it('shows the active lists of the open household and marks the open list', async () => {

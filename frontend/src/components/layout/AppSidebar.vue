@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
@@ -43,6 +43,12 @@ const {
   confirmLogout,
 } = useLogout()
 const listHintId = useId()
+const route = useRoute()
+
+// Start is the current page only on the start page itself: the recipes
+// share the frame without a household, too.
+const startCurrent = computed(() => !props.groupId && route.name === 'home')
+const recipesCurrent = computed(() => route.meta.requiresRecipes === true)
 
 const current = computed(() => (props.groupId ? groups.byId(props.groupId) : undefined))
 const currentLists = computed(() => (props.groupId ? lists.activeLists(props.groupId) : []))
@@ -68,12 +74,25 @@ function onListKeydown(event: KeyboardEvent, list: List) {
     <BrandLogo class="logo" />
 
     <RouterLink
-      :class="['entry', { 'entry--current': !groupId }]"
+      :class="['entry', { 'entry--current': startCurrent }]"
       :to="{ name: 'home' }"
-      :aria-current="groupId ? undefined : 'page'"
+      :aria-current="startCurrent ? 'page' : undefined"
     >
       <span class="dot dot--start" aria-hidden="true"><BaseIcon name="grid" :size="20" /></span>
       <span class="entry-name">{{ t('nav.start') }}</span>
+    </RouterLink>
+
+    <!-- Only where the server serves recipes (#285). -->
+    <RouterLink
+      v-if="auth.recipesEnabled"
+      :class="['entry', { 'entry--current': recipesCurrent }]"
+      :to="{ name: 'recipes' }"
+      :aria-current="recipesCurrent ? 'page' : undefined"
+    >
+      <span class="dot dot--recipes" aria-hidden="true"
+        ><BaseIcon name="chefHat" :size="20"
+      /></span>
+      <span class="entry-name">{{ t('nav.recipes') }}</span>
     </RouterLink>
 
     <div class="households">
@@ -240,6 +259,11 @@ function onListKeydown(event: KeyboardEvent, list: List) {
 
 .dot--start {
   background: var(--color-accent-sun);
+  color: var(--color-on-accent);
+}
+
+.dot--recipes {
+  background: var(--color-accent-lilac);
   color: var(--color-on-accent);
 }
 

@@ -14,6 +14,7 @@ import CreateGroupDialog from '@/components/start/CreateGroupDialog.vue'
 import GroupCard from '@/components/start/GroupCard.vue'
 import JoinGroupDialog from '@/components/start/JoinGroupDialog.vue'
 import ProfileMenu from '@/components/start/ProfileMenu.vue'
+import RecipesCard from '@/components/start/RecipesCard.vue'
 import StartEmpty from '@/components/start/StartEmpty.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useLogout } from '@/composables/useLogout'
@@ -177,6 +178,9 @@ watch(online, (isOnline) => {
             </div>
           </template>
         </section>
+
+        <!-- Only where the server serves recipes (#285). -->
+        <RecipesCard v-if="auth.recipesEnabled" class="recipes" />
       </main>
 
       <CreateGroupDialog v-model:open="createOpen" />
