@@ -48,8 +48,11 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
 </template>
 
 <style scoped>
+/* The list (StepEditor) sets the columns: quantity, name, ×. */
 .row {
-  display: flex;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
   min-height: var(--size-touch);
   border-top: 1.5px solid var(--color-divider);
@@ -66,10 +69,10 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
 }
 
 .edit {
-  flex: 1;
+  grid-column: span 2;
   min-width: 0;
   display: grid;
-  grid-template-columns: 5.25rem minmax(0, 1fr);
+  grid-template-columns: subgrid;
   align-items: center;
   column-gap: 0.625rem;
   min-height: var(--size-touch);
@@ -87,7 +90,7 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
   font-weight: var(--font-weight-black);
   font-variant-numeric: tabular-nums;
   text-align: right;
-  white-space: nowrap;
+  overflow-wrap: break-word;
 }
 
 .no-quantity {
@@ -117,7 +120,6 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
 }
 
 .remove {
-  flex: none;
   display: grid;
   place-items: center;
   width: var(--size-touch);
