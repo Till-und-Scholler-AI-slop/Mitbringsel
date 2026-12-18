@@ -14,6 +14,7 @@ import type { IngredientUnit, RecipeIngredientInput } from '@/types/api'
 
 import { ITEM_QUANTITY_MAX, QUANTITY_DECIMALS } from './itemForm'
 import type { DecimalSeparator } from './quickAdd'
+import { trimSpace } from './recipeContent'
 
 /** Longest ingredient name the server takes (characters after trimming). */
 export const INGREDIENT_NAME_MAX = 100
@@ -98,7 +99,10 @@ export function parseIngredientLine(
   raw: string,
   decimalSeparator: DecimalSeparator,
 ): IngredientLineFields | null {
-  let s = raw.trim()
+  // NFC, so a unit word typed in decomposed form ("Teelöffel" as o + ¨)
+  // matches. Without NUL, which the server refuses in any text. Trimmed
+  // like the server, so a line of only U+0085 is empty here too.
+  let s = trimSpace(raw.normalize('NFC').replaceAll('\0', ''))
   if (s === '' || s.endsWith(':')) return null
 
   let optional = false
@@ -106,16 +110,13 @@ export function parseIngredientLine(
     optional = true
     return ''
   })
-  s = s
-    .replace(/\s{2,}/g, ' ')
-    .replace(/[,\s]+$/, '')
-    .trim()
+  s = trimSpace(trimEnd(s.replace(/\s{2,}/g, ' ')))
 
   let note = ''
   const comma = NOTE_COMMA.exec(s)
   if (comma) {
-    note = s.slice(comma.index + 1).trim()
-    s = s.slice(0, comma.index).trim()
+    note = trimSpace(s.slice(comma.index + 1))
+    s = trimSpace(s.slice(0, comma.index))
   }
 
   const lead = readQuantity(s, decimalSeparator)
@@ -129,8 +130,19 @@ export function parseIngredientLine(
     if (lead.range) note = note ? `${lead.range}, ${note}` : lead.range
   }
 
+  name = trimSpace(name)
+  note = trimSpace(note)
   if (name === '') return null
   return { name, quantity, unit, note: note === '' ? null : note, optional }
+}
+
+// `s` without commas and white space at the end ("2 Eier, optional" leaves
+// "2 Eier, "). A loop, not /[,\s]+$/, which takes quadratic time on a long
+// run of commas inside a pasted line.
+function trimEnd(s: string): string {
+  let end = s.length
+  while (end > 0 && /[,\s\u0085]/.test(s[end - 1]!)) end--
+  return s.slice(0, end)
 }
 
 interface LeadingQuantity {
@@ -154,7 +166,7 @@ function readQuantity(s: string, sep: DecimalSeparator): LeadingQuantity | null 
   const after = s.slice(m[0].length)
   const spaced = after.trimStart()
   const unitMatch = UNIT.exec(spaced)
-  const unit = unitMatch ? UNIT_WORDS.get(unitMatch[1]!.normalize('NFC').toLowerCase()) : undefined
+  const unit = unitMatch ? UNIT_WORDS.get(unitMatch[1]!.toLowerCase()) : undefined
   // Only a unit may follow the number without a space: "250g", not "7Up".
   if (after !== '' && after === spaced && unit === undefined) return null
 
@@ -188,14 +200,15 @@ function valueOf(text: string, sep: DecimalSeparator): number | null {
 }
 
 // A plain number. The language's decimal sign is a decimal sign. The other
-// sign is one too ("2.5" in German), unless exactly three digits follow:
-// then it groups thousands as in the other language ("1.000 g" in German,
-// "1,000 g" in English).
+// sign is one too ("2.5" in German), unless exactly three digits follow
+// and the number before it does not start with 0: then it groups thousands
+// as in the other language ("1.000 g" in German, "1,000 g" in English).
+// "0.250 kg" is a quarter kilo in both languages.
 function plainValue(text: string, sep: DecimalSeparator): number | null {
   const other = sep === ',' ? '.' : ','
   let t = text
   if (t.includes(other)) {
-    t = /^\d+[.,]\d{3}$/.test(t) ? t.replace(other, '') : t.replace(other, '.')
+    t = /^[1-9]\d{0,2}[.,]\d{3}$/.test(t) ? t.replace(other, '') : t.replace(other, '.')
   }
   if (sep === ',') t = t.replace(',', '.')
   const value = Number(t)

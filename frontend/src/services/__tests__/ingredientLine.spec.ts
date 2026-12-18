@@ -136,6 +136,22 @@ describe('parseIngredientLine', () => {
       want: { name: 'flour', quantity: 1000, unit: 'g' },
     },
     {
+      name: 'a leading 0 before three digits is a decimal point in German',
+      line: '0.250 kg Mehl',
+      want: { name: 'Mehl', quantity: 0.25, unit: 'kg' },
+    },
+    {
+      name: 'a leading 0 before three digits is a decimal comma in English',
+      line: '0,250 kg flour',
+      sep: '.',
+      want: { name: 'flour', quantity: 0.25, unit: 'kg' },
+    },
+    {
+      name: 'four digits before the other sign are no thousands',
+      line: '1250.500 g Mehl',
+      want: { name: 'Mehl', quantity: 1250.5, unit: 'g' },
+    },
+    {
       name: 'a slash fraction',
       line: '1/2 TL Salz',
       want: { name: 'Salz', quantity: 0.5, unit: 'tsp' },
@@ -191,6 +207,23 @@ describe('parseIngredientLine', () => {
       want: null,
     },
     { name: 'a number alone is not an ingredient', line: '2', want: null },
+    {
+      name: 'a line of only Go white space (NEL) is empty',
+      line: '\u0085 \u0085',
+      want: null,
+    },
+    {
+      name: 'NEL around name and note is trimmed like on the server',
+      line: '\u00852 Eier\u0085,\u0085 groß\u0085',
+      want: { name: 'Eier', quantity: 2, unit: 'piece', note: 'groß' },
+    },
+    { name: 'a NUL character is dropped', line: '1 Zwie\u0000bel', want: { name: 'Zwiebel' } },
+    { name: 'a line of only NUL is empty', line: '\u0000', want: null },
+    {
+      name: 'a unit word in decomposed form (NFD)',
+      line: '2 Teelöffel Zucker'.normalize('NFD'),
+      want: { name: 'Zucker', quantity: 2, unit: 'tsp' },
+    },
     { name: 'only a note is not an ingredient', line: ', fein gehackt', want: null },
     {
       name: 'a quantity of 0 stays part of the name',
@@ -240,6 +273,21 @@ describe('parseIngredientLine', () => {
       }
     },
   )
+})
+
+describe('parseIngredientLine with long pasted lines', () => {
+  // Long runs of commas or white space must not make the parser slow (no
+  // regex with quadratic time). 100000 characters took about 9 s before.
+  it.each([
+    { name: 'commas', line: `1 Zwiebel${','.repeat(100_000)}x` },
+    { name: 'spaces', line: `1 Zwiebel${' '.repeat(100_000)}x` },
+    { name: 'NEL', line: `1 Zwiebel${'\u0085'.repeat(100_000)}x` },
+    { name: 'digits', line: `${'1'.repeat(100_000)} g Mehl` },
+  ])('$name', ({ line }) => {
+    const start = performance.now()
+    parseIngredientLine(line, ',')
+    expect(performance.now() - start).toBeLessThan(200)
+  })
 })
 
 describe('parseIngredientLines', () => {
