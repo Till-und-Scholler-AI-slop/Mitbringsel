@@ -14,14 +14,17 @@ import SettingsView from '../views/SettingsView.vue'
 import StartView from '../views/StartView.vue'
 import LoginView from '../views/LoginView.vue'
 import { loginNext, loginRoute } from './loginQuery'
-import { installSettingsReturn } from './settingsReturn'
+import { installOverlayReturn, START_BEHIND, type OverlayFallback } from './overlayReturn'
 
 declare module 'vue-router' {
   interface RouteMeta {
     /** Only logged-in users may open the route; others are sent to the login. */
     requiresAuth?: boolean
-    /** Marks the /settings route group for return-path tracking. */
-    isSettings?: boolean
+    /**
+     * Shown as a window over the page the user came from on desktop; gives the
+     * page behind it on direct entry. See overlayReturn.ts.
+     */
+    overlay?: OverlayFallback
     /**
      * Only where the server serves recipes (features.recipes in GET /me,
      * #285); elsewhere the route leads to the start page.
@@ -90,7 +93,7 @@ export function createAppRouter(
       {
         path: '/settings',
         component: SettingsView,
-        meta: { requiresAuth: true, isSettings: true },
+        meta: { requiresAuth: true, overlay: START_BEHIND },
         children: [
           { path: '', name: 'settings', component: SettingsSectionList },
           { path: 'general', name: 'settings-general', component: GeneralSettingsView },
@@ -151,7 +154,7 @@ export function createAppRouter(
     return true
   })
 
-  installSettingsReturn(router)
+  installOverlayReturn(router)
 
   return router
 }

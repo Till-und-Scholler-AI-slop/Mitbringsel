@@ -10,7 +10,7 @@ import { DESKTOP_SETTINGS_QUERY, sectionByRouteName } from '@/components/app-set
 import { useDialogBackdrop } from '@/composables/useDialogBackdrop'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useModalStack } from '@/composables/useModalStack'
-import { backToSettingsIndex, closeSettings } from '@/router/settingsReturn'
+import { backToSettingsIndex, closeOverlay } from '@/router/overlayReturn'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -94,7 +94,7 @@ watch(isDesktop, (desktop) => {
 })
 
 function onClose() {
-  void closeSettings(router)
+  void closeOverlay(router)
 }
 
 // Only react to Escape on the settings window itself so a nested dialog

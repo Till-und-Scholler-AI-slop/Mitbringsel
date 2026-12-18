@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 
 import BackgroundScope from '@/components/layout/BackgroundScope.vue'
-import { installSettingsReturn, settingsBackground } from '@/router/settingsReturn'
+import { installOverlayReturn, overlayBackground } from '@/router/overlayReturn'
 import { createTestRouter } from '@/test/helpers'
 
 import { usePageReplace } from '../usePageReplace'
@@ -30,7 +30,7 @@ function mountPage(router: ReturnType<typeof createTestRouter>, scopeActive?: bo
 describe('usePageReplace', () => {
   it('replaces the current route outside of a background scope', async () => {
     const router = createTestRouter()
-    installSettingsReturn(router)
+    installOverlayReturn(router)
     await router.push('/groups/g1/lists/l1')
     const replace = vi.spyOn(router, 'replace')
 
@@ -43,7 +43,7 @@ describe('usePageReplace', () => {
 
   it('replaces the current route in an inactive background scope', async () => {
     const router = createTestRouter()
-    installSettingsReturn(router)
+    installOverlayReturn(router)
     await router.push('/groups/g1/lists/l1')
 
     mountPage(router, false)({ name: 'home' })
@@ -54,7 +54,7 @@ describe('usePageReplace', () => {
 
   it('moves only the background route in an active background scope', async () => {
     const router = createTestRouter()
-    installSettingsReturn(router)
+    installOverlayReturn(router)
     await router.push('/groups/g1/lists/l1')
     await router.push('/settings/account')
     const replace = vi.spyOn(router, 'replace')
@@ -64,6 +64,6 @@ describe('usePageReplace', () => {
 
     expect(replace).not.toHaveBeenCalled()
     expect(router.currentRoute.value.name).toBe('settings-account')
-    expect(settingsBackground(router).value?.name).toBe('home')
+    expect(overlayBackground(router).value?.name).toBe('home')
   })
 })

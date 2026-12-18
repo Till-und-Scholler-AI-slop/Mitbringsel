@@ -7,7 +7,7 @@ import BaseDialog from '@/components/base/BaseDialog.vue'
 import SettingsSectionList from '@/components/app-settings/SettingsSectionList.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import { createAppI18n } from '@/i18n'
-import { installSettingsReturn, settingsBackground } from '@/router/settingsReturn'
+import { installOverlayReturn, overlayBackground, START_BEHIND } from '@/router/overlayReturn'
 import { ApiError } from '@/services/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useToastsStore } from '@/stores/toasts'
@@ -123,7 +123,7 @@ function setupOverlayApp(isDesktop: boolean) {
       {
         path: '/settings',
         component: SettingsView,
-        meta: { isSettings: true },
+        meta: { overlay: START_BEHIND },
         children: [
           { path: '', name: 'settings', component: SettingsSectionList },
           {
@@ -140,7 +140,7 @@ function setupOverlayApp(isDesktop: boolean) {
       },
     ],
   })
-  installSettingsReturn(router)
+  installOverlayReturn(router)
 
   function mountOverlayApp() {
     return mount(App, {
@@ -353,7 +353,7 @@ describe('App settings overlay', () => {
     await router.push('/settings/general')
     await flushPromises()
     expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
-    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1/lists/l1')
+    expect(overlayBackground(router).value?.fullPath).toBe('/groups/g1/lists/l1')
 
     router.back() // what the browser back button does
     await flushPromises()
@@ -361,7 +361,7 @@ describe('App settings overlay', () => {
     expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
     expect(wrapper.find('dialog.window').exists()).toBe(false)
     expect(wrapper.find('[data-test="list-page"]').exists()).toBe(true)
-    expect(settingsBackground(router).value).toBeNull()
+    expect(overlayBackground(router).value).toBeNull()
     expect(listPage.mounts).toBe(1)
     expect(listPage.unmounts).toBe(0)
   })
@@ -398,7 +398,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
         {
           path: '/settings',
           component: SettingsView,
-          meta: { isSettings: true },
+          meta: { overlay: START_BEHIND },
           children: [
             { path: '', name: 'settings', component: SettingsSectionList },
             {
@@ -415,7 +415,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
         },
       ],
     })
-    installSettingsReturn(router)
+    installOverlayReturn(router)
     await router.push('/')
     await router.push(path)
 
@@ -445,7 +445,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
 
     expect(router.currentRoute.value.name).toBe('settings-account')
     expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
-    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1/lists/l2')
+    expect(overlayBackground(router).value?.fullPath).toBe('/groups/g1/lists/l2')
     expect(wrapper.findComponent(ListView).vm.$.uid).toBe(listViewBefore)
     expect(wrapper.get('.page h1').text()).toBe('Baumarkt')
 
@@ -468,7 +468,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
 
     expect(router.currentRoute.value.name).toBe('settings-account')
     expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
-    expect(settingsBackground(router).value?.name).toBe('home')
+    expect(overlayBackground(router).value?.name).toBe('home')
     expect(wrapper.find('[data-test="home-page"]').exists()).toBe(true)
 
     await wrapper.get('.close-btn').trigger('click')
@@ -480,7 +480,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
 
   it('opens a list that appears behind the window by itself, without leaving settings', async () => {
     const { wrapper, router } = await openSettingsOverArea('/groups/g1', [])
-    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1')
+    expect(overlayBackground(router).value?.fullPath).toBe('/groups/g1')
 
     // Another member creates the first list: the household page opens it.
     fake.events.emit({
@@ -491,7 +491,7 @@ describe('App settings overlay with a page that leaves by itself', () => {
 
     expect(router.currentRoute.value.name).toBe('settings-account')
     expect(wrapper.get('dialog.window').attributes('open')).toBeDefined()
-    expect(settingsBackground(router).value?.fullPath).toBe('/groups/g1/lists/l9')
+    expect(overlayBackground(router).value?.fullPath).toBe('/groups/g1/lists/l9')
 
     await wrapper.get('.close-btn').trigger('click')
     await flushPromises()
@@ -524,7 +524,7 @@ describe('App settings overlay over a framed page', () => {
         {
           path: '/settings',
           component: SettingsView,
-          meta: { isSettings: true },
+          meta: { overlay: START_BEHIND },
           children: [
             { path: '', name: 'settings', component: PlainPage },
             { path: 'general', name: 'settings-general', component: PlainPage },
@@ -533,7 +533,7 @@ describe('App settings overlay over a framed page', () => {
         },
       ],
     })
-    installSettingsReturn(router)
+    installOverlayReturn(router)
     await router.push(path)
 
     const wrapper = mount(App, {
