@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
 import { ApiError, apiErrorCode, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
@@ -22,8 +22,13 @@ export type LocalProfile = Pick<LocalData, 'readMe' | 'claim' | 'clear'>
 
 // A profile stored by an app version before displayNameSet existed (ADR
 // 0015, R2): until the next GET /me the name counts as the Google name.
+// Before features existed, nothing unreleased was on.
 function withDefaults(me: MeResponse): MeResponse {
-  return { ...me, displayNameSet: me.displayNameSet ?? false }
+  return {
+    ...me,
+    displayNameSet: me.displayNameSet ?? false,
+    features: { recipes: me.features?.recipes === true },
+  }
 }
 
 /**
@@ -61,6 +66,11 @@ export function defineAuthStore(
     // remembers the count when it starts: if it changed, its answer may be
     // older than the profile on screen.
     const meLoads = ref(0)
+
+    // Recipes are shown only where the server routes them (features in
+    // GET /me, #285); offline the stored profile decides. `?.` also covers
+    // an answer of an older backend during a deployment.
+    const recipesEnabled = computed(() => user.value?.features?.recipes === true)
 
     // Counts logouts and expired sessions. A check of /me that started
     // before one of them must not sign the user in again.
@@ -352,6 +362,7 @@ export function defineAuthStore(
       sessionExpired,
       fromCache,
       meLoads,
+      recipesEnabled,
       devUserEmail,
       load,
       applyProfile,
