@@ -138,6 +138,29 @@ describe('RecipesView', () => {
     ])
   })
 
+  it('names a draft of only spaces "Untitled"', async () => {
+    fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+      draft({ id: 'd1', content: content({ title: '   ' }) }),
+    ])
+
+    const wrapper = await mountView()
+
+    expect(rowTexts(wrapper).map(([title]) => title)).toEqual(['Untitled'])
+  })
+
+  it('names a change without a name after the recipe it changes', async () => {
+    fake.storage.readRecipes.mockResolvedValueOnce([recipe({ id: 'r1', title: 'Linsencurry' })])
+    fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+      draft({ id: 'r1', baseSeq: 1, content: content({ title: '' }) }),
+    ])
+
+    const wrapper = await mountView()
+
+    expect(rowTexts(wrapper).map(([title, badge]) => [title, badge])).toEqual([
+      ['Linsencurry', 'Draft'],
+    ])
+  })
+
   it('counts the ingredients of the recipe without a draft', async () => {
     fake.storage.readRecipes.mockResolvedValueOnce([
       recipe({
@@ -171,13 +194,14 @@ describe('RecipesView', () => {
     ])
   })
 
-  it('says offline what still works', async () => {
+  // Until "New recipe" comes (PR 3), the notice promises nothing about writing.
+  it('says offline that the list still works', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
 
     const wrapper = await mountView('de')
 
     expect(wrapper.get('.offline').text()).toContain(
-      'Neue Rezepte schreiben geht, speichern erst mit Verbindung.',
+      'Die Liste kommt von diesem Gerät, sie geht auch ohne Verbindung.',
     )
     expect(wrapper.get('.empty-state').text()).toContain('Noch keine Rezepte')
   })
