@@ -18,10 +18,11 @@ import (
 // because the rule lives in SQL and a fake would only test itself. Who may
 // do what:
 //
-//	             | Get         | Replace, Delete
-//	author       | yes         | yes
-//	may read     | yes         | ErrForbidden
-//	may not read | ErrNotFound | ErrNotFound
+//	             | Get, GetMany | Save         | copy link | Replace, Delete
+//	author       | yes          | ErrSaveOwn   | no        | yes
+//	may read     | yes          | yes          | yes       | ErrForbidden
+//	may not read | ErrNotFound, | ErrNotFound  | no        | ErrNotFound
+//	             | left out     |              |           |
 //
 // Who may read is the matrix of TestRecipeReadable (schema_test.go).
 
@@ -38,6 +39,39 @@ func seqOf(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) (int64, bool) {
 		t.Fatalf("read server_seq: %v", err)
 	}
 	return seq, true
+}
+
+// savesOf counts the rows of recipe_saves of user for the recipe.
+func savesOf(t *testing.T, pool *pgxpool.Pool, user, id uuid.UUID) int {
+	t.Helper()
+	var n int
+	err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM recipe_saves WHERE user_id = $1 AND recipe_id = $2`, user, id).Scan(&n)
+	if err != nil {
+		t.Fatalf("count saves: %v", err)
+	}
+	return n
+}
+
+// copiedFromOf returns the stored copied_from_id, uuid.Nil for NULL.
+func copiedFromOf(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) uuid.UUID {
+	t.Helper()
+	var from *uuid.UUID
+	err := pool.QueryRow(context.Background(), `SELECT copied_from_id FROM recipes WHERE id = $1`, id).Scan(&from)
+	if err != nil {
+		t.Fatalf("read copied_from_id: %v", err)
+	}
+	if from == nil {
+		return uuid.Nil
+	}
+	return *from
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func TestService_readRule(t *testing.T) {
@@ -81,6 +115,17 @@ func TestService_readRule(t *testing.T) {
 				case !tc.isAuthor:
 					wantWrite = recipe.ErrForbidden
 				}
+				// What Save must answer.
+				var wantSave error
+				switch {
+				case !readable:
+					wantSave = recipe.ErrNotFound
+				case tc.isAuthor:
+					wantSave = recipe.ErrSaveOwn
+				}
+				// A copy links to the original only if the viewer may read
+				// it and did not write it.
+				wantLink := readable && !tc.isAuthor
 
 				t.Run(fmt.Sprintf("%s/%s/hidden=%t", tc.name, v, hidden), func(t *testing.T) {
 					// A recipe per case, because the author's Replace and
@@ -95,6 +140,30 @@ func TestService_readRule(t *testing.T) {
 						t.Errorf("Get() = %v, error %v; want the recipe", rec.ID, err)
 					case !readable && !errors.Is(err, recipe.ErrNotFound):
 						t.Errorf("Get() error = %v, want %v", err, recipe.ErrNotFound)
+					}
+
+					many, err := svc.GetMany(ctx, tc.viewer, []uuid.UUID{id})
+					if err != nil || (len(many) == 1) != readable {
+						t.Errorf("GetMany() = %d recipes, error %v; want the recipe: %t", len(many), err, readable)
+					}
+
+					err = svc.Save(ctx, tc.viewer, id)
+					if !errors.Is(err, wantSave) {
+						t.Errorf("Save() error = %v, want %v", err, wantSave)
+					}
+					if n := savesOf(t, pool, tc.viewer, id); n != boolToInt(wantSave == nil) {
+						t.Errorf("Save() stored %d saves, want %d", n, boolToInt(wantSave == nil))
+					}
+
+					cp, _, err := svc.Create(ctx, tc.viewer, recipe.NewRecipe{CopiedFromID: id, Content: minimalContent()})
+					if err != nil {
+						t.Fatalf("Create() of a copy error = %v", err)
+					}
+					if linked := copiedFromOf(t, pool, cp.ID) == id; linked != wantLink {
+						t.Errorf("copy links to the original = %t, want %t", linked, wantLink)
+					}
+					if (cp.CopiedFrom != nil) != wantLink {
+						t.Errorf("CopiedFrom of the copy = %+v, want a link: %t", cp.CopiedFrom, wantLink)
 					}
 
 					c := minimalContent()
@@ -122,7 +191,8 @@ func TestService_readRule(t *testing.T) {
 }
 
 // TestService_readRuleFollowsMembership: leaving and rejoining a household
-// changes what the mate may do, and changes no data.
+// changes what the mate may do, and changes no data: a saved recipe keeps
+// its row while the mate cannot read it and is back after rejoining.
 func TestService_readRuleFollowsMembership(t *testing.T) {
 	pool := dbtest.NewPool(t)
 	svc := recipe.NewService(recipe.NewPostgresRepository(pool))
@@ -133,20 +203,35 @@ func TestService_readRuleFollowsMembership(t *testing.T) {
 	wg := newGroup(t, pool, "WG", author, mate)
 	id := newRecipe(t, pool, author, "households", false)
 	seq, _ := seqOf(t, pool, id)
+	if err := svc.Save(ctx, mate, id); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
 
 	steps := []struct {
 		name      string
 		sql       string
 		wantGet   error
 		wantWrite error
+		wantSave  error
 	}{
-		{"mate leaves", `DELETE FROM group_members WHERE group_id = $1 AND user_id = $2`, recipe.ErrNotFound, recipe.ErrNotFound},
-		{"mate rejoins", `INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, 'member')`, nil, recipe.ErrForbidden},
+		{"mate leaves", `DELETE FROM group_members WHERE group_id = $1 AND user_id = $2`, recipe.ErrNotFound, recipe.ErrNotFound, recipe.ErrNotFound},
+		{"mate rejoins", `INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, 'member')`, nil, recipe.ErrForbidden, nil},
 	}
 	for _, s := range steps {
 		exec(t, pool, s.sql, wg, mate)
-		if _, err := svc.Get(ctx, mate, id); !errors.Is(err, s.wantGet) {
+		got, err := svc.Get(ctx, mate, id)
+		if !errors.Is(err, s.wantGet) {
 			t.Errorf("%s: Get() error = %v, want %v", s.name, err, s.wantGet)
+		}
+		if err == nil && !got.Saved {
+			t.Errorf("%s: Saved = false, want the old save back", s.name)
+		}
+		many, err := svc.GetMany(ctx, mate, []uuid.UUID{id})
+		if err != nil || (len(many) == 1) != (s.wantGet == nil) {
+			t.Errorf("%s: GetMany() = %d recipes, error %v", s.name, len(many), err)
+		}
+		if err := svc.Save(ctx, mate, id); !errors.Is(err, s.wantSave) {
+			t.Errorf("%s: Save() error = %v, want %v", s.name, err, s.wantSave)
 		}
 		if _, err := svc.Replace(ctx, mate, id, seq, minimalContent()); !errors.Is(err, s.wantWrite) {
 			t.Errorf("%s: Replace() error = %v, want %v", s.name, err, s.wantWrite)
@@ -157,6 +242,18 @@ func TestService_readRuleFollowsMembership(t *testing.T) {
 		if got, ok := seqOf(t, pool, id); !ok || got != seq {
 			t.Errorf("%s: recipe changed (seq %d, exists %t), want seq %d", s.name, got, ok, seq)
 		}
+		if n := savesOf(t, pool, mate, id); n != 1 {
+			t.Errorf("%s: %d saves, want the one row unchanged", s.name, n)
+		}
+	}
+
+	// Unsave works also while the mate cannot read the recipe.
+	exec(t, pool, steps[0].sql, wg, mate)
+	if err := svc.Unsave(ctx, mate, id); err != nil {
+		t.Errorf("Unsave() of an unreadable recipe error = %v, want nil", err)
+	}
+	if n := savesOf(t, pool, mate, id); n != 0 {
+		t.Errorf("%d saves after Unsave(), want 0", n)
 	}
 }
 

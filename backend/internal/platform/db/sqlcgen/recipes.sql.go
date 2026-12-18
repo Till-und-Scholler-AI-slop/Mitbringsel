@@ -11,6 +11,24 @@ import (
 	"github.com/google/uuid"
 )
 
+const countReadableRecipeSaves = `-- name: CountReadableRecipeSaves :one
+SELECT count(*) FROM recipe_saves s
+JOIN recipes r ON r.id = s.recipe_id
+WHERE s.user_id = $1
+  AND recipe_readable(r.author_id, r.visibility, r.hidden_at, $1)
+`
+
+// How many saved recipes the user may read now. A saved recipe that is no
+// longer readable keeps its row but does not count: the user cannot see it,
+// so they could not remove it to make room. Uses the primary key of
+// recipe_saves (it starts with user_id) and of recipes.
+func (q *Queries) CountReadableRecipeSaves(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countReadableRecipeSaves, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countRecipesByAuthor = `-- name: CountRecipesByAuthor :one
 
 SELECT count(*) FROM recipes
@@ -20,7 +38,8 @@ WHERE author_id = $1
 // Queries of the recipes (#285). Every query that returns a recipe to a
 // reader applies recipe_readable (migration 00014). The function is not
 // inlined, so it is never the only filter: each query first finds its rows
-// by an index (here always the primary key), then applies the rule to them.
+// by an index (a primary key, or the indexes the comment of the query
+// names), then applies the rule to them.
 // Uses recipes_author_id_idx.
 func (q *Queries) CountRecipesByAuthor(ctx context.Context, authorID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countRecipesByAuthor, authorID)
@@ -60,76 +79,21 @@ func (q *Queries) DeleteRecipeIngredients(ctx context.Context, recipeID uuid.UUI
 	return err
 }
 
-const getReadableRecipe = `-- name: GetReadableRecipe :one
-SELECT r.id, r.author_id, r.visibility, r.title, r.description, r.servings, r.duration_minutes, r.source_url, r.steps, r.course, r.diets, r.difficulty, r.seasons, r.cuisine, r.locale, r.copied_from_id, r.hidden_at, r.created_at, r.updated_at, r.server_seq,
-       u.display_name AS author_name,
-       u.avatar_url   AS author_avatar_url,
-       EXISTS (
-           SELECT 1 FROM recipe_saves s
-           WHERE s.user_id = $1 AND s.recipe_id = r.id
-       ) AS saved,
-       o.id            AS original_id,
-       ou.display_name AS original_author_name
-FROM recipes r
-JOIN users u ON u.id = r.author_id
-LEFT JOIN recipes o
-       ON o.id = r.copied_from_id
-      AND recipe_readable(o.author_id, o.visibility, o.hidden_at, $1)
-LEFT JOIN users ou ON ou.id = o.author_id
-WHERE r.id = $2
-  AND recipe_readable(r.author_id, r.visibility, r.hidden_at, $1)
+const deleteRecipeSave = `-- name: DeleteRecipeSave :exec
+DELETE FROM recipe_saves
+WHERE user_id = $1 AND recipe_id = $2
 `
 
-type GetReadableRecipeParams struct {
-	Viewer uuid.UUID
-	ID     uuid.UUID
+type DeleteRecipeSaveParams struct {
+	UserID   uuid.UUID
+	RecipeID uuid.UUID
 }
 
-type GetReadableRecipeRow struct {
-	Recipe             Recipe
-	AuthorName         string
-	AuthorAvatarURL    *string
-	Saved              bool
-	OriginalID         *uuid.UUID
-	OriginalAuthorName *string
-}
-
-// One recipe as the viewer sees it, or no row if it does not exist or the
-// viewer may not read it. Every join uses a primary key, so the read rule
-// runs on at most two rows: the recipe and its original. The original only
-// shows if the viewer may read it; a deleted original is NULL already
-// (ON DELETE SET NULL), and the LEFT JOIN then gives NULL columns.
-func (q *Queries) GetReadableRecipe(ctx context.Context, arg GetReadableRecipeParams) (GetReadableRecipeRow, error) {
-	row := q.db.QueryRow(ctx, getReadableRecipe, arg.Viewer, arg.ID)
-	var i GetReadableRecipeRow
-	err := row.Scan(
-		&i.Recipe.ID,
-		&i.Recipe.AuthorID,
-		&i.Recipe.Visibility,
-		&i.Recipe.Title,
-		&i.Recipe.Description,
-		&i.Recipe.Servings,
-		&i.Recipe.DurationMinutes,
-		&i.Recipe.SourceURL,
-		&i.Recipe.Steps,
-		&i.Recipe.Course,
-		&i.Recipe.Diets,
-		&i.Recipe.Difficulty,
-		&i.Recipe.Seasons,
-		&i.Recipe.Cuisine,
-		&i.Recipe.Locale,
-		&i.Recipe.CopiedFromID,
-		&i.Recipe.HiddenAt,
-		&i.Recipe.CreatedAt,
-		&i.Recipe.UpdatedAt,
-		&i.Recipe.ServerSeq,
-		&i.AuthorName,
-		&i.AuthorAvatarURL,
-		&i.Saved,
-		&i.OriginalID,
-		&i.OriginalAuthorName,
-	)
-	return i, err
+// No read rule: a user may always remove their own save, also of a recipe
+// they can no longer read. Uses the primary key.
+func (q *Queries) DeleteRecipeSave(ctx context.Context, arg DeleteRecipeSaveParams) error {
+	_, err := q.db.Exec(ctx, deleteRecipeSave, arg.UserID, arg.RecipeID)
+	return err
 }
 
 const getReadableRecipeAuthor = `-- name: GetReadableRecipeAuthor :one
@@ -172,13 +136,18 @@ func (q *Queries) GetRecipeAuthor(ctx context.Context, id uuid.UUID) (uuid.UUID,
 const insertRecipe = `-- name: InsertRecipe :one
 INSERT INTO recipes (
     id, author_id, visibility, title, description, servings, duration_minutes,
-    source_url, steps, course, diets, difficulty, seasons, cuisine, locale
+    source_url, steps, course, diets, difficulty, seasons, cuisine, locale,
+    copied_from_id
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
     $8, $9, $10, $11,
     $12, $13, $14,
-    (SELECT u.locale FROM users u WHERE u.id = $2)
+    (SELECT u.locale FROM users u WHERE u.id = $2),
+    (SELECT o.id FROM recipes o
+     WHERE o.id = $15::uuid
+       AND o.author_id <> $2
+       AND recipe_readable(o.author_id, o.visibility, o.hidden_at, $2))
 )
 ON CONFLICT (id) DO NOTHING
 RETURNING id
@@ -199,11 +168,15 @@ type InsertRecipeParams struct {
 	Difficulty      *string
 	Seasons         []string
 	Cuisine         *string
+	CopiedFromID    uuid.UUID
 }
 
 // The language comes from the author's profile. A recipe with the same ID
 // inserts nothing and returns no row (a repeated create); a missing author
-// fails on NOT NULL and the foreign key instead.
+// fails on NOT NULL and the foreign key instead. copied_from_id is the
+// original only if the author may read it and did not write it; otherwise
+// (unknown, not readable, the zero UUID, an own recipe) the copy is stored
+// without a link. Uses the primary key.
 func (q *Queries) InsertRecipe(ctx context.Context, arg InsertRecipeParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertRecipe,
 		arg.ID,
@@ -220,6 +193,7 @@ func (q *Queries) InsertRecipe(ctx context.Context, arg InsertRecipeParams) (uui
 		arg.Difficulty,
 		arg.Seasons,
 		arg.Cuisine,
+		arg.CopiedFromID,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -236,6 +210,113 @@ type InsertRecipeIngredientsParams struct {
 	Optional bool
 	Section  *string
 	StepNo   *int32
+}
+
+const insertRecipeSave = `-- name: InsertRecipeSave :execrows
+INSERT INTO recipe_saves (user_id, recipe_id)
+VALUES ($1, $2)
+ON CONFLICT DO NOTHING
+`
+
+type InsertRecipeSaveParams struct {
+	UserID   uuid.UUID
+	RecipeID uuid.UUID
+}
+
+// 0 rows: the user saved the recipe already. Uses the primary key.
+func (q *Queries) InsertRecipeSave(ctx context.Context, arg InsertRecipeSaveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertRecipeSave, arg.UserID, arg.RecipeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const listReadableRecipes = `-- name: ListReadableRecipes :many
+SELECT r.id, r.author_id, r.visibility, r.title, r.description, r.servings, r.duration_minutes, r.source_url, r.steps, r.course, r.diets, r.difficulty, r.seasons, r.cuisine, r.locale, r.copied_from_id, r.hidden_at, r.created_at, r.updated_at, r.server_seq,
+       u.display_name AS author_name,
+       u.avatar_url   AS author_avatar_url,
+       EXISTS (
+           SELECT 1 FROM recipe_saves s
+           WHERE s.user_id = $1 AND s.recipe_id = r.id
+       ) AS saved,
+       o.id            AS original_id,
+       ou.display_name AS original_author_name
+FROM recipes r
+JOIN users u ON u.id = r.author_id
+LEFT JOIN recipes o
+       ON o.id = r.copied_from_id
+      AND recipe_readable(o.author_id, o.visibility, o.hidden_at, $1)
+LEFT JOIN users ou ON ou.id = o.author_id
+WHERE r.id = ANY($2::uuid[])
+  AND recipe_readable(r.author_id, r.visibility, r.hidden_at, $1)
+ORDER BY r.id
+`
+
+type ListReadableRecipesParams struct {
+	Viewer uuid.UUID
+	Ids    []uuid.UUID
+}
+
+type ListReadableRecipesRow struct {
+	Recipe             Recipe
+	AuthorName         string
+	AuthorAvatarURL    *string
+	Saved              bool
+	OriginalID         *uuid.UUID
+	OriginalAuthorName *string
+}
+
+// The recipes with these IDs as the viewer sees them, ordered by ID; an ID
+// that does not exist or that the viewer may not read is left out. Every
+// join uses a primary key, so the read rule runs on at most two rows per
+// ID: the recipe and its original. The original only shows if the viewer
+// may read it; a deleted original is NULL already (ON DELETE SET NULL), and
+// the LEFT JOIN then gives NULL columns.
+func (q *Queries) ListReadableRecipes(ctx context.Context, arg ListReadableRecipesParams) ([]ListReadableRecipesRow, error) {
+	rows, err := q.db.Query(ctx, listReadableRecipes, arg.Viewer, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReadableRecipesRow
+	for rows.Next() {
+		var i ListReadableRecipesRow
+		if err := rows.Scan(
+			&i.Recipe.ID,
+			&i.Recipe.AuthorID,
+			&i.Recipe.Visibility,
+			&i.Recipe.Title,
+			&i.Recipe.Description,
+			&i.Recipe.Servings,
+			&i.Recipe.DurationMinutes,
+			&i.Recipe.SourceURL,
+			&i.Recipe.Steps,
+			&i.Recipe.Course,
+			&i.Recipe.Diets,
+			&i.Recipe.Difficulty,
+			&i.Recipe.Seasons,
+			&i.Recipe.Cuisine,
+			&i.Recipe.Locale,
+			&i.Recipe.CopiedFromID,
+			&i.Recipe.HiddenAt,
+			&i.Recipe.CreatedAt,
+			&i.Recipe.UpdatedAt,
+			&i.Recipe.ServerSeq,
+			&i.AuthorName,
+			&i.AuthorAvatarURL,
+			&i.Saved,
+			&i.OriginalID,
+			&i.OriginalAuthorName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRecipeIngredients = `-- name: ListRecipeIngredients :many

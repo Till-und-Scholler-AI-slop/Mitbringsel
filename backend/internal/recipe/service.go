@@ -1,9 +1,11 @@
 package recipe
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 )
@@ -23,7 +25,9 @@ func NewService(repo Repository) *Service {
 // Create stores a new recipe of the actor. created is false if the actor
 // already stored a recipe with this ID (a repeated request after a lost
 // answer): then the stored recipe comes back unchanged, whatever was sent
-// this time. An ID of another user's recipe gives ErrIDTaken.
+// this time. An ID of another user's recipe gives ErrIDTaken. A copy
+// (in.CopiedFromID) counts like any other recipe; its link is stored only
+// if the actor may read the original and did not write it.
 func (s *Service) Create(ctx context.Context, actor uuid.UUID, in NewRecipe) (rec Recipe, created bool, err error) {
 	content, err := normalizeContent(in.Content)
 	if err != nil {
@@ -55,7 +59,7 @@ func (s *Service) Create(ctx context.Context, actor uuid.UUID, in NewRecipe) (re
 	// One transaction: a recipe without its ingredients must never be
 	// stored.
 	err = s.repo.InTx(ctx, func(tx Repository) error {
-		if err := tx.Insert(ctx, id, actor, content); err != nil {
+		if err := tx.Insert(ctx, id, actor, in.CopiedFromID, content); err != nil {
 			return err
 		}
 		return tx.ReplaceIngredients(ctx, id, content.Ingredients)
@@ -111,6 +115,80 @@ func (s *Service) Get(ctx context.Context, actor, id uuid.UUID) (Recipe, error) 
 		return Recipe{}, fmt.Errorf("get recipe: %w", err)
 	}
 	return rec, err
+}
+
+// GetMany returns the recipes with these IDs as the actor sees them,
+// ordered by ID. Duplicates count once; then there must be 1 to
+// MaxRecipesPerFetch IDs, otherwise the error is ErrInvalidIDs. A recipe
+// that does not exist or that the actor may not read is left out, without
+// an error. The result is never nil.
+func (s *Service) GetMany(ctx context.Context, actor uuid.UUID, ids []uuid.UUID) ([]Recipe, error) {
+	// Sorting puts duplicates next to each other, and slices.Compact then
+	// drops all but the first of each run. A UUID is an array of bytes, so
+	// it is compared byte by byte, the order PostgreSQL uses for uuid too.
+	ids = slices.Clone(ids)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	if len(ids) == 0 || len(ids) > MaxRecipesPerFetch {
+		return nil, ErrInvalidIDs
+	}
+	recs, err := s.repo.GetManyReadable(ctx, actor, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get recipes: %w", err)
+	}
+	return recs, nil
+}
+
+// Save puts a recipe the actor may read, but did not write, into their
+// collection. Saving it again changes nothing and is no error, also at the
+// limit. A recipe the actor may not read gives ErrNotFound, their own
+// recipe ErrSaveOwn, and a new save beyond MaxSavesPerUser readable saves
+// ErrTooManySaves.
+func (s *Service) Save(ctx context.Context, actor, id uuid.UUID) error {
+	return s.repo.InTx(ctx, func(tx Repository) error {
+		author, err := tx.ReadableAuthorOf(ctx, actor, id)
+		if errors.Is(err, ErrNotFound) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("author of recipe: %w", err)
+		}
+		if author == actor {
+			return ErrSaveOwn
+		}
+		added, err := tx.AddSave(ctx, actor, id)
+		if errors.Is(err, ErrNotFound) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("save recipe: %w", err)
+		}
+		if !added {
+			return nil
+		}
+		// Counted after the insert, in the same transaction, so the new
+		// save is in it; an error rolls the insert back. Two saves at the
+		// same moment can both pass and exceed the limit by one, like
+		// MaxRecipesPerUser.
+		n, err := tx.CountReadableSaves(ctx, actor)
+		if err != nil {
+			return fmt.Errorf("count saves: %w", err)
+		}
+		if n > MaxSavesPerUser {
+			return ErrTooManySaves
+		}
+		return nil
+	})
+}
+
+// Unsave removes a recipe from the actor's saves. It never answers
+// ErrNotFound: removing a save that does not exist, or of a recipe the
+// actor can no longer read, is fine (the contract answers 204).
+func (s *Service) Unsave(ctx context.Context, actor, id uuid.UUID) error {
+	if err := s.repo.RemoveSave(ctx, actor, id); err != nil {
+		return fmt.Errorf("unsave recipe: %w", err)
+	}
+	return nil
 }
 
 // Replace overwrites the content of the actor's recipe as a whole. baseSeq
