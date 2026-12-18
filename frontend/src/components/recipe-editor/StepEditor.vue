@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onUnmounted, ref, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -34,6 +34,7 @@ const toasts = useToastsStore()
 const textarea = useTemplateRef<HTMLTextAreaElement>('textarea')
 const lineInput = useTemplateRef<InstanceType<typeof IngredientInput>>('lineInput')
 const announcement = ref('')
+const textErrorId = useId()
 
 // A screen reader only speaks a change: the same text again (two pastes of
 // as many lines) needs the region empty in between.
@@ -55,6 +56,16 @@ const text = computed({
   get: () => steps.value[props.index] ?? '',
   set: (value: string) => draft.change(setStepText(draft.content.value, props.index, value)),
 })
+
+// What a try to save found missing here: a text for this step, or any ingredient.
+const textMissing = computed(
+  () =>
+    draft.tried.value &&
+    draft.missing.value.some((p) => p.kind === 'stepText' && p.index === props.index),
+)
+const ingredientsMissing = computed(
+  () => draft.tried.value && draft.missing.value.some((p) => p.kind === 'ingredients'),
+)
 
 const linePlaceholder = computed(() => {
   if (ingredients.value.length > 0) return t('recipes.editor.ingredient.placeholderMore')
@@ -118,6 +129,7 @@ function focusText() {
 
 defineExpose({
   focusText,
+  focusLine: () => lineInput.value?.focus(),
   commitLine: () => lineInput.value?.commitLine() ?? true,
 })
 </script>
@@ -170,8 +182,14 @@ defineExpose({
             : t('recipes.editor.step.nextPlaceholder')
         "
         :maxlength="STEP_TEXT_MAX"
+        :aria-invalid="textMissing || undefined"
+        :aria-describedby="textMissing ? textErrorId : undefined"
       />
     </label>
+    <p v-if="textMissing" :id="textErrorId" class="error">
+      <BaseIcon name="alert" :size="18" />
+      <span>{{ t('recipes.editor.step.textMissing') }}</span>
+    </p>
 
     <h3 class="need">
       {{
@@ -190,7 +208,12 @@ defineExpose({
         @remove="removeAt(entry.index)"
       />
     </ul>
-    <IngredientInput ref="lineInput" :index="index" :placeholder="linePlaceholder" />
+    <IngredientInput
+      ref="lineInput"
+      :index="index"
+      :placeholder="linePlaceholder"
+      :missing="ingredientsMissing ? t('recipes.editor.ingredient.missing') : null"
+    />
     <PasteLinesDialog
       :index="index"
       @added="announce(t('recipes.editor.ingredient.addedMany', $event))"
@@ -271,6 +294,20 @@ defineExpose({
   font-weight: var(--font-weight-medium);
   line-height: 1.4375rem;
   resize: none;
+}
+
+.text[aria-invalid='true'] {
+  border-color: var(--color-danger-text);
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  margin: 0;
+  color: var(--color-danger-text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-heavy);
 }
 
 .text::placeholder {

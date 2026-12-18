@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, watch } from 'vue'
+import { onScopeDispose, ref, watch, type Ref } from 'vue'
 import { onBeforeRouteLeave, useRouter, type RouteLocationNormalized } from 'vue-router'
 
 import { isOverlayRoute } from '@/router/overlayReturn'
@@ -18,8 +18,11 @@ import type { RecipeDraftControl } from './useRecipeDraft'
  * leaving: the editor stays open behind it. If the editor goes away without
  * the guard (e.g. from such a window to another page), a draft without input
  * is thrown away all the same, so no empty draft stays in the list.
+ *
+ * While `saving`, the editor is left without a question: what is sent is
+ * the draft as it is, and the answer still comes as a toast (useRecipeSave).
  */
-export function useLeaveRecipeEditor(draft: RecipeDraftControl) {
+export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<boolean>) {
   const router = useRouter()
   const recipes = useRecipesStore()
   const asking = ref(false)
@@ -27,7 +30,7 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl) {
   let allowed = false
 
   onBeforeRouteLeave((to) => {
-    if (allowed) return true
+    if (allowed || saving.value) return true
     draft.flush()
     if (isOverlayRoute(to)) return true
     // Gone meanwhile (reset() after the user changed): nothing left to ask about.

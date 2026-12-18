@@ -796,7 +796,8 @@
         "label": "Rezeptname",
         "required": "Pflicht",
         "placeholder": "Wie heißt es?",
-        "edit": "Name und Portionen ändern"
+        "edit": "Name und Portionen ändern",
+        "missing": "Gib dem Rezept einen Namen."
       },
       "servings": {
         "row": "Für {stepper} Portionen",
@@ -821,7 +822,8 @@
         "need": "Dafür brauchst du",
         "needCount": "Dafür brauchst du · {count}",
         "last": "Das war der letzte Schritt",
-        "tooMany": "Mehr als {max} Schritte hat ein Rezept nicht."
+        "tooMany": "Mehr als {max} Schritte hat ein Rezept nicht.",
+        "textMissing": "Dieser Schritt braucht noch einen Text."
       },
       "ingredient": {
         "label": "Zutat als Zeile eingeben",
@@ -842,7 +844,8 @@
         "nameTooLong": "Der Name einer Zutat darf höchstens {max} Zeichen haben.",
         "noteTooLong": "Die Notiz einer Zutat darf höchstens {max} Zeichen haben.",
         "full": "Mehr als {max} Zutaten hat ein Rezept nicht.",
-        "room": "Es passt nur noch eine Zutat dazu. | Es passen nur noch {count} Zutaten dazu."
+        "room": "Es passt nur noch eine Zutat dazu. | Es passen nur noch {count} Zutaten dazu.",
+        "missing": "Mindestens eine Zutat braucht das Rezept."
       },
       "footer": {
         "next": "Nächster Schritt",
@@ -851,7 +854,59 @@
       "end": {
         "steps": "Schritte",
         "stepCount": "ohne Schritte | 1 Schritt | {count} Schritte",
-        "later": "Speichern kommt mit dem nächsten Update. Bis dahin bleibt dein Entwurf auf diesem Gerät, und du kannst weiterschreiben."
+        "hint": "Dauer und Einordnen sind freiwillig.",
+        "hintMissing": "Es fehlt noch etwas, siehe oben.",
+        "hintOffline": "Offline. Speichern geht wieder mit Verbindung.",
+        "save": "Speichern"
+      },
+      "missing": {
+        "title": "Zum Speichern fehlt noch etwas",
+        "name": "Ein Name für das Rezept",
+        "nameFix": "Eintragen",
+        "ingredients": "Mindestens eine Zutat",
+        "stepText": "Schritt {n} braucht noch einen Text",
+        "toStep": "Zu Schritt {n}"
+      },
+      "duration": {
+        "label": "Dauer",
+        "optional": "freiwillig",
+        "add": "Dauer",
+        "addLabel": "Dauer eintragen",
+        "less": "5 Minuten weniger",
+        "more": "5 Minuten mehr",
+        "clear": "weglassen",
+        "clearLabel": "Dauer weglassen",
+        "minutes": "{minutes} Min.",
+        "hours": "{hours} Std.",
+        "hoursMinutes": "{hours} Std. {minutes} Min."
+      },
+      "classify": {
+        "title": "Einordnen",
+        "optional": "freiwillig",
+        "chosen": "{count} gewählt",
+        "all": "Alle Gruppen",
+        "groups": "Ernährung, Menüart, Schwierigkeit, Saison, Küche",
+        "intro": "Für den Filter der Sammlung. Alles freiwillig.",
+        "remove": "{value} entfernen",
+        "one": "eine",
+        "several": "mehrere",
+        "seasonsHint": "mehrere, keine heißt ganzjährig"
+      },
+      "visibility": {
+        "title": "Wer sieht es?",
+        "private": "Privat",
+        "households": "Meine Haushalte",
+        "privateText": "Nur du siehst dieses Rezept.",
+        "householdsText": "Alle, mit denen du in einem Haushalt bist: {names}.",
+        "householdsUnnamed": "Alle, mit denen du in einem Haushalt bist.",
+        "noHousehold": "Du bist noch in keinem Haushalt. Bis dahin siehst nur du es."
+      },
+      "save": {
+        "saved": "{title} gespeichert",
+        "savedPrivate": "Nur du siehst es.",
+        "savedHouseholds": "Sichtbar für deine Haushalte.",
+        "offline": "Keine Verbindung. Dein Entwurf bleibt auf diesem Gerät.",
+        "noDraft": "Dieser Entwurf wurde verworfen."
       },
       "leave": {
         "title": "Noch nicht gespeichert",
@@ -883,6 +938,51 @@
         "add": "An Schritt {n} legen",
         "lineProblem": "Zeile {line}: {problem}",
         "none": "In keiner Zeile steht eine Zutat."
+      }
+    },
+    "tags": {
+      "diets": {
+        "label": "Ernährung",
+        "vegetarian": "Vegetarisch",
+        "vegan": "Vegan",
+        "glutenFree": "Glutenfrei",
+        "lactoseFree": "Laktosefrei"
+      },
+      "course": {
+        "label": "Menüart",
+        "breakfast": "Frühstück",
+        "starter": "Vorspeise",
+        "soup": "Suppe",
+        "salad": "Salat",
+        "main": "Hauptgericht",
+        "side": "Beilage",
+        "dessert": "Dessert",
+        "baking": "Backen",
+        "snack": "Snack",
+        "drink": "Getränk"
+      },
+      "difficulty": {
+        "label": "Schwierigkeit",
+        "easy": "Einfach",
+        "medium": "Mittel",
+        "elaborate": "Aufwendig"
+      },
+      "seasons": {
+        "label": "Saison",
+        "spring": "Frühling",
+        "summer": "Sommer",
+        "autumn": "Herbst",
+        "winter": "Winter"
+      },
+      "cuisine": {
+        "label": "Küche",
+        "german": "Deutsch",
+        "italian": "Italienisch",
+        "mediterranean": "Mediterran",
+        "middleEastern": "Orientalisch",
+        "indian": "Indisch",
+        "asian": "Asiatisch",
+        "mexican": "Mexikanisch"
       }
     }
   },

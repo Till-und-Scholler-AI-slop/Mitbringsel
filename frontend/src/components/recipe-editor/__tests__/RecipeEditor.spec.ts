@@ -348,7 +348,8 @@ describe('RecipeEditor, steps', () => {
     await flushPromises()
 
     expect(wrapper.get('h1').text()).toBe('Zum Schluss')
-    expect(wrapper.find('.footer').exists()).toBe(false)
+    expect(wrapper.find('.footer .next').exists()).toBe(false)
+    expect(wrapper.get('.footer .save').text()).toBe('Speichern')
     expect(wrapper.get('.end h2').text()).toBe('Linsencurry')
     expect(wrapper.get('.summary').text()).toBe('für 4 Portionen · 1 Schritt')
     expect(content()?.steps).toEqual(['A'])
