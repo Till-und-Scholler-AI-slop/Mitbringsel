@@ -40,6 +40,15 @@ const (
 // the table by creating recipes in a loop.
 const MaxRecipesPerUser = 200
 
+// MaxSavesPerUser caps the saved recipes of one user. Only saves the user
+// may read count: one that became unreadable cannot be seen, so it could
+// not be removed to make room.
+const MaxSavesPerUser = 500
+
+// MaxRecipesPerFetch caps the IDs of one GetMany, counted after removing
+// duplicates (the contract of getRecipes).
+const MaxRecipesPerFetch = 50
+
 // Errors of the service. Each one stands for one error code of the API
 // (mapped in httpapi).
 var (
@@ -59,7 +68,21 @@ var (
 	// ErrTooManyRecipes means the actor already has MaxRecipesPerUser
 	// recipes.
 	ErrTooManyRecipes = errors.New("too many recipes")
+	// ErrSaveOwn means the actor tried to save their own recipe; it is in
+	// their collection anyway.
+	ErrSaveOwn = errors.New("cannot save an own recipe")
+	// ErrTooManySaves means the actor already saved MaxSavesPerUser recipes
+	// they may read.
+	ErrTooManySaves = errors.New("too many saved recipes")
+	// ErrInvalidIDs means a GetMany got no ID or more than
+	// MaxRecipesPerFetch different ones.
+	ErrInvalidIDs = errors.New("invalid number of recipe IDs")
 )
+
+// errOriginalGone means the original of a copy was deleted while Insert
+// stored the copy. It never leaves the package: Create then stores the copy
+// without its link.
+var errOriginalGone = errors.New("original of the copy deleted meanwhile")
 
 // Errors of the validation. Each one stands for one error code of the API
 // (mapped in httpapi); the wrapped text names the field and the problem.
@@ -306,13 +329,19 @@ type Recipe struct {
 type NewRecipe struct {
 	// ID is chosen by the client (a UUIDv7), so a repeated create finds the
 	// first one. The zero UUID means the server picks one.
-	ID      uuid.UUID
-	Content Content
+	ID uuid.UUID
+	// CopiedFromID is the recipe this one is a copy of; the zero UUID means
+	// no copy. The client sends the content itself. The link is only stored
+	// if the author may read the original and did not write it; otherwise
+	// the recipe is stored without one (no error, the contract of
+	// createRecipe).
+	CopiedFromID uuid.UUID
+	Content      Content
 }
 
 // Repository stores recipes. Like group.Repository it lives here, at the
 // consumer, so the service can be tested with a fake. The read rule lives in
-// SQL (recipe_readable), so only GetReadable decides who may read.
+// SQL (recipe_readable), so only the queries decide who may read.
 type Repository interface {
 	// InTx runs fn with a repository whose methods all share one database
 	// transaction. If fn returns an error, nothing fn did is stored.
@@ -321,9 +350,12 @@ type Repository interface {
 	// CountByAuthor returns how many recipes the user wrote.
 	CountByAuthor(ctx context.Context, author uuid.UUID) (int, error)
 	// Insert stores a new recipe without its ingredients; the language
-	// comes from the author's profile. It returns ErrIDTaken if a recipe
-	// with this ID exists, whoever wrote it.
-	Insert(ctx context.Context, id, author uuid.UUID, c Content) error
+	// comes from the author's profile. copiedFrom is the original of a copy
+	// (the zero UUID for none); it is stored only if author may read it and
+	// did not write it. It returns ErrIDTaken if a recipe with this ID
+	// exists, whoever wrote it, and errOriginalGone if the original was
+	// deleted while the insert ran (the transaction is then aborted).
+	Insert(ctx context.Context, id, author, copiedFrom uuid.UUID, c Content) error
 	// AuthorOf returns who wrote the recipe, without the read rule, or
 	// ErrNotFound. Only for telling a repeated create from a taken ID and a
 	// deleted recipe from an outdated one.
@@ -334,6 +366,10 @@ type Repository interface {
 	// GetReadable returns the recipe with its ingredients as viewer sees
 	// it, or ErrNotFound if it does not exist or viewer may not read it.
 	GetReadable(ctx context.Context, viewer, id uuid.UUID) (Recipe, error)
+	// GetManyReadable returns the recipes with these IDs and their
+	// ingredients as viewer sees them, ordered by ID. IDs that do not exist
+	// or that viewer may not read are left out. The result is never nil.
+	GetManyReadable(ctx context.Context, viewer uuid.UUID, ids []uuid.UUID) ([]Recipe, error)
 	// UpdateIfCurrent replaces the content without the ingredients and
 	// draws a new ServerSeq, but only if author wrote the recipe and its
 	// ServerSeq is still baseSeq. false means nothing changed.
@@ -343,4 +379,14 @@ type Repository interface {
 	// Delete removes the recipe if author wrote it. false means no such
 	// recipe of this author.
 	Delete(ctx context.Context, id, author uuid.UUID) (bool, error)
+
+	// AddSave saves the recipe for user. false means it was saved already.
+	// It returns ErrNotFound if the recipe does not exist (any more). It
+	// does not apply the read rule: check that first.
+	AddSave(ctx context.Context, user, id uuid.UUID) (bool, error)
+	// CountReadableSaves returns how many of the user's saved recipes the
+	// user may read now.
+	CountReadableSaves(ctx context.Context, user uuid.UUID) (int, error)
+	// RemoveSave removes the user's save of the recipe, if there is one.
+	RemoveSave(ctx context.Context, user, id uuid.UUID) error
 }

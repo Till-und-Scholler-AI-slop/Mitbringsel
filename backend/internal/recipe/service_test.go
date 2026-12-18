@@ -1,9 +1,11 @@
 package recipe
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -16,7 +18,13 @@ type fakeRecipe struct {
 	author  uuid.UUID
 	content Content
 	seq     int64
+	// copiedFrom is what Insert got; the fake stores it without the rule
+	// of InsertRecipe (tested against PostgreSQL).
+	copiedFrom uuid.UUID
 }
+
+// saveKey is one save: user saved recipe.
+type saveKey struct{ user, recipe uuid.UUID }
 
 // fakeRepo keeps recipes in a map. InTx copies the map and puts it back if
 // fn fails, like a rolled-back transaction would. The read rule lives in SQL
@@ -27,6 +35,7 @@ type fakeRepo struct {
 	// readers maps a recipe ID to the users besides the author who may
 	// read it.
 	readers map[uuid.UUID]map[uuid.UUID]bool
+	saves   map[saveKey]bool
 	seq     int64
 
 	// failIngredients makes ReplaceIngredients fail, to test the rollback.
@@ -40,19 +49,33 @@ type fakeRepo struct {
 	// ReadableAuthorOf, as if another device deleted it between the check
 	// and the update.
 	deleteAfterAuthorCheck bool
+	// originalGone makes the next Insert of a copy fail with
+	// errOriginalGone, as if the original was deleted while the insert
+	// waited for it.
+	originalGone bool
 }
 
 func newFakeRepo() *fakeRepo {
-	return &fakeRepo{recipes: map[uuid.UUID]fakeRecipe{}, readers: map[uuid.UUID]map[uuid.UUID]bool{}}
+	return &fakeRepo{
+		recipes: map[uuid.UUID]fakeRecipe{},
+		readers: map[uuid.UUID]map[uuid.UUID]bool{},
+		saves:   map[saveKey]bool{},
+	}
 }
 
 func (r *fakeRepo) InTx(_ context.Context, fn func(tx Repository) error) error {
-	saved, seq := maps.Clone(r.recipes), r.seq
+	recipes, saves, seq := maps.Clone(r.recipes), maps.Clone(r.saves), r.seq
 	if err := fn(r); err != nil {
-		r.recipes, r.seq = saved, seq
+		r.recipes, r.saves, r.seq = recipes, saves, seq
 		return err
 	}
 	return nil
+}
+
+// readable is the read rule of the fake: the author and the listed readers.
+func (r *fakeRepo) readable(viewer, id uuid.UUID) bool {
+	rec, ok := r.recipes[id]
+	return ok && (rec.author == viewer || r.readers[id][viewer])
 }
 
 func (r *fakeRepo) CountByAuthor(_ context.Context, author uuid.UUID) (int, error) {
@@ -65,13 +88,17 @@ func (r *fakeRepo) CountByAuthor(_ context.Context, author uuid.UUID) (int, erro
 	return n, nil
 }
 
-func (r *fakeRepo) Insert(_ context.Context, id, author uuid.UUID, c Content) error {
+func (r *fakeRepo) Insert(_ context.Context, id, author, copiedFrom uuid.UUID, c Content) error {
 	if _, ok := r.recipes[id]; ok {
 		return ErrIDTaken
 	}
+	if r.originalGone && copiedFrom != uuid.Nil {
+		r.originalGone = false
+		return errOriginalGone
+	}
 	r.seq++
 	c.Ingredients = nil // stored by ReplaceIngredients, like in PostgreSQL
-	r.recipes[id] = fakeRecipe{author: author, content: c, seq: r.seq}
+	r.recipes[id] = fakeRecipe{author: author, content: c, seq: r.seq, copiedFrom: copiedFrom}
 	return nil
 }
 
@@ -84,10 +111,10 @@ func (r *fakeRepo) AuthorOf(_ context.Context, id uuid.UUID) (uuid.UUID, error) 
 }
 
 func (r *fakeRepo) ReadableAuthorOf(_ context.Context, viewer, id uuid.UUID) (uuid.UUID, error) {
-	rec, ok := r.recipes[id]
-	if !ok || (rec.author != viewer && !r.readers[id][viewer]) {
+	if !r.readable(viewer, id) {
 		return uuid.Nil, ErrNotFound
 	}
+	rec := r.recipes[id]
 	if r.deleteAfterAuthorCheck {
 		delete(r.recipes, id)
 	}
@@ -98,11 +125,33 @@ func (r *fakeRepo) GetReadable(_ context.Context, viewer, id uuid.UUID) (Recipe,
 	if r.failGet != nil {
 		return Recipe{}, r.failGet
 	}
-	rec, ok := r.recipes[id]
-	if !ok || (rec.author != viewer && !r.readers[id][viewer]) {
+	if !r.readable(viewer, id) {
 		return Recipe{}, ErrNotFound
 	}
-	return Recipe{ID: id, Author: Author{ID: rec.author}, Content: rec.content, ServerSeq: rec.seq}, nil
+	return r.view(viewer, id), nil
+}
+
+func (r *fakeRepo) GetManyReadable(_ context.Context, viewer uuid.UUID, ids []uuid.UUID) ([]Recipe, error) {
+	if r.failGet != nil {
+		return nil, r.failGet
+	}
+	out := []Recipe{}
+	for _, id := range ids {
+		if r.readable(viewer, id) {
+			out = append(out, r.view(viewer, id))
+		}
+	}
+	slices.SortFunc(out, func(a, b Recipe) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+	return out, nil
+}
+
+// view is the stored recipe as viewer sees it.
+func (r *fakeRepo) view(viewer, id uuid.UUID) Recipe {
+	rec := r.recipes[id]
+	return Recipe{
+		ID: id, Author: Author{ID: rec.author}, Content: rec.content, ServerSeq: rec.seq,
+		Saved: r.saves[saveKey{viewer, id}],
+	}
 }
 
 func (r *fakeRepo) UpdateIfCurrent(_ context.Context, id, author uuid.UUID, baseSeq int64, c Content) (bool, error) {
@@ -133,6 +182,33 @@ func (r *fakeRepo) Delete(_ context.Context, id, author uuid.UUID) (bool, error)
 	}
 	delete(r.recipes, id)
 	return true, nil
+}
+
+func (r *fakeRepo) AddSave(_ context.Context, user, id uuid.UUID) (bool, error) {
+	if _, ok := r.recipes[id]; !ok {
+		return false, ErrNotFound
+	}
+	key := saveKey{user, id}
+	if r.saves[key] {
+		return false, nil
+	}
+	r.saves[key] = true
+	return true, nil
+}
+
+func (r *fakeRepo) CountReadableSaves(_ context.Context, user uuid.UUID) (int, error) {
+	n := 0
+	for key := range r.saves {
+		if key.user == user && r.readable(user, key.recipe) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (r *fakeRepo) RemoveSave(_ context.Context, user, id uuid.UUID) error {
+	delete(r.saves, saveKey{user, id})
+	return nil
 }
 
 // fixture is one stored recipe of author, readable by reader (a household
@@ -447,5 +523,194 @@ func TestService_Delete(t *testing.T) {
 				t.Errorf("recipe still stored = %t, want %t", stillThere, want)
 			}
 		})
+	}
+}
+
+func TestService_Create_copy(t *testing.T) {
+	f := newFixture(t)
+	rec, created, err := f.svc.Create(context.Background(), f.reader, NewRecipe{CopiedFromID: f.recipe.ID, Content: validContent()})
+	if err != nil || !created {
+		t.Fatalf("Create() = created %t, error %v", created, err)
+	}
+	// Which originals keep the link is the rule of InsertRecipe, tested
+	// against PostgreSQL; the service only passes the ID on.
+	if got := f.repo.recipes[rec.ID].copiedFrom; got != f.recipe.ID {
+		t.Errorf("copiedFrom passed to Insert = %v, want %v", got, f.recipe.ID)
+	}
+}
+
+// TestService_Create_copyOfDeletedOriginal: if the original is deleted while
+// the copy is inserted, the copy is still stored, without its link.
+func TestService_Create_copyOfDeletedOriginal(t *testing.T) {
+	f := newFixture(t)
+	f.repo.originalGone = true
+	before := len(f.repo.recipes)
+
+	rec, created, err := f.svc.Create(context.Background(), f.reader, NewRecipe{CopiedFromID: f.recipe.ID, Content: validContent()})
+
+	if err != nil || !created {
+		t.Fatalf("Create() = created %t, error %v; want created", created, err)
+	}
+	if got := f.repo.recipes[rec.ID].copiedFrom; got != uuid.Nil {
+		t.Errorf("copiedFrom passed to the second Insert = %v, want none", got)
+	}
+	if got := len(f.repo.recipes); got != before+1 {
+		t.Errorf("%d recipes stored, want %d", got, before+1)
+	}
+}
+
+// storeRecipes stores n recipes of author directly in the fake, each
+// readable by reader, and returns their IDs.
+func storeRecipes(repo *fakeRepo, author, reader uuid.UUID, n int) []uuid.UUID {
+	ids := make([]uuid.UUID, n)
+	for i := range ids {
+		ids[i] = uuid.New()
+		repo.recipes[ids[i]] = fakeRecipe{author: author, content: validContent()}
+		repo.readers[ids[i]] = map[uuid.UUID]bool{reader: true}
+	}
+	return ids
+}
+
+func TestService_GetMany(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	more := storeRecipes(f.repo, f.author, f.reader, MaxRecipesPerFetch)
+
+	t.Run("refuses no IDs and too many different IDs", func(t *testing.T) {
+		tooMany := append(slices.Clone(more), f.recipe.ID)
+		for name, ids := range map[string][]uuid.UUID{"nil": nil, "empty": {}, "51 different": tooMany} {
+			if _, err := f.svc.GetMany(ctx, f.reader, ids); !errors.Is(err, ErrInvalidIDs) {
+				t.Errorf("%s: GetMany() error = %v, want %v", name, err, ErrInvalidIDs)
+			}
+		}
+	})
+
+	t.Run("counts duplicates once and orders by ID", func(t *testing.T) {
+		// 50 different IDs and 10 duplicates: 60 entries, still allowed.
+		ids := append(slices.Clone(more), more[:10]...)
+		got, err := f.svc.GetMany(ctx, f.reader, ids)
+		if err != nil {
+			t.Fatalf("GetMany() error = %v", err)
+		}
+		gotIDs := make([]uuid.UUID, len(got))
+		for i, rec := range got {
+			gotIDs[i] = rec.ID
+		}
+		want := slices.Clone(more)
+		slices.SortFunc(want, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+		if !slices.Equal(gotIDs, want) {
+			t.Errorf("GetMany() returned %d recipes, want the 50 different ones in ID order", len(got))
+		}
+		if len(ids) != MaxRecipesPerFetch+10 || ids[0] != more[0] {
+			t.Errorf("GetMany() changed the caller's slice")
+		}
+	})
+
+	t.Run("leaves out unknown and unreadable recipes without an error", func(t *testing.T) {
+		got, err := f.svc.GetMany(ctx, f.stranger, []uuid.UUID{f.recipe.ID, uuid.New()})
+		if err != nil {
+			t.Fatalf("GetMany() error = %v", err)
+		}
+		if got == nil || len(got) != 0 {
+			t.Errorf("GetMany() = %v, want an empty, non-nil list", got)
+		}
+	})
+
+	t.Run("passes repository failures on", func(t *testing.T) {
+		f.repo.failGet = errRepo
+		defer func() { f.repo.failGet = nil }()
+		if _, err := f.svc.GetMany(ctx, f.reader, []uuid.UUID{f.recipe.ID}); !errors.Is(err, errRepo) {
+			t.Errorf("GetMany() error = %v, want %v", err, errRepo)
+		}
+	})
+}
+
+func TestService_Save(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("saves a readable recipe of someone else, once", func(t *testing.T) {
+		f := newFixture(t)
+		for range 2 {
+			if err := f.svc.Save(ctx, f.reader, f.recipe.ID); err != nil {
+				t.Fatalf("Save() error = %v", err)
+			}
+		}
+		if len(f.repo.saves) != 1 || !f.repo.saves[saveKey{f.reader, f.recipe.ID}] {
+			t.Errorf("saves = %v, want the reader's one save", f.repo.saves)
+		}
+	})
+
+	t.Run("refuses the actor's own and unreadable recipes", func(t *testing.T) {
+		f := newFixture(t)
+		for _, tt := range []struct {
+			name  string
+			actor uuid.UUID
+			id    uuid.UUID
+			want  error
+		}{
+			{"own recipe", f.author, f.recipe.ID, ErrSaveOwn},
+			{"unreadable", f.stranger, f.recipe.ID, ErrNotFound},
+			{"unknown", f.reader, uuid.New(), ErrNotFound},
+		} {
+			if err := f.svc.Save(ctx, tt.actor, tt.id); !errors.Is(err, tt.want) {
+				t.Errorf("%s: Save() error = %v, want %v", tt.name, err, tt.want)
+			}
+		}
+		if len(f.repo.saves) != 0 {
+			t.Errorf("saves = %v, want none", f.repo.saves)
+		}
+	})
+
+	t.Run("a recipe deleted after the check is ErrNotFound", func(t *testing.T) {
+		f := newFixture(t)
+		f.repo.deleteAfterAuthorCheck = true
+		if err := f.svc.Save(ctx, f.reader, f.recipe.ID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Save() error = %v, want %v", err, ErrNotFound)
+		}
+	})
+
+	t.Run("limit", func(t *testing.T) {
+		f := newFixture(t)
+		saved := storeRecipes(f.repo, f.author, f.reader, MaxSavesPerUser)
+		for _, id := range saved {
+			f.repo.saves[saveKey{f.reader, id}] = true
+		}
+
+		if err := f.svc.Save(ctx, f.reader, f.recipe.ID); !errors.Is(err, ErrTooManySaves) {
+			t.Errorf("Save() beyond the limit error = %v, want %v", err, ErrTooManySaves)
+		}
+		if f.repo.saves[saveKey{f.reader, f.recipe.ID}] || len(f.repo.saves) != MaxSavesPerUser {
+			t.Errorf("the refused save was stored")
+		}
+		if err := f.svc.Save(ctx, f.reader, saved[0]); err != nil {
+			t.Errorf("Save() of an already saved recipe at the limit error = %v, want nil", err)
+		}
+
+		// A save the reader can no longer read does not count.
+		delete(f.repo.readers, saved[0])
+		if err := f.svc.Save(ctx, f.reader, f.recipe.ID); err != nil {
+			t.Errorf("Save() with one unreadable save error = %v, want nil", err)
+		}
+	})
+}
+
+func TestService_Unsave(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	if err := f.svc.Save(ctx, f.reader, f.recipe.ID); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+
+	// Twice, an unknown recipe, and one the stranger may not read: never
+	// an error.
+	for _, c := range []struct{ actor, id uuid.UUID }{
+		{f.reader, f.recipe.ID}, {f.reader, f.recipe.ID}, {f.reader, uuid.New()}, {f.stranger, f.recipe.ID},
+	} {
+		if err := f.svc.Unsave(ctx, c.actor, c.id); err != nil {
+			t.Errorf("Unsave() error = %v, want nil", err)
+		}
+	}
+	if len(f.repo.saves) != 0 {
+		t.Errorf("saves = %v, want none", f.repo.saves)
 	}
 }

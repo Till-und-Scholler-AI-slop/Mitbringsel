@@ -7,9 +7,21 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"tuolino/internal/platform/db/sqlcgen"
+)
+
+const (
+	// foreignKeyViolation is the SQLSTATE of a violated foreign key.
+	foreignKeyViolation = "23503"
+	// savesRecipeFK is the constraint that ties recipe_saves.recipe_id to
+	// recipes.
+	savesRecipeFK = "recipe_saves_recipe_id_fkey"
+	// copiedFromFK is the constraint that ties recipes.copied_from_id to
+	// the original recipe.
+	copiedFromFK = "recipes_copied_from_id_fkey"
 )
 
 // txStarter is the part of *pgxpool.Pool that begins transactions.
@@ -56,10 +68,11 @@ func (r *PostgresRepository) CountByAuthor(ctx context.Context, author uuid.UUID
 	return int(n), err
 }
 
-func (r *PostgresRepository) Insert(ctx context.Context, id, author uuid.UUID, c Content) error {
+func (r *PostgresRepository) Insert(ctx context.Context, id, author, copiedFrom uuid.UUID, c Content) error {
 	_, err := r.q.InsertRecipe(ctx, sqlcgen.InsertRecipeParams{
 		ID:              id,
 		AuthorID:        author,
+		CopiedFromID:    copiedFrom,
 		Visibility:      string(c.Visibility),
 		Title:           c.Title,
 		Description:     c.Description,
@@ -76,6 +89,13 @@ func (r *PostgresRepository) Insert(ctx context.Context, id, author uuid.UUID, c
 	// ON CONFLICT DO NOTHING returns no row: the ID is taken.
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrIDTaken
+	}
+	// The original was deleted while the insert waited for it: its
+	// snapshot still saw the original, the foreign key check after the
+	// delete's commit no longer does.
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation && pgErr.ConstraintName == copiedFromFK {
+		return errOriginalGone
 	}
 	return err
 }
@@ -96,29 +116,57 @@ func (r *PostgresRepository) ReadableAuthorOf(ctx context.Context, viewer, id uu
 	return author, err
 }
 
-// GetReadable reads the recipe and its ingredients with two queries. Outside
-// a transaction both run in one read-only REPEATABLE READ transaction, so
-// they see the same snapshot: a save in between cannot pair the old
-// ServerSeq with the new ingredients.
 func (r *PostgresRepository) GetReadable(ctx context.Context, viewer, id uuid.UUID) (Recipe, error) {
-	var out Recipe
+	recs, err := r.GetManyReadable(ctx, viewer, []uuid.UUID{id})
+	if err != nil {
+		return Recipe{}, err
+	}
+	if len(recs) == 0 {
+		return Recipe{}, ErrNotFound
+	}
+	return recs[0], nil
+}
+
+// GetManyReadable reads the recipes and their ingredients with two queries.
+// Outside a transaction both run in one read-only REPEATABLE READ
+// transaction, so they see the same snapshot: a save in between cannot pair
+// the old ServerSeq with the new ingredients.
+func (r *PostgresRepository) GetManyReadable(ctx context.Context, viewer uuid.UUID, ids []uuid.UUID) ([]Recipe, error) {
+	out := []Recipe{}
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	err := r.inTx(ctx, opts, func(tx *PostgresRepository) error {
-		row, err := tx.q.GetReadableRecipe(ctx, sqlcgen.GetReadableRecipeParams{Viewer: viewer, ID: id})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
+		rows, err := tx.q.ListReadableRecipes(ctx, sqlcgen.ListReadableRecipesParams{Viewer: viewer, Ids: ids})
 		if err != nil {
 			return err
 		}
-		ingredients, err := tx.q.ListRecipeIngredients(ctx, []uuid.UUID{id})
+		if len(rows) == 0 {
+			return nil
+		}
+		// Only the IDs the read rule let through: ListRecipeIngredients
+		// has no rule of its own.
+		readable := make([]uuid.UUID, len(rows))
+		for i, row := range rows {
+			readable[i] = row.Recipe.ID
+		}
+		ingredients, err := tx.q.ListRecipeIngredients(ctx, readable)
 		if err != nil {
 			return fmt.Errorf("list ingredients: %w", err)
 		}
-		out = fromRow(row, ingredients)
+		// A map with the recipe ID as key gives every recipe its own
+		// ingredients; they come ordered by recipe and position.
+		byRecipe := make(map[uuid.UUID][]sqlcgen.RecipeIngredient, len(rows))
+		for _, ing := range ingredients {
+			byRecipe[ing.RecipeID] = append(byRecipe[ing.RecipeID], ing)
+		}
+		for _, row := range rows {
+			out = append(out, fromRow(row, byRecipe[row.Recipe.ID]))
+		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *PostgresRepository) UpdateIfCurrent(ctx context.Context, id, author uuid.UUID, baseSeq int64, c Content) (bool, error) {
@@ -174,9 +222,28 @@ func (r *PostgresRepository) Delete(ctx context.Context, id, author uuid.UUID) (
 	return n > 0, err
 }
 
+func (r *PostgresRepository) AddSave(ctx context.Context, user, id uuid.UUID) (bool, error) {
+	n, err := r.q.InsertRecipeSave(ctx, sqlcgen.InsertRecipeSaveParams{UserID: user, RecipeID: id})
+	// The recipe was deleted after the service checked it.
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation && pgErr.ConstraintName == savesRecipeFK {
+		return false, ErrNotFound
+	}
+	return n > 0, err
+}
+
+func (r *PostgresRepository) CountReadableSaves(ctx context.Context, user uuid.UUID) (int, error) {
+	n, err := r.q.CountReadableRecipeSaves(ctx, user)
+	return int(n), err
+}
+
+func (r *PostgresRepository) RemoveSave(ctx context.Context, user, id uuid.UUID) error {
+	return r.q.DeleteRecipeSave(ctx, sqlcgen.DeleteRecipeSaveParams{UserID: user, RecipeID: id})
+}
+
 // fromRow turns a database row into a Recipe. Lists are never nil, so the
 // API answers [] and not null.
-func fromRow(row sqlcgen.GetReadableRecipeRow, ingredients []sqlcgen.RecipeIngredient) Recipe {
+func fromRow(row sqlcgen.ListReadableRecipesRow, ingredients []sqlcgen.RecipeIngredient) Recipe {
 	rec := row.Recipe
 	out := Recipe{
 		ID: rec.ID,

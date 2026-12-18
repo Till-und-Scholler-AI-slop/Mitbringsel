@@ -65,7 +65,7 @@ func minimalContent() recipe.Content {
 func insert(t *testing.T, repo *recipe.PostgresRepository, id, author uuid.UUID, c recipe.Content) {
 	t.Helper()
 	err := repo.InTx(context.Background(), func(tx recipe.Repository) error {
-		if err := tx.Insert(context.Background(), id, author, c); err != nil {
+		if err := tx.Insert(context.Background(), id, author, uuid.Nil, c); err != nil {
 			return err
 		}
 		return tx.ReplaceIngredients(context.Background(), id, c.Ingredients)
@@ -137,7 +137,7 @@ func TestPostgresRepository(t *testing.T) {
 		id := uuid.Must(uuid.NewV7())
 		insert(t, repo, id, author, minimalContent())
 		for _, who := range []uuid.UUID{author, other} {
-			if err := repo.Insert(ctx, id, who, fullContent()); !errors.Is(err, recipe.ErrIDTaken) {
+			if err := repo.Insert(ctx, id, who, uuid.Nil, fullContent()); !errors.Is(err, recipe.ErrIDTaken) {
 				t.Errorf("Insert() error = %v, want %v", err, recipe.ErrIDTaken)
 			}
 		}
@@ -388,5 +388,201 @@ func TestPostgresRepository_savedAndCopiedFrom(t *testing.T) {
 		if got := get(t, repo, viewer, cp); got.CopiedFrom != nil {
 			t.Errorf("CopiedFrom of a deleted original = %+v, want nil", got.CopiedFrom)
 		}
+	}
+}
+
+// TestPostgresRepository_getManyReadable: each recipe gets its own
+// ingredients, unreadable and unknown IDs are left out, the order is by ID.
+func TestPostgresRepository_getManyReadable(t *testing.T) {
+	pool := dbtest.NewPool(t)
+	repo := recipe.NewPostgresRepository(pool)
+	ctx := context.Background()
+
+	author := newUser(t, pool, "author")
+	other := newUser(t, pool, "other")
+	a, b := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	insert(t, repo, a, author, fullContent())
+	second := fullContent()
+	second.Title = "Zweites"
+	second.Ingredients = []recipe.Ingredient{{Name: "Reis"}, {Name: "Wasser"}}
+	insert(t, repo, b, author, second)
+	notReadable := newRecipe(t, pool, other, "private", false)
+
+	// b first and a twice: the repository does not sort or dedupe the input,
+	// the query does both.
+	got, err := repo.GetManyReadable(ctx, author, []uuid.UUID{b, notReadable, uuid.New(), a, a})
+	if err != nil {
+		t.Fatalf("GetManyReadable() error = %v", err)
+	}
+	if len(got) != 2 || got[0].ID != a || got[1].ID != b {
+		t.Fatalf("GetManyReadable() = %d recipes, want a and b in ID order", len(got))
+	}
+	if !reflect.DeepEqual(got[0].Content, fullContent()) || !reflect.DeepEqual(got[1].Content, second) {
+		t.Errorf("contents =\n%+v\n%+v\nwant each with its own ingredients", got[0].Content, got[1].Content)
+	}
+
+	got, err = repo.GetManyReadable(ctx, other, []uuid.UUID{a, b})
+	if err != nil || got == nil || len(got) != 0 {
+		t.Errorf("GetManyReadable() of unreadable recipes = %v, %v; want an empty, non-nil list", got, err)
+	}
+}
+
+// TestPostgresRepository_insertCopy: InsertRecipe stores the link only to a
+// recipe the author may read and did not write.
+func TestPostgresRepository_insertCopy(t *testing.T) {
+	pool := dbtest.NewPool(t)
+	repo := recipe.NewPostgresRepository(pool)
+	ctx := context.Background()
+
+	author := newUser(t, pool, "author")
+	mate := newUser(t, pool, "mate")
+	stranger := newUser(t, pool, "stranger")
+	newGroup(t, pool, "WG", author, mate)
+	shared := newRecipe(t, pool, mate, "households", false)
+	strangers := newRecipe(t, pool, stranger, "private", false)
+	own := newRecipe(t, pool, author, "private", false)
+
+	cases := []struct {
+		name     string
+		original uuid.UUID
+		want     bool
+	}{
+		{"readable recipe of a mate", shared, true},
+		{"private recipe of a stranger", strangers, false},
+		{"unknown recipe", uuid.New(), false},
+		{"no copy", uuid.Nil, false},
+		{"own recipe: an independent duplicate", own, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			id := uuid.Must(uuid.NewV7())
+			if err := repo.Insert(ctx, id, author, tc.original, minimalContent()); err != nil {
+				t.Fatalf("Insert() error = %v", err)
+			}
+			var stored *uuid.UUID
+			if err := pool.QueryRow(ctx, `SELECT copied_from_id FROM recipes WHERE id = $1`, id).Scan(&stored); err != nil {
+				t.Fatalf("read copied_from_id: %v", err)
+			}
+			switch {
+			case tc.want && (stored == nil || *stored != tc.original):
+				t.Errorf("copied_from_id = %v, want %v", stored, tc.original)
+			case !tc.want && stored != nil:
+				t.Errorf("copied_from_id = %v, want NULL", *stored)
+			}
+		})
+	}
+}
+
+// TestService_Create_copyWhileOriginalDeleted: the original is deleted in a
+// transaction that is still open when the copy is inserted. The insert's
+// snapshot still sees the original, so its foreign key check waits for the
+// delete and fails after the commit. Create must then store the copy
+// without its link instead of failing.
+func TestService_Create_copyWhileOriginalDeleted(t *testing.T) {
+	pool := dbtest.NewPool(t)
+	svc := recipe.NewService(recipe.NewPostgresRepository(pool))
+	ctx := context.Background()
+
+	author := newUser(t, pool, "author")
+	mate := newUser(t, pool, "mate")
+	newGroup(t, pool, "WG", author, mate)
+	original := newRecipe(t, pool, author, "households", false)
+
+	del, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = del.Rollback(ctx) }()
+	if _, err := del.Exec(ctx, `DELETE FROM recipes WHERE id = $1`, original); err != nil {
+		t.Fatalf("delete original: %v", err)
+	}
+
+	type result struct {
+		rec     recipe.Recipe
+		created bool
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		rec, created, err := svc.Create(ctx, mate, recipe.NewRecipe{CopiedFromID: original, Content: minimalContent()})
+		done <- result{rec, created, err}
+	}()
+	// The copy now waits for the delete's row lock; if it comes late, it no
+	// longer sees the original and stores no link either.
+	time.Sleep(lockWaitCheck)
+	if err := del.Commit(ctx); err != nil {
+		t.Fatalf("commit delete: %v", err)
+	}
+
+	select {
+	case r := <-done:
+		if r.err != nil || !r.created {
+			t.Fatalf("Create() = created %t, error %v; want created", r.created, r.err)
+		}
+		if r.rec.CopiedFrom != nil {
+			t.Errorf("CopiedFrom = %+v, want nil", *r.rec.CopiedFrom)
+		}
+	case <-time.After(txTimeout):
+		t.Fatal("Create() did not finish")
+	}
+}
+
+func TestPostgresRepository_saves(t *testing.T) {
+	pool := dbtest.NewPool(t)
+	repo := recipe.NewPostgresRepository(pool)
+	ctx := context.Background()
+
+	author := newUser(t, pool, "author")
+	user := newUser(t, pool, "user")
+	wg := newGroup(t, pool, "WG", author, user)
+	shared := newRecipe(t, pool, author, "households", false)
+	public := newRecipe(t, pool, author, "public", false)
+
+	count := func() int {
+		t.Helper()
+		n, err := repo.CountReadableSaves(ctx, user)
+		if err != nil {
+			t.Fatalf("CountReadableSaves() error = %v", err)
+		}
+		return n
+	}
+
+	for _, id := range []uuid.UUID{shared, public} {
+		if added, err := repo.AddSave(ctx, user, id); err != nil || !added {
+			t.Fatalf("AddSave() = %t, %v; want true", added, err)
+		}
+	}
+	if added, err := repo.AddSave(ctx, user, shared); err != nil || added {
+		t.Errorf("second AddSave() = %t, %v; want false", added, err)
+	}
+	if _, err := repo.AddSave(ctx, user, uuid.New()); !errors.Is(err, recipe.ErrNotFound) {
+		t.Errorf("AddSave() of an unknown recipe error = %v, want %v", err, recipe.ErrNotFound)
+	}
+	if got := get(t, repo, user, shared); !got.Saved {
+		t.Errorf("Saved = false after AddSave()")
+	}
+	if n := count(); n != 2 {
+		t.Errorf("CountReadableSaves() = %d, want 2", n)
+	}
+
+	// Leaving the household keeps the row, but it no longer counts.
+	exec(t, pool, `DELETE FROM group_members WHERE group_id = $1 AND user_id = $2`, wg, user)
+	if n := count(); n != 1 {
+		t.Errorf("CountReadableSaves() after leaving = %d, want 1", n)
+	}
+	exec(t, pool, `UPDATE recipes SET hidden_at = now() WHERE id = $1`, public)
+	if n := count(); n != 0 {
+		t.Errorf("CountReadableSaves() with the public recipe hidden = %d, want 0", n)
+	}
+
+	// RemoveSave needs no read rule.
+	for range 2 {
+		if err := repo.RemoveSave(ctx, user, shared); err != nil {
+			t.Errorf("RemoveSave() error = %v", err)
+		}
+	}
+	var rows int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM recipe_saves WHERE user_id = $1`, user).Scan(&rows); err != nil || rows != 1 {
+		t.Errorf("%d saves left (error %v), want the hidden public one", rows, err)
 	}
 }
