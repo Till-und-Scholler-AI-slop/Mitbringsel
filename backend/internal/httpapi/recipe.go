@@ -35,7 +35,6 @@ type RecipeService interface {
 // createRecipeRequest is the body of POST /recipes. Unlike the generated
 // apigen.CreateRecipeRequest, Recipe is a pointer: a missing or null recipe
 // is INVALID_REQUEST and not the first field error of an empty recipe.
-// CopiedFromID is decoded but not passed on yet (see createRecipeHandler).
 type createRecipeRequest struct {
 	ID           *uuid.UUID            `json:"id"`
 	CopiedFromID *uuid.UUID            `json:"copiedFromId"`
@@ -69,12 +68,16 @@ func createRecipeHandler(recipes RecipeService) http.HandlerFunc {
 			return
 		}
 
-		// CopiedFromID is not passed on yet: the service learns about copies
-		// with the collection (A3/A4b), and the contract allows creating
-		// without the pointer.
 		in := recipe.NewRecipe{Content: newRecipeContent(*req.Recipe)}
 		if req.ID != nil {
 			in.ID = *req.ID
+		}
+		// A copy: the service stores the link only if the actor may read the
+		// original and did not write it, and creates the recipe without it
+		// otherwise (contract). So an unknown or nil copiedFromId is no
+		// error either; the zero UUID already means "no copy".
+		if req.CopiedFromID != nil {
+			in.CopiedFromID = *req.CopiedFromID
 		}
 
 		rec, created, err := recipes.Create(r.Context(), actor, in)

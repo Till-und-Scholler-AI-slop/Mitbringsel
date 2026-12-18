@@ -332,14 +332,47 @@ func TestCreateRecipe(t *testing.T) {
 		}
 	})
 
-	t.Run("copiedFromId is accepted and not passed on yet", func(t *testing.T) {
+	t.Run("copiedFromId is passed on", func(t *testing.T) {
 		recipes := &fakeRecipes{recipe: testRecipe(), created: true}
 		body := fmt.Sprintf(`{"id":%q,"copiedFromId":%q,"recipe":%s}`, testRecipeID, testOriginID, minimalRecipeContentJSON)
 
 		rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, body)
 
 		if rec.Code != http.StatusCreated || len(recipes.calls) != 1 {
-			t.Errorf("status = %d, calls = %q, want 201 and one create", rec.Code, recipes.calls)
+			t.Fatalf("status = %d, calls = %q, want 201 and one create", rec.Code, recipes.calls)
+		}
+		if recipes.gotNew.CopiedFromID != testOriginID {
+			t.Errorf("CopiedFromID = %s, want %s", recipes.gotNew.CopiedFromID, testOriginID)
+		}
+	})
+
+	// The service reads the zero UUID as "no copy", and the contract
+	// ignores a copiedFromId that is not readable, so none of these is an
+	// error.
+	for _, body := range []string{
+		`{"recipe":` + minimalRecipeContentJSON + `}`,
+		`{"copiedFromId":null,"recipe":` + minimalRecipeContentJSON + `}`,
+		`{"copiedFromId":"` + uuid.Nil.String() + `","recipe":` + minimalRecipeContentJSON + `}`,
+	} {
+		t.Run("no copy: "+body[:min(len(body), 40)], func(t *testing.T) {
+			recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+
+			rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, body)
+
+			if rec.Code != http.StatusCreated || recipes.gotNew.CopiedFromID != uuid.Nil {
+				t.Errorf("status = %d, CopiedFromID = %s, want 201 and the zero UUID", rec.Code, recipes.gotNew.CopiedFromID)
+			}
+		})
+	}
+
+	t.Run("an invalid copiedFromId is 400", func(t *testing.T) {
+		recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+
+		rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, `{"copiedFromId":"nope","recipe":`+minimalRecipeContentJSON+`}`)
+
+		requireErrorCode(t, rec, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+		if len(recipes.calls) != 0 {
+			t.Errorf("calls = %q, want none", recipes.calls)
 		}
 	})
 }
