@@ -11,6 +11,7 @@ import GroupSettingsView from '../views/GroupSettingsView.vue'
 import InviteView from '../views/InviteView.vue'
 import ListView from '../views/ListView.vue'
 import RecipeEditorView from '../views/RecipeEditorView.vue'
+import RecipeReadView from '../views/RecipeReadView.vue'
 import RecipesView from '../views/RecipesView.vue'
 import SettingsView from '../views/SettingsView.vue'
 import StartView from '../views/StartView.vue'
@@ -115,11 +116,11 @@ export function createAppRouter(
         meta: { requiresAuth: true, requiresRecipes: true },
       },
       {
-        // The read page (PR 5 of the recipes editor plan) is not built
-        // yet: until then the list stands in for it.
+        // A plain read page until the recipe view (A7 of #285) replaces it.
         path: '/recipes/:id',
         name: 'recipe',
-        redirect: { name: 'recipes' },
+        component: RecipeReadView,
+        props: true,
         meta: { requiresAuth: true, requiresRecipes: true },
       },
       {

@@ -12,9 +12,14 @@ import {
 } from 'vue'
 
 import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
-import { forEditing, missingForSave, type SaveProblem } from '@/services/recipeEditor'
+import {
+  forEditing,
+  missingForSave,
+  unchangedFrom,
+  type SaveProblem,
+} from '@/services/recipeEditor'
 import { useRecipesStore } from '@/stores/recipes'
-import type { RecipeContent } from '@/types/api'
+import type { Recipe, RecipeContent } from '@/types/api'
 
 /** How long after the last change the draft is stored on the device. */
 export const DRAFT_SAVE_DELAY_MS = 400
@@ -34,9 +39,16 @@ export interface EditorState {
   line: string
 }
 
-/** The editor state stored in a draft if it fits `stepCount` steps, else the start. */
-export function editorStateOf(stored: unknown, stepCount: number): EditorState {
-  const start: EditorState = { v: EDITOR_STATE_VERSION, screen: 'steps', active: 0, line: '' }
+/**
+ * The editor state stored in a draft if it fits `stepCount` steps, else the
+ * start: the first step, or the end as the overview of a saved recipe.
+ */
+export function editorStateOf(
+  stored: unknown,
+  stepCount: number,
+  screen: EditorState['screen'] = 'steps',
+): EditorState {
+  const start: EditorState = { v: EDITOR_STATE_VERSION, screen, active: 0, line: '' }
   if (typeof stored !== 'object' || stored === null) return start
   const s = stored as Partial<Record<keyof EditorState, unknown>>
   const fits =
@@ -51,14 +63,43 @@ export function editorStateOf(stored: unknown, stepCount: number): EditorState {
     : start
 }
 
+/**
+ * Whether a draft stored on this device changes the saved `recipe`: its
+ * content says something else (unchangedFrom), or a line is typed into its
+ * ingredient field. A draft of a recipe that is not here (never saved, or
+ * gone) always counts. A change opened and left as it was is none, e.g. one
+ * stored when the editor showed a step and then closed without its leave
+ * guard (the app was closed).
+ */
+export function draftChanges(draft: RecipeDraft, recipe: Recipe | null): boolean {
+  if (!recipe) return true
+  const content = forEditing(draft.content)
+  const { line } = editorStateOf(draft.editor, content.steps?.length ?? 0)
+  return trimSpace(line) !== '' || !unchangedFrom(recipe, content)
+}
+
 /** The draft as the parts of the editor share it. */
 export interface RecipeDraftControl {
   id: string
+  /** Whether this is a change to a saved recipe (baseSeq), not a new one. */
+  edit: boolean
   /** The recipe as the editor shows it; change it only through change(). */
   content: ShallowRef<RecipeContent>
   editor: ShallowRef<EditorState>
   /** Whether anything was written: a title, a step text, an ingredient or a typed line. */
   hasInput: ComputedRef<boolean>
+  /**
+   * Set by the ingredient field while it corrects an ingredient and its line
+   * says something else. The line is not in the draft (see IngredientInput),
+   * so leaving would lose it: it counts as a change.
+   */
+  correcting: Ref<boolean>
+  /**
+   * Whether leaving loses nothing: a new recipe without input, a change
+   * that still says what the saved recipe says (unchangedFrom), and no
+   * correction running in the ingredient field.
+   */
+  unchanged: ComputedRef<boolean>
   /** What is still missing before saving (missingForSave), as the content is now. */
   missing: ComputedRef<SaveProblem[]>
   /**
@@ -103,19 +144,25 @@ const KEY: InjectionKey<RecipeDraftControl> = Symbol('recipeDraft')
  */
 export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const recipes = useRecipesStore()
+  const edit = draft.baseSeq !== null
   const content = shallowRef(forEditing(draft.content))
-  const editor = shallowRef(editorStateOf(draft.editor, content.value.steps?.length ?? 0))
+  // A saved recipe opens at the end, as the overview of what it says.
+  const editor = shallowRef(
+    editorStateOf(draft.editor, content.value.steps?.length ?? 0, edit ? 'end' : 'steps'),
+  )
 
   const tried = ref(false)
+  const correcting = ref(false)
   const rejected = ref<string | null>(null)
   let pending = false
-  let closed = false
+  // A ref, so `unchanged` turns false with it.
+  const closed = ref(false)
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function flush() {
     clearTimeout(timer)
     timer = undefined
-    if (!pending || closed) return
+    if (!pending || closed.value) return
     pending = false
     recipes.updateDraft(draft.id, content.value, editor.value)
   }
@@ -128,18 +175,18 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
 
   function close() {
     flush()
-    closed = true
+    closed.value = true
   }
 
   function change(next: RecipeContent) {
-    if (closed || next === content.value) return
+    if (closed.value || next === content.value) return
     content.value = next
     rejected.value = null
     schedule()
   }
 
   function setEditor(patch: Partial<Omit<EditorState, 'v'>>) {
-    if (closed) return
+    if (closed.value) return
     const screenChanged = patch.screen !== undefined && patch.screen !== editor.value.screen
     editor.value = { ...editor.value, ...patch }
     schedule()
@@ -153,6 +200,17 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
       (c.steps ?? []).some((s) => trimSpace(s) !== '') ||
       c.ingredients.length > 0 ||
       trimSpace(editor.value.line) !== ''
+    )
+  })
+
+  // A closed draft is thrown away already: nothing to throw away again
+  // (the next draft may have the same ID).
+  const unchanged = computed(() => {
+    if (closed.value || correcting.value) return false
+    if (!edit) return !hasInput.value
+    const saved = recipes.get(draft.id)
+    return (
+      saved !== null && trimSpace(editor.value.line) === '' && unchangedFrom(saved, content.value)
     )
   })
 
@@ -171,9 +229,12 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
 
   const control: RecipeDraftControl = {
     id: draft.id,
+    edit,
     content,
     editor,
     hasInput,
+    correcting,
+    unchanged,
     missing,
     tried,
     rejected,

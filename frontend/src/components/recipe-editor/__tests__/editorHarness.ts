@@ -55,6 +55,7 @@ export async function mountEditor(
     routes: [
       { path: '/', name: 'home', component: STUB },
       { path: '/recipes', name: 'recipes', component: STUB },
+      { path: '/recipes/:id', name: 'recipe', component: STUB },
       {
         path: '/recipes/:id/edit',
         name: 'recipe-edit',

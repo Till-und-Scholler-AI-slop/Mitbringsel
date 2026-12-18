@@ -15,11 +15,11 @@
 // ingredients are sorted by step, so the order of the list is the order of
 // the steps.
 
-import type { RecipeContent, RecipeIngredientInput } from '@/types/api'
+import type { Recipe, RecipeContent, RecipeIngredientInput } from '@/types/api'
 
 import type { IngredientLineFields } from './ingredientLine'
 import { QUANTITY_DECIMALS } from './itemForm'
-import { trimSpace } from './recipeContent'
+import { contentOf, normalizeRecipeContent, trimSpace } from './recipeContent'
 
 /** Longest recipe title the server takes (characters after trimming). */
 export const TITLE_MAX = 100
@@ -356,4 +356,21 @@ export function forSaving(content: RecipeContent): RecipeContent {
     steps: onlyBlankStep ? [] : kept.map((i) => steps[i]!),
     ingredients,
   }
+}
+
+// Whether two contents say the same after the server's clean-up.
+function sameAfterCleanUp(a: RecipeContent, b: RecipeContent): boolean {
+  return JSON.stringify(normalizeRecipeContent(a)) === JSON.stringify(normalizeRecipeContent(b))
+}
+
+/**
+ * Whether the editor's `content` still says what the saved `recipe` says,
+ * so leaving needs no question. Compared both as it would be saved
+ * (forSaving) and as the editor opened it (forEditing): a recipe the editor
+ * did not write may differ in either alone, e.g. one with steps whose
+ * ingredients have no step, which forEditing puts at the first step.
+ */
+export function unchangedFrom(recipe: Recipe, content: RecipeContent): boolean {
+  const saved = contentOf(recipe)
+  return sameAfterCleanUp(saved, forSaving(content)) || sameAfterCleanUp(forEditing(saved), content)
 }

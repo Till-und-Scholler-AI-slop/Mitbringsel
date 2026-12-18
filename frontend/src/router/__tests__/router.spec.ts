@@ -134,8 +134,7 @@ describe('recipe routes', () => {
   it.each([
     { path: '/recipes', recipes: true, want: 'recipes' },
     { path: '/recipes', recipes: false, want: 'home' },
-    // Until the read page exists, it leads to the list.
-    { path: '/recipes/r1', recipes: true, want: 'recipes' },
+    { path: '/recipes/r1', recipes: true, want: 'recipe' },
     { path: '/recipes/r1', recipes: false, want: 'home' },
     { path: '/recipes/r1/edit', recipes: true, want: 'recipe-edit' },
     { path: '/recipes/r1/edit', recipes: false, want: 'home' },

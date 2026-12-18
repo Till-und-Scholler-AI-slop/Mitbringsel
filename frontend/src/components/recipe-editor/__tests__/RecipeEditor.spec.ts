@@ -74,6 +74,7 @@ async function mountEditor(start: RecipeDraft, locale: 'de' | 'en' = 'de', web =
     routes: [
       { path: '/', name: 'home', component: STUB },
       { path: '/recipes', name: 'recipes', component: STUB },
+      { path: '/recipes/:id', name: 'recipe', component: STUB },
       {
         path: '/recipes/:id/edit',
         name: 'recipe-edit',

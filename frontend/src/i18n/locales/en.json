@@ -773,6 +773,30 @@
       "ingredients": "no ingredients | {count} ingredient | {count} ingredients"
     },
     "new": "New recipe",
+    "read": {
+      "back": "Back to recipes",
+      "loading": "Loading recipe …",
+      "gone": "This recipe no longer exists",
+      "unavailable": "This recipe is not on this device. It loads with a connection.",
+      "loadFailed": "The recipe could not be loaded.",
+      "toList": "To recipes",
+      "draft": "Unsaved changes on this device",
+      "resume": "Keep writing",
+      "edit": "Edit",
+      "delete": "Delete",
+      "ingredients": "Ingredients",
+      "steps": "Method",
+      "step": "Step {n}"
+    },
+    "delete": {
+      "title": "Delete “{title}”?",
+      "households": "It will also be gone for everyone in {names}. This cannot be undone.",
+      "final": "This cannot be undone.",
+      "keep": "Keep",
+      "confirm": "Delete",
+      "done": "Deleted",
+      "doneDetail": "“{title}” is gone."
+    },
     "editor": {
       "newTitle": "New recipe",
       "editTitle": "Edit recipe",
@@ -780,10 +804,14 @@
       "loading": "Loading draft …",
       "close": "Close",
       "backToSteps": "Back to the steps",
+      "toOverview": "To the overview",
       "status": {
         "nothing": "Nothing saved yet",
         "saved": "Draft kept · {when}",
-        "offline": "Offline · the draft stays on this device"
+        "offline": "Offline · the draft stays on this device",
+        "lastSaved": "Last saved {when}",
+        "changed": "Changes not saved yet",
+        "reloaded": "Version from {when} loaded"
       },
       "offline": {
         "title": "You're offline",
@@ -824,7 +852,8 @@
         "needCount": "For this you need · {count}",
         "last": "That was the last step",
         "tooMany": "A recipe has at most {max} steps.",
-        "textMissing": "This step still needs a text."
+        "textMissing": "This step still needs a text.",
+        "addLast": "New step at the end"
       },
       "ingredient": {
         "label": "Type an ingredient as a line",
@@ -858,7 +887,9 @@
         "hint": "Duration and tags are optional.",
         "hintMissing": "Something is still missing, see above.",
         "hintOffline": "Offline. Saving works again with a connection.",
-        "save": "Save"
+        "save": "Save",
+        "hintEdit": "Saving changes it for everyone who sees it.",
+        "delete": "Delete recipe"
       },
       "missing": {
         "title": "Still missing before saving",
@@ -907,7 +938,9 @@
         "savedPrivate": "Only you see it.",
         "savedHouseholds": "Visible to your households.",
         "offline": "No connection. Your draft stays on this device.",
-        "noDraft": "This draft was discarded."
+        "noDraft": "This draft was discarded.",
+        "overwritten": "Saved",
+        "overwrittenDetail": "Your version now applies on all devices."
       },
       "conflict": {
         "title": "Changed on another device",
@@ -937,6 +970,14 @@
         "keep": "Keep as draft",
         "continue": "Keep writing",
         "discard": "Discard draft"
+      },
+      "leaveEdit": {
+        "title": "Changes not saved",
+        "text": "Your changes to “{title}” are not saved yet. Until then, the recipe stays as it was.",
+        "textUntitled": "Your changes to this recipe are not saved yet. Until then, the recipe stays as it was.",
+        "save": "Save and close",
+        "keep": "Keep as draft",
+        "discard": "Discard changes"
       },
       "slip": {
         "open": "Slip · {count}",

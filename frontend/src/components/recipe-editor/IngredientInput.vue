@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  useId,
+  useTemplateRef,
+  watch,
+  watchEffect,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -55,6 +65,18 @@ const line = computed({
     if (correcting.value) correctionLine.value = value
     else draft.setEditor({ line: value })
   },
+})
+
+// A correction that says something else is a change the draft does not
+// hold: leaving asks about it (useRecipeDraft, `correcting`).
+watchEffect(() => {
+  const ingredient = correcting.value
+  draft.correcting.value =
+    ingredient !== null &&
+    trimSpace(correctionLine.value) !== trimSpace(ingredientLine(ingredient, format.value))
+})
+onBeforeUnmount(() => {
+  draft.correcting.value = false
 })
 
 // Another step: a correction of this one ends.

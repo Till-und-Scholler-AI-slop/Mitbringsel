@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
-import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
+import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
@@ -161,6 +161,26 @@ describe('RecipesView', () => {
     ])
   })
 
+  it('marks no draft that says what the recipe says', async () => {
+    // Opened and left without its leave guard, e.g. the app was closed.
+    const saved = recipe({ id: 'r1', title: 'Linsencurry', steps: ['Kochen.'] })
+    fake.storage.readRecipes.mockResolvedValueOnce([saved])
+    fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+      draft({
+        id: 'r1',
+        baseSeq: saved.serverSeq,
+        content: contentOf(saved),
+        editor: { v: 1, screen: 'steps', active: 0, line: '' },
+      }),
+    ])
+
+    const wrapper = await mountView()
+
+    expect(rowTexts(wrapper).map(([title, badge]) => [title, badge])).toEqual([
+      ['Linsencurry', null],
+    ])
+  })
+
   it('counts the ingredients of the recipe without a draft', async () => {
     fake.storage.readRecipes.mockResolvedValueOnce([
       recipe({
@@ -175,9 +195,7 @@ describe('RecipesView', () => {
     expect(rowTexts(wrapper)).toEqual([['Linsencurry', null, 'für 4 Portionen · 1 Zutat']])
   })
 
-  // Until PR 5 of the editor plan, which opens saved recipes on the read
-  // page again: that page cannot open a draft yet.
-  it('opens every draft in the editor, a recipe without one on the read page', async () => {
+  it('opens a draft never saved in the editor, a saved recipe on the read page', async () => {
     fake.storage.readRecipes.mockResolvedValueOnce([
       recipe({ id: 'r1', updatedAt: '2026-01-03T10:00:00Z' }),
       recipe({ id: 'r2', updatedAt: '2026-01-02T10:00:00Z' }),
@@ -185,6 +203,8 @@ describe('RecipesView', () => {
     fake.storage.readRecipeDrafts.mockResolvedValueOnce([
       draft({ id: 'd1', updatedAt: '2026-01-04T10:00:00Z' }),
       draft({ id: 'r2', baseSeq: 1, updatedAt: '2026-01-01T10:00:00Z' }),
+      // Of a recipe this device no longer holds (deleted elsewhere).
+      draft({ id: 'r3', baseSeq: 2, updatedAt: '2025-12-31T10:00:00Z' }),
     ])
 
     const wrapper = await mountView()
@@ -192,7 +212,8 @@ describe('RecipesView', () => {
     expect(rows(wrapper).map((r) => r.attributes('href'))).toEqual([
       '/recipes/d1/edit',
       '/recipes/r1',
-      '/recipes/r2/edit',
+      '/recipes/r2',
+      '/recipes/r3/edit',
     ])
   })
 

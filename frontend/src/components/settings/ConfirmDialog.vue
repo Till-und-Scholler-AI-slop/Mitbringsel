@@ -125,6 +125,8 @@ const blockedOffline = computed(() => props.requireOnline && !online.value)
 
 .buttons {
   display: flex;
+  /* One below the other once both do not fit (large fonts). */
+  flex-wrap: wrap;
   gap: 0.625rem;
 }
 

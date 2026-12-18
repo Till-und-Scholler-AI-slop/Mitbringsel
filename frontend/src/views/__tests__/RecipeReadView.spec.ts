@@ -1,0 +1,418 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+
+import { createAppI18n } from '@/i18n'
+import { ApiError } from '@/services/api/client'
+import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
+import { useToastsStore } from '@/stores/toasts'
+import { makeGroup, makeRecipe, makeUser } from '@/test/fixtures'
+import { createTestRouter, deferred } from '@/test/helpers'
+import { createFakeStores, type FakeStoresContext } from '@/test/stores'
+import type { Recipe, RecipeIngredient } from '@/types/api'
+
+import RecipeReadView from '../RecipeReadView.vue'
+
+// The provisional read page /recipes/:id (PR 5 of the editor plan, #285).
+
+const ME = 'u1'
+
+function ing(name: string, step: number | null, more: Partial<RecipeIngredient> = {}) {
+  return {
+    name,
+    quantity: null,
+    unit: null,
+    note: null,
+    optional: false,
+    section: null,
+    step,
+    ...more,
+  }
+}
+
+function curry(overrides: Partial<Recipe> = {}): Recipe {
+  return makeRecipe({
+    id: 'r1',
+    author: { id: ME, displayName: 'Lena', avatarUrl: null },
+    title: 'Linsencurry',
+    servings: 4,
+    durationMinutes: 35,
+    visibility: 'households',
+    diets: ['vegetarian', 'vegan'],
+    course: 'main',
+    steps: ['Zwiebel schneiden.', 'Köcheln lassen.'],
+    ingredients: [
+      ing('Salz', null),
+      ing('Zwiebel', 1, { quantity: 1 }),
+      ing('Rote Linsen', 2, { quantity: 250, unit: 'g', note: 'gewaschen', optional: true }),
+    ],
+    ...overrides,
+  })
+}
+
+function draftOf(id: string, baseSeq: number | null): RecipeDraft {
+  return {
+    id,
+    baseSeq,
+    content: { ...emptyRecipeContent(), title: 'Linsencurry neu' },
+    editor: null,
+    createdAt: '2026-01-02T10:00:00Z',
+    updatedAt: '2026-01-02T10:05:00Z',
+  }
+}
+
+let fake: FakeStoresContext
+
+beforeEach(() => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  fake = createFakeStores({ userId: ME })
+  fake.services.auth.getMe.mockResolvedValue(makeUser({ id: ME, features: { recipes: true } }))
+  fake.services.groups.list.mockResolvedValue([
+    makeGroup({ id: 'g1', name: 'WG Kaiserstraße' }),
+    makeGroup({ id: 'g2', name: 'Familie' }),
+  ])
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  document.body.innerHTML = ''
+})
+
+const textOf = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim()
+const dialog = () => document.querySelector<HTMLDialogElement>('dialog[open]')
+const toasts = () => useToastsStore(fake.pinia).toasts
+
+async function mountView(id = 'r1') {
+  const router = createTestRouter()
+  await router.push('/recipes')
+  await router.push({ name: 'recipe', params: { id } })
+  const wrapper = mount(RecipeReadView, {
+    props: { id },
+    global: { plugins: [createAppI18n(['de'], null), router, fake.pinia] },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+async function goOffline() {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  window.dispatchEvent(new Event('offline'))
+  await flushPromises()
+}
+
+describe('RecipeReadView', () => {
+  it('loads the recipe fresh and shows what it says', async () => {
+    fake.services.recipes.get.mockResolvedValue(curry())
+
+    const { wrapper } = await mountView()
+
+    expect(fake.services.recipes.get).toHaveBeenCalledWith('r1')
+    expect(wrapper.get('h1').text()).toBe('Linsencurry')
+    expect(wrapper.get('.summary').text()).toBe('für 4 Portionen · 35 Min.')
+    expect(wrapper.get('.tags').text()).toBe('Vegetarisch · Vegan · Hauptgericht · Meine Haushalte')
+    // Ingredients by step, those of no step first; steps numbered.
+    expect(wrapper.findAll('.card h3').map((h) => h.text())).toEqual(['Schritt 1', 'Schritt 2'])
+    expect(
+      wrapper
+        .findAll('.ingredients li')
+        .map((li) => li.findAll('li > span').map((s) => textOf(s.element))),
+    ).toEqual([
+      ['', 'Salz'],
+      ['1', 'Zwiebel'],
+      ['250 g', 'Rote Linsen gewaschen, optional'],
+    ])
+    expect(wrapper.findAll('.steps li').map((li) => li.text())).toEqual([
+      'Zwiebel schneiden.',
+      'Köcheln lassen.',
+    ])
+    expect(wrapper.get('a.edit').attributes('href')).toBe('/recipes/r1/edit')
+    expect(wrapper.find('.draft').exists()).toBe(false)
+  })
+
+  it('shows the copy on this device at once and then the fresh one', async () => {
+    fake.storage.readRecipes.mockResolvedValue([curry({ title: 'Alt' })])
+    const answer = deferred<Recipe>()
+    fake.services.recipes.get.mockReturnValue(answer.promise)
+
+    const { wrapper } = await mountView()
+    expect(wrapper.get('h1').text()).toBe('Alt')
+
+    answer.resolve(curry({ serverSeq: 2 }))
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Linsencurry')
+  })
+
+  it('shows the copy on this device offline', async () => {
+    fake.storage.readRecipes.mockResolvedValue([curry()])
+    fake.services.recipes.get.mockRejectedValue(new ApiError('NETWORK'))
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.get('h1').text()).toBe('Linsencurry')
+    expect(wrapper.find('.missing').exists()).toBe(false)
+  })
+
+  it('says so when it is not on this device and cannot load, and loads with the connection', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    fake.services.recipes.get.mockRejectedValue(new ApiError('NETWORK'))
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.get('.missing p').text()).toBe(
+      'Dieses Rezept ist nicht auf diesem Gerät. Mit Verbindung lädt es.',
+    )
+
+    fake.services.recipes.get.mockResolvedValue(curry())
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    window.dispatchEvent(new Event('online'))
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Linsencurry')
+  })
+
+  it('says when the recipe is gone, removes the copy and leads to the list', async () => {
+    fake.storage.readRecipes.mockResolvedValue([curry()])
+    fake.services.recipes.get.mockRejectedValue(new ApiError('RECIPE_NOT_FOUND', 404))
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.get('.missing p').text()).toBe('Dieses Rezept gibt es nicht mehr')
+    expect(wrapper.get('.missing a').attributes('href')).toBe('/recipes')
+    expect(wrapper.find('a.edit').exists()).toBe(false)
+    expect(fake.stores.recipes.get('r1')).toBeNull()
+  })
+
+  it('offers to go on with unsaved changes on this device', async () => {
+    fake.storage.readRecipes.mockResolvedValue([curry()])
+    fake.storage.readRecipeDrafts.mockResolvedValue([draftOf('r1', 1)])
+    fake.services.recipes.get.mockResolvedValue(curry())
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.get('.draft span').text()).toBe('Ungespeicherte Änderungen auf diesem Gerät')
+    expect(wrapper.get('.draft a').text()).toBe('Weiterschreiben')
+    expect(wrapper.get('.draft a').attributes('href')).toBe('/recipes/r1/edit')
+    // The page shows the saved version.
+    expect(wrapper.get('h1').text()).toBe('Linsencurry')
+  })
+
+  it('says nothing of a draft that says what the recipe says', async () => {
+    // Opened in the editor and left without its leave guard (the app was closed).
+    fake.storage.readRecipes.mockResolvedValue([curry()])
+    fake.storage.readRecipeDrafts.mockResolvedValue([
+      { ...draftOf('r1', 1), content: contentOf(curry()) },
+    ])
+    fake.services.recipes.get.mockResolvedValue(curry())
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('.draft').exists()).toBe(false)
+  })
+
+  it('offers to go on with a draft that only holds a typed line', async () => {
+    fake.storage.readRecipes.mockResolvedValue([curry()])
+    fake.storage.readRecipeDrafts.mockResolvedValue([
+      {
+        ...draftOf('r1', 1),
+        content: contentOf(curry()),
+        editor: { v: 1, screen: 'steps', active: 0, line: '200 g Feta' },
+      },
+    ])
+    fake.services.recipes.get.mockResolvedValue(curry())
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('.draft').exists()).toBe(true)
+    // A plain hint, not read out when the page opens.
+    expect(wrapper.get('.draft').attributes('role')).toBeUndefined()
+  })
+
+  it('offers to try again when loading fails online', async () => {
+    fake.services.recipes.get.mockRejectedValueOnce(new ApiError('INTERNAL', 500))
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('.missing').exists()).toBe(false)
+    expect(textOf(wrapper.find('[role="alert"]').element)).toContain(
+      'Das Rezept konnte nicht geladen werden.',
+    )
+
+    fake.services.recipes.get.mockResolvedValue(curry())
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Linsencurry')
+  })
+
+  describe('another recipe in the same page', () => {
+    // The router keeps the page when only the ID changes, e.g. back from
+    // a recipe saved as a new one to the one it came from.
+    const soup = () =>
+      curry({
+        id: 'r2',
+        title: 'Kürbissuppe',
+        author: { id: 'u2', displayName: 'Tom', avatarUrl: null },
+      })
+
+    it('shows the recipe of each ID', async () => {
+      fake.storage.readRecipes.mockResolvedValue([curry()])
+      fake.services.recipes.get.mockImplementation(async (id) => (id === 'r1' ? curry() : soup()))
+      const { wrapper } = await mountView()
+      expect(wrapper.get('h1').text()).toBe('Linsencurry')
+
+      await wrapper.setProps({ id: 'r2' })
+      await flushPromises()
+      expect(wrapper.get('h1').text()).toBe('Kürbissuppe')
+      expect(wrapper.find('a.edit').exists()).toBe(false)
+
+      await wrapper.setProps({ id: 'r1' })
+      await flushPromises()
+      expect(wrapper.get('h1').text()).toBe('Linsencurry')
+      expect(wrapper.get('a.edit').attributes('href')).toBe('/recipes/r1/edit')
+    })
+
+    it('shows no recipe of another ID when this one is gone', async () => {
+      fake.services.recipes.get.mockImplementation(async (id) => {
+        if (id === 'r2') return soup()
+        throw new ApiError('RECIPE_NOT_FOUND', 404)
+      })
+      const { wrapper } = await mountView('r2')
+      expect(wrapper.get('h1').text()).toBe('Kürbissuppe')
+
+      await wrapper.setProps({ id: 'r1' })
+      await flushPromises()
+
+      expect(wrapper.get('.missing p').text()).toBe('Dieses Rezept gibt es nicht mehr')
+      expect(wrapper.text()).not.toContain('Kürbissuppe')
+    })
+
+    it('drops an answer for the ID it showed before', async () => {
+      const late = deferred<Recipe>()
+      fake.services.recipes.get.mockImplementation((id) =>
+        id === 'r1' ? late.promise : Promise.resolve(soup()),
+      )
+      const { wrapper } = await mountView()
+
+      await wrapper.setProps({ id: 'r2' })
+      await flushPromises()
+      late.resolve(curry({ author: { id: 'u2', displayName: 'Tom', avatarUrl: null } }))
+      await flushPromises()
+
+      expect(wrapper.get('h1').text()).toBe('Kürbissuppe')
+    })
+  })
+
+  it('opens a draft never saved in the editor instead', async () => {
+    fake.storage.readRecipeDrafts.mockResolvedValue([draftOf('d1', null)])
+
+    const { router } = await mountView('d1')
+
+    expect(router.currentRoute.value.fullPath).toBe('/recipes/d1/edit')
+    expect(fake.services.recipes.get).not.toHaveBeenCalled()
+  })
+
+  it('offers neither editing nor deleting for a recipe of someone else', async () => {
+    fake.services.recipes.get.mockResolvedValue(
+      curry({ author: { id: 'u2', displayName: 'Tom', avatarUrl: null } }),
+    )
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.get('h1').text()).toBe('Linsencurry')
+    expect(wrapper.find('a.edit').exists()).toBe(false)
+    expect(wrapper.find('button.delete').exists()).toBe(false)
+  })
+
+  describe('deleting', () => {
+    beforeEach(() => {
+      fake.services.recipes.get.mockResolvedValue(curry())
+    })
+
+    it('asks first, names the households, deletes and goes to the list', async () => {
+      fake.services.recipes.remove.mockResolvedValue(undefined)
+      const { wrapper, router } = await mountView()
+
+      await wrapper.get('button.delete').trigger('click')
+      await flushPromises()
+
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('„Linsencurry“ löschen?')
+      expect(textOf(dialog()?.querySelector('.message-text'))).toBe(
+        'Auch weg für alle in WG Kaiserstraße und Familie. Das lässt sich nicht rückgängig machen.',
+      )
+
+      dialog()!.querySelector<HTMLButtonElement>('.confirm')!.click()
+      await flushPromises()
+
+      expect(fake.services.recipes.remove).toHaveBeenCalledWith('r1')
+      expect(fake.stores.recipes.get('r1')).toBeNull()
+      expect(router.currentRoute.value.name).toBe('recipes')
+      expect(toasts().map((x) => [x.text, x.detail])).toEqual([
+        ['Gelöscht', '„Linsencurry“ ist weg.'],
+      ])
+    })
+
+    it('goes to the list also when the fresh copy has not come yet', async () => {
+      fake.storage.readRecipes.mockResolvedValue([curry()])
+      fake.services.recipes.get.mockReturnValue(deferred<Recipe>().promise)
+      fake.services.recipes.remove.mockResolvedValue(undefined)
+      const { wrapper, router } = await mountView()
+
+      await wrapper.get('button.delete').trigger('click')
+      await flushPromises()
+      dialog()!.querySelector<HTMLButtonElement>('.confirm')!.click()
+      await flushPromises()
+
+      expect(router.currentRoute.value.name).toBe('recipes')
+      expect(dialog()).toBeNull()
+    })
+
+    it('names no one for a private recipe', async () => {
+      fake.services.recipes.get.mockResolvedValue(curry({ visibility: 'private' }))
+      const { wrapper } = await mountView()
+
+      await wrapper.get('button.delete').trigger('click')
+      await flushPromises()
+
+      expect(textOf(dialog()?.querySelector('.message-text'))).toBe(
+        'Das lässt sich nicht rückgängig machen.',
+      )
+    })
+
+    it('keeps the recipe on "Behalten"', async () => {
+      const { wrapper, router } = await mountView()
+
+      await wrapper.get('button.delete').trigger('click')
+      await flushPromises()
+      dialog()!.querySelector<HTMLButtonElement>('.cancel')!.click()
+      await flushPromises()
+
+      expect(dialog()).toBeNull()
+      expect(fake.services.recipes.remove).not.toHaveBeenCalled()
+      expect(router.currentRoute.value.name).toBe('recipe')
+    })
+
+    it('is locked offline', async () => {
+      const { wrapper } = await mountView()
+      await goOffline()
+
+      await wrapper.get('button.delete').trigger('click')
+      await flushPromises()
+
+      const confirm = dialog()!.querySelector<HTMLButtonElement>('.confirm')!
+      expect(confirm.disabled).toBe(true)
+      expect(textOf(dialog())).toContain('Geht nur mit Internetverbindung.')
+    })
+
+    it('stays open with the error when deleting fails', async () => {
+      fake.services.recipes.remove.mockRejectedValue(new ApiError('INTERNAL', 500))
+      const { wrapper, router } = await mountView()
+
+      await wrapper.get('button.delete').trigger('click')
+      await flushPromises()
+      dialog()!.querySelector<HTMLButtonElement>('.confirm')!.click()
+      await flushPromises()
+
+      expect(dialog()?.querySelector('[role="alert"]')).not.toBeNull()
+      expect(fake.stores.recipes.get('r1')).not.toBeNull()
+      expect(router.currentRoute.value.name).toBe('recipe')
+    })
+  })
+})

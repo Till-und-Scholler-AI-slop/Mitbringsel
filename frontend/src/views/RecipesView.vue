@@ -9,6 +9,7 @@ import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { draftChanges } from '@/composables/useRecipeDraft'
 import { contentOf } from '@/services/recipeContent'
 import { useRecipesStore, type MineEntry } from '@/stores/recipes'
 
@@ -48,15 +49,14 @@ function rowOf(entry: MineEntry): Row {
   const title = content?.title.trim() || entry.recipe?.title || t('recipes.list.untitled')
   const servings = content?.servings ?? 0
   const ingredients = content?.ingredients?.length ?? 0
-  // A draft opens the editor, a recipe without one the read page. Until
-  // PR 5 of the editor plan (#285) that holds for the draft of a saved
-  // recipe too (reloaded after a conflict), as the read page cannot open
-  // it yet; PR 5 turns saved recipes back to the read page.
-  const editing = entry.draft !== null
+  // A draft never saved opens the editor; a saved recipe its read page,
+  // which offers to go on with its draft.
+  const editing = entry.recipe === null
   return {
     id: entry.id,
     title,
-    isDraft: entry.draft !== null,
+    // A change opened and left as it was is no draft to go on with.
+    isDraft: entry.draft !== null && draftChanges(entry.draft, entry.recipe),
     details: [
       t('recipes.list.servings', { count: servings }),
       t('recipes.list.ingredients', { count: ingredients }),

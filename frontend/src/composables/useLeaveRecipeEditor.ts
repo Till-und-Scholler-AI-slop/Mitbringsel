@@ -4,23 +4,30 @@ import { onBeforeRouteLeave, useRouter, type RouteLocationNormalized } from 'vue
 import { isOverlayRoute } from '@/router/overlayReturn'
 import { useRecipesStore } from '@/stores/recipes'
 
-import type { RecipeDraftControl } from './useRecipeDraft'
+import { draftChanges, type RecipeDraftControl } from './useRecipeDraft'
 
 /**
- * Asks before the editor of a new recipe is left (X, the browser's back,
- * the sidebar): every way out runs through the route's leave guard. The
- * draft is stored first. Without any input the draft is thrown away and
- * the editor closes without a question; otherwise `asking` opens the sheet
- * "Noch nicht gespeichert", and keep() or discard() go on to where the user
+ * Asks before the editor is left (X, the browser's back, the sidebar):
+ * every way out runs through the route's leave guard. The draft is stored
+ * first. If leaving loses nothing (`draft.unchanged`: a new recipe without
+ * input, a change that still says what the saved recipe says) the draft is
+ * thrown away and the editor closes without a question; otherwise `asking`
+ * opens the sheet ("Noch nicht gespeichert", for a change "Änderungen
+ * nicht gespeichert"), and keep() or discard() go on to where the user
  * wanted to go. Closing the sheet stays in the editor.
  *
  * A window that opens over the editor (the settings on the desktop) is no
  * leaving: the editor stays open behind it. If the editor goes away without
- * the guard (e.g. from such a window to another page), a draft without input
+ * the guard (e.g. from such a window to another page), an unchanged draft
  * is thrown away all the same, so no empty draft stays in the list.
  *
  * While `saving`, the editor is left without a question: what is sent is
  * the draft as it is, and the answer still comes as a toast (useRecipeSave).
+ *
+ * What is thrown away is the draft as stored on this device, so it is that
+ * one that must be unchanged. After flush() it is what the editor shows,
+ * unless the store kept a newer one: written in another tab while this one
+ * saved. That one stays (the read page offers to go on with it).
  */
 export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<boolean>) {
   const router = useRouter()
@@ -35,8 +42,8 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<bool
     if (isOverlayRoute(to)) return true
     // Gone meanwhile (reset() after the user changed): nothing left to ask about.
     if (!recipes.draft(draft.id)) return true
-    if (!draft.hasInput.value) {
-      recipes.discardDraft(draft.id)
+    if (draft.unchanged.value) {
+      discardIfUnchanged()
       return true
     }
     pending = to
@@ -44,8 +51,16 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<bool
     return false
   })
 
+  // A new recipe's draft is the editor's alone; a change is compared as stored.
+  function discardIfUnchanged() {
+    const stored = recipes.draft(draft.id)
+    if (!stored) return
+    if (draft.edit && draftChanges(stored, recipes.get(draft.id))) return
+    recipes.discardDraft(draft.id)
+  }
+
   onScopeDispose(() => {
-    if (!draft.hasInput.value) recipes.discardDraft(draft.id)
+    if (draft.unchanged.value) discardIfUnchanged()
   })
 
   watch(asking, (open) => {

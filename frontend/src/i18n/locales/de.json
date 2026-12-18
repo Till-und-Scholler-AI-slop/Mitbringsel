@@ -773,6 +773,30 @@
       "ingredients": "keine Zutaten | {count} Zutat | {count} Zutaten"
     },
     "new": "Neues Rezept",
+    "read": {
+      "back": "Zurück zu den Rezepten",
+      "loading": "Rezept wird geladen …",
+      "gone": "Dieses Rezept gibt es nicht mehr",
+      "unavailable": "Dieses Rezept ist nicht auf diesem Gerät. Mit Verbindung lädt es.",
+      "loadFailed": "Das Rezept konnte nicht geladen werden.",
+      "toList": "Zu den Rezepten",
+      "draft": "Ungespeicherte Änderungen auf diesem Gerät",
+      "resume": "Weiterschreiben",
+      "edit": "Bearbeiten",
+      "delete": "Löschen",
+      "ingredients": "Zutaten",
+      "steps": "Zubereitung",
+      "step": "Schritt {n}"
+    },
+    "delete": {
+      "title": "„{title}“ löschen?",
+      "households": "Auch weg für alle in {names}. Das lässt sich nicht rückgängig machen.",
+      "final": "Das lässt sich nicht rückgängig machen.",
+      "keep": "Behalten",
+      "confirm": "Löschen",
+      "done": "Gelöscht",
+      "doneDetail": "„{title}“ ist weg."
+    },
     "editor": {
       "newTitle": "Neues Rezept",
       "editTitle": "Rezept bearbeiten",
@@ -780,10 +804,14 @@
       "loading": "Entwurf wird geladen …",
       "close": "Schließen",
       "backToSteps": "Zurück zu den Schritten",
+      "toOverview": "Zum Überblick",
       "status": {
         "nothing": "Noch nichts gespeichert",
         "saved": "Entwurf gesichert · {when}",
-        "offline": "Offline · Entwurf bleibt auf diesem Gerät"
+        "offline": "Offline · Entwurf bleibt auf diesem Gerät",
+        "lastSaved": "Zuletzt gespeichert {when}",
+        "changed": "Änderungen noch nicht gespeichert",
+        "reloaded": "Fassung von {when} geladen"
       },
       "offline": {
         "title": "Du bist offline",
@@ -824,7 +852,8 @@
         "needCount": "Dafür brauchst du · {count}",
         "last": "Das war der letzte Schritt",
         "tooMany": "Mehr als {max} Schritte hat ein Rezept nicht.",
-        "textMissing": "Dieser Schritt braucht noch einen Text."
+        "textMissing": "Dieser Schritt braucht noch einen Text.",
+        "addLast": "Neuer Schritt am Ende"
       },
       "ingredient": {
         "label": "Zutat als Zeile eingeben",
@@ -858,7 +887,9 @@
         "hint": "Dauer und Einordnen sind freiwillig.",
         "hintMissing": "Es fehlt noch etwas, siehe oben.",
         "hintOffline": "Offline. Speichern geht wieder mit Verbindung.",
-        "save": "Speichern"
+        "save": "Speichern",
+        "hintEdit": "Speichern ändert es für alle, die es sehen.",
+        "delete": "Rezept löschen"
       },
       "missing": {
         "title": "Zum Speichern fehlt noch etwas",
@@ -907,7 +938,9 @@
         "savedPrivate": "Nur du siehst es.",
         "savedHouseholds": "Sichtbar für deine Haushalte.",
         "offline": "Keine Verbindung. Dein Entwurf bleibt auf diesem Gerät.",
-        "noDraft": "Dieser Entwurf wurde verworfen."
+        "noDraft": "Dieser Entwurf wurde verworfen.",
+        "overwritten": "Gespeichert",
+        "overwrittenDetail": "Deine Fassung gilt jetzt auf allen Geräten."
       },
       "conflict": {
         "title": "Auf einem anderen Gerät geändert",
@@ -937,6 +970,14 @@
         "keep": "Als Entwurf behalten",
         "continue": "Weiterschreiben",
         "discard": "Entwurf verwerfen"
+      },
+      "leaveEdit": {
+        "title": "Änderungen nicht gespeichert",
+        "text": "Deine Änderungen an „{title}“ sind noch nicht gespeichert. Das Rezept bleibt bis dahin, wie es war.",
+        "textUntitled": "Deine Änderungen an diesem Rezept sind noch nicht gespeichert. Das Rezept bleibt bis dahin, wie es war.",
+        "save": "Speichern und schließen",
+        "keep": "Als Entwurf behalten",
+        "discard": "Änderungen verwerfen"
       },
       "slip": {
         "open": "Zettel · {count}",
