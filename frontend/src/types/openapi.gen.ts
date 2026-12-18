@@ -2958,8 +2958,11 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description Comma-separated recipe IDs, 1 to 50. None, more than 50 or an
-                 *     invalid ID is `INVALID_REQUEST`.
+                 * @description Comma-separated recipe IDs, 1 to 50 after removing duplicates.
+                 *     None, more than 50 different ones or an invalid ID is
+                 *     `INVALID_REQUEST`. Only the server checks the upper bound: the
+                 *     schema has no maxItems, because 60 IDs with 10 duplicates are
+                 *     allowed.
                  */
                 ids: string[];
             };
