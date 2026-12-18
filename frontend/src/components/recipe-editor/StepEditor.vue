@@ -79,7 +79,7 @@ defineExpose({ focusText, addLines: (text: string) => lineInput.value?.addLines(
     <div class="head">
       <StepBadge :index="index" large />
       <h2 class="heading">{{ t('recipes.editor.step.heading', { n: index + 1 }) }}</h2>
-      <template v-if="hasTools">
+      <span v-if="hasTools" class="tools">
         <button
           type="button"
           class="tool"
@@ -106,7 +106,7 @@ defineExpose({ focusText, addLines: (text: string) => lineInput.value?.addLines(
         >
           <BaseIcon name="trash" :size="20" />
         </button>
-      </template>
+      </span>
     </div>
     <p class="sr-only" aria-live="polite">{{ announcement }}</p>
 
@@ -159,6 +159,7 @@ defineExpose({ focusText, addLines: (text: string) => lineInput.value?.addLines(
 
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.625rem;
   min-height: var(--size-touch);
@@ -172,6 +173,11 @@ defineExpose({ focusText, addLines: (text: string) => lineInput.value?.addLines(
   font-weight: var(--font-weight-black);
   line-height: 1.5625rem;
   letter-spacing: -0.02em;
+}
+
+.tools {
+  display: flex;
+  margin-left: auto;
 }
 
 .tool {
@@ -200,7 +206,9 @@ defineExpose({ focusText, addLines: (text: string) => lineInput.value?.addLines(
 .text {
   display: block;
   width: 100%;
-  height: 6rem;
+  min-height: 6rem;
+  /* Grows with the text where the browser can (Chrome), else scrolls. */
+  field-sizing: content;
   box-sizing: border-box;
   padding: 0.6875rem 0.875rem;
   border: var(--border-width-md) solid var(--color-border);
@@ -211,7 +219,7 @@ defineExpose({ focusText, addLines: (text: string) => lineInput.value?.addLines(
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-medium);
   line-height: 1.4375rem;
-  resize: vertical;
+  resize: none;
 }
 
 .text::placeholder {

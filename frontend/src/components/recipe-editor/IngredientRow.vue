@@ -106,7 +106,8 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
   font-size: 1.0625rem;
   font-weight: var(--font-weight-bold);
   line-height: 1.375rem;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .extra {
