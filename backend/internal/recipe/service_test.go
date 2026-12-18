@@ -145,6 +145,28 @@ func (r *fakeRepo) GetManyReadable(_ context.Context, viewer uuid.UUID, ids []uu
 	return out, nil
 }
 
+// Collection of the fake: the reader of a recipe stands for a household
+// mate of its author. Ordered by ID, not by date; the order is tested
+// against PostgreSQL.
+func (r *fakeRepo) Collection(_ context.Context, viewer uuid.UUID) ([]Summary, error) {
+	if r.failGet != nil {
+		return nil, r.failGet
+	}
+	out := []Summary{}
+	for id, rec := range r.recipes {
+		if !r.readable(viewer, id) {
+			continue
+		}
+		saved := r.saves[saveKey{viewer, id}]
+		out = append(out, Summary{
+			ID: id, ServerSeq: rec.seq, Title: rec.content.Title, Saved: saved,
+			Relations: relationsOf(rec.author == viewer, saved, r.readers[id][viewer]),
+		})
+	}
+	slices.SortFunc(out, func(a, b Summary) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+	return out, nil
+}
+
 // view is the stored recipe as viewer sees it.
 func (r *fakeRepo) view(viewer, id uuid.UUID) Recipe {
 	rec := r.recipes[id]
@@ -712,5 +734,47 @@ func TestService_Unsave(t *testing.T) {
 	}
 	if len(f.repo.saves) != 0 {
 		t.Errorf("saves = %v, want none", f.repo.saves)
+	}
+}
+
+func TestService_Collection(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+
+	got, err := f.svc.Collection(ctx, f.stranger)
+	if err != nil || got == nil || len(got) != 0 {
+		t.Errorf("Collection() of a user without recipes = %v, %v; want an empty, non-nil list", got, err)
+	}
+
+	if err := f.svc.Save(ctx, f.reader, f.recipe.ID); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+	got, err = f.svc.Collection(ctx, f.reader)
+	want := []Relation{RelationSaved, RelationHousehold}
+	if err != nil || len(got) != 1 || !slices.Equal(got[0].Relations, want) || !got[0].Saved {
+		t.Errorf("Collection() after Save() = %+v, %v; want the recipe with %v", got, err, want)
+	}
+
+	f.repo.failGet = errRepo
+	if _, err := f.svc.Collection(ctx, f.reader); !errors.Is(err, errRepo) {
+		t.Errorf("Collection() error = %v, want %v", err, errRepo)
+	}
+}
+
+func TestRelationsOf(t *testing.T) {
+	tests := []struct {
+		mine, saved, household bool
+		want                   []Relation
+	}{
+		{true, false, false, []Relation{RelationMine}},
+		{false, true, false, []Relation{RelationSaved}},
+		{false, false, true, []Relation{RelationHousehold}},
+		{false, true, true, []Relation{RelationSaved, RelationHousehold}},
+		{true, true, true, []Relation{RelationMine, RelationSaved, RelationHousehold}},
+	}
+	for _, tt := range tests {
+		if got := relationsOf(tt.mine, tt.saved, tt.household); !slices.Equal(got, tt.want) {
+			t.Errorf("relationsOf(%t, %t, %t) = %v, want %v", tt.mine, tt.saved, tt.household, got, tt.want)
+		}
 	}
 }

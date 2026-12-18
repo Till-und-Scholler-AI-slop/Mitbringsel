@@ -1,9 +1,11 @@
 package recipe_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -585,4 +587,134 @@ func TestPostgresRepository_saves(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM recipe_saves WHERE user_id = $1`, user).Scan(&rows); err != nil || rows != 1 {
 		t.Errorf("%d saves left (error %v), want the hidden public one", rows, err)
 	}
+}
+
+// TestPostgresRepository_collection: who sees which recipe in their
+// collection, and why.
+func TestPostgresRepository_collection(t *testing.T) {
+	pool := dbtest.NewPool(t)
+	repo := recipe.NewPostgresRepository(pool)
+	ctx := context.Background()
+
+	me := newUser(t, pool, "me")
+	mate := newUser(t, pool, "mate")
+	familyMate := newUser(t, pool, "familyMate")
+	stranger := newUser(t, pool, "stranger")
+	newGroup(t, pool, "WG", me, mate)
+	// A second household with me: the mates of all households count, each
+	// recipe still once.
+	newGroup(t, pool, "Familie", familyMate, me, mate)
+
+	save := func(id uuid.UUID) {
+		t.Helper()
+		exec(t, pool, `INSERT INTO recipe_saves (user_id, recipe_id) VALUES ($1, $2)`, me, id)
+	}
+	var (
+		mine          = newRecipe(t, pool, me, "private", false)
+		mineHidden    = newRecipe(t, pool, me, "households", true)
+		mates         = newRecipe(t, pool, mate, "households", false)
+		matesSaved    = newRecipe(t, pool, mate, "households", false)
+		matesPublic   = newRecipe(t, pool, familyMate, "public", false)
+		matesPrivate  = newRecipe(t, pool, mate, "private", false)
+		matesHidden   = newRecipe(t, pool, mate, "households", true)
+		publicSaved   = newRecipe(t, pool, stranger, "public", false)
+		publicUnsaved = newRecipe(t, pool, stranger, "public", false)
+		nowPrivate    = newRecipe(t, pool, stranger, "public", false)
+	)
+	save(matesSaved)
+	save(publicSaved)
+	save(nowPrivate)
+	exec(t, pool, `UPDATE recipes SET visibility = 'private' WHERE id = $1`, nowPrivate)
+
+	got, err := repo.Collection(ctx, me)
+	if err != nil {
+		t.Fatalf("Collection() error = %v", err)
+	}
+	gotRelations := map[uuid.UUID][]recipe.Relation{}
+	for _, s := range got {
+		if _, dup := gotRelations[s.ID]; dup {
+			t.Errorf("recipe %v is twice in the collection", s.ID)
+		}
+		gotRelations[s.ID] = s.Relations
+		if s.Saved != slices.Contains(s.Relations, recipe.RelationSaved) {
+			t.Errorf("recipe %v: Saved = %t, relations %v", s.ID, s.Saved, s.Relations)
+		}
+	}
+	want := map[uuid.UUID][]recipe.Relation{
+		mine:        {recipe.RelationMine},
+		mineHidden:  {recipe.RelationMine},
+		mates:       {recipe.RelationHousehold},
+		matesSaved:  {recipe.RelationSaved, recipe.RelationHousehold},
+		matesPublic: {recipe.RelationHousehold},
+		publicSaved: {recipe.RelationSaved},
+	}
+	if !reflect.DeepEqual(gotRelations, want) {
+		names := map[uuid.UUID]string{
+			mine: "mine", mineHidden: "mineHidden", mates: "mates", matesSaved: "matesSaved",
+			matesPublic: "matesPublic", matesPrivate: "matesPrivate", matesHidden: "matesHidden",
+			publicSaved: "publicSaved", publicUnsaved: "publicUnsaved", nowPrivate: "nowPrivate",
+		}
+		for id, name := range names {
+			if !reflect.DeepEqual(gotRelations[id], want[id]) {
+				t.Errorf("%s: relations %v, want %v", name, gotRelations[id], want[id])
+			}
+		}
+	}
+
+	t.Run("newest first, ties by ID", func(t *testing.T) {
+		for i := 1; i < len(got); i++ {
+			a, b := got[i-1], got[i]
+			if a.CreatedAt.Before(b.CreatedAt) ||
+				(a.CreatedAt.Equal(b.CreatedAt) && bytes.Compare(a.ID[:], b.ID[:]) > 0) {
+				t.Errorf("entry %d (%v, %v) before entry %d (%v, %v)", i-1, a.CreatedAt, a.ID, i, b.CreatedAt, b.ID)
+			}
+		}
+	})
+
+	t.Run("every field, ingredient names in order, the author's current name", func(t *testing.T) {
+		id := uuid.Must(uuid.NewV7())
+		insert(t, repo, id, mate, fullContent())
+		exec(t, pool, `UPDATE users SET display_name = 'Mate Neu', avatar_url = 'https://example.com/m.png' WHERE id = $1`, mate)
+		full := get(t, repo, mate, id)
+
+		all, err := repo.Collection(ctx, me)
+		if err != nil {
+			t.Fatalf("Collection() error = %v", err)
+		}
+		idx := slices.IndexFunc(all, func(s recipe.Summary) bool { return s.ID == id })
+		if idx < 0 {
+			t.Fatalf("the new recipe is not in the collection")
+		}
+		c := fullContent()
+		names := make([]string, len(c.Ingredients))
+		for i, ing := range c.Ingredients {
+			names[i] = ing.Name
+		}
+		want := recipe.Summary{
+			ID: id, ServerSeq: full.ServerSeq, Relations: []recipe.Relation{recipe.RelationHousehold},
+			Author:     recipe.Author{ID: mate, DisplayName: "Mate Neu", AvatarURL: ptr("https://example.com/m.png")},
+			Visibility: c.Visibility, Title: c.Title, Servings: c.Servings, DurationMinutes: c.DurationMinutes,
+			Course: c.Course, Difficulty: c.Difficulty, Cuisine: c.Cuisine, Diets: c.Diets, Seasons: c.Seasons,
+			IngredientNames: names, CreatedAt: full.CreatedAt, UpdatedAt: full.UpdatedAt,
+		}
+		if !reflect.DeepEqual(all[idx], want) {
+			t.Errorf("Summary =\n%+v\nwant\n%+v", all[idx], want)
+		}
+	})
+
+	t.Run("empty lists and an empty collection are never nil", func(t *testing.T) {
+		alone := newUser(t, pool, "alone")
+		all, err := repo.Collection(ctx, alone)
+		if err != nil || all == nil || len(all) != 0 {
+			t.Errorf("Collection() = %v, %v; want an empty, non-nil list", all, err)
+		}
+		insert(t, repo, uuid.Must(uuid.NewV7()), alone, minimalContent())
+		all, err = repo.Collection(ctx, alone)
+		if err != nil || len(all) != 1 {
+			t.Fatalf("Collection() = %d entries, %v; want 1", len(all), err)
+		}
+		if s := all[0]; s.IngredientNames == nil || s.Diets == nil || s.Seasons == nil {
+			t.Errorf("a list is nil: %+v", s)
+		}
+	})
 }

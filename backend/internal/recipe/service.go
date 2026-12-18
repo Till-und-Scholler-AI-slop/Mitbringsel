@@ -149,6 +149,17 @@ func (s *Service) GetMany(ctx context.Context, actor uuid.UUID, ids []uuid.UUID)
 	return recs, nil
 }
 
+// Collection returns the actor's collection, complete and newest first: no
+// paging and no delta, the client compares ServerSeq per recipe (ADR 0006).
+// The result is never nil.
+func (s *Service) Collection(ctx context.Context, actor uuid.UUID) ([]Summary, error) {
+	out, err := s.repo.Collection(ctx, actor)
+	if err != nil {
+		return nil, fmt.Errorf("recipe collection: %w", err)
+	}
+	return out, nil
+}
+
 // Save puts a recipe the actor may read, but did not write, into their
 // collection. Saving it again changes nothing and is no error, also at the
 // limit. A recipe the actor may not read gives ErrNotFound, their own
