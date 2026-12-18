@@ -6,6 +6,7 @@ import { RouterView } from 'vue-router'
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import { normalizeRecipeContent } from '@/services/recipeContent'
+import { STEPS_MAX } from '@/services/recipeEditor'
 import { useToastsStore } from '@/stores/toasts'
 import { makeGroup, makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
@@ -78,6 +79,9 @@ const cancelButton = () => head().querySelector<HTMLButtonElement>('.cancel')!
 const stepHeading = () => textOf(document.querySelector('.step h2'))
 const missingRows = () => [...document.querySelectorAll('.missing li')].map(textOf)
 const sent = () => fake.services.recipes.create.mock.calls[0]?.[0]
+const lineField = () => document.querySelector<HTMLInputElement>('input.line')!
+const phoneHeading = () => textOf(document.querySelector('header.bar h1'))
+const ingredientNames = () => [...document.querySelectorAll('.step .ingredients .name')].map(textOf)
 
 function byText(text: string) {
   return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
@@ -120,21 +124,25 @@ function routes() {
   ])
 }
 
-async function mountAt(router: ReturnType<typeof routes>) {
+async function mountAt(router: ReturnType<typeof routes>, locale: 'de' | 'en' = 'de') {
   mount(defineComponent({ setup: () => () => h(RouterView) }), {
-    global: { plugins: [createAppI18n(['de'], null), router, fake.pinia] },
+    global: { plugins: [createAppI18n([locale], null), router, fake.pinia] },
     attachTo: document.body,
   })
   await flushPromises()
 }
 
 /** The page of a new recipe's draft at /recipes/:id/edit, opened from the list. */
-async function writing(content: Partial<RecipeContent> = CURRY, editor: unknown = STEPS) {
+async function writing(
+  content: Partial<RecipeContent> = CURRY,
+  editor: unknown = STEPS,
+  locale: 'de' | 'en' = 'de',
+) {
   const draft = storedDraft(fake, content, editor)
   const router = routes()
   await router.push('/recipes')
   await router.push({ name: 'recipe-edit', params: { id: draft.id } })
-  await mountAt(router)
+  await mountAt(router, locale)
   return { router, draft }
 }
 
@@ -438,5 +446,267 @@ describe('RecipeEditor in two columns, leaving and going on', () => {
 
     expect(router.currentRoute.value.params.id).not.toBe(draft.id)
     expect(document.activeElement).toBe(saveButton())
+  })
+})
+
+describe('RecipeEditor in two columns, more of it', () => {
+  it('takes a line at the end along to the phone, so it is saved', async () => {
+    // A change opens at the end; the columns show its steps all the same.
+    await writing(CURRY, { ...STEPS, screen: 'end' })
+    serverTakes()
+    await typeInto('input.line', '200 g Feta')
+
+    await resize(60)
+
+    // The phone shows the step that holds the line, not the end without it.
+    expect(phoneHeading()).toBe('Neues Rezept')
+    expect(lineField().value).toBe('200 g Feta')
+    await click(byText('Das war der letzte Schritt'))
+    expect(phoneHeading()).toBe('Zum Schluss')
+    await click(document.querySelector<HTMLButtonElement>('.footer .save')!)
+
+    expect(sent()?.recipe.ingredients.map((i) => i.name)).toEqual(['Zwiebel', 'Feta', 'Linsen'])
+  })
+
+  it('keeps the hint and no "Nächster Schritt" at 50 steps, whichever step is open', async () => {
+    const steps = Array.from({ length: STEPS_MAX }, (_, i) => `S${i + 1}`)
+    await writing({ title: 'Lang', steps }, { ...STEPS, active: 2 })
+
+    expect(stepHeading()).toBe('Schritt 3')
+    expect(textOf(document.querySelector('.full'))).toBe(
+      'Mehr als 50 Schritte hat ein Rezept nicht.',
+    )
+    expect(byText('+ Nächster Schritt')).toBeUndefined()
+    expect(byText('Nächster Schritt')).toBeUndefined()
+  })
+
+  it('deletes a step with undo in a toast, which goes with a change of layout', async () => {
+    await writing({ ...CURRY, steps: ['A', 'B', 'C'] }, { ...STEPS, active: 1 })
+
+    await click(document.querySelector<HTMLButtonElement>('[aria-label="Schritt löschen"]')!)
+
+    expect(stepHeading()).toBe('Schritt 1')
+    expect(toasts()).toMatchObject([{ text: 'Schritt 2 gelöscht', actionLabel: 'Rückgängig' }])
+    useToastsStore(fake.pinia).runAction(toasts()[0]!.id)
+    await flushPromises()
+    expect(document.querySelectorAll('.steps > li')).toHaveLength(3)
+    expect(stepHeading()).toBe('Schritt 1')
+
+    await click(document.querySelector<HTMLButtonElement>('[aria-label="Schritt löschen"]')!)
+    await resize(60)
+
+    expect(toasts()).toEqual([])
+  })
+
+  it('leaves a change without changes on "Abbrechen" to its read page, the draft thrown away', async () => {
+    const { router } = await editing(curry())
+
+    await click(cancelButton())
+
+    expect(dialog()).toBeNull()
+    expect(router.currentRoute.value.fullPath).toBe('/recipes/r1')
+    expect(fake.stores.recipes.draft('r1')).toBeNull()
+  })
+
+  it('speaks English in the head and the side', async () => {
+    await writing(CURRY, STEPS, 'en')
+
+    expect(crumbs().getAttribute('aria-label')).toBe('Breadcrumb')
+    expect(textOf(crumbs().querySelector('a'))).toBe('Recipes')
+    expect(textOf(crumbs().querySelector('h1'))).toBe('New recipe')
+    expect(textOf(head().querySelector('.status'))).toMatch(/^Draft kept · /)
+    expect([textOf(cancelButton()), textOf(saveButton())]).toEqual(['Cancel', 'Save'])
+    expect(textOf(document.querySelector('aside h2'))).toBe('Slip and finishing touches')
+    expect(byText('Next step')).toBeDefined()
+  })
+
+  it('gives the side a heading of its own', async () => {
+    await writing()
+
+    const aside = document.querySelector('aside')!
+    const heading = document.getElementById(aside.getAttribute('aria-labelledby')!)
+    expect([heading?.tagName, textOf(heading)]).toEqual(['H2', 'Zettel und Abschluss'])
+  })
+
+  it('shows the duration in its label at the side, and only −/+ next to it', async () => {
+    await writing()
+
+    await click(document.querySelector<HTMLButtonElement>('aside [aria-label="Dauer eintragen"]')!)
+
+    const row = document.querySelector('aside .duration')!
+    expect(textOf(row.querySelector('h3'))).toBe('Dauer: 30 Min.')
+    expect(row.querySelector('.stepper .value')).toBeNull()
+    // Still read out after each step.
+    expect(textOf(row.querySelector('.stepper [aria-live]'))).toBe('30 Min.')
+    await click(row.querySelector<HTMLButtonElement>('[aria-label="5 Minuten mehr"]')!)
+    expect(textOf(row.querySelector('h3'))).toBe('Dauer: 35 Min.')
+  })
+
+  it('links "Speichern" offline to the status line that says why it is locked', async () => {
+    await writing()
+    expect(saveButton().hasAttribute('aria-describedby')).toBe(false)
+
+    await goOffline()
+
+    const reason = document.getElementById(saveButton().getAttribute('aria-describedby')!)
+    expect(reason).toBe(head().querySelector('.status'))
+    expect(textOf(reason)).toBe('Offline · Entwurf bleibt auf diesem Gerät')
+  })
+})
+
+describe('RecipeEditor changing its layout', () => {
+  it('keeps the focus in the ingredient field, both ways', async () => {
+    await writing()
+    lineField().focus()
+
+    await resize(60)
+
+    expect(phoneHeading()).toBe('Neues Rezept')
+    expect(document.activeElement).toBe(lineField())
+
+    await resize(90)
+
+    expect(document.activeElement).toBe(lineField())
+  })
+
+  it('keeps the focus in the name, unfolding it on the phone', async () => {
+    await writing()
+    document.querySelector<HTMLInputElement>('input.title')!.focus()
+
+    await resize(60)
+
+    expect(document.activeElement).toBe(document.querySelector('input.title'))
+  })
+
+  it('keeps the focus in the step text of a change, showing its step on the phone', async () => {
+    await editing(curry())
+    document.querySelector<HTMLTextAreaElement>('textarea.text')!.focus()
+
+    await resize(60)
+
+    expect(phoneHeading()).toBe('Rezept bearbeiten')
+    expect(stepHeading()).toBe('Schritt 1')
+    expect(document.activeElement).toBe(document.querySelector('textarea.text'))
+  })
+
+  it('keeps the focus at "Speichern", at the end of the phone', async () => {
+    await writing(CURRY, { ...STEPS, screen: 'end' })
+    saveButton().focus()
+
+    await resize(60)
+
+    expect(document.activeElement).toBe(document.querySelector('.footer .save'))
+  })
+
+  it('puts the focus at the top from anywhere else, and takes none from outside', async () => {
+    await writing()
+    cancelButton().focus()
+
+    await resize(60)
+
+    expect(document.activeElement).toBe(document.querySelector('header.bar h1'))
+
+    document.querySelector<HTMLElement>('header.bar h1')!.blur()
+    await resize(90)
+
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('keeps a running correction, its line and that it is one', async () => {
+    await writing()
+    await click(document.querySelectorAll<HTMLButtonElement>('.step .ingredients .edit')[0]!)
+    expect(lineField().value).toBe('1 Zwiebel')
+    await typeInto('input.line', '3 rote Zwiebeln')
+
+    await resize(60)
+
+    expect(lineField().value).toBe('3 rote Zwiebeln')
+    expect(document.querySelector('.row--correcting')).not.toBeNull()
+    lineField().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await flushPromises()
+    expect(ingredientNames()).toEqual(['rote Zwiebeln'])
+    expect(lineField().value).toBe('')
+  })
+
+  it('shows the step of a correction running while the draft stood at the end', async () => {
+    await writing(CURRY, { ...STEPS, screen: 'end' })
+    await click(document.querySelectorAll<HTMLButtonElement>('.step .ingredients .edit')[0]!)
+    await typeInto('input.line', '3 rote Zwiebeln')
+
+    await resize(60)
+
+    expect(phoneHeading()).toBe('Neues Rezept')
+    expect(lineField().value).toBe('3 rote Zwiebeln')
+  })
+
+  it('closes the sheet to paste lines and loses its text, the focus in the step', async () => {
+    await writing()
+    await click(byText('Mehrere Zeilen einfügen'))
+    await typeInto('dialog[open] textarea', '1 Zwiebel\n2 Möhren')
+    document.querySelector<HTMLTextAreaElement>('dialog[open] textarea')!.focus()
+
+    await resize(60)
+
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(document.querySelector('textarea.text'))
+    await click(byText('Mehrere Zeilen einfügen'))
+    expect(document.querySelector<HTMLTextAreaElement>('dialog[open] textarea')!.value).toBe('')
+  })
+
+  it('keeps the leave sheet open, with the focus in it', async () => {
+    await writing()
+    await click(cancelButton())
+    const sheet = dialog()!
+    sheet.querySelector<HTMLButtonElement>('button')!.focus()
+    const focused = document.activeElement
+
+    await resize(60)
+
+    expect(dialog()).toBe(sheet)
+    expect(textOf(sheet.querySelector('h2'))).toBe('Noch nicht gespeichert')
+    expect(document.activeElement).toBe(focused)
+  })
+
+  it('keeps the conflict sheet open', async () => {
+    const { draft } = await writing()
+    fake.services.recipes.create.mockResolvedValue(
+      curry({ id: draft.id, title: 'Linsencurry vom Handy', serverSeq: 7 }),
+    )
+    await click(saveButton())
+    const title = textOf(dialog()?.querySelector('h2'))
+    expect(title).toBeTruthy()
+
+    await resize(60)
+
+    expect(textOf(dialog()?.querySelector('h2'))).toBe(title)
+  })
+
+  it('goes on saving while the window gets narrow, busy at the bar with the focus', async () => {
+    const { router, draft } = await writing()
+    let done = () => {}
+    fake.services.recipes.create.mockImplementation(
+      ({ id, recipe }) =>
+        new Promise((resolve) => {
+          done = () =>
+            resolve(makeRecipe({ ...(normalizeRecipeContent(recipe) as Partial<Recipe>), id: id! }))
+        }),
+    )
+    saveButton().focus()
+    await click(saveButton())
+
+    await resize(60)
+
+    // The steps view, but its bar is the busy "Speichern": going on would
+    // change what is sent.
+    const busy = document.querySelector<HTMLButtonElement>('.footer .save')!
+    expect(busy.getAttribute('aria-busy')).toBe('true')
+    expect(document.activeElement).toBe(busy)
+    expect(document.querySelector('.footer .next')).toBeNull()
+
+    done()
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe(`/recipes/${draft.id}`)
+    expect(sent()?.recipe.title).toBe('Linsencurry')
   })
 })
