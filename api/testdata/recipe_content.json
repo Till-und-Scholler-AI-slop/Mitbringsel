@@ -89,6 +89,7 @@
     { "name": "diets in fixed order", "in": { "diets": ["lactoseFree", "glutenFree", "vegetarian"] }, "want": { "diets": ["vegetarian", "glutenFree", "lactoseFree"] } },
     { "name": "duplicate diets drop out", "in": { "diets": ["glutenFree", "glutenFree"] }, "want": { "diets": ["glutenFree"] } },
     { "name": "seasons in fixed order without duplicates", "in": { "seasons": ["winter", "spring", "winter"] }, "want": { "seasons": ["spring", "winter"] } },
+    { "name": "only Go white space is trimmed: U+0085 and U+3000, not U+FEFF", "in": { "title": "\u0085 Pfannkuchen\u3000", "steps": ["\ufeffRühren."] }, "want": { "title": "Pfannkuchen", "steps": ["\ufeffRühren."] } },
     { "name": "steps are trimmed", "in": { "steps": ["  Teig rühren. ", "\tBacken.\n"] }, "want": { "steps": ["Teig rühren.", "Backen."] } },
     { "name": "50 steps", "in": { "steps": { "repeatList": "Rühren.", "times": 50 } }, "want": { "steps": { "repeatList": "Rühren.", "times": 50 } } },
     { "name": "step of 2000 characters", "in": { "steps": [{ "repeat": "ä", "times": 2000 }] }, "want": { "steps": [{ "repeat": "ä", "times": 2000 }] } },

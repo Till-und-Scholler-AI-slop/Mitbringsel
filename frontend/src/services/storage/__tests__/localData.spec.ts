@@ -10,10 +10,13 @@ import {
   makeItem,
   makeList,
   makeMember,
+  makeRecipe,
   makeSuggestion,
   makeUser,
 } from '@/test/fixtures'
-import type { Group, Item, ItemSuggestion, List, MeResponse } from '@/types/api'
+import type { Group, Item, ItemSuggestion, List, MeResponse, Recipe } from '@/types/api'
+
+import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 
 import type { OutboxChange } from '@/services/sync/outbox'
 
@@ -67,6 +70,29 @@ function suggestion(name: string): ItemSuggestion {
   })
 }
 
+const RECIPE = '0190a8c4-0000-7000-8000-0000000000e1'
+const OTHER_RECIPE = '0190a8c4-0000-7000-8000-0000000000e2'
+
+function recipe(id: string, title: string): Recipe {
+  return makeRecipe({ id, title, author: { id: ANNA, displayName: 'Anna', avatarUrl: null } })
+}
+
+function draft(id: string, title: string): RecipeDraft {
+  return {
+    id,
+    baseSeq: null,
+    content: { ...emptyRecipeContent(), title },
+    editor: { step: 2 },
+    createdAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-01T10:05:00Z',
+  }
+}
+
+// Recipes and drafts come back in no particular order.
+function byId<T extends { id: string }>(values: T[] | null): T[] | null {
+  return values && [...values].sort((a, b) => a.id.localeCompare(b.id))
+}
+
 let data: LocalData
 
 // Puts items into IndexedDB as they are, the way an older app version
@@ -110,6 +136,8 @@ async function fillForAnna() {
   await data.writeItems(ANNA, LIST, [item('Milk')])
   await data.writeSuggestions(ANNA, GROUP, [suggestion('Milk')])
   await data.addOutbox(ANNA, removal('a'), 1000)
+  await data.writeRecipes(ANNA, [recipe(RECIPE, 'Pancakes')], [])
+  await data.writeRecipeDraft(ANNA, draft(OTHER_RECIPE, 'Soup'))
 }
 
 describe('localData', () => {
@@ -120,6 +148,8 @@ describe('localData', () => {
     expect(await data.readItems(ANNA, LIST)).toBeNull()
     expect(await data.readSuggestions(ANNA, GROUP)).toBeNull()
     expect(await data.readOutbox(ANNA)).toBeNull()
+    expect(await data.readRecipes(ANNA)).toBeNull()
+    expect(await data.readRecipeDrafts(ANNA)).toBeNull()
   })
 
   it('gives back what it stored for the owner', async () => {
@@ -133,6 +163,8 @@ describe('localData', () => {
     expect(await data.readOutbox(ANNA)).toEqual([
       { seq: expect.any(Number), change: removal('a'), queuedAt: 1000 },
     ])
+    expect(await data.readRecipes(ANNA)).toEqual([recipe(RECIPE, 'Pancakes')])
+    expect(await data.readRecipeDrafts(ANNA)).toEqual([draft(OTHER_RECIPE, 'Soup')])
   })
 
   it('keeps it across connections, like after a reload', async () => {
@@ -209,6 +241,67 @@ describe('localData', () => {
       await data.removeOutbox(BEN, entry!.seq)
 
       expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a')])
+    })
+  })
+
+  describe('recipes', () => {
+    it('stores one entry per recipe: writing some keeps the others', async () => {
+      await data.claim(me(ANNA))
+      await data.writeRecipes(ANNA, [recipe(RECIPE, 'Pancakes')], [])
+
+      await data.writeRecipes(ANNA, [recipe(OTHER_RECIPE, 'Soup')], [])
+
+      expect(byId(await data.readRecipes(ANNA))).toEqual([
+        recipe(RECIPE, 'Pancakes'),
+        recipe(OTHER_RECIPE, 'Soup'),
+      ])
+    })
+
+    it('replaces a recipe with the same ID and removes the named ones in one write', async () => {
+      await data.claim(me(ANNA))
+      await data.writeRecipes(ANNA, [recipe(RECIPE, 'Pancakes'), recipe(OTHER_RECIPE, 'Soup')], [])
+
+      await data.writeRecipes(ANNA, [recipe(RECIPE, 'Crêpes')], [OTHER_RECIPE, 'unknown'])
+
+      expect(await data.readRecipes(ANNA)).toEqual([recipe(RECIPE, 'Crêpes')])
+    })
+
+    it('stores reactive recipes as plain data', async () => {
+      await data.claim(me(ANNA))
+      const state = reactive({ recipes: [recipe(RECIPE, 'Pancakes')] })
+
+      await data.writeRecipes(ANNA, state.recipes, [])
+
+      expect(await data.readRecipes(ANNA)).toEqual([recipe(RECIPE, 'Pancakes')])
+    })
+
+    it('writes, replaces and removes drafts one by one', async () => {
+      await data.claim(me(ANNA))
+      await data.writeRecipeDraft(ANNA, draft(RECIPE, 'Pancakes'))
+      await data.writeRecipeDraft(ANNA, reactive(draft(OTHER_RECIPE, 'Soup')))
+      await data.writeRecipeDraft(ANNA, { ...draft(RECIPE, 'Crêpes'), baseSeq: 3 })
+
+      expect(byId(await data.readRecipeDrafts(ANNA))).toEqual([
+        { ...draft(RECIPE, 'Crêpes'), baseSeq: 3 },
+        draft(OTHER_RECIPE, 'Soup'),
+      ])
+
+      await data.removeRecipeDraft(ANNA, RECIPE)
+
+      expect(await data.readRecipeDrafts(ANNA)).toEqual([draft(OTHER_RECIPE, 'Soup')])
+    })
+
+    it('reads and writes nothing for a user who is not the owner', async () => {
+      await fillForAnna()
+
+      expect(await data.readRecipes(BEN)).toBeNull()
+      expect(await data.readRecipeDrafts(BEN)).toBeNull()
+      await data.writeRecipes(BEN, [recipe(OTHER_RECIPE, 'Ben')], [RECIPE])
+      await data.writeRecipeDraft(BEN, draft(RECIPE, 'Ben'))
+      await data.removeRecipeDraft(BEN, OTHER_RECIPE)
+
+      expect(await data.readRecipes(ANNA)).toEqual([recipe(RECIPE, 'Pancakes')])
+      expect(await data.readRecipeDrafts(ANNA)).toEqual([draft(OTHER_RECIPE, 'Soup')])
     })
   })
 
@@ -295,10 +388,14 @@ describe('localData', () => {
       expect(await data.readItems(BEN, LIST)).toBeNull()
       expect(await data.readSuggestions(BEN, GROUP)).toBeNull()
       expect(await data.readOutbox(BEN)).toEqual([])
+      expect(await data.readRecipes(BEN)).toEqual([])
+      expect(await data.readRecipeDrafts(BEN)).toEqual([])
 
       // Re-claiming as Anna confirms her suggestions were deleted, not just hidden by owner check.
       await data.claim(me(ANNA))
       expect(await data.readSuggestions(ANNA, GROUP)).toBeNull()
+      expect(await data.readRecipes(ANNA)).toEqual([])
+      expect(await data.readRecipeDrafts(ANNA)).toEqual([])
     })
 
     it('reads nothing for a user who is not the owner', async () => {
@@ -343,6 +440,8 @@ describe('localData', () => {
     expect(await data.readItems(ANNA, LIST)).toBeNull()
     expect(await data.readSuggestions(ANNA, GROUP)).toBeNull()
     expect(await data.readOutbox(ANNA)).toEqual([])
+    expect(await data.readRecipes(ANNA)).toEqual([])
+    expect(await data.readRecipeDrafts(ANNA)).toEqual([])
   })
 
   it('fills updatedBy and updatedAt for items stored by older app versions', async () => {
@@ -468,6 +567,43 @@ describe('localData', () => {
     expect(await data.readSuggestions(ANNA, GROUP)).toEqual([suggestion('Milk')])
   })
 
+  it('upgrades a database of version 3 to version 4 and keeps its data', async () => {
+    const old = indexedDB.open('mitbringsel', 3)
+    old.onupgradeneeded = () => {
+      for (const store of ['meta', 'groups', 'lists', 'items', 'suggestions']) {
+        old.result.createObjectStore(store)
+      }
+      old.result.createObjectStore('outbox', { autoIncrement: true })
+      const tx = old.transaction!
+      tx.objectStore('meta').put(me(ANNA), 'me')
+      tx.objectStore('groups').put([group('Home')], 'all')
+      tx.objectStore('lists').put([list('Weekly')], GROUP)
+      tx.objectStore('items').put([item('Milk')], LIST)
+      tx.objectStore('suggestions').put([suggestion('Milk')], GROUP)
+      tx.objectStore('outbox').add({ change: removal('a'), queuedAt: 1000 })
+    }
+    await new Promise<void>((resolve, reject) => {
+      old.onsuccess = () => {
+        old.result.close()
+        resolve()
+      }
+      old.onerror = () => reject(old.error)
+    })
+
+    expect(await data.readGroups(ANNA)).toEqual([group('Home')])
+    expect(await data.readLists(ANNA, GROUP)).toEqual([list('Weekly')])
+    expect(await data.readItems(ANNA, LIST)).toEqual([item('Milk')])
+    expect(await data.readSuggestions(ANNA, GROUP)).toEqual([suggestion('Milk')])
+    expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a')])
+    expect(await data.readRecipes(ANNA)).toEqual([])
+    expect(await data.readRecipeDrafts(ANNA)).toEqual([])
+
+    await data.writeRecipes(ANNA, [recipe(RECIPE, 'Pancakes')], [])
+    await data.writeRecipeDraft(ANNA, draft(OTHER_RECIPE, 'Soup'))
+    expect(await data.readRecipes(ANNA)).toEqual([recipe(RECIPE, 'Pancakes')])
+    expect(await data.readRecipeDrafts(ANNA)).toEqual([draft(OTHER_RECIPE, 'Soup')])
+  })
+
   it('closes its connection when a newer version waits, and opens again', async () => {
     await fillForAnna()
 
@@ -500,6 +636,9 @@ describe('localData', () => {
       await expect(data.clear()).resolves.toBeUndefined()
       expect(await data.readMe()).toBeNull()
       expect(await data.readItems(ANNA, LIST)).toBeNull()
+      await expect(data.writeRecipeDraft(ANNA, draft(RECIPE, 'Soup'))).resolves.toBeUndefined()
+      expect(await data.readRecipes(ANNA)).toBeNull()
+      expect(await data.readRecipeDrafts(ANNA)).toBeNull()
       expect(warn).not.toHaveBeenCalled()
     })
 

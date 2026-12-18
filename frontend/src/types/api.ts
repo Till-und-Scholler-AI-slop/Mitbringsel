@@ -132,6 +132,48 @@ export type ItemSuggestion = Schemas['ItemSuggestion']
 /** Response of GET /api/v1/groups/{groupId}/suggestions. */
 export type ItemSuggestionList = Schemas['ItemSuggestionList']
 
+/** A recipe as the server stores it (GET /api/v1/recipes/{recipeId}). */
+export type Recipe = Schemas['Recipe']
+
+/** Everything the author edits; sent as a whole on create and replace. */
+export type RecipeContent = Schemas['RecipeContent']
+
+/** One ingredient line as the client sends it, inside RecipeContent. */
+export type RecipeIngredientInput = Schemas['RecipeIngredientInput']
+
+/** One ingredient line as the server answers it, inside Recipe. */
+export type RecipeIngredient = Schemas['RecipeIngredient']
+
+/** One entry of the recipe collection (GET /api/v1/me/recipes). */
+export type RecipeSummary = Schemas['RecipeSummary']
+
+/** Response of GET /api/v1/me/recipes. */
+export type RecipeCollection = Schemas['RecipeCollection']
+
+/** Response of GET /api/v1/recipes?ids=…. */
+export type RecipeList = Schemas['RecipeList']
+
+/** Body of POST /api/v1/recipes. */
+export type CreateRecipeRequest = Schemas['CreateRecipeRequest']
+
+/** Body of PUT /api/v1/recipes/{recipeId}. */
+export type ReplaceRecipeRequest = Schemas['ReplaceRecipeRequest']
+
+/** Who may read a recipe besides its author. */
+export type RecipeVisibility = Schemas['RecipeVisibility']
+
+/** Why a recipe is in the collection (mine, saved, household). */
+export type RecipeRelation = Schemas['RecipeRelation']
+
+export type RecipeCourse = Schemas['RecipeCourse']
+export type RecipeDiet = Schemas['RecipeDiet']
+export type RecipeDifficulty = Schemas['RecipeDifficulty']
+export type RecipeSeason = Schemas['RecipeSeason']
+export type RecipeCuisine = Schemas['RecipeCuisine']
+
+/** How a recipe ingredient is measured; a superset of the item Unit. */
+export type IngredientUnit = Schemas['IngredientUnit']
+
 /** Error body of every failed API call: the backend sends codes, not texts. */
 export type ApiErrorBody = Schemas['Error']
 
