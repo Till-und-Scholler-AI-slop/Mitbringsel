@@ -28,8 +28,11 @@ const isDesktop = useMediaQuery(DESKTOP_SETTINGS_QUERY)
 const groupName = computed(() => groups.byId(props.groupId)?.name ?? '')
 
 // Leaving, deletion or removal closes the window (or the page) onto the
-// start page; usePageReplace takes the household out of the history.
-useLeaveRemovedGroup(() => props.groupId)
+// start page; usePageReplace takes the household out of the history. The
+// window goes at once (RouteWindow closes the dialog when it unmounts), not
+// only after the browser went back: until then it would show "not found" and
+// shrink to that.
+const { leaving } = useLeaveRemovedGroup(() => props.groupId)
 
 function groupBackTarget(): RouteLocationRaw {
   const back = router.options.history.state?.back
@@ -56,7 +59,7 @@ function closeWindow() {
 
 <template>
   <RouteWindow
-    v-if="isDesktop"
+    v-if="!leaving && isDesktop"
     :title="t('settings.title')"
     :subtitle="groupName"
     fit
@@ -65,7 +68,7 @@ function closeWindow() {
     <GroupSettingsContent :group-id="groupId" />
   </RouteWindow>
 
-  <div v-else class="settings">
+  <div v-else-if="!leaving" class="settings">
     <header class="bar">
       <div class="bar-inner">
         <div class="top">

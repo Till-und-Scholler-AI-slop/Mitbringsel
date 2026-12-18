@@ -1,4 +1,4 @@
-import { computed, watch } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useGroupsStore, type Departure } from '@/stores/groups'
@@ -22,15 +22,22 @@ const announced = new WeakSet<Departure>()
  * Only a household that was there and is gone counts. A URL with a household
  * the store does not know (yet) stays, so the screen can show "loading" or
  * "not found".
+ *
+ * Returns `leaving`: true from the moment the screen moves on until it
+ * unmounts. Going back is asynchronous (the browser's popstate), so in
+ * between the screen would show "not found" for a household that is gone;
+ * the screen hides instead.
  */
-export function useLeaveRemovedGroup(groupId: () => string) {
+export function useLeaveRemovedGroup(groupId: () => string): { leaving: Readonly<Ref<boolean>> } {
   const { t } = useI18n()
   const replacePage = usePageReplace()
   const groups = useGroupsStore()
   const toasts = useToastsStore()
   const group = computed(() => groups.byId(groupId()))
+  const leaving = ref(false)
 
   watch([groupId, group], ([id, now], [idBefore, before]) => {
+    if (id !== idBefore) leaving.value = false
     if (!before || now || id !== idBefore) return
     const departure = groups.departureOf(id)
     if (departure && departure.cause !== 'self' && !announced.has(departure)) {
@@ -40,7 +47,10 @@ export function useLeaveRemovedGroup(groupId: () => string) {
         text: t(`departed.${departure.cause}`, { name: departure.name }),
       })
     }
+    leaving.value = true
     // replace: the back button must not lead to the household again.
     replacePage({ name: 'home' })
   })
+
+  return { leaving }
 }

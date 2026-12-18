@@ -650,6 +650,35 @@ describe('GroupSettingsView as a window on desktop', () => {
     },
   )
 
+  // Going back is asynchronous in the browser (popstate). Until it arrives the
+  // window must not show "not found" for the household that is gone.
+  it.each([
+    ['the user leaves', 'leave'],
+    ['the user is removed', 'removed'],
+  ] as const)('is gone at once when %s, before the browser went back', async (_, how) => {
+    service.list.mockResolvedValue([group('member')])
+    service.removeMember.mockResolvedValue(undefined)
+    const router = createWebOverlayRouter()
+    const wrapper = await openOverlay(router, ['/', '/groups/g1/lists/l1'])
+    const back = vi.spyOn(router, 'back').mockImplementation(() => {})
+
+    if (how === 'leave') {
+      await wrapper.get('.danger button.open').trigger('click')
+      await wrapper.get('dialog .confirm').trigger('click')
+    } else {
+      const { useGroupsStore } = await import('@/stores/groups')
+      service.list.mockResolvedValue([])
+      await useGroupsStore().load()
+    }
+    await flushPromises()
+
+    expect(back).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.name).toBe('group-settings')
+    expect(wrapper.find('dialog.window').exists()).toBe(false)
+    expect(wrapper.find('.settings').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Household not found')
+  })
+
   it('closes onto the start page with a toast when the user is removed', async () => {
     service.list.mockResolvedValue([group('member')])
     const router = createOverlayRouter()
