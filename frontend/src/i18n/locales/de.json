@@ -817,6 +817,7 @@
         "remove": "Schritt löschen",
         "now": "Jetzt Schritt {n}",
         "removed": "Schritt {n} gelöscht",
+        "undo": "Rückgängig",
         "need": "Dafür brauchst du",
         "needCount": "Dafür brauchst du · {count}",
         "last": "Das war der letzte Schritt",

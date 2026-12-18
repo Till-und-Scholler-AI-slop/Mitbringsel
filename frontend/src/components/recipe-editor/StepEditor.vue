@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -8,10 +8,14 @@ import {
   moveStep,
   removeIngredient,
   removeStep,
+  restoreStep,
   setStepText,
   STEP_TEXT_MAX,
   stepIngredients,
+  stepToRemove,
+  type RemovedStep,
 } from '@/services/recipeEditor'
+import { useToastsStore } from '@/stores/toasts'
 
 import IngredientInput from './IngredientInput.vue'
 import IngredientRow from './IngredientRow.vue'
@@ -19,11 +23,13 @@ import StepBadge from './StepBadge.vue'
 
 // The open step: its text, its ingredients and the field for more. From two
 // steps on it can move up and down and be deleted; the focus stays on the
-// arrow and a live region says where the step is now.
+// arrow and a live region says where the step is now. A deleted step can
+// come back by "Undo" in a toast, until the steps view closes.
 const props = defineProps<{ index: number }>()
 
 const { t } = useI18n()
 const draft = useRecipeDraft()
+const toasts = useToastsStore()
 const textarea = useTemplateRef<HTMLTextAreaElement>('textarea')
 const lineInput = useTemplateRef<InstanceType<typeof IngredientInput>>('lineInput')
 const announcement = ref('')
@@ -54,14 +60,42 @@ function move(offset: -1 | 1) {
   announcement.value = t('recipes.editor.step.now', { n: to + 1 })
 }
 
-async function remove() {
-  const removed = props.index + 1
+let undoToast: number | null = null
+
+// `event.detail` is 0 for Enter or Space: then the focus moves to "Undo",
+// as a keyboard user would have to search for it.
+async function remove(event: MouseEvent) {
+  const removed = stepToRemove(draft.content.value, props.index)
   draft.change(removeStep(draft.content.value, props.index))
   draft.setEditor({ active: Math.max(0, props.index - 1), line: '' })
-  announcement.value = t('recipes.editor.step.removed', { n: removed })
+  undoToast = toasts.show({
+    kind: 'success',
+    icon: 'trash',
+    text: t('recipes.editor.step.removed', { n: removed.index + 1 }),
+    actionLabel: t('recipes.editor.step.undo'),
+    focusAction: event.detail === 0,
+    onEnd: (reason) => {
+      if (reason === 'action') undoRemove(removed)
+    },
+  })
   await nextTick()
   textarea.value?.focus()
 }
+
+// The open step stays open; it moves down if the step comes back before it.
+function undoRemove(removed: RemovedStep) {
+  const next = restoreStep(draft.content.value, removed)
+  if (next === draft.content.value) return
+  const back = Math.min(removed.index, steps.value.length)
+  draft.change(next)
+  if (back <= props.index) draft.setEditor({ active: props.index + 1 })
+}
+
+// Once the steps view is gone (the end, or the editor left), undo would
+// change a draft nobody sees.
+onUnmounted(() => {
+  if (undoToast !== null) toasts.close(undoToast)
+})
 
 function removeAt(index: number) {
   draft.change(removeIngredient(draft.content.value, index))
