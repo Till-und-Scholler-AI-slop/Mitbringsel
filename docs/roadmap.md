@@ -83,8 +83,8 @@ Jede Phase endet mit einem lauffähigen, getesteten Stand. Offene Schritte haben
     - **A3** Sammlung, Sammelabruf, Merken, Kopier-Verweis
     - **A4** Handler, Rate Limit, Seed-Daten. Erledigt ([#356](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/356), [#377](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/377))
     - **A5** Konto löschen: Vorschau mit Rezeptzahl, Nachtrag zu [ADR 0012](adr/0012-kontoloeschung.md)
-    - **A6** Store und Speicher im Client, nur eigene Rezepte offline
-    - **A7** Einstieg, Sammlung und Rezept lesen (Entscheidungen zu Bereich und Ansicht, danach das Design). Vorläufig: Eingang, Liste der Rezepte dieses Geräts und schlichte Lese-Seite ([#361](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/361), [#373](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/373)); Sammlung und Rezeptansicht fehlen
+    - **A6** Store und Speicher im Client, nur eigene Rezepte offline. Eigene Rezepte samt Abgleich erledigt; fremde und gemerkte fehlen
+    - **A7** Einstieg, Sammlung und Rezept lesen (Entscheidungen zu Bereich und Ansicht, danach das Design). Vorläufig: Eingang, Liste der eigenen Rezepte und schlichte Lese-Seite ([#361](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/361), [#373](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/373)); Sammlung und Rezeptansicht fehlen
     - **A8** Portionen umrechnen (Rechenfunktion: nichts; Bedienelement: Ansicht)
     - **A9** Zutaten-Zeilen erkennen (Parser). Erledigt ([#360](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/360))
     - **A10** Editor, Entwurf, Konflikt, Löschen (Entscheidungen zur Erstellung und zu Konflikt und Löschen). Erledigt ([#366](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/366) bis [#375](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/375), zuletzt zwei Spalten auf dem Desktop)
