@@ -195,13 +195,23 @@ describe('RecipesView', () => {
   })
 
   // Until "New recipe" comes (PR 3), the notice promises nothing about writing.
-  it('says offline that the list still works', async () => {
+  it('offers a new recipe, also when the list is empty and offline', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+    const wrapper = await mountView()
+
+    const link = wrapper.get('a.new')
+    expect(link.text()).toBe('New recipe')
+    expect(link.attributes('href')).toBe('/recipes/new')
+  })
+
+  it('says offline that writing works and saving needs a connection', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
 
     const wrapper = await mountView('de')
 
     expect(wrapper.get('.offline').text()).toContain(
-      'Die Liste kommt von diesem Gerät, sie geht auch ohne Verbindung.',
+      'Neue Rezepte schreiben geht, speichern erst mit Verbindung.',
     )
     expect(wrapper.get('.empty-state').text()).toContain('Noch keine Rezepte')
   })

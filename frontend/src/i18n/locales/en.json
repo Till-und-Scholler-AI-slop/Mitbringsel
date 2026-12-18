@@ -766,11 +766,100 @@
       "loading": "Loading recipes …",
       "empty": "No recipes yet",
       "hint": "For now, this only lists recipes you wrote or opened on this device.",
-      "offline": "This list comes from this device, so it works without a connection.",
+      "offline": "You can write new recipes; saving needs a connection.",
       "untitled": "Untitled",
       "draft": "Draft",
       "servings": "serves {count} | serves {count}",
       "ingredients": "no ingredients | {count} ingredient | {count} ingredients"
+    },
+    "new": "New recipe",
+    "editor": {
+      "newTitle": "New recipe",
+      "endTitle": "Last bits",
+      "loading": "Loading draft …",
+      "close": "Close",
+      "backToSteps": "Back to the steps",
+      "status": {
+        "nothing": "Nothing saved yet",
+        "saved": "Draft kept · {when}",
+        "offline": "Offline · the draft stays on this device"
+      },
+      "offline": {
+        "title": "You're offline",
+        "text": "Just keep writing. The draft stays on this device; saving works again once you're back online."
+      },
+      "resume": {
+        "title": "Draft from {when}",
+        "text": "You were at step {step}. Everything is still here."
+      },
+      "name": {
+        "label": "Recipe name",
+        "required": "Required",
+        "placeholder": "What's it called?",
+        "edit": "Change name and servings"
+      },
+      "servings": {
+        "row": "Serves {stepper}",
+        "label": "Servings",
+        "less": "One serving less",
+        "more": "One serving more"
+      },
+      "step": {
+        "heading": "Step {n}",
+        "open": "Open step {n}",
+        "empty": "Still empty",
+        "ingredients": "no ingredients | {count} ingredient | {count} ingredients",
+        "text": "Text of step {n}",
+        "firstPlaceholder": "What do you do first?",
+        "nextPlaceholder": "And then?",
+        "up": "Move step up",
+        "down": "Move step down",
+        "remove": "Delete step",
+        "now": "Now step {n}",
+        "removed": "Step {n} deleted",
+        "need": "For this you need",
+        "needCount": "For this you need · {count}",
+        "last": "That was the last step",
+        "tooMany": "A recipe has at most {max} steps."
+      },
+      "ingredient": {
+        "label": "Type an ingredient as a line",
+        "placeholderFirst": "e.g. 1 onion",
+        "placeholderNext": "e.g. 1 pinch salt",
+        "placeholderMore": "Anything else? e.g. 1 tbsp oil",
+        "add": "Add ingredient",
+        "apply": "Apply correction",
+        "added": "{name} added",
+        "addedMany": "No ingredient added | One ingredient added | {count} ingredients added",
+        "corrected": "{name} corrected",
+        "noQuantity": "Amount?",
+        "optional": "optional",
+        "edit": "{line}, tap to correct",
+        "correcting": "{line}, being corrected",
+        "remove": "Remove {name}",
+        "unreadable": "This line names no ingredient.",
+        "nameTooLong": "An ingredient's name can have at most {max} characters.",
+        "noteTooLong": "An ingredient's note can have at most {max} characters.",
+        "full": "A recipe has at most {max} ingredients.",
+        "room": "Only one more ingredient fits. | Only {count} more ingredients fit."
+      },
+      "footer": {
+        "next": "Next step",
+        "finish": "Last bits"
+      },
+      "end": {
+        "steps": "Steps",
+        "stepCount": "no steps | 1 step | {count} steps",
+        "later": "Saving comes with the next update. Until then your draft stays on this device, and you can keep writing."
+      },
+      "leave": {
+        "title": "Not saved yet",
+        "text": "Your draft “{title}” stays on this device. You'll find it under “Recipes” and can keep writing there.",
+        "textUntitled": "Your draft stays on this device. You'll find it under “Recipes” and can keep writing there.",
+        "keep": "Keep as draft",
+        "continue": "Keep writing",
+        "discard": "Discard draft"
+      }
     }
   },
   "nav": {

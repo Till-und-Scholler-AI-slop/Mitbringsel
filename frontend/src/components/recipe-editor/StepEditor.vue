@@ -1,0 +1,241 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import BaseIcon from '@/components/base/BaseIcon.vue'
+import { useRecipeDraft } from '@/composables/useRecipeDraft'
+import {
+  moveStep,
+  removeIngredient,
+  removeStep,
+  setStepText,
+  STEP_TEXT_MAX,
+  stepIngredients,
+} from '@/services/recipeEditor'
+
+import IngredientInput from './IngredientInput.vue'
+import IngredientRow from './IngredientRow.vue'
+import StepBadge from './StepBadge.vue'
+
+// The open step: its text, its ingredients and the field for more. From two
+// steps on it can move up and down and be deleted; the focus stays on the
+// arrow and a live region says where the step is now.
+const props = defineProps<{ index: number }>()
+
+const { t } = useI18n()
+const draft = useRecipeDraft()
+const textarea = useTemplateRef<HTMLTextAreaElement>('textarea')
+const lineInput = useTemplateRef<InstanceType<typeof IngredientInput>>('lineInput')
+const announcement = ref('')
+
+const steps = computed(() => draft.content.value.steps ?? [])
+const ingredients = computed(() => stepIngredients(draft.content.value, props.index))
+const hasTools = computed(() => steps.value.length > 1)
+const isFirst = computed(() => props.index === 0)
+const isLast = computed(() => props.index === steps.value.length - 1)
+
+const text = computed({
+  get: () => steps.value[props.index] ?? '',
+  set: (value: string) => draft.change(setStepText(draft.content.value, props.index, value)),
+})
+
+const linePlaceholder = computed(() => {
+  if (ingredients.value.length > 0) return t('recipes.editor.ingredient.placeholderMore')
+  return isFirst.value
+    ? t('recipes.editor.ingredient.placeholderFirst')
+    : t('recipes.editor.ingredient.placeholderNext')
+})
+
+function move(offset: -1 | 1) {
+  const to = props.index + offset
+  if (to < 0 || to >= steps.value.length) return
+  draft.change(moveStep(draft.content.value, props.index, offset))
+  draft.setEditor({ active: to })
+  announcement.value = t('recipes.editor.step.now', { n: to + 1 })
+}
+
+async function remove() {
+  const removed = props.index + 1
+  draft.change(removeStep(draft.content.value, props.index))
+  draft.setEditor({ active: Math.max(0, props.index - 1), line: '' })
+  announcement.value = t('recipes.editor.step.removed', { n: removed })
+  await nextTick()
+  textarea.value?.focus()
+}
+
+function removeAt(index: number) {
+  draft.change(removeIngredient(draft.content.value, index))
+}
+
+function focusText() {
+  textarea.value?.focus()
+}
+
+defineExpose({ focusText, addLines: (text: string) => lineInput.value?.addLines(text) ?? false })
+</script>
+
+<template>
+  <section class="step">
+    <div class="head">
+      <StepBadge :index="index" large />
+      <h2 class="heading">{{ t('recipes.editor.step.heading', { n: index + 1 }) }}</h2>
+      <template v-if="hasTools">
+        <button
+          type="button"
+          class="tool"
+          :aria-label="t('recipes.editor.step.up')"
+          :aria-disabled="isFirst || undefined"
+          @click="move(-1)"
+        >
+          <BaseIcon name="arrowUp" :size="20" :stroke-width="2.75" />
+        </button>
+        <button
+          type="button"
+          class="tool"
+          :aria-label="t('recipes.editor.step.down')"
+          :aria-disabled="isLast || undefined"
+          @click="move(1)"
+        >
+          <BaseIcon name="arrowDown" :size="20" :stroke-width="2.75" />
+        </button>
+        <button
+          type="button"
+          class="tool tool--danger"
+          :aria-label="t('recipes.editor.step.remove')"
+          @click="remove"
+        >
+          <BaseIcon name="trash" :size="20" />
+        </button>
+      </template>
+    </div>
+    <p class="sr-only" aria-live="polite">{{ announcement }}</p>
+
+    <label class="text-field">
+      <span class="sr-only">{{ t('recipes.editor.step.text', { n: index + 1 }) }}</span>
+      <textarea
+        ref="textarea"
+        v-model="text"
+        class="text"
+        :placeholder="
+          isFirst
+            ? t('recipes.editor.step.firstPlaceholder')
+            : t('recipes.editor.step.nextPlaceholder')
+        "
+        :maxlength="STEP_TEXT_MAX"
+      />
+    </label>
+
+    <h3 class="need">
+      {{
+        ingredients.length > 0
+          ? t('recipes.editor.step.needCount', { count: ingredients.length })
+          : t('recipes.editor.step.need')
+      }}
+    </h3>
+    <ul v-if="ingredients.length > 0" class="ingredients">
+      <IngredientRow
+        v-for="entry in ingredients"
+        :key="entry.index"
+        :ingredient="entry.ingredient"
+        :correcting="lineInput?.correcting === entry.ingredient"
+        @edit="lineInput?.correct(entry.ingredient)"
+        @remove="removeAt(entry.index)"
+      />
+    </ul>
+    <IngredientInput ref="lineInput" :index="index" :placeholder="linePlaceholder" />
+    <slot />
+  </section>
+</template>
+
+<style scoped>
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 0.875rem;
+  border-radius: 1.375rem;
+  background: var(--color-surface);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: var(--size-touch);
+}
+
+.heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: var(--font-weight-black);
+  line-height: 1.5625rem;
+  letter-spacing: -0.02em;
+}
+
+.tool {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.tool[aria-disabled='true'] {
+  color: var(--color-divider);
+  cursor: default;
+}
+
+.tool--danger {
+  color: var(--color-danger-text);
+}
+
+.text {
+  display: block;
+  width: 100%;
+  height: 6rem;
+  box-sizing: border-box;
+  padding: 0.6875rem 0.875rem;
+  border: var(--border-width-md) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-field);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.4375rem;
+  resize: vertical;
+}
+
+.text::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+.need {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-black);
+  letter-spacing: 0.08em;
+  line-height: 1.125rem;
+  text-transform: uppercase;
+}
+
+.ingredients {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border-top: 1.5px solid var(--color-divider);
+  border-bottom: 1.5px solid var(--color-divider);
+  list-style: none;
+}
+</style>

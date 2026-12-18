@@ -27,6 +27,7 @@ const DEFAULT_ROUTES: RouteRecordRaw[] = [
   },
   { path: '/groups/:groupId/lists/:listId', name: 'list', component: STUB },
   { path: '/recipes', name: 'recipes', component: STUB, meta: { requiresRecipes: true } },
+  { path: '/recipes/new', name: 'recipe-new', component: STUB, meta: { requiresRecipes: true } },
   { path: '/recipes/:id', name: 'recipe', component: STUB, meta: { requiresRecipes: true } },
   {
     path: '/recipes/:id/edit',

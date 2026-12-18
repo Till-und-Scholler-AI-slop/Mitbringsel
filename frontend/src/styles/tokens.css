@@ -92,6 +92,7 @@
   --color-accent-lilac: #b89cff;
   --color-accent-sky: #6ec1f0;
   --color-accent-sun: #ffd23f;
+  --color-accent-mint: #6bcb86;
   --color-accent-white: #ffffff;
   --color-on-accent: #16181d;
   --color-on-brand: #ffffff;
@@ -173,6 +174,8 @@
   --color-tile-selected-text: var(--color-qty-text);
   --color-tile-selected-border: var(--color-border);
   --color-divider: #d5dee8;
+  /* Text fields on a card (recipe editor): white in light, the page color in dark. */
+  --color-field: #ffffff;
   --color-house-bg: #1f7a3a;
   --color-house-text: #ffffff;
   --color-offline-bg: #16181d;
@@ -265,6 +268,7 @@
     --color-tile-selected-text: var(--color-primary-contrast);
     --color-tile-selected-border: var(--color-border);
     --color-divider: #2a3550;
+    --color-field: #0f1626;
     --color-house-bg: #6bcb86;
     --color-house-text: #16181d;
     --color-offline-bg: #0f1626;
@@ -346,6 +350,7 @@
   --color-tile-selected-text: var(--color-primary-contrast);
   --color-tile-selected-border: var(--color-border);
   --color-divider: #2a3550;
+  --color-field: #0f1626;
   --color-house-bg: #6bcb86;
   --color-house-text: #16181d;
   --color-offline-bg: #0f1626;

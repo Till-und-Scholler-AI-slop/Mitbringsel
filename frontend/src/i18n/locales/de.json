@@ -766,11 +766,100 @@
       "loading": "Rezepte werden geladen …",
       "empty": "Noch keine Rezepte",
       "hint": "Hier stehen vorerst nur Rezepte, die du auf diesem Gerät geschrieben oder geöffnet hast.",
-      "offline": "Die Liste kommt von diesem Gerät, sie geht auch ohne Verbindung.",
+      "offline": "Neue Rezepte schreiben geht, speichern erst mit Verbindung.",
       "untitled": "Ohne Namen",
       "draft": "Entwurf",
       "servings": "für {count} Portion | für {count} Portionen",
       "ingredients": "keine Zutaten | {count} Zutat | {count} Zutaten"
+    },
+    "new": "Neues Rezept",
+    "editor": {
+      "newTitle": "Neues Rezept",
+      "endTitle": "Zum Schluss",
+      "loading": "Entwurf wird geladen …",
+      "close": "Schließen",
+      "backToSteps": "Zurück zu den Schritten",
+      "status": {
+        "nothing": "Noch nichts gespeichert",
+        "saved": "Entwurf gesichert · {when}",
+        "offline": "Offline · Entwurf bleibt auf diesem Gerät"
+      },
+      "offline": {
+        "title": "Du bist offline",
+        "text": "Schreib ruhig weiter. Der Entwurf bleibt auf diesem Gerät, Speichern geht wieder mit Verbindung."
+      },
+      "resume": {
+        "title": "Entwurf von {when}",
+        "text": "Du warst bei Schritt {step}. Alles ist noch da."
+      },
+      "name": {
+        "label": "Rezeptname",
+        "required": "Pflicht",
+        "placeholder": "Wie heißt es?",
+        "edit": "Name und Portionen ändern"
+      },
+      "servings": {
+        "row": "Für {stepper} Portionen",
+        "label": "Portionen",
+        "less": "Eine Portion weniger",
+        "more": "Eine Portion mehr"
+      },
+      "step": {
+        "heading": "Schritt {n}",
+        "open": "Schritt {n} öffnen",
+        "empty": "Noch leer",
+        "ingredients": "ohne Zutaten | {count} Zutat | {count} Zutaten",
+        "text": "Text von Schritt {n}",
+        "firstPlaceholder": "Was machst du zuerst?",
+        "nextPlaceholder": "Und dann?",
+        "up": "Schritt nach oben schieben",
+        "down": "Schritt nach unten schieben",
+        "remove": "Schritt löschen",
+        "now": "Jetzt Schritt {n}",
+        "removed": "Schritt {n} gelöscht",
+        "need": "Dafür brauchst du",
+        "needCount": "Dafür brauchst du · {count}",
+        "last": "Das war der letzte Schritt",
+        "tooMany": "Mehr als {max} Schritte hat ein Rezept nicht."
+      },
+      "ingredient": {
+        "label": "Zutat als Zeile eingeben",
+        "placeholderFirst": "z. B. 1 Zwiebel",
+        "placeholderNext": "z. B. 1 Prise Salz",
+        "placeholderMore": "Noch etwas? z. B. 1 EL Öl",
+        "add": "Zutat hinzufügen",
+        "apply": "Korrektur übernehmen",
+        "added": "{name} hinzugefügt",
+        "addedMany": "Keine Zutat hinzugefügt | Eine Zutat hinzugefügt | {count} Zutaten hinzugefügt",
+        "corrected": "{name} korrigiert",
+        "noQuantity": "Menge?",
+        "optional": "optional",
+        "edit": "{line}, zum Korrigieren antippen",
+        "correcting": "{line}, wird gerade korrigiert",
+        "remove": "{name} entfernen",
+        "unreadable": "In dieser Zeile steht keine Zutat.",
+        "nameTooLong": "Der Name einer Zutat darf höchstens {max} Zeichen haben.",
+        "noteTooLong": "Die Notiz einer Zutat darf höchstens {max} Zeichen haben.",
+        "full": "Mehr als {max} Zutaten hat ein Rezept nicht.",
+        "room": "Es passt nur noch eine Zutat dazu. | Es passen nur noch {count} Zutaten dazu."
+      },
+      "footer": {
+        "next": "Nächster Schritt",
+        "finish": "Zum Schluss"
+      },
+      "end": {
+        "steps": "Schritte",
+        "stepCount": "ohne Schritte | 1 Schritt | {count} Schritte",
+        "later": "Speichern kommt mit dem nächsten Update. Bis dahin bleibt dein Entwurf auf diesem Gerät, und du kannst weiterschreiben."
+      },
+      "leave": {
+        "title": "Noch nicht gespeichert",
+        "text": "Dein Entwurf „{title}“ bleibt auf diesem Gerät. Du findest ihn unter „Rezepte“ und schreibst dort weiter.",
+        "textUntitled": "Dein Entwurf bleibt auf diesem Gerät. Du findest ihn unter „Rezepte“ und schreibst dort weiter.",
+        "keep": "Als Entwurf behalten",
+        "continue": "Weiterschreiben",
+        "discard": "Entwurf verwerfen"
+      }
     }
   },
   "nav": {

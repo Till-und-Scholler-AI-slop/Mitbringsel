@@ -1,0 +1,240 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
+
+import BaseIcon from '@/components/base/BaseIcon.vue'
+import { useLeaveRecipeEditor } from '@/composables/useLeaveRecipeEditor'
+import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { provideRecipeDraft } from '@/composables/useRecipeDraft'
+import { backOrReplace } from '@/router/historyNav'
+import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
+import { addStep, dropEmptySteps, STEPS_MAX, stepIngredients } from '@/services/recipeEditor'
+import { formatWhen, startOfDay } from '@/services/relativeTime'
+import { useRecipesStore } from '@/stores/recipes'
+
+import EditorFooter from './EditorFooter.vue'
+import EditorHeader from './EditorHeader.vue'
+import EndPlaceholder from './EndPlaceholder.vue'
+import LeaveDialog from './LeaveDialog.vue'
+import OfflineCard from './OfflineCard.vue'
+import ResumeNotice from './ResumeNotice.vue'
+import StepEditor from './StepEditor.vue'
+import StepRow from './StepRow.vue'
+import TitleCard from './TitleCard.vue'
+
+// The recipe editor on the phone (design boards "rezepte-weg3b-*", #285):
+// the steps one after the other, the open one with its ingredients, and a
+// bar to go on. The draft is the only state of the recipe; it is stored on
+// the device while writing (useRecipeDraft).
+
+/** A draft opened again after this long says when it was and where the user was. */
+const RESUME_AFTER_MS = 10 * 60 * 1000
+
+const props = defineProps<{ draft: RecipeDraft }>()
+
+const { t, locale } = useI18n()
+const router = useRouter()
+const recipes = useRecipesStore()
+const { online } = useOnlineStatus()
+const draft = provideRecipeDraft(props.draft)
+const { content, editor } = draft
+const leave = useLeaveRecipeEditor(draft)
+const stepEditor = useTemplateRef<InstanceType<typeof StepEditor>>('stepEditor')
+const end = useTemplateRef<InstanceType<typeof EndPlaceholder>>('end')
+
+const steps = computed(() => content.value.steps ?? [])
+const active = computed(() => editor.value.active)
+const onSteps = computed(() => editor.value.screen === 'steps')
+// The name card folds once a later step is open; one step alone keeps it open.
+const titleOpen = ref(steps.value.length === 1)
+
+function when(iso: string): string {
+  const at = new Date(iso)
+  const now = new Date()
+  if (startOfDay(at) === startOfDay(now)) {
+    return new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit' }).format(at)
+  }
+  return formatWhen(at, now, locale.value)
+}
+
+const status = computed(() => {
+  if (!online.value) return t('recipes.editor.status.offline')
+  const stored = recipes.draft(draft.id)
+  // A draft is stored with its first change (updatedAt moves on).
+  if (!stored || stored.updatedAt === stored.createdAt) return t('recipes.editor.status.nothing')
+  return t('recipes.editor.status.saved', { when: when(stored.updatedAt) })
+})
+
+// Only for a draft written a while ago, and only while its steps show.
+const resumed = (() => {
+  const { createdAt, updatedAt } = props.draft
+  if (updatedAt === createdAt || Date.now() - Date.parse(updatedAt) < RESUME_AFTER_MS) return null
+  return { when: formatWhen(new Date(updatedAt), new Date(), locale.value), step: active.value + 1 }
+})()
+
+const currentEmpty = computed(
+  () =>
+    trimSpace(steps.value[active.value] ?? '') === '' &&
+    stepIngredients(content.value, active.value).length === 0,
+)
+const isLast = computed(() => active.value === steps.value.length - 1)
+// An empty step among others, or no room for another step: the way on is the end.
+const nextIsEnd = computed(
+  () =>
+    (currentEmpty.value && steps.value.length > 1) ||
+    (isLast.value && steps.value.length >= STEPS_MAX),
+)
+const canFinish = computed(() => !currentEmpty.value || steps.value.length > 1)
+
+async function openStep(index: number) {
+  titleOpen.value = false
+  draft.setEditor({ active: index, line: '' })
+  await nextTick()
+  stepEditor.value?.focusText()
+}
+
+async function toEnd() {
+  draft.change(dropEmptySteps(content.value))
+  draft.setEditor({ screen: 'end', active: 0, line: '' })
+  window.scrollTo(0, 0)
+  await nextTick()
+  end.value?.focus()
+}
+
+async function toSteps() {
+  draft.setEditor({ screen: 'steps' })
+  await nextTick()
+  stepEditor.value?.focusText()
+}
+
+function next() {
+  if (nextIsEnd.value) return void toEnd()
+  // Nothing written in the only step yet: there is nothing to go on from.
+  if (currentEmpty.value) return stepEditor.value?.focusText()
+  if (!isLast.value) return void openStep(active.value + 1)
+  draft.change(addStep(content.value))
+  void openStep(steps.value.length - 1)
+}
+
+function close() {
+  void backOrReplace(router, { name: 'recipes' })
+}
+</script>
+
+<template>
+  <div class="editor" @focusout="draft.flush()">
+    <EditorHeader
+      :title="onSteps ? t('recipes.editor.newTitle') : t('recipes.editor.endTitle')"
+      :status="status"
+      :back="!onSteps"
+      :button-label="onSteps ? t('recipes.editor.close') : t('recipes.editor.backToSteps')"
+      @action="onSteps ? close() : toSteps()"
+    />
+
+    <main class="content">
+      <OfflineCard v-if="!online" />
+
+      <template v-if="onSteps">
+        <ResumeNotice v-if="resumed" :when="resumed.when" :step="resumed.step" />
+        <TitleCard :open="titleOpen" @open="titleOpen = true" />
+        <ol class="steps">
+          <li v-for="(text, i) in steps.slice(0, active)" :key="`before-${i}`">
+            <StepRow
+              :index="i"
+              :text="text"
+              :ingredient-count="stepIngredients(content, i).length"
+              @open="openStep(i)"
+            />
+          </li>
+          <li>
+            <StepEditor ref="stepEditor" :index="active" />
+          </li>
+          <li v-for="(text, i) in steps.slice(active + 1)" :key="`after-${i}`">
+            <StepRow
+              :index="active + 1 + i"
+              :text="text"
+              :ingredient-count="stepIngredients(content, active + 1 + i).length"
+              @open="openStep(active + 1 + i)"
+            />
+          </li>
+        </ol>
+        <button v-if="canFinish" type="button" class="finish" @click="toEnd">
+          <BaseIcon name="check" :size="18" :stroke-width="2.75" />
+          {{ t('recipes.editor.step.last') }}
+        </button>
+      </template>
+
+      <EndPlaceholder v-else ref="end" @steps="toSteps" />
+    </main>
+
+    <EditorFooter
+      v-if="onSteps"
+      :label="nextIsEnd ? t('recipes.editor.footer.finish') : t('recipes.editor.footer.next')"
+      @next="next"
+    />
+
+    <LeaveDialog
+      v-model:open="leave.asking.value"
+      :title="content.title"
+      @keep="leave.keep"
+      @discard="leave.discard"
+    />
+  </div>
+</template>
+
+<style scoped>
+.editor {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 40rem;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+}
+
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: var(--space-3) var(--space-3) var(--space-5);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.finish {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 3rem;
+  box-sizing: border-box;
+  margin-top: var(--space-1);
+  padding: 0 1.125rem;
+  border: var(--border-width-sm) solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-black);
+  cursor: pointer;
+}
+
+@media (min-width: 48rem) {
+  /* Until the two columns of the desktop (PR 6 of the editor plan), the
+     phone views stand in the page next to the sidebar. */
+  .editor {
+    padding-top: var(--space-4);
+  }
+}
+</style>
