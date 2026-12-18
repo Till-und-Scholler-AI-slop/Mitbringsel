@@ -1,0 +1,270 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
+
+import BaseEmptyState from '@/components/base/BaseEmptyState.vue'
+import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
+import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
+import AppFrame from '@/components/layout/AppFrame.vue'
+import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { contentOf } from '@/services/recipeContent'
+import { useRecipesStore, type MineEntry } from '@/stores/recipes'
+
+// The own recipes and drafts of this device, as a plain list: a stopgap
+// entry to the recipes until the collection (A4b of #285) can list them
+// from the server. It reads only what is stored here, so it has no network
+// error; offline it only says what still works.
+
+const { t } = useI18n()
+const recipes = useRecipesStore()
+const { online } = useOnlineStatus()
+
+const loaded = ref(false)
+// Only while nothing is known yet: entries held from earlier show at once.
+const loading = computed(() => !loaded.value && recipes.mine.length === 0)
+
+onMounted(async () => {
+  try {
+    await recipes.loadLocal()
+  } finally {
+    loaded.value = true
+  }
+})
+
+interface Row {
+  id: string
+  title: string
+  isDraft: boolean
+  details: string
+  to: RouteLocationRaw
+}
+
+function rowOf(entry: MineEntry): Row {
+  // What the user wrote last: the draft if there is one.
+  const content = entry.draft?.content ?? (entry.recipe ? contentOf(entry.recipe) : null)
+  const title = content?.title.trim() || entry.recipe?.title || t('recipes.list.untitled')
+  const servings = content?.servings ?? 0
+  const ingredients = content?.ingredients?.length ?? 0
+  // A draft that was never saved has nothing to read yet: it opens the
+  // editor. Everything else opens the read page.
+  const neverSaved = entry.recipe === null && entry.draft?.baseSeq === null
+  return {
+    id: entry.id,
+    title,
+    isDraft: entry.draft !== null,
+    details: [
+      t('recipes.list.servings', { count: servings }),
+      t('recipes.list.ingredients', { count: ingredients }),
+    ].join(' · '),
+    to: { name: neverSaved ? 'recipe-edit' : 'recipe', params: { id: entry.id } },
+  }
+}
+
+const rows = computed(() => recipes.mine.map(rowOf))
+</script>
+
+<template>
+  <AppFrame>
+    <div class="recipes">
+      <!-- On the phone a green header with the way back; on the desktop the
+           plain top of the page, as the sidebar holds the way back. -->
+      <header class="bar">
+        <RouterLink class="back" :to="{ name: 'home' }" :aria-label="t('recipes.home')">
+          <span class="back-circle" aria-hidden="true">
+            <BaseIcon name="arrowLeft" :size="18" :stroke-width="2.75" />
+          </span>
+        </RouterLink>
+        <h1 class="title">{{ t('recipes.title') }}</h1>
+      </header>
+
+      <main class="content">
+        <BaseOfflineNotice v-if="!online" class="offline" :text="t('recipes.list.offline')" />
+
+        <BaseLoadingState v-if="loading" :text="t('recipes.list.loading')" />
+
+        <BaseEmptyState v-else-if="rows.length === 0" :title="t('recipes.list.empty')">
+          <template #icon><BaseIcon name="chefHat" :size="24" /></template>
+        </BaseEmptyState>
+
+        <ul v-else class="rows">
+          <li v-for="row in rows" :key="row.id">
+            <RouterLink class="row press-sticker" :to="row.to">
+              <span class="row-text">
+                <span class="row-head">
+                  <span class="row-title">{{ row.title }}</span>
+                  <span v-if="row.isDraft" class="badge">{{ t('recipes.list.draft') }}</span>
+                </span>
+                <span class="row-details">{{ row.details }}</span>
+              </span>
+              <BaseIcon class="chevron" name="chevronRight" :size="22" :stroke-width="2.75" />
+            </RouterLink>
+          </li>
+        </ul>
+
+        <p class="hint">{{ t('recipes.list.hint') }}</p>
+      </main>
+    </div>
+  </AppFrame>
+</template>
+
+<style scoped>
+.recipes {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: calc(var(--space-2) + env(safe-area-inset-top)) var(--space-4) var(--space-4) 0.875rem;
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+}
+
+.back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--radius-full);
+  color: inherit;
+}
+
+.back-circle {
+  display: grid;
+  place-items: center;
+  width: 2.375rem;
+  height: 2.375rem;
+  box-sizing: border-box;
+  border: var(--border-width-sm) solid currentColor;
+  border-radius: var(--radius-full);
+}
+
+.title {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.875rem;
+  font-weight: var(--font-weight-black);
+  line-height: 2.125rem;
+  letter-spacing: -0.03em;
+  overflow-wrap: break-word;
+}
+
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 56rem;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-4) var(--space-8);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border: var(--border-width-md) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+  box-shadow: var(--shadow-sticker);
+}
+
+.row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5) var(--space-2);
+}
+
+.row-title {
+  min-width: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-black);
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  flex: none;
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-accent-lilac);
+  color: var(--color-on-accent);
+  font-size: 0.75rem;
+  font-weight: var(--font-weight-heavy);
+}
+
+.row-details {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.chevron {
+  flex: none;
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+@media (min-width: 48rem) {
+  /* The page top on the desktop: no green, no way back. */
+  .bar {
+    width: 100%;
+    max-width: 56rem;
+    box-sizing: border-box;
+    margin: 0 auto;
+    padding: 2.25rem var(--space-6) 0;
+    border-radius: 0;
+    background: none;
+    color: var(--color-text);
+  }
+
+  .back {
+    display: none;
+  }
+
+  .title {
+    font-size: 2.75rem;
+    line-height: 3.125rem;
+  }
+
+  .content {
+    padding: var(--space-5) var(--space-6) 3.5rem;
+  }
+}
+</style>
