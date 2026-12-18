@@ -217,6 +217,8 @@ const { onPointerDown, onClick, onPointerCancel } = useDialogBackdrop(dialog, on
   font-size: var(--font-size-md);
   line-height: 1.375rem;
   font-weight: var(--font-weight-medium);
+  /* A household name of one long word must not run under "Close". */
+  overflow-wrap: anywhere;
 }
 
 .close-btn {
