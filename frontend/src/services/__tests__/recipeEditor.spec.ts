@@ -25,8 +25,10 @@ import {
   stepIngredients,
   STEPS_MAX,
   stepToRemove,
+  unchangedFrom,
 } from '../recipeEditor'
-import { emptyRecipeContent, normalizeRecipeContent } from '../recipeContent'
+import { contentOf, emptyRecipeContent, normalizeRecipeContent } from '../recipeContent'
+import { makeRecipe } from '@/test/fixtures'
 
 interface Case {
   name: string
@@ -629,5 +631,51 @@ describe('forSaving', () => {
       }
     }
     expect(checked).toBeGreaterThan(20)
+  })
+})
+
+describe('unchangedFrom', () => {
+  const saved = (steps: string[], ingredients: RecipeIngredientInput[]) =>
+    makeRecipe({
+      title: 'Linsencurry',
+      steps,
+      ingredients: ingredients.map((i) => ({ ...ing(i.name, null), ...i })),
+    })
+
+  it('finds a recipe opened in the editor unchanged', () => {
+    for (const recipe of [
+      saved(['A', 'B'], [ing('a', 1), ing('b', 2)]),
+      saved([], [ing('a', null)]),
+      // Not written by the editor: steps, but ingredients without one.
+      saved(['A', 'B'], [ing('a', null), ing('b', 2)]),
+      saved([], []),
+    ]) {
+      expect(unchangedFrom(recipe, forEditing(contentOf(recipe)))).toBe(true)
+    }
+  })
+
+  it('stays unchanged when the end drops the empty step of a recipe without steps', () => {
+    const recipe = saved([], [ing('a', null)])
+
+    expect(unchangedFrom(recipe, dropEmptySteps(forEditing(contentOf(recipe))))).toBe(true)
+  })
+
+  it('stays unchanged for what only the clean-up removes, and an added empty step', () => {
+    const recipe = saved(['A'], [ing('a', 1)])
+    const c = forEditing(contentOf(recipe))
+
+    expect(unchangedFrom(recipe, { ...c, title: ' Linsencurry ' })).toBe(true)
+    expect(unchangedFrom(recipe, addStep(c))).toBe(true)
+  })
+
+  it('sees a change', () => {
+    const recipe = saved(['A', 'B'], [ing('a', null), ing('b', 2)])
+    const c = forEditing(contentOf(recipe))
+
+    expect(unchangedFrom(recipe, { ...c, title: 'Dal' })).toBe(false)
+    expect(unchangedFrom(recipe, setStepText(c, 1, 'C'))).toBe(false)
+    expect(unchangedFrom(recipe, moveStep(c, 0, 1))).toBe(false)
+    expect(unchangedFrom(recipe, { ...c, servings: 2 })).toBe(false)
+    expect(unchangedFrom(recipe, removeIngredient(c, 0))).toBe(false)
   })
 })
