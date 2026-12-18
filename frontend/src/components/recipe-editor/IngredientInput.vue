@@ -1,15 +1,5 @@
 <script setup lang="ts">
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  ref,
-  shallowRef,
-  useId,
-  useTemplateRef,
-  watch,
-  watchEffect,
-} from 'vue'
+import { computed, nextTick, ref, useId, useTemplateRef, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -37,12 +27,12 @@ const { format, problemText, roomText, readLines } = useIngredientLines()
 const input = useTemplateRef<HTMLInputElement>('input')
 const errorId = useId()
 
-// The ingredient whose line is in the field, as it is in the content.
-const correcting = shallowRef<RecipeIngredientInput | null>(null)
-// The line of a running correction. It stays here and not in the draft:
-// after a reload the ingredient is still in the list, and the line in the
-// field would add it a second time.
-const correctionLine = ref('')
+// The ingredient whose line is in the field, as it is in the content. The
+// correction is kept by the draft control in memory, not in the stored
+// draft: after a reload the ingredient is still in the list, and the line
+// in the field would add it a second time. So it survives a change of
+// layout, which builds this field anew.
+const correcting = computed(() => draft.correction.value?.ingredient ?? null)
 const error = ref<string | null>(null)
 const shownError = computed(() => error.value ?? props.missing ?? null)
 // Said by screen readers after an ingredient was added; the focus stays.
@@ -59,31 +49,30 @@ async function announce(text: string) {
 }
 
 const line = computed({
-  get: () => (correcting.value ? correctionLine.value : draft.editor.value.line),
+  get: () => draft.correction.value?.line ?? draft.editor.value.line,
   set: (value: string) => {
     error.value = null
-    if (correcting.value) correctionLine.value = value
+    const running = draft.correction.value
+    if (running) draft.correction.value = { ...running, line: value }
     else draft.setEditor({ line: value })
   },
 })
 
-// A correction that says something else is a change the draft does not
-// hold: leaving asks about it (useRecipeDraft, `correcting`).
+// A correction that says something else is a change the stored draft does
+// not hold: leaving asks about it (useRecipeDraft, `correcting`). It stays
+// set while the field is gone for a change of layout.
 watchEffect(() => {
-  const ingredient = correcting.value
+  const running = draft.correction.value
   draft.correcting.value =
-    ingredient !== null &&
-    trimSpace(correctionLine.value) !== trimSpace(ingredientLine(ingredient, format.value))
-})
-onBeforeUnmount(() => {
-  draft.correcting.value = false
+    running !== null &&
+    trimSpace(running.line) !== trimSpace(ingredientLine(running.ingredient, format.value))
 })
 
 // Another step: a correction of this one ends.
 watch(
   () => props.index,
   () => {
-    correcting.value = null
+    draft.correction.value = null
     error.value = null
   },
 )
@@ -114,7 +103,7 @@ function commitLine(): boolean {
     draft.change(addIngredients(draft.content.value, props.index, [fields]))
     void announce(t('recipes.editor.ingredient.added', { name: fields.name }))
   }
-  correcting.value = null
+  draft.correction.value = null
   line.value = ''
   return true
 }
@@ -134,7 +123,7 @@ function onPaste(event: ClipboardEvent) {
 
 function cancelCorrection() {
   if (!correcting.value) return
-  correcting.value = null
+  draft.correction.value = null
   line.value = ''
 }
 
@@ -145,8 +134,7 @@ function cancelCorrection() {
 function correct(ingredient: RecipeIngredientInput) {
   if (!correcting.value && !commitLine()) return
   if (draft.editor.value.line !== '') draft.setEditor({ line: '' })
-  correcting.value = ingredient
-  line.value = ingredientLine(ingredient, format.value)
+  draft.correction.value = { ingredient, line: ingredientLine(ingredient, format.value) }
   input.value?.focus()
 }
 
@@ -154,7 +142,13 @@ function focus() {
   input.value?.focus()
 }
 
-defineExpose({ correct, commitLine, focus, correcting })
+defineExpose({
+  correct,
+  commitLine,
+  focus,
+  hasFocus: () => document.activeElement === input.value,
+  correcting,
+})
 </script>
 
 <template>

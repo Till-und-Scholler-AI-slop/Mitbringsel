@@ -805,6 +805,9 @@
       "close": "Close",
       "backToSteps": "Back to the steps",
       "toOverview": "To the overview",
+      "cancel": "Cancel",
+      "crumbs": "Breadcrumb",
+      "aside": "Slip and finishing touches",
       "status": {
         "nothing": "Nothing saved yet",
         "saved": "Draft kept · {when}",
@@ -901,6 +904,7 @@
       },
       "duration": {
         "label": "Time",
+        "labelWithValue": "Time: {value}",
         "optional": "optional",
         "add": "Time",
         "addLabel": "Add time",

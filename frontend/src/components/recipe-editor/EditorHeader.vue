@@ -1,10 +1,16 @@
 <script setup lang="ts">
+import { useTemplateRef } from 'vue'
+
 import BaseIcon from '@/components/base/BaseIcon.vue'
 
 // The green head of the editor: X to close (or an arrow back), the title
 // and a line on how the draft is kept.
 defineProps<{ title: string; status: string; back?: boolean; buttonLabel: string }>()
 defineEmits<{ action: [] }>()
+
+const heading = useTemplateRef<HTMLHeadingElement>('heading')
+
+defineExpose({ focus: () => heading.value?.focus() })
 </script>
 
 <template>
@@ -13,7 +19,7 @@ defineEmits<{ action: [] }>()
       <BaseIcon :name="back ? 'arrowLeft' : 'close'" :size="20" :stroke-width="2.75" />
     </button>
     <div class="text">
-      <h1 class="title">{{ title }}</h1>
+      <h1 ref="heading" class="title" tabindex="-1">{{ title }}</h1>
       <p class="status">{{ status }}</p>
     </div>
   </header>
@@ -75,5 +81,15 @@ defineEmits<{ action: [] }>()
   opacity: 0.92;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A window low for its font size (large fonts, a phone held sideways, the
+   keyboard open on Android): the head would take much of its height, so it
+   scrolls with the page. The bar at the bottom stays: it holds the way on
+   and "Speichern". */
+@media (max-height: 32rem) {
+  .bar {
+    position: static;
+  }
 }
 </style>

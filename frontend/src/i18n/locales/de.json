@@ -805,6 +805,9 @@
       "close": "Schließen",
       "backToSteps": "Zurück zu den Schritten",
       "toOverview": "Zum Überblick",
+      "cancel": "Abbrechen",
+      "crumbs": "Brotkrumen",
+      "aside": "Zettel und Abschluss",
       "status": {
         "nothing": "Noch nichts gespeichert",
         "saved": "Entwurf gesichert · {when}",
@@ -901,6 +904,7 @@
       },
       "duration": {
         "label": "Dauer",
+        "labelWithValue": "Dauer: {value}",
         "optional": "freiwillig",
         "add": "Dauer",
         "addLabel": "Dauer eintragen",

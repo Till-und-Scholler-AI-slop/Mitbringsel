@@ -10,7 +10,10 @@ import { useRecipeDraft } from '@/composables/useRecipeDraft'
 // How long the recipe takes, optional (design "rezepte-weg3b-c5", without
 // the guess from the steps of a7): "+ Dauer" starts at 30 minutes, −/+ go
 // in steps of 5, "weglassen" takes it out again. The focus goes with it, so
-// it is not lost when its button goes away.
+// it is not lost when its button goes away. `narrow` (the right column of
+// the two, design "rezepte-weg3b-d7"): the value stands in the label,
+// "Dauer: 35 Min.", and only −/+ next to it, so nothing is squeezed.
+defineProps<{ narrow?: boolean }>()
 
 /** Where "+ Dauer" starts. */
 const START_MINUTES = 30
@@ -58,7 +61,13 @@ async function set(value: number | null, focus: string) {
     </template>
     <template v-else>
       <div class="text">
-        <h3 class="label">{{ t('recipes.editor.duration.label') }}</h3>
+        <h3 class="label">
+          {{
+            narrow
+              ? t('recipes.editor.duration.labelWithValue', { value: text })
+              : t('recipes.editor.duration.label')
+          }}
+        </h3>
         <button
           type="button"
           class="clear"
@@ -77,6 +86,7 @@ async function set(value: number | null, focus: string) {
         :max="MAX_MINUTES"
         :step="STEP_MINUTES"
         :value-text="text"
+        :value-hidden="narrow"
         @update:model-value="minutes = $event"
       />
     </template>

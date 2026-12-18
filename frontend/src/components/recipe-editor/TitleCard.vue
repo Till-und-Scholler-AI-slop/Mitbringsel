@@ -12,13 +12,17 @@ import { SERVINGS_MAX, SERVINGS_MIN, TITLE_MAX } from '@/services/recipeEditor'
 // folds into one row with a pencil; a tap opens it again. Folded, its label
 // says what the button does and the name and servings describe it. `error`
 // (no name after a try to save, or the server refused it) stands at the field.
-const props = defineProps<{ open: boolean; error?: string | null }>()
+// `wide` (two columns, design "rezepte-weg3b-d6"): the servings stand right
+// of the name.
+const props = defineProps<{ open: boolean; error?: string | null; wide?: boolean }>()
 const emit = defineEmits<{ open: [] }>()
 
 const { t } = useI18n()
 const draft = useRecipeDraft()
 const id = useId()
 const input = useTemplateRef<HTMLInputElement>('input')
+const card = useTemplateRef<HTMLElement>('card')
+const fold = useTemplateRef<HTMLButtonElement>('fold')
 
 const title = computed({
   get: () => draft.content.value.title,
@@ -30,7 +34,11 @@ const servings = computed({
 })
 const shownTitle = computed(() => trimSpace(title.value) || t('recipes.list.untitled'))
 
-defineExpose({ focus: () => input.value?.focus() })
+defineExpose({
+  focus: () => input.value?.focus(),
+  /** Whether the focus is in the card, open or folded. */
+  hasFocus: () => [card.value, fold.value].some((el) => el?.contains(document.activeElement)),
+})
 
 async function unfold() {
   emit('open')
@@ -40,7 +48,7 @@ async function unfold() {
 </script>
 
 <template>
-  <section v-if="open" class="card">
+  <section v-if="open" ref="card" :class="['card', { 'card--wide': wide }]">
     <label :for="id" class="label">
       {{ t('recipes.editor.name.label') }}
       <span class="required">{{ t('recipes.editor.name.required') }}</span>
@@ -76,6 +84,7 @@ async function unfold() {
   </section>
   <button
     v-else
+    ref="fold"
     type="button"
     class="folded"
     :aria-label="t('recipes.editor.name.edit')"
@@ -100,6 +109,27 @@ async function unfold() {
   padding: 0.875rem;
   border-radius: 1.375rem;
   background: var(--color-surface);
+}
+
+.card--wide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-6);
+  padding: var(--space-4);
+}
+
+/* Right of the name field, as high as it. */
+.card--wide .servings {
+  grid-column: 2;
+  grid-row: 2;
+  min-height: 3.5rem;
+  flex-wrap: nowrap;
+}
+
+.card--wide .label,
+.card--wide .title,
+.card--wide .error {
+  grid-column: 1;
 }
 
 .label {

@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import RecipeCover from '@/components/recipes/RecipeCover.vue'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
-import { CARD_CODES } from '@/composables/useRecipeSave'
+import { useMissingCard } from '@/composables/useRecipeFinish'
 import { trimSpace } from '@/services/recipeContent'
 import { forSaving, type SaveProblem } from '@/services/recipeEditor'
 
@@ -36,13 +36,7 @@ const summary = computed(() =>
     t('recipes.editor.end.stepCount', forSaving(draft.content.value).steps?.length ?? 0),
   ].join(' · '),
 )
-const rejected = computed(() => {
-  const code = draft.rejected.value
-  return code && CARD_CODES.includes(code) ? code : null
-})
-const showMissing = computed(
-  () => draft.tried.value && (draft.missing.value.length > 0 || rejected.value !== null),
-)
+const { rejected, shown: showMissing } = useMissingCard()
 
 defineExpose({
   focus: () => heading.value?.focus(),

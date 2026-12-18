@@ -31,6 +31,7 @@ const props = defineProps<{ index: number }>()
 const { t } = useI18n()
 const draft = useRecipeDraft()
 const toasts = useToastsStore()
+const section = useTemplateRef<HTMLElement>('section')
 const textarea = useTemplateRef<HTMLTextAreaElement>('textarea')
 const lineInput = useTemplateRef<InstanceType<typeof IngredientInput>>('lineInput')
 const announcement = ref('')
@@ -127,15 +128,23 @@ function focusText() {
   textarea.value?.focus()
 }
 
+// Where the focus is in the step: the ingredient field, or anywhere else
+// in it (taken as its text); null if it is not in the step.
+function focusArea(): 'line' | 'stepText' | null {
+  if (lineInput.value?.hasFocus()) return 'line'
+  return section.value?.contains(document.activeElement) ? 'stepText' : null
+}
+
 defineExpose({
   focusText,
   focusLine: () => lineInput.value?.focus(),
   commitLine: () => lineInput.value?.commitLine() ?? true,
+  focusArea,
 })
 </script>
 
 <template>
-  <section class="step">
+  <section ref="section" class="step">
     <div class="head">
       <StepBadge :index="index" large />
       <h2 class="heading">{{ t('recipes.editor.step.heading', { n: index + 1 }) }}</h2>
