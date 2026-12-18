@@ -158,11 +158,14 @@ describe('RecipesView', () => {
       const collection = deferred<RecipeSummary[]>()
       fake.services.recipes.collection.mockReturnValueOnce(collection.promise)
       const running = fake.stores.recipes.sync()
+      const sync = vi.spyOn(fake.stores.recipes, 'sync')
 
       await mountView()
       collection.resolve([])
       await running
 
+      // The view asked for a sync and joined the running one.
+      expect(sync).toHaveBeenCalledTimes(1)
       expect(fake.services.recipes.collection).toHaveBeenCalledTimes(1)
     })
 

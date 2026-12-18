@@ -767,6 +767,31 @@ describe('recipes store', () => {
       expect(storage.writeRecipes).toHaveBeenLastCalledWith(ME, [], [R1])
     })
 
+    it('removes nothing and keeps the stored versions when one batch fails', async () => {
+      const { stores, services, storage } = setup()
+      const held = Array.from({ length: 51 }, (_, i) =>
+        recipe({ id: `r${String(i).padStart(3, '0')}`, serverSeq: 1 }),
+      )
+      const changed = held.map((r) => ({ ...r, serverSeq: 2 }))
+      storage.readRecipes.mockResolvedValueOnce(held)
+      services.recipes.collection.mockResolvedValueOnce(changed.map((r) => summary(r)))
+      services.recipes.getMany
+        .mockResolvedValueOnce(changed.slice(0, 50))
+        .mockRejectedValueOnce(offline())
+
+      await stores.recipes.sync()
+
+      expect(services.recipes.getMany.mock.calls.map(([ids]) => ids.length)).toEqual([50, 1])
+      expect(stores.recipes.status).toBe('error')
+      expect(stores.recipes.errorCode).toBe(ERROR_CODE_NETWORK)
+      expect(stores.recipes.mine.map((e) => e.recipe)).toEqual(
+        expect.arrayContaining(
+          held.map((r) => expect.objectContaining({ id: r.id, serverSeq: 1 })),
+        ),
+      )
+      expect(stores.recipes.mine).toHaveLength(51)
+    })
+
     it('never touches drafts', async () => {
       const { stores, services, storage } = setup()
       storage.readRecipeDrafts.mockResolvedValue([storedDraft()])
