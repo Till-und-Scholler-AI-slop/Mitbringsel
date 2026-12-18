@@ -125,7 +125,7 @@ function focus() {
   input.value?.focus()
 }
 
-defineExpose({ correct, commitLine, addLines, focus, correcting })
+defineExpose({ correct, commitLine, focus, correcting })
 </script>
 
 <template>

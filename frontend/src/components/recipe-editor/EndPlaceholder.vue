@@ -6,11 +6,13 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 import { trimSpace } from '@/services/recipeContent'
 
+import IngredientSlip from './IngredientSlip.vue'
+
 // Stands in for the end of the editor ("Zum Schluss": picture, duration,
 // classification, saving), which comes with the next part of the editor
 // (PR 4 of the recipes editor plan, #285): the name, what the recipe has
 // and the way back to the steps, so writing has no dead end until then.
-defineEmits<{ steps: [] }>()
+defineEmits<{ steps: []; change: [step: number] }>()
 
 const { t } = useI18n()
 const draft = useRecipeDraft()
@@ -39,7 +41,7 @@ defineExpose({ focus: () => heading.value?.focus() })
         {{ t('recipes.editor.end.steps') }}
       </button>
     </div>
-    <slot />
+    <IngredientSlip heading :content="draft.content.value" @change="$emit('change', $event)" />
     <p class="later">{{ t('recipes.editor.end.later') }}</p>
   </section>
 </template>

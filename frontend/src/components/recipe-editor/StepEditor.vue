@@ -19,6 +19,7 @@ import { useToastsStore } from '@/stores/toasts'
 
 import IngredientInput from './IngredientInput.vue'
 import IngredientRow from './IngredientRow.vue'
+import PasteLinesDialog from './PasteLinesDialog.vue'
 import StepBadge from './StepBadge.vue'
 
 // The open step: its text, its ingredients and the field for more. From two
@@ -107,7 +108,6 @@ function focusText() {
 
 defineExpose({
   focusText,
-  addLines: (text: string) => lineInput.value?.addLines(text) ?? false,
   commitLine: () => lineInput.value?.commitLine() ?? true,
 })
 </script>
@@ -181,7 +181,10 @@ defineExpose({
       />
     </ul>
     <IngredientInput ref="lineInput" :index="index" :placeholder="linePlaceholder" />
-    <slot />
+    <PasteLinesDialog
+      :index="index"
+      @added="announcement = t('recipes.editor.ingredient.addedMany', $event)"
+    />
   </section>
 </template>
 

@@ -176,6 +176,10 @@
   --color-divider: #d5dee8;
   /* Text fields on a card (recipe editor): white in light, the page color in dark. */
   --color-field: #ffffff;
+  /* The ingredient slip: paper, its lines and the tape on it. */
+  --color-paper: #fffdf6;
+  --color-paper-line: #e6dfc9;
+  --color-tape: rgb(255 210 63 / 0.75);
   --color-house-bg: #1f7a3a;
   --color-house-text: #ffffff;
   --color-offline-bg: #16181d;
@@ -269,6 +273,9 @@
     --color-tile-selected-border: var(--color-border);
     --color-divider: #2a3550;
     --color-field: #0f1626;
+    --color-paper: #1b2438;
+    --color-paper-line: #2a3550;
+    --color-tape: rgb(255 210 63 / 0.55);
     --color-house-bg: #6bcb86;
     --color-house-text: #16181d;
     --color-offline-bg: #0f1626;
@@ -351,6 +358,9 @@
   --color-tile-selected-border: var(--color-border);
   --color-divider: #2a3550;
   --color-field: #0f1626;
+  --color-paper: #1b2438;
+  --color-paper-line: #2a3550;
+  --color-tape: rgb(255 210 63 / 0.55);
   --color-house-bg: #6bcb86;
   --color-house-text: #16181d;
   --color-offline-bg: #0f1626;

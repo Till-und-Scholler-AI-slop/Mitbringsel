@@ -370,6 +370,100 @@ describe('RecipeEditor, steps', () => {
   })
 })
 
+describe('RecipeEditor, slip and paste', () => {
+  const openSheet = () => document.querySelector<HTMLDialogElement>('dialog[open]')
+
+  it('shows the slip from the bar and opens a step from it', async () => {
+    const wrapper = await mountEditor(
+      storedDraft(
+        {
+          steps: ['A', 'B'],
+          ingredients: [ing('Zwiebel', 1), ing('Linsen', 2), ing('Zwiebel', 2)],
+        },
+        { v: 1, screen: 'steps', active: 1, line: '' },
+      ),
+    )
+    const slipButton = wrapper.get('.footer button[aria-haspopup="dialog"]')
+    expect(slipButton.text()).toBe('Zettel · 2')
+
+    await slipButton.trigger('click')
+    await flushPromises()
+    expect(openSheet()?.querySelector('h2')?.textContent).toBe('Dein Zutaten-Zettel')
+    expect(
+      [...openSheet()!.querySelectorAll('.row .name')].map((n) =>
+        n.textContent?.trim().replace(/\s+/g, ' '),
+      ),
+    ).toEqual(['Zwiebel · auch Schritt 2', 'Linsen'])
+
+    await button(wrapper, 'Zutaten von Schritt 1 ändern').trigger('click')
+    await flushPromises()
+
+    expect(openSheet()).toBeNull()
+    expect(wrapper.get('.step h2').text()).toBe('Schritt 1')
+    expect(document.activeElement).toBe(wrapper.get('.step textarea').element)
+  })
+
+  it('adds pasted lines from the sheet to the open step', async () => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: ['A', 'B'] }, { v: 1, screen: 'steps', active: 1, line: '' }),
+    )
+
+    await wrapper.get('.step button[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
+    expect(openSheet()?.querySelector('h2')?.textContent).toBe('Mehrere Zeilen einfügen')
+    expect(wrapper.get('dialog .count').text()).toBe('Noch keine Zeile erkannt.')
+
+    await wrapper.get('textarea.lines').setValue('2 EL gelbe Currypaste\n\n250 g rote Linsen')
+    expect(wrapper.get('dialog .count').text()).toBe('2 Zutaten erkannt.')
+
+    await wrapper.get('dialog .add').trigger('click')
+    await flushPromises()
+
+    expect(openSheet()).toBeNull()
+    expect(rowNames(wrapper)).toEqual(['gelbe Currypaste', 'rote Linsen'])
+    expect(wrapper.text()).toContain('2 Zutaten hinzugefügt')
+    await vi.waitFor(() => expect(content()?.ingredients).toHaveLength(2))
+    expect(content()?.ingredients.map((i) => [i.name, i.step])).toEqual([
+      ['gelbe Currypaste', 2],
+      ['rote Linsen', 2],
+    ])
+  })
+
+  it('adds nothing and stays open when a pasted line does not fit', async () => {
+    const wrapper = await mountEditor(fake.stores.recipes.startNew())
+
+    await wrapper.get('.step button[aria-haspopup="dialog"]').trigger('click')
+    await wrapper.get('textarea.lines').setValue(`1 Zwiebel\n${'x'.repeat(101)}`)
+    await wrapper.get('dialog .add').trigger('click')
+    await flushPromises()
+
+    expect(openSheet()).not.toBeNull()
+    expect(wrapper.get('dialog [role="alert"]').text()).toContain('100')
+    expect(wrapper.get('textarea.lines').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('.ingredients').exists()).toBe(false)
+  })
+
+  it('shows the slip at the end and goes from there to a step', async () => {
+    const wrapper = await mountEditor(
+      storedDraft(
+        { title: 'Curry', steps: ['A', 'B'], ingredients: [ing('Öl', 2)] },
+        { v: 1, screen: 'end', active: 0, line: '' },
+      ),
+    )
+
+    expect(wrapper.get('.end h3').text()).toBe('Dein Zutaten-Zettel')
+    await button(wrapper, 'Zutaten von Schritt 2 ändern').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('h1').text()).toBe('Neues Rezept')
+    expect(wrapper.get('.step h2').text()).toBe('Schritt 2')
+    expect(fake.stores.recipes.draft(draft.id)?.editor).toMatchObject({
+      screen: 'steps',
+      active: 1,
+    })
+  })
+})
+
 describe('RecipeEditor, storing the draft', () => {
   it('stores typing 400 ms after the last key, and at once when a field loses the focus', async () => {
     vi.useFakeTimers()

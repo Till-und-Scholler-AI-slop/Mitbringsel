@@ -19,6 +19,7 @@ import EndPlaceholder from './EndPlaceholder.vue'
 import LeaveDialog from './LeaveDialog.vue'
 import OfflineCard from './OfflineCard.vue'
 import ResumeNotice from './ResumeNotice.vue'
+import SlipSheet from './SlipSheet.vue'
 import StepEditor from './StepEditor.vue'
 import StepRow from './StepRow.vue'
 import TitleCard from './TitleCard.vue'
@@ -96,7 +97,7 @@ function lineTaken(): boolean {
 async function openStep(index: number) {
   if (!lineTaken()) return
   titleOpen.value = false
-  draft.setEditor({ active: index, line: '' })
+  draft.setEditor({ screen: 'steps', active: index, line: '' })
   await nextTick()
   stepEditor.value?.focusText()
 }
@@ -175,14 +176,16 @@ function close() {
         </button>
       </template>
 
-      <EndPlaceholder v-else ref="end" @steps="toSteps" />
+      <EndPlaceholder v-else ref="end" @steps="toSteps" @change="openStep" />
     </main>
 
     <EditorFooter
       v-if="onSteps"
       :label="nextIsEnd ? t('recipes.editor.footer.finish') : t('recipes.editor.footer.next')"
       @next="next"
-    />
+    >
+      <SlipSheet @change="openStep" />
+    </EditorFooter>
 
     <LeaveDialog
       v-model:open="leave.asking.value"

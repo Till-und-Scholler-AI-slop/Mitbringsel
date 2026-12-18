@@ -860,6 +860,25 @@
         "keep": "Keep as draft",
         "continue": "Keep writing",
         "discard": "Discard draft"
+      },
+      "slip": {
+        "open": "Slip · {count}",
+        "title": "Your ingredient slip",
+        "intro": "It fills up from your steps, in the order you need the ingredients. The slip adds up the same ingredients.",
+        "summary": "{count} · serves {servings}",
+        "empty": "Still empty. What you add to a step shows up here by itself.",
+        "step": "Step {n}",
+        "change": "change",
+        "changeLabel": "Change the ingredients of step {n}",
+        "also": "also step {steps}"
+      },
+      "paste": {
+        "open": "Paste several lines",
+        "text": "One line per ingredient, for example from a cookbook or a message.",
+        "label": "Ingredients, one per line",
+        "placeholder": "250 g red lentils\n1 can coconut milk",
+        "count": "No line recognized yet. | 1 ingredient recognized. | {count} ingredients recognized.",
+        "add": "Add to step {n}"
       }
     }
   },
