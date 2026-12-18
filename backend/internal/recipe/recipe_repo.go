@@ -222,6 +222,55 @@ func (r *PostgresRepository) Delete(ctx context.Context, id, author uuid.UUID) (
 	return n > 0, err
 }
 
+func (r *PostgresRepository) Collection(ctx context.Context, viewer uuid.UUID) ([]Summary, error) {
+	rows, err := r.q.ListRecipeCollection(ctx, viewer)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Summary, len(rows))
+	for i, row := range rows {
+		out[i] = Summary{
+			ID:        row.ID,
+			ServerSeq: row.ServerSeq,
+			Relations: relationsOf(row.IsMine, row.IsSaved, row.IsHousehold),
+			Author: Author{
+				ID:          row.AuthorID,
+				DisplayName: row.AuthorName,
+				AvatarURL:   row.AuthorAvatarURL,
+			},
+			Visibility:      Visibility(row.Visibility),
+			Title:           row.Title,
+			Servings:        int(row.Servings),
+			DurationMinutes: toInt(row.DurationMinutes),
+			Course:          toValue[Course](row.Course),
+			Difficulty:      toValue[Difficulty](row.Difficulty),
+			Cuisine:         toValue[Cuisine](row.Cuisine),
+			Diets:           toValues[Diet](row.Diets),
+			Seasons:         toValues[Season](row.Seasons),
+			IngredientNames: toValues[string](row.IngredientNames),
+			Saved:           row.IsSaved,
+			CreatedAt:       row.CreatedAt,
+			UpdatedAt:       row.UpdatedAt,
+		}
+	}
+	return out, nil
+}
+
+// relationsOf turns the flags of the collection query into the relations,
+// in the order of the value set.
+func relationsOf(mine, saved, household bool) []Relation {
+	out := make([]Relation, 0, len(relations))
+	for _, rel := range []struct {
+		set bool
+		r   Relation
+	}{{mine, RelationMine}, {saved, RelationSaved}, {household, RelationHousehold}} {
+		if rel.set {
+			out = append(out, rel.r)
+		}
+	}
+	return out
+}
+
 func (r *PostgresRepository) AddSave(ctx context.Context, user, id uuid.UUID) (bool, error) {
 	n, err := r.q.InsertRecipeSave(ctx, sqlcgen.InsertRecipeSaveParams{UserID: user, RecipeID: id})
 	// The recipe was deleted after the service checked it.

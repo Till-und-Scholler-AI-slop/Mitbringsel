@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -18,11 +19,14 @@ import (
 // because the rule lives in SQL and a fake would only test itself. Who may
 // do what:
 //
-//	             | Get, GetMany | Save         | copy link | Replace, Delete
-//	author       | yes          | ErrSaveOwn   | no        | yes
-//	may read     | yes          | yes          | yes       | ErrForbidden
-//	may not read | ErrNotFound, | ErrNotFound  | no        | ErrNotFound
-//	             | left out     |              |           |
+//	             | Get, GetMany | Save        | copy link | Replace, Delete
+//	author       | yes          | ErrSaveOwn  | no        | yes
+//	may read     | yes          | yes         | yes       | ErrForbidden
+//	may not read | ErrNotFound, | ErrNotFound | no        | ErrNotFound
+//	             | left out     |             |           |
+//
+// After Save, the recipe is in the collection exactly if the viewer may
+// read it.
 //
 // Who may read is the matrix of TestRecipeReadable (schema_test.go).
 
@@ -65,6 +69,16 @@ func copiedFromOf(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) uuid.UUID {
 		return uuid.Nil
 	}
 	return *from
+}
+
+// inCollection reports whether the recipe is in user's collection.
+func inCollection(t *testing.T, svc *recipe.Service, user, id uuid.UUID) bool {
+	t.Helper()
+	all, err := svc.Collection(context.Background(), user)
+	if err != nil {
+		t.Fatalf("Collection() error = %v", err)
+	}
+	return slices.ContainsFunc(all, func(s recipe.Summary) bool { return s.ID == id })
 }
 
 func boolToInt(b bool) int {
@@ -153,6 +167,12 @@ func TestService_readRule(t *testing.T) {
 					}
 					if n := savesOf(t, pool, tc.viewer, id); n != boolToInt(wantSave == nil) {
 						t.Errorf("Save() stored %d saves, want %d", n, boolToInt(wantSave == nil))
+					}
+
+					// After Save, every recipe the viewer may read is in their
+					// collection: as their own, or as saved.
+					if in := inCollection(t, svc, tc.viewer, id); in != readable {
+						t.Errorf("in the collection after Save() = %t, want %t", in, readable)
 					}
 
 					cp, _, err := svc.Create(ctx, tc.viewer, recipe.NewRecipe{CopiedFromID: id, Content: minimalContent()})
@@ -244,6 +264,9 @@ func TestService_readRuleFollowsMembership(t *testing.T) {
 		}
 		if n := savesOf(t, pool, mate, id); n != 1 {
 			t.Errorf("%s: %d saves, want the one row unchanged", s.name, n)
+		}
+		if in := inCollection(t, svc, mate, id); in != (s.wantGet == nil) {
+			t.Errorf("%s: in the collection = %t, want %t", s.name, in, s.wantGet == nil)
 		}
 	}
 

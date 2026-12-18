@@ -123,6 +123,19 @@ const (
 	VisibilityPublic Visibility = "public"
 )
 
+// Relation says why a recipe is in a user's collection. A recipe can have
+// several, such as saved and household.
+type Relation string
+
+const (
+	// RelationMine: the user wrote it.
+	RelationMine Relation = "mine"
+	// RelationSaved: the user saved it.
+	RelationSaved Relation = "saved"
+	// RelationHousehold: its author shares a household with the user.
+	RelationHousehold Relation = "household"
+)
+
 // Course is the course of the meal.
 type Course string
 
@@ -207,6 +220,7 @@ const (
 // and this list; a test compares the lists with the contract.
 var (
 	visibilities = []Visibility{VisibilityPrivate, VisibilityHouseholds, VisibilityPublic}
+	relations    = []Relation{RelationMine, RelationSaved, RelationHousehold}
 	courses      = []Course{
 		CourseBreakfast, CourseStarter, CourseSoup, CourseSalad, CourseMain,
 		CourseSide, CourseDessert, CourseBaking, CourseSnack, CourseDrink,
@@ -228,6 +242,9 @@ var (
 
 // Valid reports whether v is one of the visibilities above.
 func (v Visibility) Valid() bool { return slices.Contains(visibilities, v) }
+
+// Valid reports whether r is one of the relations above.
+func (r Relation) Valid() bool { return slices.Contains(relations, r) }
 
 // Valid reports whether c is one of the courses above.
 func (c Course) Valid() bool { return slices.Contains(courses, c) }
@@ -325,6 +342,36 @@ type Recipe struct {
 	ServerSeq int64
 }
 
+// Summary is one entry of a user's collection: what a card, the search,
+// the sorting and the filters need, without the ingredient details and the
+// steps. It has no CopiedFrom: whether the original is readable is decided
+// when the whole recipe is read.
+type Summary struct {
+	ID uuid.UUID
+	// ServerSeq is the one of the whole recipe; a different value means
+	// the client's copy of the recipe is outdated.
+	ServerSeq int64
+	// Relations says why the recipe is in the collection, in the order of
+	// the value set; never empty.
+	Relations       []Relation
+	Author          Author
+	Visibility      Visibility
+	Title           string
+	Servings        int
+	DurationMinutes *int
+	Course          *Course
+	Difficulty      *Difficulty
+	Cuisine         *Cuisine
+	Diets           []Diet
+	Seasons         []Season
+	// IngredientNames are the names of the ingredients in order.
+	IngredientNames []string
+	// Saved says whether the user saved the recipe.
+	Saved     bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 // NewRecipe is what a client sends to create a recipe.
 type NewRecipe struct {
 	// ID is chosen by the client (a UUIDv7), so a repeated create finds the
@@ -370,6 +417,10 @@ type Repository interface {
 	// ingredients as viewer sees them, ordered by ID. IDs that do not exist
 	// or that viewer may not read are left out. The result is never nil.
 	GetManyReadable(ctx context.Context, viewer uuid.UUID, ids []uuid.UUID) ([]Recipe, error)
+	// Collection returns viewer's collection, newest first: their own
+	// recipes, the recipes of their household mates and the ones they
+	// saved, each once and only if viewer may read it. Never nil.
+	Collection(ctx context.Context, viewer uuid.UUID) ([]Summary, error)
 	// UpdateIfCurrent replaces the content without the ingredients and
 	// draws a new ServerSeq, but only if author wrote the recipe and its
 	// ServerSeq is still baseSeq. false means nothing changed.

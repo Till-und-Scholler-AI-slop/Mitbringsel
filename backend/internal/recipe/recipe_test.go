@@ -39,6 +39,7 @@ func checkValueSet[T ~string, A contractValue](t *testing.T, schema string, ours
 // checks the contract against the CHECKs of the database.
 func TestValueSetsMatchContract(t *testing.T) {
 	checkValueSet[Visibility, apigen.RecipeVisibility](t, "RecipeVisibility", visibilities)
+	checkValueSet[Relation, apigen.RecipeRelation](t, "RecipeRelation", relations)
 	checkValueSet[Course, apigen.RecipeCourse](t, "RecipeCourse", courses)
 	checkValueSet[Diet, apigen.RecipeDiet](t, "RecipeDiet", diets)
 	checkValueSet[Difficulty, apigen.RecipeDifficulty](t, "RecipeDifficulty", difficulties)

@@ -145,3 +145,66 @@ WHERE s.user_id = sqlc.arg(user_id)
 -- they can no longer read. Uses the primary key.
 DELETE FROM recipe_saves
 WHERE user_id = $1 AND recipe_id = $2;
+
+-- name: ListRecipeCollection :many
+-- The viewer's collection: their own recipes, the recipes of everyone who
+-- shares a household with them, and the recipes they saved, each once and
+-- only if the viewer may read it. Newest first. The candidates come from
+-- indexes (group_members_user_id_idx and the primary key for the mates,
+-- recipes_author_id_idx for own and mates' recipes, the primary key of
+-- recipe_saves for the saves), then the read rule filters them: it drops a
+-- mate's private or hidden recipe and a saved recipe that is no longer
+-- readable. The flags say why a recipe is in the collection; several can be
+-- true. The ingredient names come in order, for search and the filter.
+WITH mates AS (
+    SELECT DISTINCT v.user_id
+    FROM group_members a
+    JOIN group_members v ON v.group_id = a.group_id
+    WHERE a.user_id = sqlc.arg(viewer)
+      AND v.user_id <> sqlc.arg(viewer)
+),
+candidates AS (
+    SELECT r.id FROM recipes r
+    WHERE r.author_id = sqlc.arg(viewer)
+    UNION
+    SELECT r.id FROM recipes r
+    JOIN mates m ON m.user_id = r.author_id
+    UNION
+    SELECT s.recipe_id FROM recipe_saves s
+    WHERE s.user_id = sqlc.arg(viewer)
+)
+SELECT r.id,
+       r.server_seq,
+       r.author_id,
+       u.display_name AS author_name,
+       u.avatar_url   AS author_avatar_url,
+       r.visibility,
+       r.title,
+       r.servings,
+       r.duration_minutes,
+       r.course,
+       r.diets,
+       r.difficulty,
+       r.seasons,
+       r.cuisine,
+       r.created_at,
+       r.updated_at,
+       ARRAY(
+           SELECT i.name FROM recipe_ingredients i
+           WHERE i.recipe_id = r.id
+           ORDER BY i.position
+       )::text[] AS ingredient_names,
+       (r.author_id = sqlc.arg(viewer))::boolean AS is_mine,
+       EXISTS (
+           SELECT 1 FROM recipe_saves s
+           WHERE s.user_id = sqlc.arg(viewer) AND s.recipe_id = r.id
+       ) AS is_saved,
+       EXISTS (
+           SELECT 1 FROM mates m
+           WHERE m.user_id = r.author_id
+       ) AS is_household
+FROM candidates c
+JOIN recipes r ON r.id = c.id
+JOIN users u ON u.id = r.author_id
+WHERE recipe_readable(r.author_id, r.visibility, r.hidden_at, sqlc.arg(viewer))
+ORDER BY r.created_at DESC, r.id;
