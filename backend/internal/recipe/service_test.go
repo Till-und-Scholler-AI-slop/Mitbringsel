@@ -1,0 +1,451 @@
+package recipe
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+var errRepo = errors.New("repository failure")
+
+// fakeRecipe is one stored recipe of the fake.
+type fakeRecipe struct {
+	author  uuid.UUID
+	content Content
+	seq     int64
+}
+
+// fakeRepo keeps recipes in a map. InTx copies the map and puts it back if
+// fn fails, like a rolled-back transaction would. The read rule lives in SQL
+// and is tested against PostgreSQL (service_matrix_test.go); here a reader
+// is simply listed in readers.
+type fakeRepo struct {
+	recipes map[uuid.UUID]fakeRecipe
+	// readers maps a recipe ID to the users besides the author who may
+	// read it.
+	readers map[uuid.UUID]map[uuid.UUID]bool
+	seq     int64
+
+	// failIngredients makes ReplaceIngredients fail, to test the rollback.
+	failIngredients bool
+	// failGet makes GetReadable fail with this error.
+	failGet error
+	// deleteMisses makes Delete find no row, as if a request at the same
+	// moment deleted the recipe first.
+	deleteMisses bool
+	// deleteAfterAuthorCheck deletes the recipe right after
+	// ReadableAuthorOf, as if another device deleted it between the check
+	// and the update.
+	deleteAfterAuthorCheck bool
+}
+
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{recipes: map[uuid.UUID]fakeRecipe{}, readers: map[uuid.UUID]map[uuid.UUID]bool{}}
+}
+
+func (r *fakeRepo) InTx(_ context.Context, fn func(tx Repository) error) error {
+	saved, seq := maps.Clone(r.recipes), r.seq
+	if err := fn(r); err != nil {
+		r.recipes, r.seq = saved, seq
+		return err
+	}
+	return nil
+}
+
+func (r *fakeRepo) CountByAuthor(_ context.Context, author uuid.UUID) (int, error) {
+	n := 0
+	for _, rec := range r.recipes {
+		if rec.author == author {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (r *fakeRepo) Insert(_ context.Context, id, author uuid.UUID, c Content) error {
+	if _, ok := r.recipes[id]; ok {
+		return ErrIDTaken
+	}
+	r.seq++
+	c.Ingredients = nil // stored by ReplaceIngredients, like in PostgreSQL
+	r.recipes[id] = fakeRecipe{author: author, content: c, seq: r.seq}
+	return nil
+}
+
+func (r *fakeRepo) AuthorOf(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
+	rec, ok := r.recipes[id]
+	if !ok {
+		return uuid.Nil, ErrNotFound
+	}
+	return rec.author, nil
+}
+
+func (r *fakeRepo) ReadableAuthorOf(_ context.Context, viewer, id uuid.UUID) (uuid.UUID, error) {
+	rec, ok := r.recipes[id]
+	if !ok || (rec.author != viewer && !r.readers[id][viewer]) {
+		return uuid.Nil, ErrNotFound
+	}
+	if r.deleteAfterAuthorCheck {
+		delete(r.recipes, id)
+	}
+	return rec.author, nil
+}
+
+func (r *fakeRepo) GetReadable(_ context.Context, viewer, id uuid.UUID) (Recipe, error) {
+	if r.failGet != nil {
+		return Recipe{}, r.failGet
+	}
+	rec, ok := r.recipes[id]
+	if !ok || (rec.author != viewer && !r.readers[id][viewer]) {
+		return Recipe{}, ErrNotFound
+	}
+	return Recipe{ID: id, Author: Author{ID: rec.author}, Content: rec.content, ServerSeq: rec.seq}, nil
+}
+
+func (r *fakeRepo) UpdateIfCurrent(_ context.Context, id, author uuid.UUID, baseSeq int64, c Content) (bool, error) {
+	rec, ok := r.recipes[id]
+	if !ok || rec.author != author || rec.seq != baseSeq {
+		return false, nil
+	}
+	r.seq++
+	c.Ingredients = rec.content.Ingredients
+	r.recipes[id] = fakeRecipe{author: author, content: c, seq: r.seq}
+	return true, nil
+}
+
+func (r *fakeRepo) ReplaceIngredients(_ context.Context, id uuid.UUID, ingredients []Ingredient) error {
+	if r.failIngredients {
+		return errRepo
+	}
+	rec := r.recipes[id]
+	rec.content.Ingredients = ingredients
+	r.recipes[id] = rec
+	return nil
+}
+
+func (r *fakeRepo) Delete(_ context.Context, id, author uuid.UUID) (bool, error) {
+	rec, ok := r.recipes[id]
+	if r.deleteMisses || !ok || rec.author != author {
+		return false, nil
+	}
+	delete(r.recipes, id)
+	return true, nil
+}
+
+// fixture is one stored recipe of author, readable by reader (a household
+// mate) and not by stranger.
+type fixture struct {
+	repo                     *fakeRepo
+	svc                      *Service
+	author, reader, stranger uuid.UUID
+	recipe                   Recipe
+}
+
+func newFixture(t *testing.T) fixture {
+	t.Helper()
+	f := fixture{repo: newFakeRepo(), author: uuid.New(), reader: uuid.New(), stranger: uuid.New()}
+	f.svc = NewService(f.repo)
+	c := validContent()
+	c.Steps = []string{"Teig rühren"}
+	c.Ingredients = []Ingredient{{Name: "Mehl"}}
+	rec, created, err := f.svc.Create(context.Background(), f.author, NewRecipe{Content: c})
+	if err != nil || !created {
+		t.Fatalf("Create() = created %t, error %v", created, err)
+	}
+	f.recipe = rec
+	f.repo.readers[rec.ID] = map[uuid.UUID]bool{f.reader: true}
+	return f
+}
+
+// stored returns the stored state of the fixture's recipe.
+func (f fixture) stored(t *testing.T) fakeRecipe {
+	t.Helper()
+	rec, ok := f.repo.recipes[f.recipe.ID]
+	if !ok {
+		t.Fatalf("recipe is gone")
+	}
+	return rec
+}
+
+func TestService_Create(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("stores the cleaned content with the ingredients", func(t *testing.T) {
+		repo := newFakeRepo()
+		actor, id := uuid.New(), uuid.Must(uuid.NewV7())
+		c := validContent()
+		c.Title = "  Pfannkuchen \n"
+		c.Ingredients = []Ingredient{{Name: " Mehl "}}
+
+		rec, created, err := NewService(repo).Create(ctx, actor, NewRecipe{ID: id, Content: c})
+		if err != nil || !created {
+			t.Fatalf("Create() = created %t, error %v", created, err)
+		}
+		if rec.ID != id || rec.Author.ID != actor {
+			t.Errorf("ID, author = %v, %v; want %v, %v", rec.ID, rec.Author.ID, id, actor)
+		}
+		if rec.Title != "Pfannkuchen" || len(rec.Ingredients) != 1 || rec.Ingredients[0].Name != "Mehl" {
+			t.Errorf("stored content = %+v, want it trimmed and with its ingredient", rec.Content)
+		}
+	})
+
+	t.Run("picks a UUIDv7 if the client sends none", func(t *testing.T) {
+		rec, _, err := NewService(newFakeRepo()).Create(ctx, uuid.New(), NewRecipe{Content: validContent()})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		if rec.ID == uuid.Nil || rec.ID.Version() != 7 {
+			t.Errorf("ID = %v (version %d), want a UUIDv7", rec.ID, rec.ID.Version())
+		}
+	})
+
+	invalid := []struct {
+		name    string
+		change  func(c *Content)
+		wantErr error
+	}{
+		{"empty title", func(c *Content) { c.Title = " " }, ErrInvalidTitle},
+		{"public", func(c *Content) { c.Visibility = VisibilityPublic }, ErrPublicDisabled},
+		{"ingredient points at a missing step", func(c *Content) {
+			step := 1
+			c.Ingredients = []Ingredient{{Name: "Mehl", Step: &step}}
+		}, ErrInvalidIngredients},
+	}
+	for _, tt := range invalid {
+		t.Run("refuses "+tt.name, func(t *testing.T) {
+			repo := newFakeRepo()
+			c := validContent()
+			tt.change(&c)
+			_, _, err := NewService(repo).Create(ctx, uuid.New(), NewRecipe{Content: c})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Create() error = %v, want %v", err, tt.wantErr)
+			}
+			if len(repo.recipes) != 0 {
+				t.Errorf("an invalid recipe was stored")
+			}
+		})
+	}
+
+	t.Run("rolls back if the ingredients fail", func(t *testing.T) {
+		repo := newFakeRepo()
+		repo.failIngredients = true
+		_, _, err := NewService(repo).Create(ctx, uuid.New(), NewRecipe{Content: validContent()})
+		if !errors.Is(err, errRepo) {
+			t.Fatalf("Create() error = %v, want %v", err, errRepo)
+		}
+		if len(repo.recipes) != 0 {
+			t.Errorf("a recipe without its ingredients was stored")
+		}
+	})
+}
+
+func TestService_Create_repeated(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	other := validContent()
+	other.Title = "Etwas anderes"
+
+	t.Run("by the author returns the stored recipe unchanged", func(t *testing.T) {
+		rec, created, err := f.svc.Create(ctx, f.author, NewRecipe{ID: f.recipe.ID, Content: other})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		if created {
+			t.Errorf("created = true, want false")
+		}
+		if rec.Title != f.recipe.Title || rec.ServerSeq != f.recipe.ServerSeq {
+			t.Errorf("got %q (seq %d), want the stored %q (seq %d)", rec.Title, rec.ServerSeq, f.recipe.Title, f.recipe.ServerSeq)
+		}
+	})
+
+	t.Run("by someone else is ErrIDTaken", func(t *testing.T) {
+		for _, actor := range []uuid.UUID{f.reader, f.stranger} {
+			_, _, err := f.svc.Create(ctx, actor, NewRecipe{ID: f.recipe.ID, Content: other})
+			if !errors.Is(err, ErrIDTaken) {
+				t.Errorf("Create() error = %v, want %v", err, ErrIDTaken)
+			}
+		}
+		if got := f.stored(t); got.author != f.author || got.content.Title != f.recipe.Title {
+			t.Errorf("stored recipe changed: %+v", got)
+		}
+	})
+}
+
+func TestService_Create_limit(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRepo()
+	svc := NewService(repo)
+	actor := uuid.New()
+	var last Recipe
+	for i := range MaxRecipesPerUser {
+		rec, _, err := svc.Create(ctx, actor, NewRecipe{Content: validContent()})
+		if err != nil {
+			t.Fatalf("Create() #%d error = %v", i+1, err)
+		}
+		last = rec
+	}
+
+	if _, _, err := svc.Create(ctx, actor, NewRecipe{Content: validContent()}); !errors.Is(err, ErrTooManyRecipes) {
+		t.Errorf("Create() over the limit error = %v, want %v", err, ErrTooManyRecipes)
+	}
+	if len(repo.recipes) != MaxRecipesPerUser {
+		t.Errorf("%d recipes stored, want %d", len(repo.recipes), MaxRecipesPerUser)
+	}
+
+	// The repeat of a stored create is no new recipe.
+	rec, created, err := svc.Create(ctx, actor, NewRecipe{ID: last.ID, Content: validContent()})
+	if err != nil || created || rec.ID != last.ID {
+		t.Errorf("repeated Create() at the limit = %v, created %t, error %v; want the stored recipe", rec.ID, created, err)
+	}
+
+	// The limit is per user.
+	if _, _, err := svc.Create(ctx, uuid.New(), NewRecipe{Content: validContent()}); err != nil {
+		t.Errorf("Create() by another user error = %v", err)
+	}
+}
+
+func TestService_Get(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+
+	for _, actor := range []uuid.UUID{f.author, f.reader} {
+		if rec, err := f.svc.Get(ctx, actor, f.recipe.ID); err != nil || rec.ID != f.recipe.ID {
+			t.Errorf("Get() = %v, error %v; want the recipe", rec.ID, err)
+		}
+	}
+	if _, err := f.svc.Get(ctx, f.stranger, f.recipe.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Get() by a stranger error = %v, want %v", err, ErrNotFound)
+	}
+	if _, err := f.svc.Get(ctx, f.author, uuid.New()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Get() of an unknown ID error = %v, want %v", err, ErrNotFound)
+	}
+
+	f.repo.failGet = errRepo
+	if _, err := f.svc.Get(ctx, f.author, f.recipe.ID); !errors.Is(err, errRepo) || errors.Is(err, ErrNotFound) {
+		t.Errorf("Get() with a failing repository error = %v, want %v", err, errRepo)
+	}
+}
+
+func TestService_Replace(t *testing.T) {
+	changed := validContent()
+	changed.Title = "  Crêpes "
+	changed.Ingredients = []Ingredient{{Name: "Eier"}, {Name: "Milch"}}
+	invalid := validContent()
+	invalid.Title = ""
+
+	tests := []struct {
+		name    string
+		actor   func(f fixture) uuid.UUID
+		baseSeq func(f fixture) int64
+		content Content
+		wantErr error
+	}{
+		{name: "author from the current version", content: changed},
+		{
+			name:    "author from an outdated version",
+			baseSeq: func(f fixture) int64 { return f.recipe.ServerSeq - 1 },
+			content: changed, wantErr: ErrOutdated,
+		},
+		{name: "author with invalid content", content: invalid, wantErr: ErrInvalidTitle},
+		{name: "reader", actor: func(f fixture) uuid.UUID { return f.reader }, content: changed, wantErr: ErrForbidden},
+		// Access comes before the content: a stranger learns nothing.
+		{name: "reader with invalid content", actor: func(f fixture) uuid.UUID { return f.reader }, content: invalid, wantErr: ErrForbidden},
+		{name: "stranger", actor: func(f fixture) uuid.UUID { return f.stranger }, content: changed, wantErr: ErrNotFound},
+		{name: "stranger with invalid content", actor: func(f fixture) uuid.UUID { return f.stranger }, content: invalid, wantErr: ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			actor, baseSeq := f.author, f.recipe.ServerSeq
+			if tt.actor != nil {
+				actor = tt.actor(f)
+			}
+			if tt.baseSeq != nil {
+				baseSeq = tt.baseSeq(f)
+			}
+			before := f.stored(t)
+
+			rec, err := f.svc.Replace(context.Background(), actor, f.recipe.ID, baseSeq, tt.content)
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("Replace() error = %v, want %v", err, tt.wantErr)
+				}
+				if got := f.stored(t); got.seq != before.seq || got.content.Title != before.content.Title ||
+					len(got.content.Ingredients) != len(before.content.Ingredients) {
+					t.Errorf("refused Replace() changed the recipe: %+v, want %+v", got, before)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Replace() error = %v", err)
+			}
+			if rec.Title != "Crêpes" || len(rec.Ingredients) != 2 {
+				t.Errorf("Replace() = %+v, want the cleaned new content", rec.Content)
+			}
+			if rec.ServerSeq <= before.seq {
+				t.Errorf("ServerSeq = %d, want more than %d", rec.ServerSeq, before.seq)
+			}
+		})
+	}
+}
+
+// TestService_Replace_deletedMeanwhile: deleted between the author check and
+// the update, the recipe is gone, not outdated, so the client gets 404 and
+// not the conflict dialog.
+func TestService_Replace_deletedMeanwhile(t *testing.T) {
+	f := newFixture(t)
+	f.repo.deleteAfterAuthorCheck = true
+
+	_, err := f.svc.Replace(context.Background(), f.author, f.recipe.ID, f.recipe.ServerSeq, validContent())
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Replace() error = %v, want %v", err, ErrNotFound)
+	}
+}
+
+func TestService_Replace_rollsBack(t *testing.T) {
+	f := newFixture(t)
+	before := f.stored(t)
+	f.repo.failIngredients = true
+
+	_, err := f.svc.Replace(context.Background(), f.author, f.recipe.ID, f.recipe.ServerSeq, validContent())
+	if !errors.Is(err, errRepo) {
+		t.Fatalf("Replace() error = %v, want %v", err, errRepo)
+	}
+	if got := f.stored(t); got.seq != before.seq || got.content.Title != before.content.Title {
+		t.Errorf("failed Replace() changed the recipe: %+v, want %+v", got, before)
+	}
+}
+
+func TestService_Delete(t *testing.T) {
+	tests := []struct {
+		name         string
+		actor        func(f fixture) uuid.UUID
+		deleteMisses bool
+		wantErr      error
+	}{
+		{name: "author", actor: func(f fixture) uuid.UUID { return f.author }},
+		{name: "reader", actor: func(f fixture) uuid.UUID { return f.reader }, wantErr: ErrForbidden},
+		{name: "stranger", actor: func(f fixture) uuid.UUID { return f.stranger }, wantErr: ErrNotFound},
+		{name: "author, deleted at the same moment", actor: func(f fixture) uuid.UUID { return f.author }, deleteMisses: true, wantErr: ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.repo.deleteMisses = tt.deleteMisses
+
+			err := f.svc.Delete(context.Background(), tt.actor(f), f.recipe.ID)
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Delete() error = %v, want %v", err, tt.wantErr)
+			}
+			_, stillThere := f.repo.recipes[f.recipe.ID]
+			if want := tt.wantErr != nil; stillThere != want {
+				t.Errorf("recipe still stored = %t, want %t", stillThere, want)
+			}
+		})
+	}
+}

@@ -17,6 +17,7 @@ sql:
         rename:
           avatar_url: AvatarURL
           actor_avatar_url: ActorAvatarURL
+          author_avatar_url: AuthorAvatarURL
           source_url: SourceURL
           # sqlc singularises recipe_saves to "RecipeSafe".
           recipe_safe: RecipeSave

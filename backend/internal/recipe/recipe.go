@@ -1,6 +1,7 @@
 package recipe
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"time"
@@ -33,6 +34,31 @@ const (
 	MaxQuantity             = 100_000
 	MaxIngredientNoteLength = 200
 	MaxSectionLength        = 50
+)
+
+// MaxRecipesPerUser caps the recipes one user can write, so nobody can fill
+// the table by creating recipes in a loop.
+const MaxRecipesPerUser = 200
+
+// Errors of the service. Each one stands for one error code of the API
+// (mapped in httpapi).
+var (
+	// ErrNotFound means the recipe does not exist or the actor may not read
+	// it. Both look the same, so nobody can find out which recipes exist by
+	// trying IDs (docs/auth.md).
+	ErrNotFound = errors.New("recipe not found")
+	// ErrForbidden means the actor may read the recipe but is not its
+	// author, so they may not change or delete it.
+	ErrForbidden = errors.New("only the author may change a recipe")
+	// ErrOutdated means the recipe was saved since the version the actor
+	// started from; nothing was changed.
+	ErrOutdated = errors.New("recipe changed in the meantime")
+	// ErrIDTaken means another user's recipe already has the ID the client
+	// chose.
+	ErrIDTaken = errors.New("recipe ID already taken")
+	// ErrTooManyRecipes means the actor already has MaxRecipesPerUser
+	// recipes.
+	ErrTooManyRecipes = errors.New("too many recipes")
 )
 
 // Errors of the validation. Each one stands for one error code of the API
@@ -282,4 +308,39 @@ type NewRecipe struct {
 	// first one. The zero UUID means the server picks one.
 	ID      uuid.UUID
 	Content Content
+}
+
+// Repository stores recipes. Like group.Repository it lives here, at the
+// consumer, so the service can be tested with a fake. The read rule lives in
+// SQL (recipe_readable), so only GetReadable decides who may read.
+type Repository interface {
+	// InTx runs fn with a repository whose methods all share one database
+	// transaction. If fn returns an error, nothing fn did is stored.
+	InTx(ctx context.Context, fn func(tx Repository) error) error
+
+	// CountByAuthor returns how many recipes the user wrote.
+	CountByAuthor(ctx context.Context, author uuid.UUID) (int, error)
+	// Insert stores a new recipe without its ingredients; the language
+	// comes from the author's profile. It returns ErrIDTaken if a recipe
+	// with this ID exists, whoever wrote it.
+	Insert(ctx context.Context, id, author uuid.UUID, c Content) error
+	// AuthorOf returns who wrote the recipe, without the read rule, or
+	// ErrNotFound. Only for telling a repeated create from a taken ID and a
+	// deleted recipe from an outdated one.
+	AuthorOf(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// ReadableAuthorOf returns who wrote the recipe, or ErrNotFound if it
+	// does not exist or viewer may not read it.
+	ReadableAuthorOf(ctx context.Context, viewer, id uuid.UUID) (uuid.UUID, error)
+	// GetReadable returns the recipe with its ingredients as viewer sees
+	// it, or ErrNotFound if it does not exist or viewer may not read it.
+	GetReadable(ctx context.Context, viewer, id uuid.UUID) (Recipe, error)
+	// UpdateIfCurrent replaces the content without the ingredients and
+	// draws a new ServerSeq, but only if author wrote the recipe and its
+	// ServerSeq is still baseSeq. false means nothing changed.
+	UpdateIfCurrent(ctx context.Context, id, author uuid.UUID, baseSeq int64, c Content) (bool, error)
+	// ReplaceIngredients replaces all ingredients of the recipe.
+	ReplaceIngredients(ctx context.Context, id uuid.UUID, ingredients []Ingredient) error
+	// Delete removes the recipe if author wrote it. false means no such
+	// recipe of this author.
+	Delete(ctx context.Context, id, author uuid.UUID) (bool, error)
 }
