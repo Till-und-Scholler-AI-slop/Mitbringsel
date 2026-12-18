@@ -496,14 +496,20 @@ func TestRecipeContractValues(t *testing.T) {
 	})
 }
 
-// quotedLiteral matches a string literal in a constraint definition, such as
-// 'private' in "CHECK ((visibility = ANY (ARRAY['private'::text, ...])))".
+// arrayLiteral matches an ARRAY[...] in a constraint definition. PostgreSQL
+// writes "IN (...)" back as "= ANY (ARRAY[...])" and keeps "<@ ARRAY[...]",
+// so every value set of a CHECK sits in one, such as
+// "CHECK ((visibility = ANY (ARRAY['private'::text, ...])))".
+var arrayLiteral = regexp.MustCompile(`ARRAY\[([^\]]*)\]`)
+
+// quotedLiteral matches a string literal, such as 'private'.
 var quotedLiteral = regexp.MustCompile(`'([^']*)'`)
 
-// checkValues returns, per "table.column", the string literals of the
-// CHECKs on that column alone, read back from the database with
-// pg_get_constraintdef. CHECKs without literals (lengths, ranges) are left
-// out, as are CHECKs over several columns.
+// checkValues returns, per "table.column", the string literals inside the
+// ARRAY[...] of the CHECKs on that column alone, read back from the database
+// with pg_get_constraintdef. CHECKs without an array (lengths, ranges, a
+// literal compared on its own like "title <> ' '") are left out, as are
+// CHECKs over several columns.
 func checkValues(t *testing.T, pool *pgxpool.Pool, tables ...string) map[string][]string {
 	t.Helper()
 	rows, err := pool.Query(context.Background(), `
@@ -522,9 +528,11 @@ func checkValues(t *testing.T, pool *pgxpool.Pool, tables ...string) map[string]
 		if err := rows.Scan(&table, &column, &def); err != nil {
 			t.Fatalf("scan CHECK: %v", err)
 		}
-		for _, m := range quotedLiteral.FindAllStringSubmatch(def, -1) {
-			key := table + "." + column
-			out[key] = append(out[key], m[1])
+		for _, arr := range arrayLiteral.FindAllStringSubmatch(def, -1) {
+			for _, m := range quotedLiteral.FindAllStringSubmatch(arr[1], -1) {
+				key := table + "." + column
+				out[key] = append(out[key], m[1])
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
