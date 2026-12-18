@@ -744,6 +744,29 @@ describe('recipes store', () => {
       expect(stores.recipes.get(id)).not.toBeNull()
     })
 
+    it('does not bring back a recipe removed while it ran', async () => {
+      const { stores, services, storage } = setup()
+      services.recipes.get.mockResolvedValueOnce(recipe({ serverSeq: 1 }))
+      await stores.recipes.fetch(R1)
+      const newer = recipe({ serverSeq: 2, title: 'Crêpes' })
+      services.recipes.collection.mockResolvedValueOnce([summary(newer)])
+      const many = deferred<Recipe[]>()
+      services.recipes.getMany.mockReturnValueOnce(many.promise)
+      const syncing = stores.recipes.sync()
+      await flushPromises()
+      expect(services.recipes.getMany).toHaveBeenCalledWith([R1])
+      services.recipes.remove.mockResolvedValueOnce()
+      await stores.recipes.remove(R1)
+
+      many.resolve([newer])
+      await syncing
+      await flushPromises()
+
+      expect(stores.recipes.get(R1)).toBeNull()
+      expect(stores.recipes.mine).toEqual([])
+      expect(storage.writeRecipes).toHaveBeenLastCalledWith(ME, [], [R1])
+    })
+
     it('never touches drafts', async () => {
       const { stores, services, storage } = setup()
       storage.readRecipeDrafts.mockResolvedValue([storedDraft()])
