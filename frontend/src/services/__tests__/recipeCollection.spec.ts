@@ -37,11 +37,16 @@ function recipe(overrides: Partial<Recipe> = {}): Recipe {
   return makeRecipe({ author: ME, ...overrides })
 }
 
-function summary(overrides: Partial<RecipeSummary> = {}): RecipeSummary {
+// The only factory for summaries: `saved`, `savedAt` and the relation
+// "saved" come together from `bookmarkedAt`, as the server sends them.
+function summary(
+  overrides: Omit<Partial<RecipeSummary>, 'saved' | 'savedAt'> = {},
+  bookmarkedAt: string | null = null,
+): RecipeSummary {
+  const relations = overrides.relations ?? ['household']
   return {
     id: 's1',
     serverSeq: 1,
-    relations: ['household'],
     author: SOPHIE,
     visibility: 'households',
     title: 'Shakshuka',
@@ -53,12 +58,16 @@ function summary(overrides: Partial<RecipeSummary> = {}): RecipeSummary {
     seasons: [],
     cuisine: null,
     ingredientNames: [],
-    saved: false,
     createdAt: '2026-01-01T10:00:00Z',
     updatedAt: '2026-01-01T10:00:00Z',
     ...overrides,
+    relations: bookmarkedAt && !relations.includes('saved') ? [...relations, 'saved'] : relations,
+    saved: bookmarkedAt !== null,
+    savedAt: bookmarkedAt,
   }
 }
+
+const BOOKMARKED = '2026-04-01T10:00:00Z'
 
 function draft(overrides: Partial<RecipeDraft> = {}): RecipeDraft {
   return {
@@ -99,7 +108,7 @@ function entry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
     author: ME,
     copiedFrom: null,
     saved: false,
-    savedAt: null,
+    bookmarkedAt: null,
     createdAt: '2026-01-01T10:00:00Z',
     course: null,
     diets: [],
@@ -121,8 +130,8 @@ describe('collectionAreas', () => {
       [
         summary({ id: 'm1', relations: ['mine'], author: ME }),
         summary({ id: 'h1', relations: ['household'] }),
-        summary({ id: 's1', relations: ['saved'], saved: true }),
-        summary({ id: 'hs', relations: ['household', 'saved'], saved: true }),
+        summary({ id: 's1', relations: [] }, BOOKMARKED),
+        summary({ id: 'hs', relations: ['household'] }, BOOKMARKED),
       ],
     )
     expect(ids(a.mine)).toEqual(['m1'])
@@ -146,6 +155,30 @@ describe('collectionAreas', () => {
       [summary({ id: 'm1', relations: ['mine'], title: 'Alt' })],
     )
     expect(a.mine.map((e) => e.title)).toEqual(['Neu'])
+  })
+
+  it('never builds "mine" from summaries with the relation "mine"', () => {
+    const a = areas(
+      [own(recipe({ id: 'm1' })), own(null, draft({ id: 'd1' }))],
+      [
+        // Named by the last sync: m1 is stored here too, gone was deleted
+        // here since, d1 was saved meanwhile in another tab.
+        summary({ id: 'm1', relations: ['mine'], author: ME }),
+        summary({ id: 'gone', relations: ['mine'], author: ME }),
+        summary({ id: 'd1', relations: ['mine'], author: ME }),
+        summary({ id: 'mh', relations: ['mine', 'household'], author: ME }),
+      ],
+    )
+    expect(ids(a.mine)).toEqual(['m1', 'd1'])
+    expect(a.households).toEqual([])
+    expect(a.saved).toEqual([])
+    expect(areaCounts(a)).toEqual({ mine: 2, households: 0, saved: 0 })
+    expect(otherAreasWithHits(a, 'saved', 'a')).toEqual([{ area: 'mine', count: 1 }])
+  })
+
+  it('reads when a summary was bookmarked', () => {
+    const a = areas([], [summary({ id: 's1', relations: [] }, BOOKMARKED)])
+    expect(a.saved[0]).toMatchObject({ saved: true, bookmarkedAt: BOOKMARKED })
   })
 
   it('reads a saved recipe in full', () => {
@@ -180,7 +213,7 @@ describe('collectionAreas', () => {
       author: ME,
       copiedFrom: 'Sophie',
       saved: false,
-      savedAt: null,
+      bookmarkedAt: null,
       createdAt: '2026-03-01T10:00:00Z',
       course: 'main',
       diets: ['vegetarian', 'vegan'],
@@ -555,10 +588,10 @@ describe('sortEntries', () => {
   describe('lastSaved', () => {
     it('puts the last saved first and those without a time last, ties by title and ID', () => {
       const list = [
-        entry({ id: 'none', title: 'A', savedAt: null }),
-        entry({ id: 'old', title: 'A', savedAt: '2026-01-01T10:00:00Z' }),
-        entry({ id: 'new-b', title: 'B', savedAt: '2026-03-01T10:00:00Z' }),
-        entry({ id: 'new-a', title: 'A', savedAt: '2026-03-01T10:00:00Z' }),
+        entry({ id: 'none', title: 'A', bookmarkedAt: null }),
+        entry({ id: 'old', title: 'A', bookmarkedAt: '2026-01-01T10:00:00Z' }),
+        entry({ id: 'new-b', title: 'B', bookmarkedAt: '2026-03-01T10:00:00Z' }),
+        entry({ id: 'new-a', title: 'A', bookmarkedAt: '2026-03-01T10:00:00Z' }),
       ]
       expect(sorted(list, 'lastSaved')).toEqual(['new-a', 'new-b', 'old', 'none'])
     })

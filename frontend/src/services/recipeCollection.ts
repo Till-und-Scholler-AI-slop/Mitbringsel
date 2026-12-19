@@ -58,8 +58,12 @@ export interface CollectionEntry {
   /** The author of the original of an own copy ("nach Sophie"), else null. */
   copiedFrom: string | null
   saved: boolean
-  /** When the user saved it; null if not saved or not known. */
-  savedAt: string | null
+  /**
+   * When the user bookmarked it ("Gemerkt", RecipeSummary.savedAt); null if
+   * not bookmarked. Not the time a recipe was saved in the editor
+   * (savedAt() of relativeTime.ts).
+   */
+  bookmarkedAt: string | null
   /** For a draft never saved: when the draft started. */
   createdAt: string
   course: RecipeCourse | null
@@ -85,10 +89,6 @@ export interface CollectionSources {
    */
   draftChanges: (draft: RecipeDraft, recipe: Recipe | null) => boolean
 }
-
-// TODO: remove once RecipeSummary.savedAt is generated (PR
-// "feat/recipes-saved-at"); then read summary.savedAt directly.
-type SummaryWithSavedAt = RecipeSummary & { savedAt?: string | null }
 
 /**
  * A text as search and filter compare it: lower case, without accents,
@@ -124,7 +124,7 @@ function ownEntry(
       author: recipe?.author ?? null,
       copiedFrom: recipe?.copiedFrom?.authorName ?? null,
       saved: false,
-      savedAt: null,
+      bookmarkedAt: null,
       createdAt: recipe?.createdAt ?? draft.createdAt,
       course: c.course ?? null,
       diets: c.diets ?? [],
@@ -149,7 +149,7 @@ function ownEntry(
     author: recipe.author,
     copiedFrom: recipe.copiedFrom?.authorName ?? null,
     saved: recipe.saved,
-    savedAt: null,
+    bookmarkedAt: null,
     createdAt: recipe.createdAt,
     course: recipe.course,
     diets: recipe.diets,
@@ -161,7 +161,7 @@ function ownEntry(
   }
 }
 
-function summaryEntry(s: SummaryWithSavedAt): CollectionEntry {
+function summaryEntry(s: RecipeSummary): CollectionEntry {
   return {
     id: s.id,
     mine: false,
@@ -175,7 +175,7 @@ function summaryEntry(s: SummaryWithSavedAt): CollectionEntry {
     // The summary does not name the original; only own copies show it.
     copiedFrom: null,
     saved: s.saved,
-    savedAt: s.savedAt ?? null,
+    bookmarkedAt: s.savedAt,
     createdAt: s.createdAt,
     course: s.course,
     diets: s.diets,
@@ -343,7 +343,7 @@ const ORDER: Record<RecipeSort, Compare> = {
   // A draft never saved on top, then the newest.
   newest: (a, b) =>
     Number(b.opensEditor) - Number(a.opensEditor) || laterFirst((e) => e.createdAt)(a, b),
-  lastSaved: laterFirst((e) => e.savedAt),
+  lastSaved: laterFirst((e) => e.bookmarkedAt),
   title: () => 0,
   // Shortest first, without a duration at the end. Two without one give
   // Infinity - Infinity = NaN, which `|| 0` turns into a tie.
@@ -352,7 +352,7 @@ const ORDER: Record<RecipeSort, Compare> = {
 
 /**
  * The entries in the order of `sort`, as a new list: "newest" by
- * createdAt (drafts never saved on top), "lastSaved" by savedAt, "title"
+ * createdAt (drafts never saved on top), "lastSaved" by bookmarkedAt, "title"
  * alphabetically in `locale` with numbers as numbers, "fastest" by
  * durationMinutes. Entries without the time or duration go last; a tie is
  * decided by the title, then by the ID.

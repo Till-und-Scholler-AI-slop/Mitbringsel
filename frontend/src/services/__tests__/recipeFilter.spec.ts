@@ -33,7 +33,7 @@ function entry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
     author: null,
     copiedFrom: null,
     saved: false,
-    savedAt: null,
+    bookmarkedAt: null,
     createdAt: '2026-01-01T10:00:00Z',
     course: null,
     diets: [],
