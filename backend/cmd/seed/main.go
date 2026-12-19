@@ -56,8 +56,8 @@ func run() error {
 		return err
 	}
 
-	fmt.Printf("Seeded %d users, %d groups, %d lists, %d items and %d recipes.\n\n",
-		len(summary.Users), summary.Groups, summary.Lists, summary.Items, summary.Recipes)
+	fmt.Printf("Seeded %d users, %d groups, %d lists, %d items, %d recipes and %d saved recipes.\n\n",
+		len(summary.Users), summary.Groups, summary.Lists, summary.Items, summary.Recipes, summary.Saves)
 	fmt.Println("Log in with the dev login (open one in a private window to be two users at once):")
 	for _, u := range summary.Users {
 		fmt.Printf("  %-40s %s/?%s=%s\n", u.DisplayName, cfg.PublicBaseURL, devUserParam, url.QueryEscape(u.Email))

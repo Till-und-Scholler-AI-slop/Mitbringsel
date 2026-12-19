@@ -86,6 +86,7 @@ describe('recipesService', () => {
       cuisine: null,
       ingredientNames: ['Mehl'],
       saved: false,
+      savedAt: null,
       createdAt: '2026-01-01T10:00:00Z',
       updatedAt: '2026-01-01T10:00:00Z',
     }

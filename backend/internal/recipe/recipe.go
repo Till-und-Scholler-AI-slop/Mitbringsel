@@ -367,7 +367,9 @@ type Summary struct {
 	// IngredientNames are the names of the ingredients in order.
 	IngredientNames []string
 	// Saved says whether the user saved the recipe.
-	Saved     bool
+	Saved bool
+	// SavedAt is when the user saved the recipe; nil while Saved is false.
+	SavedAt   *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

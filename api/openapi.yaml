@@ -2643,6 +2643,7 @@ components:
         - cuisine
         - ingredientNames
         - saved
+        - savedAt
         - createdAt
         - updatedAt
       properties:
@@ -2701,6 +2702,11 @@ components:
         saved:
           type: boolean
           description: Whether the logged-in user saved this recipe.
+        savedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the logged-in user saved this recipe; null while `saved` is false.
         createdAt:
           type: string
           format: date-time

@@ -406,6 +406,7 @@ func newRecipeSummaryResponse(s recipe.Summary) apigen.RecipeSummary {
 		Seasons:         convertAll[apigen.RecipeSeason](s.Seasons),
 		IngredientNames: names,
 		Saved:           s.Saved,
+		SavedAt:         utcPtr(s.SavedAt),
 		CreatedAt:       s.CreatedAt.UTC(),
 		UpdatedAt:       s.UpdatedAt.UTC(),
 	}

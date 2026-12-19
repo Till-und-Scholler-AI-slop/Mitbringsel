@@ -167,6 +167,9 @@ var grillpartyItems = []itemSpec{
 	{Name: "Eis am Stiel", Note: "Hauptsache nicht Vanille"},
 }
 
+// recipeShakshuka is Chloé's household recipe that Anna saved.
+var recipeShakshuka = uuid.MustParse("0194a3c0-0000-7000-8000-00000000c001")
+
 // recipeSpec describes one recipe. The ID is fixed, so Run can find the
 // recipe of an earlier run and replace it; the collection that could list a
 // user's recipes only comes with a later step of #285.
@@ -283,7 +286,7 @@ var recipeSpecs = []recipeSpec{
 		},
 	},
 	{
-		ID:     uuid.MustParse("0194a3c0-0000-7000-8000-00000000c001"),
+		ID:     recipeShakshuka,
 		Author: emailChloe,
 		Content: recipe.Content{
 			Title:           "Shakshuka",
@@ -327,4 +330,17 @@ var recipeSpecs = []recipeSpec{
 			Steps: []string{"Mix everything in a jar and leave it in the fridge overnight."},
 		},
 	},
+}
+
+// saveSpec is a recipe a seed user saved: one of recipeSpecs, by another
+// author, that the user may read.
+type saveSpec struct {
+	User   string
+	Recipe uuid.UUID
+}
+
+// saveSpecs give the area "Gemerkt" (#285) a recipe: Anna and Chloé share
+// "Familie Müller-Lüdenscheidt", so Anna reads Chloé's household recipe.
+var saveSpecs = []saveSpec{
+	{User: emailAnna, Recipe: recipeShakshuka},
 }

@@ -1713,7 +1713,10 @@ type RecipeSummary struct {
 	Relations []RecipeRelation `json:"relations"`
 
 	// Saved Whether the logged-in user saved this recipe.
-	Saved   bool           `json:"saved"`
+	Saved bool `json:"saved"`
+
+	// SavedAt When the logged-in user saved this recipe; null while `saved` is false.
+	SavedAt *time.Time     `json:"savedAt"`
 	Seasons []RecipeSeason `json:"seasons"`
 
 	// ServerSeq Same as `Recipe.serverSeq`; a different value means the full recipe changed.

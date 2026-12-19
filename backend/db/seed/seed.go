@@ -32,6 +32,7 @@ type Summary struct {
 	Lists   int
 	Items   int
 	Recipes int
+	Saves   int
 }
 
 // seeder holds the services Run writes through.
@@ -48,8 +49,8 @@ type seeder struct {
 }
 
 // Run replaces the seed data: it signs in the seed users, deletes every group
-// they own and the seed recipes, and creates the groups, lists, items and
-// recipes from data.go again.
+// they own and the seed recipes, and creates the groups, lists, items,
+// recipes and saves from data.go again.
 //
 // The users are kept (the sign-in only refreshes them), so their IDs and
 // sessions stay valid. Everything else in the database is left alone, apart
@@ -79,6 +80,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool) (Summary, error) {
 		summary.Items += items
 	}
 	if summary.Recipes, err = s.replaceRecipes(ctx); err != nil {
+		return Summary{}, err
+	}
+	if summary.Saves, err = s.saveRecipes(ctx); err != nil {
 		return Summary{}, err
 	}
 	return summary, nil
@@ -281,4 +285,16 @@ func (s *seeder) replaceRecipes(ctx context.Context) (int, error) {
 		}
 	}
 	return len(recipeSpecs), nil
+}
+
+// saveRecipes saves the recipes of saveSpecs. replaceRecipes deleted their
+// earlier saves with the recipes (ON DELETE CASCADE), so each save is new
+// and its time is the time of this run. It returns how many it saved.
+func (s *seeder) saveRecipes(ctx context.Context) (int, error) {
+	for _, spec := range saveSpecs {
+		if err := s.recipes.Save(ctx, s.userIDs[spec.User], spec.Recipe); err != nil {
+			return 0, fmt.Errorf("save recipe %s for %s: %w", spec.Recipe, spec.User, err)
+		}
+	}
+	return len(saveSpecs), nil
 }

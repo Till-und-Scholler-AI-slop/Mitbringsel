@@ -249,6 +249,7 @@ func (r *PostgresRepository) Collection(ctx context.Context, viewer uuid.UUID) (
 			Seasons:         toValues[Season](row.Seasons),
 			IngredientNames: toValues[string](row.IngredientNames),
 			Saved:           row.IsSaved,
+			SavedAt:         row.SavedAt,
 			CreatedAt:       row.CreatedAt,
 			UpdatedAt:       row.UpdatedAt,
 		}
