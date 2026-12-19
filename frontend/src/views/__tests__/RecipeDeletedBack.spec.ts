@@ -159,6 +159,22 @@ describe('back after deleting a recipe here', () => {
     expect(missing()).toBeNull()
   })
 
+  it('shows nothing of the read page while it skips it', async () => {
+    const router = createRecipeRouter()
+    await open(router, '/recipes', '/recipes/r1', '/recipes/r1/edit')
+    await deleteInEditor()
+    // Holds the page at the moment it steps on: the browser's back of the
+    // page itself goes nowhere.
+    vi.spyOn(router, 'back').mockImplementation(() => {})
+
+    window.history.back()
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/recipes/r1'))
+    await flushPromises()
+
+    expect(router.back).toHaveBeenCalled()
+    expect(textOf(document.querySelector('main.content'))).toBe('')
+  })
+
   it('skips it offline too, where it cannot ask the server', async () => {
     const router = createRecipeRouter()
     await open(router, '/recipes', '/recipes/r1', '/recipes/r1/edit')

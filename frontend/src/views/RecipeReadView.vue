@@ -52,6 +52,9 @@ const done = ref(false)
 const failedCode = ref<string | null>(null)
 const failedText = useErrorMessage(failedCode)
 const deleting = ref(false)
+// Deleted in this tab: the page steps on and shows nothing meanwhile, also
+// not in its first render.
+const leaving = ref(wasDeletedHere(props.id))
 // The recipe the delete sheet opened with: once deleted, the store no
 // longer has it, and the sheet must stay to say so.
 const toDelete = shallowRef<Recipe | null>(null)
@@ -66,7 +69,8 @@ async function open() {
   failedCode.value = null
   deleting.value = false
   toDelete.value = null
-  if (wasDeletedHere(id)) {
+  leaving.value = wasDeletedHere(id)
+  if (leaving.value) {
     leaveDeleted()
     return
   }
@@ -170,66 +174,68 @@ function toList() {
       </header>
 
       <main class="content">
-        <div v-if="draft" class="draft">
-          <span>{{ t('recipes.read.draft') }}</span>
-          <RouterLink class="resume" :to="{ name: 'recipe-edit', params: { id } }">
-            {{ t('recipes.read.resume') }}
-          </RouterLink>
-        </div>
-
-        <template v-if="recipe">
-          <div class="facts">
-            <p class="summary">{{ summary }}</p>
-            <p class="tags">{{ tags }}</p>
-          </div>
-          <div v-if="own" class="actions">
-            <RouterLink class="edit press-sticker" :to="{ name: 'recipe-edit', params: { id } }">
-              <BaseIcon name="pencil" :size="18" :stroke-width="2.75" />
-              {{ t('recipes.read.edit') }}
+        <template v-if="!leaving">
+          <div v-if="draft" class="draft">
+            <span>{{ t('recipes.read.draft') }}</span>
+            <RouterLink class="resume" :to="{ name: 'recipe-edit', params: { id } }">
+              {{ t('recipes.read.resume') }}
             </RouterLink>
-            <button type="button" class="delete" @click="askDelete">
-              <BaseIcon name="trash" :size="18" :stroke-width="2.5" />
-              {{ t('recipes.read.delete') }}
-            </button>
           </div>
 
-          <section class="card">
-            <h2>{{ t('recipes.read.ingredients') }}</h2>
-            <template v-for="group in groups" :key="group.step ?? 'none'">
-              <h3 v-if="group.step !== null">{{ t('recipes.read.step', { n: group.step }) }}</h3>
-              <ul class="ingredients">
-                <li v-for="(row, i) in group.rows" :key="i">
-                  <span class="quantity">{{ quantityText(row, format) }}</span>
-                  <span>
-                    {{ row.name }}
-                    <span v-if="extraOf(row)" class="extra">{{ extraOf(row) }}</span>
-                  </span>
-                </li>
-              </ul>
-            </template>
-          </section>
+          <template v-if="recipe">
+            <div class="facts">
+              <p class="summary">{{ summary }}</p>
+              <p class="tags">{{ tags }}</p>
+            </div>
+            <div v-if="own" class="actions">
+              <RouterLink class="edit press-sticker" :to="{ name: 'recipe-edit', params: { id } }">
+                <BaseIcon name="pencil" :size="18" :stroke-width="2.75" />
+                {{ t('recipes.read.edit') }}
+              </RouterLink>
+              <button type="button" class="delete" @click="askDelete">
+                <BaseIcon name="trash" :size="18" :stroke-width="2.5" />
+                {{ t('recipes.read.delete') }}
+              </button>
+            </div>
 
-          <section v-if="recipe.steps.length > 0" class="card">
-            <h2>{{ t('recipes.read.steps') }}</h2>
-            <ol class="steps">
-              <li v-for="(text, i) in recipe.steps" :key="i">{{ text }}</li>
-            </ol>
-          </section>
+            <section class="card">
+              <h2>{{ t('recipes.read.ingredients') }}</h2>
+              <template v-for="group in groups" :key="group.step ?? 'none'">
+                <h3 v-if="group.step !== null">{{ t('recipes.read.step', { n: group.step }) }}</h3>
+                <ul class="ingredients">
+                  <li v-for="(row, i) in group.rows" :key="i">
+                    <span class="quantity">{{ quantityText(row, format) }}</span>
+                    <span>
+                      {{ row.name }}
+                      <span v-if="extraOf(row)" class="extra">{{ extraOf(row) }}</span>
+                    </span>
+                  </li>
+                </ul>
+              </template>
+            </section>
+
+            <section v-if="recipe.steps.length > 0" class="card">
+              <h2>{{ t('recipes.read.steps') }}</h2>
+              <ol class="steps">
+                <li v-for="(text, i) in recipe.steps" :key="i">{{ text }}</li>
+              </ol>
+            </section>
+          </template>
+
+          <BaseLoadingState v-else-if="!done" :text="t('recipes.read.loading')" />
+
+          <BaseLoadError
+            v-else-if="failedCode && failedCode !== ERROR_CODE_NETWORK"
+            :title="t('recipes.read.loadFailed')"
+            :message="failedText"
+            @retry="load"
+          />
+
+          <div v-else class="missing" role="alert">
+            <p>{{ failedCode ? t('recipes.read.unavailable') : t('recipes.read.gone') }}</p>
+            <RouterLink :to="{ name: 'recipes' }">{{ t('recipes.read.toList') }}</RouterLink>
+          </div>
         </template>
-
-        <BaseLoadingState v-else-if="!done" :text="t('recipes.read.loading')" />
-
-        <BaseLoadError
-          v-else-if="failedCode && failedCode !== ERROR_CODE_NETWORK"
-          :title="t('recipes.read.loadFailed')"
-          :message="failedText"
-          @retry="load"
-        />
-
-        <div v-else class="missing" role="alert">
-          <p>{{ failedCode ? t('recipes.read.unavailable') : t('recipes.read.gone') }}</p>
-          <RouterLink :to="{ name: 'recipes' }">{{ t('recipes.read.toList') }}</RouterLink>
-        </div>
       </main>
     </div>
     <RecipeDeleteDialog
