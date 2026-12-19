@@ -8,7 +8,7 @@ import { ref } from 'vue'
 import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
 import type { RecipesService } from '@/services/api/recipes'
 import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
-import { createLocalData, type LocalData } from '@/services/storage/localData'
+import { createLocalData, LOCAL_DATA_DB_NAME, type LocalData } from '@/services/storage/localData'
 import { COLLECTION_MAX_AGE_MS, defineRecipesStore } from '@/stores/recipes'
 import { makeRecipe, makeUser } from '@/test/fixtures'
 import { deferred } from '@/test/helpers'
@@ -1108,6 +1108,32 @@ describe('recipes store', () => {
         expect(services.recipes.collection).toHaveBeenCalledTimes(3)
         expect(stores.recipes.collection).toEqual([household()])
       })
+
+      it('syncs once more for an event during the follow-up sync', async () => {
+        const { stores, services, events } = setup()
+        services.recipes.collection.mockResolvedValueOnce([])
+        await stores.recipes.sync()
+        const running = deferred<RecipeSummary[]>()
+        const followUp = deferred<RecipeSummary[]>()
+        services.recipes.collection
+          .mockReturnValueOnce(running.promise)
+          .mockReturnValueOnce(followUp.promise)
+          .mockResolvedValueOnce([household()])
+        const syncing = stores.recipes.sync()
+        events.emit(groupChanged)
+        running.resolve([])
+        await syncing
+        await flushPromises()
+        expect(services.recipes.collection).toHaveBeenCalledTimes(3)
+
+        // The follow-up may have asked before this change as well.
+        events.emit(groupRemoved)
+        followUp.resolve([])
+        await flushPromises()
+
+        expect(services.recipes.collection).toHaveBeenCalledTimes(4)
+        expect(stores.recipes.collection).toEqual([household()])
+      })
     })
   })
 
@@ -1376,6 +1402,29 @@ describe('recipes store: after a reload', () => {
     await data.readRecipeDrafts(ME)
   }
 
+  // The content of every object store, read past LocalData.
+  async function readAllStores(): Promise<Record<string, unknown[]>> {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(LOCAL_DATA_DB_NAME)
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+    const names = [...database.objectStoreNames]
+    const tx = database.transaction(names, 'readonly')
+    const entries = await Promise.all(
+      names.map(
+        (name) =>
+          new Promise<[string, unknown[]]>((resolve, reject) => {
+            const req = tx.objectStore(name).getAll()
+            req.onsuccess = () => resolve([name, req.result])
+            req.onerror = () => reject(req.error)
+          }),
+      ),
+    )
+    database.close()
+    return Object.fromEntries(entries)
+  }
+
   beforeEach(async () => {
     vi.stubGlobal('indexedDB', new IDBFactory())
     await createLocalData().claim(makeUser({ id: ME }))
@@ -1386,24 +1435,36 @@ describe('recipes store: after a reload', () => {
     vi.unstubAllGlobals()
   })
 
-  it('keeps the collection in memory only: after a reload it is empty', async () => {
+  it('keeps the collection in memory only: nothing of it reaches IndexedDB', async () => {
     const server = fakeServer()
+    const own = recipe({ id: R1, title: 'Linsensuppe' })
+    server.held.set(R1, own)
+    vi.mocked(server.service.getMany).mockResolvedValueOnce([own])
     const household = summary(
-      recipe({ id: R2, author: { id: 'u2', displayName: 'Ben', avatarUrl: null } }),
+      recipe({
+        id: R2,
+        title: 'Kürbiscurry',
+        author: { id: 'u2', displayName: 'Ben', avatarUrl: null },
+      }),
       ['household'],
     )
-    vi.mocked(server.service.collection).mockResolvedValueOnce([household])
+    vi.mocked(server.service.collection).mockResolvedValueOnce([summary(own), household])
     const first = openApp(server.service)
     await first.store.sync()
     await written(first.data)
-    expect(first.store.collection).toEqual([household])
+    expect(first.store.collection).toEqual([summary(own), household])
+
+    // Every store of the database, not only the one for recipes: the own
+    // recipe is there, the household one nowhere.
+    const everything = JSON.stringify(await readAllStores())
+    expect(everything).toContain(R1)
+    expect(everything).not.toContain(R2)
+    expect(everything).not.toContain('Kürbiscurry')
 
     const second = openApp(server.service)
     await second.store.loadLocal()
-
-    expect(second.store.collection).toEqual([])
     expect(second.store.collectionStatus).toBe('idle')
-    expect(await second.data.readRecipes(ME)).toEqual([])
+    expect(second.store.mine.map((e) => e.id)).toEqual([R1])
   })
 
   it('brings back a new recipe whose create answer got lost, and saving it counts', async () => {
