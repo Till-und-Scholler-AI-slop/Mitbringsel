@@ -785,7 +785,7 @@
         },
         "recentlySaved": {
           "label": "Recently saved",
-          "short": "Recent",
+          "short": "Recently",
           "description": "What you saved last, on top"
         },
         "title": {
