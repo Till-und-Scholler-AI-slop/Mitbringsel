@@ -58,7 +58,7 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | `BaseSelect` | Auswahl, z.B. für Einheiten |
 | `BaseStepper` | −, Wert, + für eine ganze Zahl zwischen zwei Grenzen (Portionen eines Rezepts); Wert als Live-Region, an der Grenze per `aria-disabled` gesperrt und fokussierbar |
 | `BaseCheckbox` | Abhaken von Artikeln |
-| `BaseModal` / `BaseBottomSheet` | Dialoge; Bottom Sheet auf dem Smartphone. `BaseDialog` hat die Prop `locked`: Während eine Anfrage läuft (Konto löschen) schließen weder Escape (auch nicht ein zweites) noch Klick auf den Hintergrund, und der Schließen-Button ist gesperrt |
+| `BaseModal` / `BaseBottomSheet` | Dialoge; Bottom Sheet auf dem Smartphone. `BaseDialog` hat die Prop `locked`: Während eine Anfrage läuft (Konto löschen) schließen weder Escape (auch nicht ein zweites) noch Klick auf den Hintergrund, und der Schließen-Button ist gesperrt. Ist der Kopf schmaler als `18rem` (große Schrift am Handy), stehen Icon und × in der ersten Zeile und der Titel in voller Breite darunter |
 | `BaseToast` | Hinweise, z.B. bei abgelehnten Änderungen; gezeigt über `useToastsStore`, gestapelt in `AppToasts` |
 | `BaseAvatar` | Profilbild mit Initialen-Fallback |
 | `BaseSticker` | Listen-Icon als ausgeschnittener Sticker (Daten in `stickers.ts`), immer `aria-hidden` |
