@@ -73,6 +73,49 @@ describe('anchoredPosition', () => {
     expect(result.style.maxHeight).toBe('244px')
   })
 
+  it('keeps its own width with the right edge at the anchor when it has its own size', () => {
+    // A 100px button at 200–300, a 268px menu.
+    const button = rect(100, 154, 200, 100)
+    const result = anchoredPosition(button, button, AREA, false, { width: 268, height: 220 })
+
+    expect(result.placement).toBe('below')
+    expect(result.style).toMatchObject({ top: '162px', left: '32px' })
+    expect(result.style.width).toBeUndefined()
+  })
+
+  it('moves an own-size popover inside the visible area when the anchor is near an edge', () => {
+    const phone = { top: 0, bottom: 844, left: 0, right: 390 }
+    // Too far left: 150 − 268 < 8.
+    const nearLeft = rect(100, 154, 50, 100)
+    expect(
+      anchoredPosition(nearLeft, nearLeft, phone, false, { width: 268, height: 220 }).style,
+    ).toMatchObject({ left: '8px' })
+
+    // Anchor partly beyond the right edge: the right edge stays 8px inside.
+    const beyondRight = rect(100, 154, 320, 100)
+    expect(
+      anchoredPosition(beyondRight, beyondRight, phone, false, { width: 268, height: 220 }).style,
+    ).toMatchObject({ left: '114px' })
+
+    // Wider than the screen (200 % font size): the left edge wins.
+    const wide = rect(100, 154, 200, 100)
+    expect(
+      anchoredPosition(wide, wide, phone, false, { width: 500, height: 220 }).style,
+    ).toMatchObject({ left: '8px' })
+  })
+
+  it('flips an own-size popover by its own height, not by three suggestion rows', () => {
+    // Below: 800 − 528 − 8 = 264, enough for three rows (165) but not for 300.
+    const button = rect(460, 520, 200, 100)
+    expect(anchoredPosition(button, button, AREA, false).placement).toBe('below')
+    expect(
+      anchoredPosition(button, button, AREA, false, { width: 268, height: 300 }).placement,
+    ).toBe('above')
+    expect(
+      anchoredPosition(button, button, AREA, false, { width: 268, height: 260 }).placement,
+    ).toBe('below')
+  })
+
   it('hides while the anchor is outside the visible area', () => {
     const above = anchoredPosition(rect(-80, -20), rect(-80, -20), AREA, false)
     expect(above.style.visibility).toBe('hidden')
@@ -136,6 +179,30 @@ describe('useAnchoredPopover', () => {
     expect(anchored.fallback).toBe(true)
     // jsdom's window is 768px high: 768 − 708 − 8 = 52 below, so it flips.
     expect(anchored.placement.value).toBe('above')
+    scope.stop()
+  })
+
+  it('measures the popover after showing it when aligned to the end', async () => {
+    const shown = new Set<Element>()
+    const showPopover = vi.fn(function (this: HTMLElement) {
+      shown.add(this)
+    })
+    Object.assign(HTMLElement.prototype, { showPopover, hidePopover: vi.fn() })
+    const { anchor, popover } = elements(rect(100, 154, 200, 100))
+    // A hidden popover has no size; only a shown one measures.
+    Object.defineProperty(popover, 'offsetWidth', { get: () => (shown.has(popover) ? 268 : 0) })
+    Object.defineProperty(popover, 'scrollHeight', { get: () => (shown.has(popover) ? 220 : 0) })
+
+    const popoverRef = ref<HTMLElement | null>(null)
+    const scope = effectScope()
+    const anchored = scope.run(() =>
+      useAnchoredPopover(ref(anchor), popoverRef, { compact: () => false, align: 'end' }),
+    )!
+    popoverRef.value = popover
+    await nextTick()
+
+    expect(anchored.style.value).toMatchObject({ top: '162px', left: '32px' })
+    expect(anchored.style.value.width).toBeUndefined()
     scope.stop()
   })
 
