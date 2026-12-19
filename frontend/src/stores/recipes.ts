@@ -125,6 +125,10 @@ export function defineRecipesStore(
     const status = ref<LoadStatus>('idle')
     const errorCode = ref<string | null>(null)
     // The summaries of the last collection answer; never stored on the device.
+    // The own entries in it go stale between two syncs: the own recipes come
+    // from recipes and drafts (mine), never from here. status and
+    // collectionStatus change together, so "own there, households loading" is
+    // own recipes present while collectionStatus is 'loading'.
     const collection = ref<RecipeSummary[]>([])
     const collectionStatus = ref<LoadStatus>('idle')
 
