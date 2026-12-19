@@ -8,6 +8,7 @@ import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
+import { useInBackground } from '@/composables/useBackgroundScope'
 import { useDurationText } from '@/composables/useDurationText'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useLineFormat } from '@/composables/useLineFormat'
@@ -16,6 +17,7 @@ import { usePageReplace } from '@/composables/usePageReplace'
 import { draftChanges } from '@/composables/useRecipeDraft'
 import { backOrReplace } from '@/router/historyNav'
 import { apiErrorCode, ERROR_CODE_NETWORK } from '@/services/api/client'
+import { rememberDeletedRecipe, wasDeletedHere } from '@/services/deletedRecipes'
 import { quantityText } from '@/services/ingredientLine'
 import { classificationsOf } from '@/services/recipeClassify'
 import { contentOf } from '@/services/recipeContent'
@@ -29,13 +31,16 @@ import type { Recipe, RecipeIngredient } from '@/types/api'
 // draft that was never saved has no page: it opens in the editor. The ID
 // comes as a prop, not from useRoute(), as the page may stay behind a
 // window (App.vue). The router keeps this page for another ID of the same
-// route (back from one recipe to another): it starts over then.
+// route (back from one recipe to another): it starts over then. A recipe
+// deleted in this tab has no page either: back or forward to it moves on to
+// the list, also offline and after a reload (#374).
 const props = defineProps<{ id: string }>()
 
 const { t } = useI18n()
 const router = useRouter()
 const recipes = useRecipesStore()
 const replacePage = usePageReplace()
+const inBackground = useInBackground()
 const format = useLineFormat()
 const durationText = useDurationText()
 const { online } = useOnlineStatus()
@@ -61,6 +66,10 @@ async function open() {
   failedCode.value = null
   deleting.value = false
   toDelete.value = null
+  if (wasDeletedHere(id)) {
+    leaveDeleted()
+    return
+  }
   await recipes.loadLocal()
   if (id !== props.id) return
   if (!recipes.get(id) && recipes.draft(id)?.baseSeq === null) {
@@ -143,7 +152,16 @@ function askDelete() {
 }
 
 function toList() {
+  rememberDeletedRecipe(props.id)
   void backOrReplace(router, { name: 'recipes' })
+}
+
+// Back to the list if it is the entry before (the history then holds no
+// way back to this page), else the list takes this page's entry. Behind a
+// window only the background moves (usePageReplace).
+function leaveDeleted() {
+  if (inBackground.value) replacePage({ name: 'recipes' })
+  else void backOrReplace(router, { name: 'recipes' })
 }
 </script>
 

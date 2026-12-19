@@ -11,6 +11,7 @@ import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { provideRecipeDraft } from '@/composables/useRecipeDraft'
 import { useRecipeSave, type DraftSwap } from '@/composables/useRecipeSave'
 import { backOrReplace } from '@/router/historyNav'
+import { rememberDeletedRecipe } from '@/services/deletedRecipes'
 import type { RecipeDraft } from '@/services/recipeContent'
 import { formatWhen } from '@/services/relativeTime'
 import { useRecipesStore } from '@/stores/recipes'
@@ -130,7 +131,10 @@ function askDelete() {
   deleting.value = true
 }
 
+// To the list; back from there skips the read page of the deleted recipe
+// (it remembers the deletion, as back here would lead to it).
 function deleted() {
+  rememberDeletedRecipe(draft.id)
   void backOrReplace(router, { name: 'recipes' })
 }
 </script>
