@@ -99,6 +99,9 @@ export interface CollectionSources {
  * A text as search and filter compare it: lower case, without accents,
  * `ß` as `ss`, white space trimmed and collapsed ("Käse" → "kase"). The
  * normalization of the item suggestions; German and English fold the same.
+ * It decomposes with NFD, not NFKD: ligatures and letters like "Ǆ" stay as
+ * they are, so "souffle" does not find "Souﬄé" (no hit, no wrong
+ * highlight). Shared with suggestions.ts, so it is not changed here alone.
  */
 export function fold(text: string): string {
   return normalizeForSearch(text)
