@@ -180,6 +180,8 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
 }
 
 .entry--locked {
+  position: relative;
+  container-type: inline-size;
   cursor: not-allowed;
 }
 
@@ -200,11 +202,9 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
 
 /* "Soon": a small mark beside the compass, the pair centred in the entry.
    Beside it, not on it: the corner of the compass has no room for the mark
-   at 390px. With larger text it wraps below the compass and the entry
-   grows, so it never leaves the entry. */
+   at 390px. */
 .head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 2px;
@@ -212,7 +212,6 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
 }
 
 .soon {
-  /* em, so it stays narrow enough for the entry at 320px with 200 % text. */
   padding: 0 0.3em;
   border: var(--border-width-sm) solid var(--color-border);
   border-radius: var(--radius-full);
@@ -222,6 +221,20 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
   font-weight: var(--font-weight-heavy);
   line-height: 1.3;
   white-space: nowrap;
+}
+
+/* With large text the pair no longer fits in the entry (the compass stays
+   22px, the mark grows): a smaller mark on the top corner of the entry,
+   over the compass, so it costs no height and stays in the entry. 3.75rem
+   is the pair at 100 %; the threshold grows with the text faster than the
+   pair, so it switches before the pair would wrap. */
+@container (width < 3.75rem) {
+  .soon {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    font-size: 0.5rem;
+  }
 }
 
 /* Desktop: the same bar in the flow above the grid, entries in a row with
@@ -267,6 +280,7 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
   }
 
   .soon {
+    position: static;
     order: 1;
     font-size: var(--font-size-xs);
   }
