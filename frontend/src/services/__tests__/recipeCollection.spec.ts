@@ -480,6 +480,9 @@ describe('hitRange', () => {
       query: 'ei',
       hit: { field: 'ingredient', index: 0, range: { start: 1, end: 3 } },
     },
+    // Not mapped back: the title folds "Σ" at the end of a word to "ς",
+    // character by character it folds to "σ". No range, no highlight.
+    { e: entry({ title: 'ΟΔΟΣ' }), query: 'οδο', hit: { field: 'title', range: undefined } },
   ])('"$query" in "$e.title" marks $hit', ({ e, query, hit }) => {
     expect(highlighted(e, query)).toStrictEqual(hit)
   })
