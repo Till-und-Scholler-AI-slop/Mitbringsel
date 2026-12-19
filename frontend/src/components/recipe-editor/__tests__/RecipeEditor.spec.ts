@@ -666,20 +666,36 @@ describe('RecipeEditor, storing the draft', () => {
     expect(wrapper.get('.offline').text()).toContain('Du bist offline')
   })
 
-  it('opens an older draft where the user was, with a notice', async () => {
+  /**
+   * The editor of a draft last changed 11 minutes before `now` (local time).
+   * The clock stays at `now` until afterEach, as the notice names the day.
+   */
+  async function mountOlderDraft(now: Date) {
     const older = storedDraft(
       { title: 'Linsencurry', steps: ['A', 'B', 'C', ''] },
       { v: 1, screen: 'steps', active: 3, line: '1 Prise' },
     )
-    const wrapper = await mountEditor({
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
+    return mountEditor({
       ...older,
-      updatedAt: new Date(Date.now() - 11 * 60 * 1000).toISOString(),
+      updatedAt: new Date(now.getTime() - 11 * 60 * 1000).toISOString(),
     })
+  }
 
-    expect(wrapper.get('[role="status"]').text()).toContain('Entwurf von heute')
+  it('opens an older draft where the user was, with a notice', async () => {
+    const wrapper = await mountOlderDraft(new Date(2026, 11, 9, 12, 0))
+
+    expect(wrapper.get('[role="status"]').text()).toContain('Entwurf von heute, 11:49')
     expect(wrapper.get('[role="status"]').text()).toContain('Du warst bei Schritt 4.')
     expect(wrapper.get('.step h2').text()).toBe('Schritt 4')
     expect(lineField(wrapper).element.value).toBe('1 Prise')
+  })
+
+  it('names yesterday for a draft from just before midnight', async () => {
+    const wrapper = await mountOlderDraft(new Date(2026, 11, 9, 0, 4))
+
+    expect(wrapper.get('[role="status"]').text()).toContain('Entwurf von gestern, 23:53')
   })
 
   it('shows no notice for a draft of a few minutes ago', async () => {
