@@ -366,11 +366,12 @@ export function defineRecipesStore(
     /**
      * Syncs only if the last successful sync is older than
      * COLLECTION_MAX_AGE_MS (or there was none), e.g. when the recipes area
-     * opens (ADR 0016). Joins a sync that runs already.
+     * opens (ADR 0016). After a failed sync it always syncs: the minute only
+     * saves duplicate requests. Joins a sync that runs already.
      */
     function syncIfStale(): Promise<void> {
       const fresh = syncedAt !== null && Date.now() - syncedAt <= COLLECTION_MAX_AGE_MS
-      if (fresh && !syncing) return Promise.resolve()
+      if (fresh && !syncing && collectionStatus.value !== 'error') return Promise.resolve()
       return sync()
     }
 

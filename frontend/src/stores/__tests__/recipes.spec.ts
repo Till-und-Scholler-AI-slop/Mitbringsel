@@ -1018,7 +1018,7 @@ describe('recipes store', () => {
         expect(services.recipes.collection).toHaveBeenCalledTimes(1)
       })
 
-      it('tries again after a failed sync', async () => {
+      it('syncs after a first sync that failed', async () => {
         const { stores, services } = setup()
         services.recipes.collection.mockRejectedValueOnce(offline()).mockResolvedValue([])
         await stores.recipes.sync()
@@ -1027,6 +1027,27 @@ describe('recipes store', () => {
 
         expect(services.recipes.collection).toHaveBeenCalledTimes(2)
         expect(stores.recipes.collectionStatus).toBe('ready')
+      })
+
+      // The minute only saves duplicate requests; it does not hold on to a
+      // failure.
+      it('syncs again within the minute after a sync that failed', async () => {
+        const { stores, services } = setup()
+        services.recipes.collection
+          .mockResolvedValueOnce([])
+          .mockRejectedValueOnce(offline())
+          .mockResolvedValue([household()])
+        await stores.recipes.sync()
+        vi.advanceTimersByTime(20_000)
+        await stores.recipes.sync()
+        expect(stores.recipes.collectionStatus).toBe('error')
+
+        vi.advanceTimersByTime(10_000)
+        await stores.recipes.syncIfStale()
+
+        expect(services.recipes.collection).toHaveBeenCalledTimes(3)
+        expect(stores.recipes.collectionStatus).toBe('ready')
+        expect(stores.recipes.collection).toEqual([household()])
       })
 
       it('joins a sync that runs already', async () => {
