@@ -146,6 +146,19 @@ describe('back after deleting a recipe here', () => {
     expect(missing()).toBeNull()
   })
 
+  it('puts the list in its place when nothing of the app is before it', async () => {
+    const router = createRecipeRouter()
+    // Opened by a link or a reload, without the list before it.
+    await open(router, '/recipes/r1', '/recipes/r1/edit')
+
+    await deleteInEditor()
+    await back(router, '/recipes', 1)
+
+    // The list took the read page's entry: the next back leaves the app.
+    expect(window.history.state.back).toBeNull()
+    expect(missing()).toBeNull()
+  })
+
   it('skips it offline too, where it cannot ask the server', async () => {
     const router = createRecipeRouter()
     await open(router, '/recipes', '/recipes/r1', '/recipes/r1/edit')
