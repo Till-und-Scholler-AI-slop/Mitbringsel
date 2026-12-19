@@ -89,9 +89,11 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
           aria-disabled="true"
           :aria-describedby="soonId"
         >
-          <BaseIcon class="icon" name="compass" :size="ICON_SIZE" />
+          <span class="head">
+            <BaseIcon class="icon" name="compass" :size="ICON_SIZE" />
+            <span class="soon" aria-hidden="true">{{ t('recipes.area.soon') }}</span>
+          </span>
           <span class="word">{{ t('recipes.area.discover') }}</span>
-          <span class="soon" aria-hidden="true">{{ t('recipes.area.soon') }}</span>
         </span>
       </li>
     </ul>
@@ -139,7 +141,6 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
 }
 
 .entry {
-  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -197,12 +198,22 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
   display: none;
 }
 
-/* "Soon": a small mark on the corner of the compass. */
+/* "Soon": a small mark beside the compass, the pair centred in the entry.
+   Beside it, not on it: the corner of the compass has no room for the mark
+   at 390px. With larger text it wraps below the compass and the entry
+   grows, so it never leaves the entry. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  max-width: 100%;
+}
+
 .soon {
-  position: absolute;
-  top: 2px;
-  left: calc(50% + 4px);
-  padding: 0 var(--space-1);
+  /* em, so it stays narrow enough for the entry at 320px with 200 % text. */
+  padding: 0 0.3em;
   border: var(--border-width-sm) solid var(--color-border);
   border-radius: var(--radius-full);
   background: var(--color-muted-bg);
@@ -250,8 +261,13 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
     font-variant-numeric: tabular-nums;
   }
 
+  /* Icon, word, then the mark, as in a row without it. */
+  .head {
+    display: contents;
+  }
+
   .soon {
-    position: static;
+    order: 1;
     font-size: var(--font-size-xs);
   }
 }
