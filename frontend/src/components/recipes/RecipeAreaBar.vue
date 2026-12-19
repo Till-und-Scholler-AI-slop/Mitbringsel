@@ -117,8 +117,9 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
   box-shadow: var(--shadow-sticker);
 }
 
-/* While a field has the on-screen keyboard (useKeyboardInset), the bar would
-   cover half of what is left; it comes back when the keyboard closes. */
+/* While a field has the on-screen keyboard (useKeyboardOpen, iOS and
+   Android), the bar would cover half of what is left; it comes back when
+   the keyboard closes. */
 .area-bar--keyboard {
   display: none;
 }

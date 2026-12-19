@@ -105,22 +105,95 @@ export function useKeyboardInset(
   })
 }
 
+/** Input types that bring up no on-screen keyboard. */
+const NO_KEYBOARD_TYPES = new Set([
+  'button',
+  'checkbox',
+  'color',
+  'file',
+  'hidden',
+  'image',
+  'radio',
+  'range',
+  'reset',
+  'submit',
+])
+
+/** Whether focus on `target` brings up the on-screen keyboard. */
+function isTextField(target: EventTarget | null): boolean {
+  if (target instanceof HTMLTextAreaElement) return !target.readOnly
+  if (target instanceof HTMLInputElement) {
+    return !target.readOnly && !NO_KEYBOARD_TYPES.has(target.type)
+  }
+  return target instanceof HTMLElement && target.isContentEditable === true
+}
+
 /**
- * Whether `useKeyboardInset` (anywhere on the page) has the on-screen
- * keyboard open, i.e. `--keyboard-inset` is set on <html>. For a bar that
- * steps aside while the keyboard is up instead of riding on it.
+ * Whether the on-screen keyboard is open. For a bar at the bottom of the
+ * phone screen that steps aside while the keyboard is up instead of riding
+ * on it.
  *
- * Watches the style attribute of <html> with a MutationObserver: it changes
- * rarely, and the variable alone cannot switch `display` in CSS.
+ * Open when either
+ * - `useKeyboardInset` (anywhere on the page) has set `--keyboard-inset` on
+ *   <html> (iOS, a field with a bar of its own), or
+ * - a text field has focus and the visual viewport is at least
+ *   `KEYBOARD_MIN_PX` lower than before the focus. This covers Android, where
+ *   `interactive-widget=resizes-content` shrinks the layout with the visual
+ *   viewport, so `useKeyboardInset` never sets the variable, and every field
+ *   without `useKeyboardInset`.
+ *
+ * The height to compare with follows the visual viewport while no text field
+ * has focus (rotation, browser toolbars) and only grows while one has (the
+ * keyboard swiped away and reopened). Limit: when the keyboard is already open
+ * as this starts, there is no height from before; the first opening is then
+ * missed (#396).
+ *
+ * The variable is watched with a MutationObserver on the style of <html>: it
+ * changes rarely, and the variable alone cannot switch `display` in CSS.
  */
 export function useKeyboardOpen(): Readonly<Ref<boolean>> {
   const root = document.documentElement
-  const read = () => root.style.getPropertyValue(KEYBOARD_INSET_PROPERTY) !== ''
-  const open = ref(read())
-  const observer = new MutationObserver(() => {
-    open.value = read()
-  })
+  const viewport = window.visualViewport
+  let fieldFocused = isTextField(document.activeElement)
+  let heightBefore = viewport?.height ?? 0
+  let shrunk = false
+
+  const insetSet = () => parseFloat(root.style.getPropertyValue(KEYBOARD_INSET_PROPERTY)) > 0
+
+  const open = ref(insetSet())
+
+  function update() {
+    // Pinch zoom also shrinks the visual viewport: keep what was known.
+    if (viewport && Math.abs(viewport.scale - 1) <= 0.01) {
+      if (!fieldFocused || viewport.height > heightBefore) heightBefore = viewport.height
+      shrunk = fieldFocused && heightBefore - viewport.height >= KEYBOARD_MIN_PX
+    }
+    open.value = insetSet() || (fieldFocused && shrunk)
+  }
+
+  // focusout comes first, and names the next field when the focus moves on:
+  // the keyboard stays open then, and so does the height to compare with.
+  function onFocusIn(event: FocusEvent) {
+    fieldFocused = isTextField(event.target)
+    update()
+  }
+
+  function onFocusOut(event: FocusEvent) {
+    fieldFocused = isTextField(event.relatedTarget)
+    update()
+  }
+
+  const observer = new MutationObserver(update)
   observer.observe(root, { attributes: true, attributeFilter: ['style'] })
-  onScopeDispose(() => observer.disconnect())
+  document.addEventListener('focusin', onFocusIn)
+  document.addEventListener('focusout', onFocusOut)
+  viewport?.addEventListener('resize', update)
+
+  onScopeDispose(() => {
+    observer.disconnect()
+    document.removeEventListener('focusin', onFocusIn)
+    document.removeEventListener('focusout', onFocusOut)
+    viewport?.removeEventListener('resize', update)
+  })
   return readonly(open)
 }

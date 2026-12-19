@@ -132,38 +132,155 @@ describe('useKeyboardInset', () => {
 
 describe('useKeyboardOpen', () => {
   const root = document.documentElement
+  let viewport: FakeViewport
+  let scope: ReturnType<typeof effectScope> | undefined
 
-  afterEach(() => {
-    root.style.removeProperty('--keyboard-inset')
+  beforeEach(() => {
+    viewport = new FakeViewport()
+    vi.stubGlobal('visualViewport', viewport)
   })
 
+  afterEach(() => {
+    scope?.stop()
+    scope = undefined
+    root.style.removeProperty('--keyboard-inset')
+    document.body.replaceChildren()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function open() {
+    scope = effectScope()
+    return scope.run(() => useKeyboardOpen())!
+  }
+
+  function field(type = 'text') {
+    const input = document.createElement('input')
+    input.type = type
+    document.body.append(input)
+    return input
+  }
+
   it('follows the keyboard inset another part of the page sets', async () => {
-    const scope = effectScope()
-    const open = scope.run(() => useKeyboardOpen())!
-    expect(open.value).toBe(false)
+    const isOpen = open()
+    expect(isOpen.value).toBe(false)
 
     root.style.setProperty('--keyboard-inset', '340px')
     await nextTick()
     // MutationObserver callbacks run as a microtask.
     await Promise.resolve()
-    expect(open.value).toBe(true)
+    expect(isOpen.value).toBe(true)
 
     root.style.removeProperty('--keyboard-inset')
     await Promise.resolve()
-    expect(open.value).toBe(false)
+    expect(isOpen.value).toBe(false)
+  })
 
-    scope.stop()
+  it('does not count an inset of zero as open', async () => {
+    const isOpen = open()
+
+    root.style.setProperty('--keyboard-inset', '0px')
+    await Promise.resolve()
+    expect(isOpen.value).toBe(false)
   })
 
   it('starts open when the keyboard is already up and stops watching with its scope', async () => {
     root.style.setProperty('--keyboard-inset', '300px')
-    const scope = effectScope()
-    const open = scope.run(() => useKeyboardOpen())!
-    expect(open.value).toBe(true)
+    const isOpen = open()
+    expect(isOpen.value).toBe(true)
 
-    scope.stop()
+    scope!.stop()
     root.style.removeProperty('--keyboard-inset')
     await Promise.resolve()
-    expect(open.value).toBe(true)
+    expect(isOpen.value).toBe(true)
+  })
+
+  // Android with interactive-widget=resizes-content: the layout shrinks with
+  // the visual viewport, so useKeyboardInset never sets the variable.
+  it('sees the keyboard itself while a text field has focus and the viewport shrank', () => {
+    const isOpen = open()
+    const input = field()
+
+    input.focus()
+    expect(isOpen.value).toBe(false)
+    viewport.resize(450)
+    expect(isOpen.value).toBe(true)
+
+    // Swiped away with the focus kept, then opened again by a tap.
+    viewport.resize(800)
+    expect(isOpen.value).toBe(false)
+    viewport.resize(450)
+    expect(isOpen.value).toBe(true)
+
+    input.blur()
+    expect(isOpen.value).toBe(false)
+  })
+
+  it('stays open while the focus moves from one text field to the next', () => {
+    const isOpen = open()
+    const first = field()
+    const second = document.createElement('textarea')
+    document.body.append(second)
+
+    first.focus()
+    viewport.resize(450)
+    second.focus()
+
+    expect(isOpen.value).toBe(true)
+  })
+
+  it('ignores a small change, pinch zoom, and fields without a keyboard', () => {
+    const isOpen = open()
+
+    field('checkbox').focus()
+    viewport.resize(450)
+    expect(isOpen.value).toBe(false)
+
+    viewport.resize(800)
+    const input = field()
+    input.focus()
+    viewport.resize(760)
+    expect(isOpen.value).toBe(false)
+
+    viewport.scale = 2
+    viewport.resize(400)
+    expect(isOpen.value).toBe(false)
+  })
+
+  it('stops watching the focus and the viewport with its scope', () => {
+    const isOpen = open()
+    const input = field()
+
+    scope!.stop()
+    input.focus()
+    viewport.resize(450)
+
+    expect(isOpen.value).toBe(false)
+  })
+
+  // The contract between the two: what useKeyboardInset reports on iOS, this sees.
+  it('is open while useKeyboardInset lifts a bar, and closed after the blur', async () => {
+    vi.spyOn(root, 'clientHeight', 'get').mockReturnValue(800)
+    vi.stubGlobal('scrollTo', vi.fn())
+    const input = field()
+    scope = effectScope()
+    const isOpen = scope.run(() => {
+      useKeyboardInset(
+        () => input,
+        () => true,
+      )
+      return useKeyboardOpen()
+    })!
+    await nextTick()
+
+    input.focus()
+    viewport.resize(460)
+    await Promise.resolve()
+    expect(root.style.getPropertyValue('--keyboard-inset')).toBe('340px')
+    expect(isOpen.value).toBe(true)
+
+    input.blur()
+    await Promise.resolve()
+    expect(isOpen.value).toBe(false)
   })
 })
