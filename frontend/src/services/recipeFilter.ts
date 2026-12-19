@@ -9,8 +9,9 @@
 // call it like this:
 //
 //   const filter = computed(() => filterFromQuery(route.query))
+//   const matches = computed(() => matcherFor(filter.value))
 //   const results = computed(() =>
-//     searchEntries(sorted.value, q).filter((r) => matchesFilter(r.entry, filter.value)),
+//     searchEntries(sorted.value, q).filter((r) => matches.value(r.entry)),
 //   )
 //   const chips = computed(() => activeChips(filter.value))
 //   // On a change: the route's query without FILTER_QUERY_KEYS, plus
@@ -40,14 +41,17 @@ export type FilterValue<K extends ClassifyKey> = Extract<
 /**
  * What the filter asks for. In every classification group any number of
  * values can be chosen, in the order of the group; empty means "any".
+ * Read-only all the way down: a changed filter is a new value (from
+ * toggleFilterValue, addIngredientTerm, withoutChip), never one changed in
+ * place.
  */
-export type RecipeFilter = { [K in ClassifyKey]: FilterValue<K>[] } & {
+export type RecipeFilter = { readonly [K in ClassifyKey]: readonly FilterValue<K>[] } & {
   /** Up to this many minutes; null for any time. */
-  time: TimeStep | null
+  readonly time: TimeStep | null
   /** Terms that must be in an ingredient name ("Muss rein"). */
-  include: string[]
+  readonly include: readonly string[]
   /** Terms that must not be in any ingredient name ("Darf nicht rein"). */
-  exclude: string[]
+  readonly exclude: readonly string[]
 }
 
 export type IngredientList = 'include' | 'exclude'
@@ -138,23 +142,6 @@ function startsWord(name: string, term: string): boolean {
   return false
 }
 
-// The folded terms per filter object, so a filter run over hundreds of
-// entries folds its terms once. Filters are values: a changed one is a new
-// object.
-const foldedTerms = new WeakMap<RecipeFilter, { include: string[]; exclude: string[] }>()
-
-function termsOf(filter: RecipeFilter) {
-  let terms = foldedTerms.get(filter)
-  if (!terms) {
-    terms = {
-      include: filter.include.map(fold).filter((t) => t !== ''),
-      exclude: filter.exclude.map(fold).filter((t) => t !== ''),
-    }
-    foldedTerms.set(filter, terms)
-  }
-  return terms
-}
-
 // Whether a recipe with these values in a group passes the group's filter.
 function passesGroup(key: ClassifyKey, wanted: readonly string[], has: readonly string[]): boolean {
   if (wanted.length === 0) return true
@@ -171,8 +158,15 @@ function valuesOf(entry: CollectionEntry, key: ClassifyKey): readonly string[] {
   return field ? [field] : []
 }
 
+/** Whether an entry passes a filter; see matcherFor. */
+export type FilterMatcher = (entry: CollectionEntry) => boolean
+
 /**
- * Whether `entry` passes `filter`. Between the groups "and". Diets: every
+ * The test of `filter` for one entry after another: the terms are folded
+ * once, when the matcher is built, not per entry. Build it once per filter
+ * and run it over the list; the matcher keeps the filter as it was then.
+ *
+ * An entry passes when it passes every group ("and" between them). Diets: every
  * chosen one; course, difficulty, cuisine: one of the chosen, a recipe
  * without one drops out; seasons: one of the chosen, a recipe without a
  * season always passes; time: a duration up to the step, a recipe without
@@ -180,15 +174,20 @@ function valuesOf(entry: CollectionEntry, key: ClassifyKey): readonly string[] {
  * in" term starts a word in an ingredient name, folded ("Ei" matches
  * "Eier" and "Eigelb", not "Reis").
  */
-export function matchesFilter(entry: CollectionEntry, filter: RecipeFilter): boolean {
-  for (const { key } of CLASSIFY_GROUPS) {
-    if (!passesGroup(key, chosen(filter, key), valuesOf(entry, key))) return false
+export function matcherFor(filter: RecipeFilter): FilterMatcher {
+  const groups = CLASSIFY_GROUPS.map(({ key }) => ({ key, wanted: [...chosen(filter, key)] }))
+  const time = filter.time
+  const include = filter.include.map(fold).filter((t) => t !== '')
+  const exclude = filter.exclude.map(fold).filter((t) => t !== '')
+  return (entry) => {
+    for (const { key, wanted } of groups) {
+      if (!passesGroup(key, wanted, valuesOf(entry, key))) return false
+    }
+    if (time !== null && (entry.durationMinutes ?? Infinity) > time) return false
+    const names = entry.folded.ingredients
+    const inNames = (term: string) => names.some((name) => startsWord(name, term))
+    return include.every(inNames) && !exclude.some(inNames)
   }
-  if (filter.time !== null && (entry.durationMinutes ?? Infinity) > filter.time) return false
-  const { include, exclude } = termsOf(filter)
-  const names = entry.folded.ingredients
-  const inNames = (term: string) => names.some((name) => startsWord(name, term))
-  return include.every(inNames) && !exclude.some(inNames)
 }
 
 // ---- Chips and suggestions ----
@@ -250,7 +249,7 @@ export function filterSuggestions(
   return activeChips(filter)
     .map((chip) => {
       const without = withoutChip(filter, chip)
-      return { chip, count: entries.filter((e) => matchesFilter(e, without)).length }
+      return { chip, count: entries.filter(matcherFor(without)).length }
     })
     .filter((s) => s.count > 0)
     .sort((a, b) => b.count - a.count) // stable: a tie keeps chip order
@@ -324,7 +323,7 @@ export function filterFromQuery(query: FilterQuery): RecipeFilter {
   }
   // Exactly as written ("45"), not " 45" or "45.0".
   const times = valuesIn(query, TIME_PARAM)
-  filter.time = TIME_STEPS.find((step) => times.includes(String(step))) ?? null
+  filter = { ...filter, time: TIME_STEPS.find((step) => times.includes(String(step))) ?? null }
   for (const list of ['include', 'exclude'] as const) {
     for (const term of valuesIn(query, TERM_PARAM[list])) {
       filter = addIngredientTerm(filter, list, term)

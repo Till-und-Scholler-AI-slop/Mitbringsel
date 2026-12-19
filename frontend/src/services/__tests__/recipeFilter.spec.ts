@@ -11,7 +11,7 @@ import {
   filterToQuery,
   INGREDIENT_TERM_MAX_LENGTH,
   INGREDIENT_TERMS_MAX,
-  matchesFilter,
+  matcherFor,
   toggleFilterValue,
   withoutChip,
   type FilterChip,
@@ -46,18 +46,23 @@ function entry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
   }
 }
 
+// One entry through the matcher of `f`; views build the matcher once per filter.
+function matches(e: CollectionEntry, f: RecipeFilter): boolean {
+  return matcherFor(f)(e)
+}
+
 function filter(overrides: Partial<RecipeFilter> = {}): RecipeFilter {
   return { ...emptyFilter(), ...overrides }
 }
 
 describe('emptyFilter', () => {
   it('lets every recipe through and has no chips', () => {
-    expect(matchesFilter(entry(), emptyFilter())).toBe(true)
+    expect(matches(entry(), emptyFilter())).toBe(true)
     expect(activeChips(emptyFilter())).toEqual([])
   })
 })
 
-describe('matchesFilter', () => {
+describe('matcherFor', () => {
   it.each([
     // Diets: every chosen one must be there.
     {
@@ -150,7 +155,7 @@ describe('matchesFilter', () => {
   ] as { name: string; e: Partial<CollectionEntry>; f: Partial<RecipeFilter>; want: boolean }[])(
     '$name: $want',
     ({ e, f, want }) => {
-      expect(matchesFilter(entry(e), filter(f))).toBe(want)
+      expect(matches(entry(e), filter(f))).toBe(want)
     },
   )
 
@@ -176,34 +181,59 @@ describe('matchesFilter', () => {
       { term: 'brühe', want: false },
       { term: 'tofu', want: false },
     ])('"must be in" $term: $want', ({ term, want }) => {
-      expect(matchesFilter(e, filter({ include: [term] }))).toBe(want)
-      expect(matchesFilter(e, filter({ exclude: [term] }))).toBe(!want)
+      expect(matches(e, filter({ include: [term] }))).toBe(want)
+      expect(matches(e, filter({ exclude: [term] }))).toBe(!want)
     })
 
     it('"Ei" finds "Eier" and "Eigelb", not "Reis"', () => {
       const f = filter({ include: ['Ei'] })
-      expect(matchesFilter(entry({ ingredientNames: ['Eier'] }), f)).toBe(true)
-      expect(matchesFilter(entry({ ingredientNames: ['Eigelb'] }), f)).toBe(true)
-      expect(matchesFilter(entry({ ingredientNames: ['Reis'] }), f)).toBe(false)
+      expect(matches(entry({ ingredientNames: ['Eier'] }), f)).toBe(true)
+      expect(matches(entry({ ingredientNames: ['Eigelb'] }), f)).toBe(true)
+      expect(matches(entry({ ingredientNames: ['Reis'] }), f)).toBe(false)
     })
 
     it('counts a word after a hyphen or a bracket as a word start', () => {
       const f = filter({ include: ['ei'] })
-      expect(matchesFilter(entry({ ingredientNames: ['Bio-Eier'] }), f)).toBe(true)
-      expect(matchesFilter(entry({ ingredientNames: ['Mehl (Eiweiß)'] }), f)).toBe(true)
+      expect(matches(entry({ ingredientNames: ['Bio-Eier'] }), f)).toBe(true)
+      expect(matches(entry({ ingredientNames: ['Mehl (Eiweiß)'] }), f)).toBe(true)
     })
 
     it('needs every term that must be in, and none that must not', () => {
-      expect(matchesFilter(e, filter({ include: ['reis', 'linsen'] }))).toBe(true)
-      expect(matchesFilter(e, filter({ include: ['reis', 'tofu'] }))).toBe(false)
-      expect(matchesFilter(e, filter({ exclude: ['tofu', 'nuss'] }))).toBe(true)
-      expect(matchesFilter(e, filter({ exclude: ['tofu', 'reis'] }))).toBe(false)
-      expect(matchesFilter(e, filter({ include: ['reis'], exclude: ['tofu'] }))).toBe(true)
+      expect(matches(e, filter({ include: ['reis', 'linsen'] }))).toBe(true)
+      expect(matches(e, filter({ include: ['reis', 'tofu'] }))).toBe(false)
+      expect(matches(e, filter({ exclude: ['tofu', 'nuss'] }))).toBe(true)
+      expect(matches(e, filter({ exclude: ['tofu', 'reis'] }))).toBe(false)
+      expect(matches(e, filter({ include: ['reis'], exclude: ['tofu'] }))).toBe(true)
     })
 
     it('lets a recipe without ingredients pass "must not" and fail "must be in"', () => {
-      expect(matchesFilter(entry(), filter({ exclude: ['ei'] }))).toBe(true)
-      expect(matchesFilter(entry(), filter({ include: ['ei'] }))).toBe(false)
+      expect(matches(entry(), filter({ exclude: ['ei'] }))).toBe(true)
+      expect(matches(entry(), filter({ include: ['ei'] }))).toBe(false)
+    })
+  })
+
+  describe('a changed filter', () => {
+    const reis = entry({ ingredientNames: ['Reis'] })
+
+    it('gives a new result with a new matcher', () => {
+      const f = emptyFilter()
+      expect(matcherFor(f)(reis)).toBe(true)
+      expect(matcherFor(addIngredientTerm(f, 'include', 'Tofu'))(reis)).toBe(false)
+    })
+
+    it('cannot be changed in place, and a filter changed anyway is not answered from before', () => {
+      const f = emptyFilter()
+      expect(matcherFor(f)(reis)).toBe(true)
+      // @ts-expect-error RecipeFilter is read-only: a changed filter is a new value.
+      f.include.push('Tofu')
+      expect(matcherFor(f)(reis)).toBe(false)
+    })
+
+    it('keeps the filter a matcher was built from', () => {
+      const f = { ...emptyFilter(), include: ['Reis'] }
+      const m = matcherFor(f)
+      f.include = ['Tofu']
+      expect(m(reis)).toBe(true)
     })
   })
 })
@@ -327,7 +357,7 @@ describe('filterSuggestions', () => {
   it('names at most two filters to drop, most hits first', () => {
     // Nothing is vegan, quick and a main course at once.
     const f = filter({ diets: ['vegan'], course: ['main'], time: 20 })
-    expect(entries.filter((e) => matchesFilter(e, f))).toEqual([])
+    expect(entries.filter((e) => matches(e, f))).toEqual([])
     expect(filterSuggestions(entries, f)).toEqual([
       // Without "vegan": c. Without "up to 20": none. Without "main": none.
       { chip: { kind: 'classification', key: 'diets', value: 'vegan' }, count: 1 },

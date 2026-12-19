@@ -11,8 +11,9 @@
 //     collectionAreas({ mine: store.mine, collection: store.collection, draftChanges }),
 //   )
 //   const sorted = computed(() => sortEntries(areas.value[area], sort, locale))
+//   const matches = computed(() => matcherFor(filter))
 //   const results = computed(() =>
-//     searchEntries(sorted.value, q).filter((r) => matchesFilter(r.entry, filter)),
+//     searchEntries(sorted.value, q).filter((r) => matches.value(r.entry)),
 //   )
 //
 // The folded texts are computed once per entry when the areas are built,
@@ -281,7 +282,7 @@ export interface AreaHits {
 
 /**
  * The other areas that have hits for the same search and filter (`keep`,
- * e.g. `(e) => matchesFilter(e, filter)`), in the order of the bar; areas
+ * e.g. `matcherFor(filter)`), in the order of the bar; areas
  * without hits are left out. Offline the view drops the areas it cannot
  * reach.
  */
