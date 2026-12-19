@@ -94,6 +94,7 @@ function onClose() {
           <slot name="subtitle" />
         </div>
         <BaseIconButton
+          class="close"
           icon="close"
           :label="t('common.close')"
           :disabled="locked"
@@ -162,7 +163,9 @@ function onClose() {
 }
 
 .header {
+  container-type: inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
@@ -174,11 +177,13 @@ function onClose() {
 }
 
 .header--leading .heading {
-  flex: 1;
   gap: 0;
 }
 
+/* The heading takes the room between the leading icon and the ×. A basis
+   of 0 keeps it on their line until the narrow header below. */
 .heading {
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -193,6 +198,36 @@ function onClose() {
   line-height: var(--line-height-heading);
   letter-spacing: -0.02em;
   overflow-wrap: break-word;
+  /* Never wider than the heading: a word too long for it breaks inside
+     instead of running under the ×. */
+  max-width: 100%;
+}
+
+/* A narrow header, as with a large font on the phone: the leading icon and
+   the × keep the first line, the title gets the whole width below them,
+   so it wraps between words and not after a few letters. A header with a
+   leading icon stacks below 18rem, one without only below 14rem: its title
+   has more room beside the ×, and a lone × on the first line costs a line. */
+@container (width < 18rem) {
+  .header--leading .heading {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .header--leading .close {
+    margin-left: auto;
+  }
+}
+
+@container (width < 14rem) {
+  .heading {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .close {
+    margin-left: auto;
+  }
 }
 
 @media (min-width: 48rem) {
