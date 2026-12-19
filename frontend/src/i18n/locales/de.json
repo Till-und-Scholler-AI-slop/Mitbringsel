@@ -773,6 +773,33 @@
       "ingredients": "keine Zutaten | {count} Zutat | {count} Zutaten"
     },
     "new": "Neues Rezept",
+    "sort": {
+      "label": "Sortieren: {option}",
+      "heading": "Sortieren",
+      "menu": "Sortieren nach",
+      "options": {
+        "newest": {
+          "label": "Neueste zuerst",
+          "short": "Neueste",
+          "description": "Zuletzt angelegt oben"
+        },
+        "recentlySaved": {
+          "label": "Zuletzt gemerkt",
+          "short": "Zuletzt",
+          "description": "Was du zuletzt gemerkt hast, oben"
+        },
+        "title": {
+          "label": "A–Z",
+          "short": "A–Z",
+          "description": "Nach Titel"
+        },
+        "fastest": {
+          "label": "Schnellste zuerst",
+          "short": "Schnellste",
+          "description": "Nach Gesamtzeit"
+        }
+      }
+    },
     "read": {
       "back": "Zurück zu den Rezepten",
       "loading": "Rezept wird geladen …",

@@ -56,22 +56,34 @@ export interface AnchoredPosition {
   style: CSSProperties
 }
 
+/** The measured size of a popover that keeps its own width (a menu). */
+export interface OwnSize {
+  width: number
+  /** Full content height, so the popover flips when it does not fit below. */
+  height: number
+}
+
 /**
  * Where a `position: fixed` popover goes next to its anchor: left edge and
  * width of `horizontal`, below or above `vertical` (usually the same
- * element), in layout-viewport coordinates. Pure, so it can be tested
- * without layout.
+ * element), in layout-viewport coordinates. With `own` the popover keeps its
+ * own width instead: its right edge sits at the right edge of `horizontal`,
+ * moved just far enough to stay 8px inside the visible area, and it flips
+ * when its own height does not fit below. Pure, so it can be tested without
+ * layout.
  */
 export function anchoredPosition(
   horizontal: Rect,
   vertical: Rect,
   area: VisibleArea,
   compact: boolean,
+  own?: OwnSize,
 ): AnchoredPosition {
   const top = vertical.bottom + POPOVER_GAP
   const spaceBelow = area.bottom - top - POPOVER_GAP
   const spaceAbove = vertical.top - POPOVER_GAP - area.top - POPOVER_GAP
-  const flip = spaceBelow < minHeightFor3Rows(compact) && spaceAbove > spaceBelow
+  const minHeight = own ? own.height : minHeightFor3Rows(compact)
+  const flip = spaceBelow < minHeight && spaceAbove > spaceBelow
 
   // The anchor scrolled out of sight: hide instead of floating over
   // unrelated content (blur still closes the popover as before).
@@ -82,8 +94,8 @@ export function anchoredPosition(
     horizontal.left >= area.right
 
   const style: CSSProperties = {
-    left: `${horizontal.left}px`,
-    width: `${horizontal.width}px`,
+    left: `${own ? endAlignedLeft(horizontal, area, own.width) : horizontal.left}px`,
+    width: own ? undefined : `${horizontal.width}px`,
     maxHeight: `${Math.max(0, flip ? spaceAbove : spaceBelow)}px`,
     visibility: outside ? 'hidden' : undefined,
   }
@@ -97,6 +109,13 @@ export function anchoredPosition(
   return { placement: flip ? 'above' : 'below', style }
 }
 
+function endAlignedLeft(horizontal: Rect, area: VisibleArea, width: number): number {
+  const rightmost = area.right - POPOVER_GAP - width
+  const leftmost = area.left + POPOVER_GAP
+  // Wider than the visible area (large font sizes): the start of the text wins.
+  return Math.max(leftmost, Math.min(horizontal.right - width, rightmost))
+}
+
 /** Whether this browser has the Popover API (top layer); jsdom and old browsers do not. */
 export function supportsPopover(): boolean {
   return typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype
@@ -106,6 +125,12 @@ export interface AnchoredPopoverOptions {
   compact: () => boolean
   /** Element whose top/bottom the popover sits against; defaults to the anchor. */
   vertical?: Ref<HTMLElement | null | undefined>
+  /**
+   * stretch (default): left edge and width of the anchor (suggestions under a
+   * field). end: the popover keeps its own CSS width and ends at the anchor's
+   * right edge (a menu under a button).
+   */
+  align?: 'stretch' | 'end'
 }
 
 /**
@@ -133,11 +158,20 @@ export function useAnchoredPopover(
       position.value = null
       return
     }
+    const element = popover.value
     position.value = anchoredPosition(
       horizontalElement.getBoundingClientRect(),
       verticalElement.getBoundingClientRect(),
       visibleArea(),
       options.compact(),
+      options.align === 'end'
+        ? {
+            width: element.offsetWidth,
+            // scrollHeight is the full content without the border; offset −
+            // client adds the border back, also while max-height cuts it off.
+            height: element.scrollHeight + element.offsetHeight - element.clientHeight,
+          }
+        : undefined,
     )
   }
 
@@ -163,13 +197,14 @@ export function useAnchoredPopover(
     ([anchorElement, element]) => {
       if (shown && (shown !== element || !anchorElement)) hide()
       if (!element) return
-      update()
       if (anchorElement && !fallback && shown !== element) {
         element.showPopover()
         shown = element
         // After showPopover(), so listeners see this popover on top already.
         openAnchoredPopovers.value += 1
       }
+      // After showing: a hidden popover has no size to measure (align end).
+      update()
     },
     { flush: 'post' },
   )
