@@ -8,9 +8,9 @@ import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
-import { useInBackground } from '@/composables/useBackgroundScope'
 import { useDurationText } from '@/composables/useDurationText'
 import { useErrorMessage } from '@/composables/useErrorMessage'
+import { useLeaveDeletedRecipe } from '@/composables/useLeaveDeletedRecipe'
 import { useLineFormat } from '@/composables/useLineFormat'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { usePageReplace } from '@/composables/usePageReplace'
@@ -32,15 +32,15 @@ import type { Recipe, RecipeIngredient } from '@/types/api'
 // comes as a prop, not from useRoute(), as the page may stay behind a
 // window (App.vue). The router keeps this page for another ID of the same
 // route (back from one recipe to another): it starts over then. A recipe
-// deleted in this tab has no page either: back or forward to it moves on to
-// the list, also offline and after a reload (#374).
+// deleted in this tab has no page either: back or forward to it skips it,
+// also offline and after a reload (#374).
 const props = defineProps<{ id: string }>()
 
 const { t } = useI18n()
 const router = useRouter()
 const recipes = useRecipesStore()
 const replacePage = usePageReplace()
-const inBackground = useInBackground()
+const leaveDeleted = useLeaveDeletedRecipe()
 const format = useLineFormat()
 const durationText = useDurationText()
 const { online } = useOnlineStatus()
@@ -154,14 +154,6 @@ function askDelete() {
 function toList() {
   rememberDeletedRecipe(props.id)
   void backOrReplace(router, { name: 'recipes' })
-}
-
-// Back to the list if it is the entry before (the history then holds no
-// way back to this page), else the list takes this page's entry. Behind a
-// window only the background moves (usePageReplace).
-function leaveDeleted() {
-  if (inBackground.value) replacePage({ name: 'recipes' })
-  else void backOrReplace(router, { name: 'recipes' })
 }
 </script>
 

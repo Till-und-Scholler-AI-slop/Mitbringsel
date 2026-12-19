@@ -135,6 +135,17 @@ describe('back after deleting a recipe here', () => {
     expect(fake.services.recipes.get).not.toHaveBeenCalled()
   })
 
+  it('skips it to whatever page of the app is before it', async () => {
+    const router = createRecipeRouter()
+    await open(router, '/', '/recipes/r1', '/recipes/r1/edit')
+
+    await deleteInEditor()
+
+    // Back to the start page in one step, not to a second list entry.
+    await back(router, '/', 2)
+    expect(missing()).toBeNull()
+  })
+
   it('skips it offline too, where it cannot ask the server', async () => {
     const router = createRecipeRouter()
     await open(router, '/recipes', '/recipes/r1', '/recipes/r1/edit')
