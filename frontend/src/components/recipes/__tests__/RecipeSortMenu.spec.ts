@@ -90,7 +90,7 @@ describe('RecipeSortMenu', () => {
     expect(wrapper.find('[role="menu"]').exists()).toBe(false)
   })
 
-  it('shows the short form on phones and the long one from 48rem', () => {
+  it('has the short and the long label, the name from the long one', () => {
     const wrapper = mountMenu('newest')
 
     const toggle = wrapper.get('.toggle')
