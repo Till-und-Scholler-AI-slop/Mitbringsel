@@ -386,11 +386,13 @@ export function defineRecipesStore(
         return
       }
       const started = generation
-      resyncing ??= syncing.then(() => {
+      // Also after a rejection, so the queue never stays blocked.
+      const after = () => {
         if (started !== generation) return
         resyncing = null
         return sync()
-      })
+      }
+      resyncing ??= syncing.then(after, after)
     }
 
     unsubscribeOnDispose([
