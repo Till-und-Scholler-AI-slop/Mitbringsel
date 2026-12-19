@@ -14,7 +14,9 @@ import {
   type RecipeSort,
 } from '../recipeCollection'
 import { emptyRecipeContent, type RecipeDraft } from '../recipeContent'
+import { draftChanges as editorDraftChanges } from '@/composables/useRecipeDraft'
 import type { MineEntry } from '@/stores/recipes'
+import { createFakeStores } from '@/test/stores'
 import { makeRecipe } from '@/test/fixtures'
 import type { Recipe, RecipeIngredient, RecipeSummary } from '@/types/api'
 
@@ -124,6 +126,35 @@ function entry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
 const ids = (list: { id: string }[]) => list.map((e) => e.id)
 
 describe('collectionAreas', () => {
+  it('builds the areas from the real recipes store, never "mine" from its collection', async () => {
+    const { stores, services } = createFakeStores({ userId: ME.id })
+    const kept = recipe({ id: 'm1', title: 'Behalten' })
+    const deleted = recipe({ id: 'm2', title: 'Gelöscht' })
+    services.recipes.collection.mockResolvedValueOnce([
+      summary({ id: 'm1', relations: ['mine'], author: ME, title: 'Behalten' }),
+      summary({ id: 'm2', relations: ['mine'], author: ME, title: 'Gelöscht' }),
+      summary({ id: 'h1', relations: ['household'] }),
+      summary({ id: 's1', relations: [] }, BOOKMARKED),
+    ])
+    services.recipes.getMany.mockResolvedValueOnce([kept, deleted])
+    await stores.recipes.sync()
+    // Deleted here after the sync: the collection still names it.
+    await stores.recipes.remove('m2')
+    expect(stores.recipes.collection.map((e) => e.id)).toContain('m2')
+
+    const a = collectionAreas({
+      mine: stores.recipes.mine,
+      collection: stores.recipes.collection,
+      draftChanges: editorDraftChanges,
+    })
+
+    expect(ids(a.mine)).toEqual(['m1'])
+    expect(ids(a.households)).toEqual(['h1'])
+    expect(ids(a.saved)).toEqual(['s1'])
+    expect(areaCounts(a)).toEqual({ mine: 1, households: 1, saved: 1 })
+    expect(otherAreasWithHits(a, 'saved', 'gelöscht')).toEqual([])
+  })
+
   it('puts own recipes in "mine", household ones in "households" and saved ones in "saved"', () => {
     const a = areas(
       [own(recipe({ id: 'm1' }))],
