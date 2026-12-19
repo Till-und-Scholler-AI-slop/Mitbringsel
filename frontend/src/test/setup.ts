@@ -5,6 +5,10 @@ import { enableAutoUnmount } from '@vue/test-utils'
 // nodes do not leak into subsequent tests.
 enableAutoUnmount(afterEach)
 
+// What a page remembers for its tab (e.g. the recipes deleted in it) does
+// not carry over into the next test.
+afterEach(() => sessionStorage.clear())
+
 // jsdom does not implement the modal methods of <dialog>; this stand-in
 // does what the browser does: set `open`, and fire "close" when closing.
 if (typeof HTMLDialogElement !== 'undefined') {
