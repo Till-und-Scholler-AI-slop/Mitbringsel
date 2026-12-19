@@ -800,6 +800,17 @@
         }
       }
     },
+    "area": {
+      "label": "Rezepte-Bereiche",
+      "mine": "Meine",
+      "households": "Haushalte",
+      "saved": "Gemerkt",
+      "discover": "Entdecken",
+      "soon": "Bald",
+      "soonHint": "Kommt bald: öffentliche Rezepte entdecken.",
+      "offline": "offline",
+      "count": "{count} Rezept | {count} Rezepte"
+    },
     "read": {
       "back": "Zurück zu den Rezepten",
       "loading": "Rezept wird geladen …",
