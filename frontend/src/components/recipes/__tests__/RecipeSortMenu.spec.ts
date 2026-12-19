@@ -372,6 +372,17 @@ describe('RecipeSortMenu', () => {
     expect(document.activeElement).toBe(rows[0]!.element)
   })
 
+  it('closes and gives the focus back when the options change while it is open', async () => {
+    const wrapper = mountMenu('title')
+    await openWithClick(wrapper)
+
+    await wrapper.setProps({ options: GERMAN })
+    await flushPromises()
+
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('.toggle').element)
+  })
+
   it('opens from the button with ArrowDown on the current option and with ArrowUp on the last', async () => {
     const wrapper = mountMenu('newest')
 

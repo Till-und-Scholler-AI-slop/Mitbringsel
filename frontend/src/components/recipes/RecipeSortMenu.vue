@@ -211,6 +211,15 @@ onScopeDispose(() => {
   openScope?.stop()
   stopSwallowing?.()
 })
+
+// The focused option may go away with the old options; Escape and the arrow
+// keys would then no longer reach the menu.
+watch(
+  () => props.options,
+  () => {
+    if (open.value) close(true)
+  },
+)
 </script>
 
 <template>
