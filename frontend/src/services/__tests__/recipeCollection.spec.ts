@@ -4,6 +4,7 @@ import {
   areaCounts,
   collectionAreas,
   fold,
+  hitRange,
   otherAreasWithHits,
   searchEntries,
   sortEntries,
@@ -418,6 +419,39 @@ describe('searchEntries', () => {
   })
 
   it.each([
+    // Where the folded query starts in the folded text, not in the original.
+    { e: kaese, query: 'SPÄTZ', hit: { field: 'title', at: 4 } },
+    { e: strasse, query: 'senp', hit: { field: 'title', at: 5 } },
+    // The title wins over an ingredient.
+    { e: kaese, query: 'spätzle', hit: { field: 'title', at: 4 } },
+    // Else the first matching ingredient.
+    { e: kaese, query: 'berg', hit: { field: 'ingredient', index: 1, at: 0 } },
+    { e: curry, query: 'ei', hit: { field: 'ingredient', index: 0, at: 1 } },
+  ])('"$query" in "$e.title" hits $hit', ({ e, query, hit }) => {
+    expect(searchEntries([e], query)[0]!.hit).toEqual(hit)
+  })
+})
+
+describe('hitRange', () => {
+  const kaese = entry({ id: 'k', title: 'Käsespätzle', ingredientNames: ['Spätzle', 'Bergkäse'] })
+  const strasse = entry({ id: 's', title: 'Straßenpizza', ingredientNames: ['Mehl'] })
+  const curry = entry({
+    id: 'c',
+    title: 'Curry',
+    ingredientNames: ['Reis', 'Weiße Bohnen', 'Kreuzkümmel'],
+  })
+
+  // The field of the hit of `query` in `e`, and its range in the original text.
+  function highlighted(e: CollectionEntry, query: string) {
+    const hit = searchEntries([e], query)[0]!.hit!
+    return {
+      field: hit.field,
+      ...(hit.field === 'ingredient' && { index: hit.index }),
+      range: hitRange(e, hit, query),
+    }
+  }
+
+  it.each([
     // In the title, mapped back per character.
     { e: kaese, query: 'spatz', hit: { field: 'title', range: { start: 4, end: 9 } } },
     { e: kaese, query: 'KÄSE', hit: { field: 'title', range: { start: 0, end: 4 } } },
@@ -446,13 +480,13 @@ describe('searchEntries', () => {
       query: 'ei',
       hit: { field: 'ingredient', index: 0, range: { start: 1, end: 3 } },
     },
-  ])('"$query" in "$e.title" hits $hit', ({ e, query, hit }) => {
-    expect(searchEntries([e], query)[0]!.hit).toEqual(hit)
+  ])('"$query" in "$e.title" marks $hit', ({ e, query, hit }) => {
+    expect(highlighted(e, query)).toStrictEqual(hit)
   })
 
   it('marks a decomposed letter with its combining mark', () => {
     const e = entry({ title: 'Käse' })
-    expect(searchEntries([e], 'ka')[0]!.hit).toEqual({
+    expect(highlighted(e, 'ka')).toEqual({
       field: 'title',
       range: { start: 0, end: 3 },
     })
@@ -460,7 +494,7 @@ describe('searchEntries', () => {
 
   it('maps the range across runs of white space', () => {
     const e = entry({ title: 'Rote   Linsen' })
-    expect(searchEntries([e], 'rote l')[0]!.hit).toEqual({
+    expect(highlighted(e, 'rote l')).toEqual({
       field: 'title',
       range: { start: 0, end: 8 },
     })
@@ -468,7 +502,7 @@ describe('searchEntries', () => {
 
   it('marks an emoji title by code units', () => {
     const e = entry({ title: '🍲 Suppe' })
-    expect(searchEntries([e], 'sup')[0]!.hit).toEqual({
+    expect(highlighted(e, 'sup')).toEqual({
       field: 'title',
       range: { start: 3, end: 6 },
     })

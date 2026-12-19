@@ -15,10 +15,14 @@
 //   const results = computed(() =>
 //     searchEntries(sorted.value, q).filter((r) => matches.value(r.entry)),
 //   )
+//   // In the tile, only for a result that is rendered:
+//   const range = r.hit && hitRange(r.entry, r.hit, q)
 //
 // The folded texts are computed once per entry when the areas are built,
-// not on every keystroke; search and filter keep the order they are given,
-// so sorting only runs when the sort or the entries change.
+// not on every keystroke. The search only looks in them; mapping a hit back
+// onto the original text folds it again, so only a rendered tile does that
+// (hitRange). Search and filter keep the order they are given, so sorting
+// only runs when the sort or the entries change.
 
 import { trimSpace, type RecipeDraft } from './recipeContent'
 import { matchRange, normalizeForSearch, type MatchRange } from './suggestions'
@@ -223,13 +227,12 @@ export function areaCounts(areas: CollectionAreas): Record<RecipeArea, number> {
 
 /**
  * Where a search found an entry: in the title, or else in the first
- * matching ingredient (`index` into ingredientNames). `range` is the part
- * of the original text to highlight; missing in the rare case it cannot be
- * mapped back (the tile then shows the text without highlight).
+ * matching ingredient (`index` into ingredientNames). `at` is where the
+ * folded query starts in the folded text (CollectionEntry.folded), not in
+ * the original; hitRange maps it back for the tile that shows it.
  */
 export type SearchHit =
-  | { field: 'title'; range?: MatchRange }
-  | { field: 'ingredient'; index: number; range?: MatchRange }
+  { field: 'title'; at: number } | { field: 'ingredient'; index: number; at: number }
 
 export interface SearchResult {
   entry: CollectionEntry
@@ -237,24 +240,13 @@ export interface SearchResult {
   hit: SearchHit | null
 }
 
-// The range of `query` (folded, found at `index` of the folded text) in
-// `text`, mapped back per character. matchRange folds with the default
-// locale too, so it reproduces CollectionEntry.folded.
-function rangeIn(text: string, foldedText: string, index: number, query: string) {
-  return matchRange(text, index, query.length, undefined, foldedText)
-}
-
+// `query` is folded.
 function hitOf(entry: CollectionEntry, query: string): SearchHit | null {
   const inTitle = entry.folded.title.indexOf(query)
-  if (inTitle >= 0) {
-    const range = rangeIn(entry.title, entry.folded.title, inTitle, query)
-    return range ? { field: 'title', range } : { field: 'title' }
-  }
+  if (inTitle >= 0) return { field: 'title', at: inTitle }
   for (const [index, name] of entry.folded.ingredients.entries()) {
     const at = name.indexOf(query)
-    if (at < 0) continue
-    const range = rangeIn(entry.ingredientNames[index]!, name, at, query)
-    return range ? { field: 'ingredient', index, range } : { field: 'ingredient', index }
+    if (at >= 0) return { field: 'ingredient', index, at }
   }
   return null
 }
@@ -275,6 +267,29 @@ export function searchEntries(entries: readonly CollectionEntry[], query: string
   })
 }
 
+/**
+ * The part of the original title or ingredient name to highlight for
+ * `hit`, which searchEntries found for `query` in `entry`: mapped back per
+ * character, so "ß" and decomposed letters are marked whole. undefined in
+ * the rare case it cannot be mapped back (e.g. a Greek final sigma); the
+ * tile then shows the text without highlight. It folds the text again,
+ * character by character: call it for a rendered tile, not for every hit.
+ */
+export function hitRange(
+  entry: CollectionEntry,
+  hit: SearchHit,
+  query: string,
+): MatchRange | undefined {
+  const [text, foldedText] =
+    hit.field === 'title'
+      ? [entry.title, entry.folded.title]
+      : [entry.ingredientNames[hit.index], entry.folded.ingredients[hit.index]]
+  if (text === undefined || foldedText === undefined) return undefined
+  // matchRange folds with the default locale too, so it reproduces
+  // CollectionEntry.folded.
+  return matchRange(text, hit.at, fold(query).length, undefined, foldedText)
+}
+
 export interface AreaHits {
   area: RecipeArea
   count: number
@@ -282,9 +297,9 @@ export interface AreaHits {
 
 /**
  * The other areas that have hits for the same search and filter (`keep`,
- * e.g. `matcherFor(filter)`), in the order of the bar; areas
- * without hits are left out. Offline the view drops the areas it cannot
- * reach.
+ * e.g. `matcherFor(filter)`), in the order of the bar; areas without hits
+ * are left out. It only counts: no ranges are mapped back. Offline the view
+ * drops the areas it cannot reach.
  */
 export function otherAreasWithHits(
   areas: CollectionAreas,
