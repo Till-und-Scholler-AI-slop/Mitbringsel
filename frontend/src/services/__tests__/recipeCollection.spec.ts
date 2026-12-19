@@ -630,6 +630,16 @@ describe('sortEntries', () => {
       const list = [entry({ id: 'b', title: 'Suppe' }), entry({ id: 'a', title: 'Suppe' })]
       expect(sorted(list, 'title')).toEqual(['a', 'b'])
     })
+
+    it('puts entries without a title last, ties by ID', () => {
+      const list = [
+        entry({ id: 'untitled-b', title: '' }),
+        entry({ id: 'zucchini', title: 'Zucchini' }),
+        entry({ id: 'untitled-a', title: '' }),
+        entry({ id: 'apfel', title: 'Apfel' }),
+      ]
+      expect(sorted(list, 'title')).toEqual(['apfel', 'zucchini', 'untitled-a', 'untitled-b'])
+    })
   })
 
   describe('fastest', () => {

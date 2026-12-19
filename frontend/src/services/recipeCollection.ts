@@ -360,7 +360,9 @@ const ORDER: Record<RecipeSort, Compare> = {
   newest: (a, b) =>
     Number(b.opensEditor) - Number(a.opensEditor) || laterFirst((e) => e.createdAt)(a, b),
   lastSaved: laterFirst((e) => e.bookmarkedAt),
-  title: () => 0,
+  // A draft without a title ("untitled") last, as a recipe without a
+  // duration in "fastest"; the rest by the title below.
+  title: (a, b) => Number(a.title === '') - Number(b.title === ''),
   // Shortest first, without a duration at the end. Two without one give
   // Infinity - Infinity = NaN, which `|| 0` turns into a tie.
   fastest: (a, b) => (a.durationMinutes ?? Infinity) - (b.durationMinutes ?? Infinity) || 0,
@@ -370,8 +372,8 @@ const ORDER: Record<RecipeSort, Compare> = {
  * The entries in the order of `sort`, as a new list: "newest" by
  * createdAt (drafts never saved on top), "lastSaved" by bookmarkedAt, "title"
  * alphabetically in `locale` with numbers as numbers, "fastest" by
- * durationMinutes. Entries without the time or duration go last; a tie is
- * decided by the title, then by the ID.
+ * durationMinutes. Entries without the time, title or duration go last; a
+ * tie is decided by the title, then by the ID.
  */
 export function sortEntries(
   entries: readonly CollectionEntry[],
