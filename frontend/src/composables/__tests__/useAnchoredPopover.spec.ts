@@ -206,6 +206,28 @@ describe('useAnchoredPopover', () => {
     scope.stop()
   })
 
+  it('counts the border into the height it flips by when aligned to the end', async () => {
+    Object.assign(HTMLElement.prototype, { showPopover: vi.fn(), hidePopover: vi.fn() })
+    // jsdom's window is 768px high: 768 − 538 − 8 = 222 below.
+    const { anchor, popover } = elements(rect(476, 530, 200, 100))
+    // 220px of content plus 2 × 2.5px border: 225 does not fit into 222.
+    Object.defineProperty(popover, 'offsetWidth', { get: () => 268 })
+    Object.defineProperty(popover, 'scrollHeight', { get: () => 220 })
+    Object.defineProperty(popover, 'clientHeight', { get: () => 220 })
+    Object.defineProperty(popover, 'offsetHeight', { get: () => 225 })
+
+    const popoverRef = ref<HTMLElement | null>(null)
+    const scope = effectScope()
+    const anchored = scope.run(() =>
+      useAnchoredPopover(ref(anchor), popoverRef, { compact: () => false, align: 'end' }),
+    )!
+    popoverRef.value = popover
+    await nextTick()
+
+    expect(anchored.placement.value).toBe('above')
+    scope.stop()
+  })
+
   it('hides the popover when the anchor goes away while it is open', async () => {
     const showPopover = vi.fn()
     const hidePopover = vi.fn()

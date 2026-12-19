@@ -165,7 +165,12 @@ export function useAnchoredPopover(
       visibleArea(),
       options.compact(),
       options.align === 'end'
-        ? { width: element.offsetWidth, height: element.scrollHeight }
+        ? {
+            width: element.offsetWidth,
+            // scrollHeight is the full content without the border; offset −
+            // client adds the border back, also while max-height cuts it off.
+            height: element.scrollHeight + element.offsetHeight - element.clientHeight,
+          }
         : undefined,
     )
   }
