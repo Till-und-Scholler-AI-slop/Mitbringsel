@@ -800,6 +800,17 @@
         }
       }
     },
+    "area": {
+      "label": "Recipe areas",
+      "mine": "Mine",
+      "households": "Households",
+      "saved": "Saved",
+      "discover": "Discover",
+      "soon": "Soon",
+      "soonHint": "Coming soon: discover public recipes.",
+      "offline": "offline",
+      "count": "{count} recipe | {count} recipes"
+    },
     "read": {
       "back": "Back to recipes",
       "loading": "Loading recipe …",
