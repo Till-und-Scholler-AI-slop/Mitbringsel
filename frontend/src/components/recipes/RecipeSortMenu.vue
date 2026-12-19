@@ -24,6 +24,7 @@ import type { SortMenuOption } from './sortMenuOption'
 // so a sticky row or a scrolling column does not clip it.
 const props = withDefaults(
   defineProps<{
+    /** At least one option; with none the button has no text and the menu no entries. */
     options: readonly SortMenuOption<T>[]
     /**
      * Element whose right edge the menu ends at; defaults to the button. On
@@ -34,6 +35,12 @@ const props = withDefaults(
   { alignTo: null },
 )
 
+/**
+ * The chosen value. One that is not among `options` (an old or broken stored
+ * value, or one another area offers) shows the first option on the button
+ * and in the menu; the caller (useRecipeArea) must then set the value to the
+ * first option, so the list is sorted the way the button says.
+ */
 const model = defineModel<T>({ required: true })
 
 const { t } = useI18n()
@@ -48,12 +55,8 @@ const open = ref(false)
 const current = computed(
   () => props.options.find((option) => option.value === model.value) ?? props.options[0],
 )
-const checkedIndex = computed(() =>
-  Math.max(
-    0,
-    props.options.findIndex((option) => option.value === model.value),
-  ),
-)
+// The button and the menu both go by `current`, so they always agree.
+const checkedIndex = computed(() => (current.value ? props.options.indexOf(current.value) : 0))
 
 const anchored = useAnchoredPopover(
   computed(() => props.alignTo ?? button.value),
@@ -251,13 +254,13 @@ onScopeDispose(() => {
           :key="option.value"
           :ref="(element) => setItem(element, index)"
           role="menuitemradio"
-          :aria-checked="option.value === model"
+          :aria-checked="option === current"
           tabindex="-1"
-          :class="['item', 'press-inset', { 'item--checked': option.value === model }]"
+          :class="['item', 'press-inset', { 'item--checked': option === current }]"
           @click="choose(option)"
         >
           <span class="dot" aria-hidden="true">
-            <BaseIcon v-if="option.value === model" name="check" :size="13" :stroke-width="3.5" />
+            <BaseIcon v-if="option === current" name="check" :size="13" :stroke-width="3.5" />
           </span>
           <span class="text">
             <span class="label">{{ option.label }}</span>

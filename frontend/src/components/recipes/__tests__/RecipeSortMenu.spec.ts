@@ -359,6 +359,19 @@ describe('RecipeSortMenu', () => {
     expect(followed).toHaveBeenCalledTimes(2)
   })
 
+  it('checks the option the button shows when the value is not among the options', async () => {
+    // E.g. "newest" stored from "All", but "Saved" has no such option.
+    const wrapper = mountMenu('newest', GERMAN, 'de')
+
+    expect(wrapper.get('.toggle').attributes('aria-label')).toBe('Sortieren: Zuletzt gemerkt')
+    await openWithClick(wrapper)
+    const rows = items(wrapper)
+    expect(rows.map((row) => row.attributes('aria-checked'))).toEqual(['true', 'false', 'false'])
+    expect(rows[0]!.classes()).toContain('item--checked')
+    expect(rows[0]!.find('svg').exists()).toBe(true)
+    expect(document.activeElement).toBe(rows[0]!.element)
+  })
+
   it('opens from the button with ArrowDown on the current option and with ArrowUp on the last', async () => {
     const wrapper = mountMenu('newest')
 
