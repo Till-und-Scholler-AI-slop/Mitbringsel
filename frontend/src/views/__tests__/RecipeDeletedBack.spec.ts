@@ -14,7 +14,8 @@ import RecipeEditorView from '../RecipeEditorView.vue'
 import RecipeReadView from '../RecipeReadView.vue'
 
 // The browser's back after a recipe was deleted here (#374): it skips the
-// read page of the deleted recipe, online and offline, also after a reload.
+// read page and the editor of the deleted recipe, online and offline, also
+// after a reload.
 // Through a RouterView on the web history of jsdom, as only that knows the
 // entry before the current one.
 
@@ -207,6 +208,31 @@ describe('back after deleting a recipe here', () => {
     await flushPromises()
 
     expect(missing()).toBeNull()
+  })
+
+  it('skips its editor too, going forward again', async () => {
+    const router = createRecipeRouter()
+    // The list opens the editor straight away for a recipe with a draft.
+    await open(router, '/recipes', '/recipes/r1/edit')
+    await deleteInEditor()
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/recipes'))
+    fake.services.recipes.get.mockRejectedValue(new ApiError('RECIPE_NOT_FOUND', 404))
+    fake.services.recipes.get.mockClear()
+    const position = window.history.state.position
+
+    // Forward opens the editor, which goes straight back to the list,
+    // without asking the server.
+    const visited: string[] = []
+    router.afterEach((to) => void visited.push(to.fullPath))
+    router.forward()
+    await vi.waitFor(() => {
+      expect(visited).toEqual(['/recipes/r1/edit', '/recipes'])
+      expect(window.history.state.position).toBe(position)
+      expect(router.currentRoute.value.fullPath).toBe('/recipes')
+    })
+    await flushPromises()
+
+    expect(fake.services.recipes.get).not.toHaveBeenCalled()
   })
 
   it('still knows it after a reload of the page', async () => {

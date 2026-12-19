@@ -5,9 +5,11 @@ import { useI18n } from 'vue-i18n'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeEditor from '@/components/recipe-editor/RecipeEditor.vue'
+import { useLeaveDeletedRecipe } from '@/composables/useLeaveDeletedRecipe'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { usePageReplace } from '@/composables/usePageReplace'
 import type { DraftSwap } from '@/composables/useRecipeSave'
+import { wasDeletedHere } from '@/services/deletedRecipes'
 import type { RecipeDraft } from '@/services/recipeContent'
 import { useRecipesStore } from '@/stores/recipes'
 
@@ -18,13 +20,15 @@ import { useRecipesStore } from '@/stores/recipes'
 // first, as the copy here may be older than the server's (another device);
 // offline it starts from the copy. A draft that is here opens as it is.
 // Neither here nor loadable (a draft thrown away, gone, offline) leads to
-// the list. The ID comes as a
-// prop, not from useRoute(), as the page may stay behind a window (App.vue).
+// the list. A recipe deleted in this tab has no editor: back or forward to
+// it skips it, without asking the server (#374). The ID comes as a prop,
+// not from useRoute(), as the page may stay behind a window (App.vue).
 const props = defineProps<{ id: string }>()
 
 const { t } = useI18n()
 const recipes = useRecipesStore()
 const replacePage = usePageReplace()
+const leaveDeleted = useLeaveDeletedRecipe()
 const { online } = useOnlineStatus()
 const draft = shallowRef<RecipeDraft | null>(null)
 // Remounts the editor for another draft with the same ID (reloaded).
@@ -34,6 +38,10 @@ const swap = ref<DraftSwap | null>(null)
 const swapped = ref(false)
 
 onMounted(async () => {
+  if (wasDeletedHere(props.id)) {
+    leaveDeleted()
+    return
+  }
   await recipes.loadLocal()
   if (!recipes.draft(props.id) && (online.value || !recipes.get(props.id))) {
     // Gone (404) removes the copy here, and the editor leads to the list.
