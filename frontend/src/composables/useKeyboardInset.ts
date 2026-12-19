@@ -1,8 +1,11 @@
-import { onScopeDispose, watch } from 'vue'
+import { onScopeDispose, readonly, ref, watch, type Ref } from 'vue'
 
 /** Below this the visual viewport is not smaller because of a keyboard
  * (rounding, browser toolbars). */
 const KEYBOARD_MIN_PX = 50
+
+/** The CSS variable on <html> that holds the keyboard height while it is open. */
+const KEYBOARD_INSET_PROPERTY = '--keyboard-inset'
 
 /**
  * Lifts a bar at the bottom of the phone screen above the on-screen keyboard
@@ -32,7 +35,7 @@ export function useKeyboardInset(
   function reset() {
     if (!applied) return
     applied = false
-    root.style.removeProperty('--keyboard-inset')
+    root.style.removeProperty(KEYBOARD_INSET_PROPERTY)
   }
 
   function update() {
@@ -48,7 +51,7 @@ export function useKeyboardInset(
       reset()
       return
     }
-    root.style.setProperty('--keyboard-inset', `${inset}px`)
+    root.style.setProperty(KEYBOARD_INSET_PROPERTY, `${inset}px`)
     if (applied) return
     applied = true
     // Undo the pan iOS made to show the field: the bar sits above the
@@ -100,4 +103,24 @@ export function useKeyboardInset(
     focused = false
     reset()
   })
+}
+
+/**
+ * Whether `useKeyboardInset` (anywhere on the page) has the on-screen
+ * keyboard open, i.e. `--keyboard-inset` is set on <html>. For a bar that
+ * steps aside while the keyboard is up instead of riding on it.
+ *
+ * Watches the style attribute of <html> with a MutationObserver: it changes
+ * rarely, and the variable alone cannot switch `display` in CSS.
+ */
+export function useKeyboardOpen(): Readonly<Ref<boolean>> {
+  const root = document.documentElement
+  const read = () => root.style.getPropertyValue(KEYBOARD_INSET_PROPERTY) !== ''
+  const open = ref(read())
+  const observer = new MutationObserver(() => {
+    open.value = read()
+  })
+  observer.observe(root, { attributes: true, attributeFilter: ['style'] })
+  onScopeDispose(() => observer.disconnect())
+  return readonly(open)
 }

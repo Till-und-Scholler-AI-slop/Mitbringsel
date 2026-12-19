@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, ref } from 'vue'
+import { effectScope, nextTick, ref } from 'vue'
 
-import { useKeyboardInset } from '../useKeyboardInset'
+import { useKeyboardInset, useKeyboardOpen } from '../useKeyboardInset'
 
 /** A visual viewport jsdom does not have: height and scale change by hand. */
 class FakeViewport extends EventTarget {
@@ -127,5 +127,43 @@ describe('useKeyboardInset', () => {
     input.dispatchEvent(new Event('focus'))
     viewport.resize(400)
     expect(inset()).toBe('')
+  })
+})
+
+describe('useKeyboardOpen', () => {
+  const root = document.documentElement
+
+  afterEach(() => {
+    root.style.removeProperty('--keyboard-inset')
+  })
+
+  it('follows the keyboard inset another part of the page sets', async () => {
+    const scope = effectScope()
+    const open = scope.run(() => useKeyboardOpen())!
+    expect(open.value).toBe(false)
+
+    root.style.setProperty('--keyboard-inset', '340px')
+    await nextTick()
+    // MutationObserver callbacks run as a microtask.
+    await Promise.resolve()
+    expect(open.value).toBe(true)
+
+    root.style.removeProperty('--keyboard-inset')
+    await Promise.resolve()
+    expect(open.value).toBe(false)
+
+    scope.stop()
+  })
+
+  it('starts open when the keyboard is already up and stops watching with its scope', async () => {
+    root.style.setProperty('--keyboard-inset', '300px')
+    const scope = effectScope()
+    const open = scope.run(() => useKeyboardOpen())!
+    expect(open.value).toBe(true)
+
+    scope.stop()
+    root.style.removeProperty('--keyboard-inset')
+    await Promise.resolve()
+    expect(open.value).toBe(true)
   })
 })
