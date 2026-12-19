@@ -256,6 +256,109 @@ describe('RecipeSortMenu', () => {
     expect(document.activeElement).toBe(field)
   })
 
+  it('only closes on a press outside: the click of that press does not reach a link', async () => {
+    vi.useFakeTimers()
+    const link = document.createElement('a')
+    link.href = '#recipe'
+    link.textContent = 'Recipe'
+    const followed = vi.fn()
+    link.addEventListener('click', followed)
+    document.body.append(link)
+    const wrapper = mountMenu('title')
+    await openWithClick(wrapper)
+
+    link.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await flushPromises()
+    link.dispatchEvent(new Event('pointerup', { bubbles: true }))
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(click)
+
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(followed).not.toHaveBeenCalled()
+    expect(click.defaultPrevented).toBe(true)
+    expect(window.location.hash).toBe('')
+
+    // Only that one click: the next one goes through.
+    link.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    link.click()
+    expect(followed).toHaveBeenCalledTimes(1)
+    window.location.hash = ''
+  })
+
+  it('gives the focus back without scrolling, as the press may start a scroll', async () => {
+    vi.useFakeTimers()
+    const outside = document.createElement('div')
+    document.body.append(outside)
+    const wrapper = mountMenu('title')
+    await openWithClick(wrapper)
+    const focus = vi.spyOn(wrapper.get<HTMLButtonElement>('.toggle').element, 'focus')
+
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await flushPromises()
+    vi.runAllTimers()
+
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+  })
+
+  it('lets a later click through when the click of the press never comes', async () => {
+    vi.useFakeTimers()
+    const outside = document.createElement('div')
+    const followed = vi.fn()
+    outside.addEventListener('click', followed)
+    document.body.append(outside)
+    const wrapper = mountMenu('title')
+    await openWithClick(wrapper)
+
+    // The press became a scroll: no click; half a second later nothing is swallowed.
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    outside.dispatchEvent(new Event('pointercancel', { bubbles: true }))
+    vi.advanceTimersByTime(500)
+    outside.click()
+
+    expect(followed).toHaveBeenCalledTimes(1)
+  })
+
+  it('still lets a press into a field focus it', async () => {
+    vi.useFakeTimers()
+    const field = document.createElement('input')
+    document.body.append(field)
+    const wrapper = mountMenu('title')
+    await openWithClick(wrapper)
+
+    field.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    field.focus()
+    field.dispatchEvent(new Event('pointerup', { bubbles: true }))
+    field.click()
+    await flushPromises()
+    vi.runAllTimers()
+
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(field)
+  })
+
+  it('does not swallow clicks from the keyboard', async () => {
+    vi.useFakeTimers()
+    const link = document.createElement('a')
+    const followed = vi.fn()
+    link.addEventListener('click', followed)
+    document.body.append(link)
+    const wrapper = mountMenu('title')
+
+    // Closed with Escape, no press involved.
+    await openWithClick(wrapper)
+    await key(wrapper, 'Escape')
+    link.click()
+    expect(followed).toHaveBeenCalledTimes(1)
+
+    // Closed by a press whose click never came, then Enter on a link.
+    await openWithClick(wrapper)
+    link.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await flushPromises()
+    link.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    link.click()
+    expect(followed).toHaveBeenCalledTimes(2)
+  })
+
   it('opens from the button with ArrowDown on the current option and with ArrowUp on the last', async () => {
     const wrapper = mountMenu('newest')
 

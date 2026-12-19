@@ -135,14 +135,60 @@ function onEscape(event: KeyboardEvent) {
   close(true)
 }
 
-// A press outside closes. The focus was in the menu; it goes back to the
-// button unless the press put it somewhere else (a field, a link).
+// A press outside only closes, as on the boards: the click that belongs to
+// it is swallowed, so it neither opens a tile nor switches the area. A field
+// still takes the focus, because that happens on mousedown, not on click.
+// The focus was in the menu; it goes back to the button unless the press put
+// it somewhere else (a field, a link). On touch, pointerdown comes when the
+// finger lands, mousedown and the focus change only after it lifts: the
+// button holds the focus in between, which is not visible (:focus-visible
+// does not apply after a press). preventScroll, because the press may start
+// a scroll.
 function onPointerDown(event: PointerEvent | Event) {
   if (!(event.target instanceof Node) || root.value?.contains(event.target)) return
   close(false)
+  swallowClickOfPress()
   setTimeout(() => {
-    if (!document.activeElement || document.activeElement === document.body) button.value?.focus()
+    if (!document.activeElement || document.activeElement === document.body) {
+      button.value?.focus({ preventScroll: true })
+    }
   })
+}
+
+// Swallows the next click on the page until the next press or key, or until
+// half a second after the press ended (pointerup, or pointercancel when it
+// became a scroll and no click comes). Timed from the end of the press, so a
+// long press does not get its click through.
+const CLICK_AFTER_PRESS_MS = 500
+let stopSwallowing: (() => void) | undefined
+
+function swallowClickOfPress() {
+  stopSwallowing?.()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const swallow = (event: Event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    stop()
+  }
+  const pressEnded = () => {
+    clearTimeout(timer)
+    timer = setTimeout(stop, CLICK_AFTER_PRESS_MS)
+  }
+  const listeners: [string, EventListener][] = [
+    ['click', swallow],
+    ['pointerup', pressEnded],
+    ['pointercancel', pressEnded],
+    ['pointerdown', stop],
+    ['keydown', stop],
+  ]
+  function stop() {
+    clearTimeout(timer)
+    for (const [type, listener] of listeners) document.removeEventListener(type, listener, true)
+    stopSwallowing = undefined
+  }
+  // Capture on document: before any handler of the target (RouterLink, tile).
+  for (const [type, listener] of listeners) document.addEventListener(type, listener, true)
+  stopSwallowing = stop
 }
 
 // Listeners only while the menu is open; the button stays on the page.
@@ -158,7 +204,10 @@ watch(open, (isOpen) => {
     onScopeDispose(() => document.removeEventListener('pointerdown', onPointerDown))
   })
 })
-onScopeDispose(() => openScope?.stop())
+onScopeDispose(() => {
+  openScope?.stop()
+  stopSwallowing?.()
+})
 </script>
 
 <template>
