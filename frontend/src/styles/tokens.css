@@ -82,13 +82,17 @@
   --size-quick-add: 3.5rem;
   --size-quick-add-desktop: 3.75rem;
   /* The bar around it at the bottom of the phone screen (pill, 10px above,
-     22px below); the toasts keep clear of it. */
+     22px below). AppToasts lifts the toasts by this value for every
+     AppFrame bottomBar, the recipe area bar too (--size-recipe-area-bar):
+     keep it at least as high as each of those bars. */
   --size-quick-add-bar: 5.5rem;
-  /* The area bar of the recipes, fixed at the bottom of the phone screen:
-     12px above it, 4px padding and 2.5px border around the 56px entries,
-     3px shadow. The page keeps this much room below its content (plus the
-     safe area); rem, so it grows with the font size like the bar. */
-  --size-recipe-area-bar: 5.25rem;
+  /* The area bar of the recipes, fixed at the bottom of the phone screen,
+     is 84px high (12px below it, 4px padding and 2.5px border around the
+     56px entries, 3px shadow). The page keeps this much room below its
+     content (plus the safe area). The same value AppToasts lifts the toasts
+     by, so the two cannot drift apart; rem, so it grows with the font size
+     like the bar. */
+  --size-recipe-area-bar: var(--size-quick-add-bar);
   /* The round minus and plus buttons and the field of the quantity. */
   --size-stepper: 3.375rem;
 
