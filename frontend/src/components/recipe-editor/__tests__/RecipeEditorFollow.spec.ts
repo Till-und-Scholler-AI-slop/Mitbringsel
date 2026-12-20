@@ -179,6 +179,11 @@ async function atStep(n: number) {
   }
 }
 
+/** Changes the recipe: 30 minutes into the duration field of the overview. */
+async function change() {
+  await typeInto(document.querySelector<HTMLInputElement>('.duration input')!, '30')
+}
+
 /** X on the overview. */
 async function close() {
   await click(header())
@@ -376,7 +381,7 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
   describe('a change here', () => {
     it('stays, asks when leaving and leads to the conflict sheet on saving', async () => {
       const { router } = await editing()
-      await click(byText('Dauer')!)
+      await change()
 
       await syncBrings(fromLaptop)
 
@@ -499,7 +504,7 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
 
     it('says a change is not saved, and asks when leaving', async () => {
       const { router } = await editing()
-      await click(byText('Dauer')!)
+      await change()
 
       await syncDeleted()
 
