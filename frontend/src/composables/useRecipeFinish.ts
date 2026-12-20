@@ -42,6 +42,8 @@ export function useRecipeFinish(targets: FinishTargets) {
     if (draft.tried.value && draft.missing.value.length > 0) {
       return t('recipes.editor.end.hintMissing')
     }
+    // "Speichern" saves it as a new recipe then (#409).
+    if (draft.gone.value) return t('recipes.editor.end.hintGone')
     return draft.edit ? t('recipes.editor.end.hintEdit') : t('recipes.editor.end.hint')
   })
 

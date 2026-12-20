@@ -907,7 +907,8 @@
         "offline": "Offline · Entwurf bleibt auf diesem Gerät",
         "lastSaved": "Zuletzt gespeichert {when}",
         "changed": "Änderungen noch nicht gespeichert",
-        "reloaded": "Fassung von {when} geladen"
+        "reloaded": "Fassung von {when} geladen",
+        "gone": "Anderswo gelöscht"
       },
       "offline": {
         "title": "Du bist offline",
@@ -985,6 +986,7 @@
         "hintOffline": "Offline. Speichern geht wieder mit Verbindung.",
         "save": "Speichern",
         "hintEdit": "Speichern ändert es für alle, die es sehen.",
+        "hintGone": "Speichern legt es als neues Rezept an.",
         "delete": "Rezept löschen"
       },
       "missing": {
@@ -1055,7 +1057,13 @@
         "keep": "Als neues Rezept speichern",
         "keepDetail": "Legt es mit deiner Fassung neu an.",
         "discard": "Verwerfen",
-        "discardDetail": "Deine Fassung geht verloren."
+        "discardDetail": "Deine Fassung geht verloren.",
+        "cardTitle": "Anderswo gelöscht",
+        "cardUnchanged": "Hier war nichts geändert. Schließen verwirft es auch auf diesem Gerät.",
+        "cardChanged": "Deine Änderungen sind nur noch hier. Als neues Rezept gespeichert, bleiben sie.",
+        "close": "Schließen",
+        "announce": "„{title}“ wurde anderswo gelöscht.",
+        "announceUntitled": "Dieses Rezept wurde anderswo gelöscht."
       },
       "leave": {
         "title": "Noch nicht gespeichert",

@@ -907,7 +907,8 @@
         "offline": "Offline · the draft stays on this device",
         "lastSaved": "Last saved {when}",
         "changed": "Changes not saved yet",
-        "reloaded": "Version from {when} loaded"
+        "reloaded": "Version from {when} loaded",
+        "gone": "Deleted elsewhere"
       },
       "offline": {
         "title": "You're offline",
@@ -985,6 +986,7 @@
         "hintOffline": "Offline. Saving works again with a connection.",
         "save": "Save",
         "hintEdit": "Saving changes it for everyone who sees it.",
+        "hintGone": "Saving creates it as a new recipe.",
         "delete": "Delete recipe"
       },
       "missing": {
@@ -1055,7 +1057,13 @@
         "keep": "Save as a new recipe",
         "keepDetail": "Creates it again with your version.",
         "discard": "Discard",
-        "discardDetail": "Your version will be lost."
+        "discardDetail": "Your version will be lost.",
+        "cardTitle": "Deleted elsewhere",
+        "cardUnchanged": "Nothing was changed here. Closing removes it from this device too.",
+        "cardChanged": "Your changes are only here now. Save them as a new recipe to keep them.",
+        "close": "Close",
+        "announce": "“{title}” was deleted elsewhere.",
+        "announceUntitled": "This recipe was deleted elsewhere."
       },
       "leave": {
         "title": "Not saved yet",

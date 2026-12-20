@@ -12,7 +12,7 @@ import { provideRecipeDraft } from '@/composables/useRecipeDraft'
 import { useRecipeSave, type DraftSwap } from '@/composables/useRecipeSave'
 import { backOrReplace } from '@/router/historyNav'
 import { rememberDeletedRecipe } from '@/services/deletedRecipes'
-import type { RecipeDraft } from '@/services/recipeContent'
+import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
 import { formatWhen } from '@/services/relativeTime'
 import { useRecipesStore } from '@/stores/recipes'
 import type { Recipe } from '@/types/api'
@@ -57,7 +57,7 @@ const emit = defineEmits<{
   replace: [draft: RecipeDraft, how: DraftSwap, focus: FocusArea | null]
 }>()
 
-const { locale } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const recipes = useRecipesStore()
 const { online } = useOnlineStatus()
@@ -82,6 +82,9 @@ const editing = draft.edit
 const saved = computed(() => recipes.get(draft.id))
 const toDelete = shallowRef<Recipe | null>(null)
 const deleting = ref(false)
+// Said once when the editor learns that its recipe was deleted elsewhere,
+// also when it opens so (#409); the card itself is no live region.
+const announcement = ref('')
 
 // Only for a draft written a while ago and left in its steps; one left at
 // the end was at no step. Decided once, so a change of layout keeps it.
@@ -118,15 +121,32 @@ onMounted(() => {
   root.value?.addEventListener('close', saver.followIfBehind, true)
   if (props.focus) void layout.value?.restoreFocus(props.focus)
   if (props.saveAtStart) void saver.save()
+  // After the first render: a live region speaks a change, not what it
+  // holds from the start.
+  if (draft.gone.value) announceGone()
 })
+
+watch(draft.gone, (gone) => {
+  if (gone) announceGone()
+})
+
+// By the name it was saved with; the draft may have another one by now.
+function announceGone() {
+  const title = trimSpace(draft.base?.title ?? draft.content.value.title)
+  announcement.value = title
+    ? t('recipes.editor.gone.announce', { title })
+    : t('recipes.editor.gone.announceUntitled')
+}
 
 // "Speichern", and "Speichern und schließen" of the leave sheet: a line
 // typed into the ingredient field goes with what is saved; one that names
 // no ingredient keeps the user at the field with its message. Saved, the
 // editor goes to the read page; otherwise it stays with the sheet or toast
-// of the result.
+// of the result. A recipe known to be deleted elsewhere is saved as a new
+// one right away, without the sheet for a deleted recipe (#409).
 function save() {
   if (layout.value && !layout.value.commitLine()) return
+  if (draft.gone.value) return saver.keepAsNew()
   void saver.save()
 }
 
@@ -135,9 +155,13 @@ function saveAndClose() {
   save()
 }
 
-// A change closes to the recipe's read page, a new one to the list.
+// A change closes to the recipe's read page; a new recipe, and a change of
+// one deleted elsewhere (#409), to the list.
 function close() {
-  const to = editing ? { name: 'recipe', params: { id: draft.id } } : { name: 'recipes' }
+  const to =
+    editing && !draft.gone.value
+      ? { name: 'recipe', params: { id: draft.id } }
+      : { name: 'recipes' }
   void backOrReplace(router, to)
 }
 
@@ -166,7 +190,10 @@ function deleted() {
       @save="save"
       @close="close"
       @delete="askDelete"
+      @keep="saver.keepAsNew"
+      @discard="saver.discard"
     />
+    <p class="sr-only" aria-live="polite">{{ announcement }}</p>
 
     <LeaveDialog
       v-model:open="leave.asking.value"
