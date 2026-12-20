@@ -189,11 +189,11 @@ function toList() {
             </div>
             <div v-if="own" class="actions">
               <RouterLink class="edit press-sticker" :to="{ name: 'recipe-edit', params: { id } }">
-                <BaseIcon name="pencil" :size="18" :stroke-width="2.75" />
+                <BaseIcon class="action-icon" name="pencil" :size="18" :stroke-width="2.75" />
                 {{ t('recipes.read.edit') }}
               </RouterLink>
               <button type="button" class="delete" @click="askDelete">
-                <BaseIcon name="trash" :size="18" :stroke-width="2.5" />
+                <BaseIcon class="action-icon" name="trash" :size="18" :stroke-width="2.5" />
                 {{ t('recipes.read.delete') }}
               </button>
             </div>
@@ -340,6 +340,21 @@ function toList() {
   text-decoration: none;
 }
 
+/* "Weiterschreiben", "Bearbeiten" and "Löschen" are never wider than the
+   page: at a large font on a small phone the word breaks (with a hyphen
+   where the browser can) instead of widening the page. */
+.resume,
+.edit,
+.delete {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.action-icon {
+  flex: none;
+}
+
 .facts p {
   margin: 0;
   font-weight: var(--font-weight-bold);
@@ -386,6 +401,7 @@ function toList() {
 }
 
 .card {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -398,6 +414,8 @@ function toList() {
   margin: 0;
   font-size: 1.375rem;
   font-weight: var(--font-weight-black);
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .card h3 {
@@ -431,6 +449,21 @@ function toList() {
 
 .extra {
   color: var(--color-text-muted);
+}
+
+/* A narrow card (a size container), as with a large font on the phone: the
+   quantity column would leave the name a few letters, so quantity and name
+   flow as text, as in the editor. A 320 px phone at 100 % (about 16rem)
+   keeps the columns. */
+@container (width < 15rem) {
+  .ingredients li {
+    display: block;
+  }
+
+  .quantity {
+    margin-right: var(--space-2);
+    text-align: left;
+  }
 }
 
 .steps {
