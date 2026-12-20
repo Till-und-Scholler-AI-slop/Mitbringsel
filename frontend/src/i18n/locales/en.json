@@ -809,7 +809,30 @@
       "soon": "Soon",
       "soonHint": "Coming soon: discover public recipes.",
       "offline": "offline",
-      "count": "{count} recipe | {count} recipes"
+      "count": "{count} recipe | {count} recipes",
+      "start": "Start",
+      "newShort": "New",
+      "heading": {
+        "mine": "My recipes"
+      },
+      "loading": "Loading recipes …",
+      "note": {
+        "mine": "Your own recipes are on this device, also offline."
+      },
+      "empty": {
+        "all": "No recipes yet",
+        "allAction": "Create your first recipe",
+        "mine": "No recipe of your own yet",
+        "mineAction": "Create a recipe"
+      }
+    },
+    "tile": {
+      "servings": "{count} serving | {count} servings",
+      "draft": "Draft",
+      "private": "Private",
+      "households": "Households",
+      "public": "Public",
+      "copiedFrom": "after {name}"
     },
     "read": {
       "back": "Back to recipes",

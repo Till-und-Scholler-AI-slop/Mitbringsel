@@ -809,7 +809,30 @@
       "soon": "Bald",
       "soonHint": "Kommt bald: öffentliche Rezepte entdecken.",
       "offline": "offline",
-      "count": "{count} Rezept | {count} Rezepte"
+      "count": "{count} Rezept | {count} Rezepte",
+      "start": "Start",
+      "newShort": "Neu",
+      "heading": {
+        "mine": "Meine Rezepte"
+      },
+      "loading": "Rezepte laden …",
+      "note": {
+        "mine": "Deine eigenen Rezepte liegen auch offline auf diesem Gerät."
+      },
+      "empty": {
+        "all": "Noch keine Rezepte",
+        "allAction": "Erstes Rezept anlegen",
+        "mine": "Noch kein eigenes Rezept",
+        "mineAction": "Rezept anlegen"
+      }
+    },
+    "tile": {
+      "servings": "{count} Portion | {count} Portionen",
+      "draft": "Entwurf",
+      "private": "Privat",
+      "households": "Haushalte",
+      "public": "Öffentlich",
+      "copiedFrom": "nach {name}"
     },
     "read": {
       "back": "Zurück zu den Rezepten",

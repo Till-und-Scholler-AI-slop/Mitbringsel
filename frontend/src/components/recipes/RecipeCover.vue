@@ -7,15 +7,16 @@ import { coverColor, coverLetters } from '@/services/recipeCover'
 // boards "rezepte-weg3b-*"): a colored area with a few things drawn on it
 // and two letters of the title. The color comes from the ID, so it stays
 // while the title is typed. Only decoration: the title stands next to it.
-// Later the picture of a recipe takes its place.
-const props = defineProps<{ recipeId: string; title: string }>()
+// Later the picture of a recipe takes its place. As a tile (the recipe
+// collection) it fills the frame its parent draws, with smaller letters.
+const props = defineProps<{ recipeId: string; title: string; tile?: boolean }>()
 
 const letters = computed(() => coverLetters(props.title))
 const color = computed(() => coverColor(props.recipeId))
 </script>
 
 <template>
-  <div :class="['cover', `cover--${color}`]" aria-hidden="true">
+  <div :class="['cover', `cover--${color}`, { 'cover--tile': tile }]" aria-hidden="true">
     <svg
       class="art"
       viewBox="0 0 390 232"
@@ -145,5 +146,20 @@ const color = computed(() => coverColor(props.recipeId))
   line-height: 1;
   letter-spacing: -0.03em;
   transform: rotate(-2deg);
+}
+
+/* The parent's frame sets the size (4:3) and the rounded corners. */
+.cover--tile {
+  height: 100%;
+  border-radius: 0;
+}
+
+.cover--tile .letters {
+  min-width: 56px;
+  height: 56px;
+  border-width: var(--border-width-md);
+  border-radius: 16px;
+  box-shadow: 0 3px 0 var(--color-on-accent);
+  font-size: 22px;
 }
 </style>
