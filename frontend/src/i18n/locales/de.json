@@ -827,7 +827,8 @@
       "private": "Privat",
       "households": "Haushalte",
       "public": "Öffentlich",
-      "copiedFrom": "nach {name}"
+      "copiedFrom": "nach {name}",
+      "saved": "gemerkt"
     },
     "read": {
       "back": "Zurück zu den Rezepten",

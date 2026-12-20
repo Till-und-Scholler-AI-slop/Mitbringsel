@@ -131,9 +131,62 @@ describe('RecipeTile', () => {
     expect(w.get('.copied').text()).toBe('nach Sophie')
   })
 
-  it('says nothing about who sees a recipe of someone else', async () => {
-    const w = await mountTile(entry({ mine: false, visibility: 'households' }))
+  it("names the author of someone else's recipe instead of who sees it", async () => {
+    const w = await mountTile(
+      entry({
+        mine: false,
+        visibility: 'households',
+        author: { id: 'u2', displayName: 'Sophie', avatarUrl: null },
+      }),
+    )
 
-    expect(w.find('.marks').exists()).toBe(false)
+    expect(marks(w)).toEqual([])
+    const author = w.get('.author')
+    expect(author.get('.author-name').text()).toBe('Sophie')
+    // The avatar is decoration: the name stands next to it.
+    expect(author.get('.avatar').attributes('aria-hidden')).toBe('true')
+    // Still one link, named by the title alone.
+    expect(w.findAll('a')).toHaveLength(1)
+  })
+
+  it('shows the picture of the author where there is one', async () => {
+    const w = await mountTile(
+      entry({
+        mine: false,
+        author: { id: 'u2', displayName: 'Sophie', avatarUrl: 'https://example.com/s.png' },
+      }),
+    )
+
+    expect(w.get('.author img').attributes('src')).toBe('https://example.com/s.png')
+    expect(w.get('.author-name').text()).toBe('Sophie')
+  })
+
+  it('names no author of an own recipe', async () => {
+    const w = await mountTile(entry())
+
+    expect(w.find('.author').exists()).toBe(false)
+  })
+
+  it.each<[Locale, string]>([
+    ['en', 'saved'],
+    ['de', 'gemerkt'],
+  ])(
+    'marks a saved recipe with a bookmark, named for screen readers (%s)',
+    async (locale, text) => {
+      const w = await mountTile(entry({ mine: false, saved: true }), locale)
+
+      const bookmark = w.get('.bookmark')
+      expect(bookmark.get('svg').attributes('aria-hidden')).toBe('true')
+      expect(bookmark.get('.sr-only').text()).toBe(text)
+      // After the title, so a screen reader hears the title first.
+      const order = w.get('h2').element.compareDocumentPosition(bookmark.element)
+      expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    },
+  )
+
+  it('shows no bookmark on a recipe not saved', async () => {
+    const w = await mountTile(entry({ mine: false }))
+
+    expect(w.find('.bookmark').exists()).toBe(false)
   })
 })

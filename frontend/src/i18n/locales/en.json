@@ -827,7 +827,8 @@
       "private": "Private",
       "households": "Households",
       "public": "Public",
-      "copiedFrom": "based on {name}"
+      "copiedFrom": "based on {name}",
+      "saved": "saved"
     },
     "read": {
       "back": "Back to recipes",
