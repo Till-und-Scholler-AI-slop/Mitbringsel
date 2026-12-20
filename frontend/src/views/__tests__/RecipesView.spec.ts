@@ -290,6 +290,7 @@ describe('RecipesView', () => {
     })
 
     it('offers a first recipe when there is no recipe at all', async () => {
+      await signIn()
       const w = await mountView('de')
 
       const empty = w.get('.empty-state')
@@ -317,6 +318,7 @@ describe('RecipesView', () => {
     })
 
     it('says in English what is empty', async () => {
+      await signIn()
       const w = await mountView()
 
       expect(w.get('.empty-state h2').text()).toBe('No recipes yet')
@@ -418,14 +420,35 @@ describe('RecipesView', () => {
       expect(titles(w)).toEqual(['Brot'])
     })
 
-    it('shows the empty state, no error, when the sync fails on an empty device', async () => {
+    it('says no own recipe, no error, when the sync fails on an empty device', async () => {
       await signIn()
       fake.services.recipes.collection.mockRejectedValueOnce(new Error('boom'))
 
       const w = await mountView()
 
-      expect(w.get('.empty-state').text()).toContain('No recipes yet')
+      // Households may have recipes; without the collection it is not known.
+      expect(w.get('.empty-state h2').text()).toBe('No recipe of your own yet')
       expect(w.find('[role="alert"]').exists()).toBe(false)
+    })
+
+    it('drops an unchanged draft of a recipe deleted elsewhere', async () => {
+      await signIn()
+      const gone = recipe({ id: 'r1', title: 'Linsencurry', steps: ['Kochen.'] })
+      fake.storage.readRecipes.mockResolvedValueOnce([gone])
+      fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+        draft({ id: 'r1', baseSeq: gone.serverSeq, content: contentOf(gone) }),
+      ])
+      const collection = deferred<RecipeSummary[]>()
+      fake.services.recipes.collection.mockReturnValueOnce(collection.promise)
+
+      const w = await mountView()
+
+      expect(titles(w)).toEqual(['Linsencurry'])
+
+      collection.resolve([])
+      await flushPromises()
+
+      expect(tiles(w)).toHaveLength(0)
     })
 
     it('drops a recipe deleted elsewhere, but keeps a changed draft of it', async () => {
@@ -464,7 +487,8 @@ describe('RecipesView', () => {
         'Neue Rezepte schreiben geht, speichern erst mit Verbindung.',
       )
       expect(w.get('a.new').attributes('href')).toBe('/recipes/new')
-      expect(w.get('.empty-state h2').text()).toBe('Noch keine Rezepte')
+      // Offline the collection is not loaded: households may have recipes.
+      expect(w.get('.empty-state h2').text()).toBe('Noch kein eigenes Rezept')
     })
   })
 })

@@ -49,12 +49,16 @@ const tiles = computed(() => sortEntries(areas.value[AREA], sortOptions(AREA)[0]
 
 // Loading only while nothing is known yet: entries held from earlier show
 // at once, and a sync only keeps the skeleton up while there is nothing
-// to show.
+// to show. "No recipes at all" only once the collection is loaded: it is
+// held in memory only, so offline or after a failed sync it is empty
+// although households may have recipes; "none of your own" is true then.
 const notice = computed<RecipeAreaState | null>(() => {
   if (tiles.value.length > 0) return null
   if (!loaded.value || recipes.status === 'loading') return 'loading'
   const counts = areaCounts(areas.value)
-  return counts.households + counts.saved === 0 ? 'emptyAll' : 'emptyMine'
+  return recipes.collectionStatus === 'ready' && counts.households + counts.saved === 0
+    ? 'emptyAll'
+    : 'emptyMine'
 })
 </script>
 
