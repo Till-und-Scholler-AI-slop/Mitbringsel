@@ -61,9 +61,16 @@ const described = (field: HTMLElement) =>
     .join(' ')
 
 /** Types into the duration field as the browser does: the whole text, then input. */
-async function typeDuration(text: string) {
+async function typeDuration(text: string, caret = text.length) {
   durationField().value = text
+  durationField().setSelectionRange(caret, caret)
   durationField().dispatchEvent(new Event('input'))
+  await flushPromises()
+}
+
+/** Leaves the duration field, as Tab or a tap elsewhere does. */
+async function leaveDuration() {
+  durationField().dispatchEvent(new FocusEvent('blur'))
   await flushPromises()
 }
 
@@ -447,7 +454,9 @@ describe('RecipeEditor, duration', () => {
     const field = durationField()
     expect(textOf(document.querySelector(`label[for="${field.id}"]`)!)).toBe('Dauer')
     expect([field.value, field.placeholder, field.inputMode]).toEqual(['', '–', 'numeric'])
-    expect(described(field)).toBe('Min. Freiwillig Leer lassen heißt keine Angabe.')
+    expect(described(field)).toBe(
+      'Min. Freiwillig Leer lassen heißt keine Angabe. Höchstens 24 Std.',
+    )
     // No buttons to add or remove it: an empty field is no duration.
     expect(wrapper.findAll('.duration button')).toHaveLength(0)
   })
@@ -462,28 +471,73 @@ describe('RecipeEditor, duration', () => {
     expect(durationHint()).toBe('= 1 Std.')
     await typeDuration('95')
     expect(durationHint()).toBe('= 1 Std. 35 Min.')
-    expect(described(durationField())).toBe('Min. = 1 Std. 35 Min. Leer lassen heißt keine Angabe.')
+    // Number and unit stay together on a narrow line.
+    expect(document.querySelector('.duration .note')!.textContent).toBe(
+      '= 1\u00a0Std. 35\u00a0Min.',
+    )
+    expect(described(durationField())).toBe(
+      'Min. = 1 Std. 35 Min. Leer lassen heißt keine Angabe. Höchstens 24 Std.',
+    )
     vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
 
     expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(95)
   })
 
   it.each([
-    ['3a0', '30', 30],
-    ['1 h', '1', 1],
-    ['007', '7', 7],
-    ['0', '', null],
-    ['2000', '1440', 1440],
-    ['-5', '5', 5],
-  ])('takes only digits up to 1440: "%s" is "%s"', async (typed, shown, minutes) => {
+    ['3a0', '30', '30', 30],
+    ['1 h', '1', '1', 1],
+    ['007', '007', '7', 7],
+    ['0', '0', '', null],
+    ['2000', '2000', '1440', 1440],
+    ['-5', '5', '5', 5],
+  ])(
+    'takes only digits up to 1440: "%s" shows "%s", after leaving "%s"',
+    async (typed, whileTyping, afterwards, minutes) => {
+      const { draft } = await atEnd(CURRY)
+      vi.useFakeTimers()
+
+      await typeDuration(typed)
+      expect(durationField().value).toBe(whileTyping)
+      await leaveDuration()
+      vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
+
+      expect(durationField().value).toBe(afterwards)
+      expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(minutes)
+    },
+  )
+
+  it('keeps a leading zero while typing, so the next digit lands where the caret is', async () => {
     const { draft } = await atEnd(CURRY)
     vi.useFakeTimers()
+    await typeDuration('105')
 
-    await typeDuration(typed)
+    // Backspace behind the 1: "05", the caret at the start.
+    await typeDuration('05', 0)
+    expect([durationField().value, durationField().selectionStart]).toEqual(['05', 0])
     vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
+    expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(5)
 
-    expect(durationField().value).toBe(shown)
-    expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(minutes)
+    // A 2 there makes 205, not 52.
+    await typeDuration('205', 1)
+    vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
+    expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(205)
+
+    await typeDuration('05', 0)
+    await leaveDuration()
+    expect(durationField().value).toBe('5')
+  })
+
+  it('drops a letter typed in the middle and keeps the caret there', async () => {
+    const { draft } = await atEnd({ ...CURRY, durationMinutes: 90 })
+    vi.useFakeTimers()
+
+    // "x" typed between 9 and 0: the caret stays behind the 9.
+    await typeDuration('9x0', 2)
+    expect([durationField().value, durationField().selectionStart]).toEqual(['90', 1])
+
+    await typeDuration('950', 2)
+    vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
+    expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(950)
   })
 
   it('has no duration once the field is empty', async () => {
@@ -502,7 +556,9 @@ describe('RecipeEditor, duration', () => {
     await atEnd({ ...CURRY, durationMinutes: 95 }, 'en')
 
     expect(textOf(document.querySelector(`label[for="${durationField().id}"]`)!)).toBe('Time')
-    expect(described(durationField())).toBe('min = 1 h 35 min Leave it empty for none.')
+    expect(described(durationField())).toBe(
+      'min = 1 h 35 min Leave it empty for none. At most 24 h.',
+    )
   })
 })
 

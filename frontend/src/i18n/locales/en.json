@@ -989,10 +989,10 @@
         "total": "= {value}",
         "placeholder": "–",
         "unit": "min",
-        "empty": "Leave it empty for none.",
-        "minutes": "{minutes} min",
-        "hours": "{hours} h",
-        "hoursMinutes": "{hours} h {minutes} min"
+        "empty": "Leave it empty for none. At most 24\u00a0h.",
+        "minutes": "{minutes}\u00a0min",
+        "hours": "{hours}\u00a0h",
+        "hoursMinutes": "{hours}\u00a0h {minutes}\u00a0min"
       },
       "classify": {
         "title": "Tags",

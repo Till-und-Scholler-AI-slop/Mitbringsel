@@ -94,10 +94,10 @@ describe('RecipeTile', () => {
   })
 
   it.each<[Partial<CollectionEntry>, Locale, string]>([
-    [{}, 'en', '35 min · 4 servings'],
-    [{}, 'de', '35 Min. · 4 Portionen'],
-    [{ durationMinutes: 75, servings: 1 }, 'en', '1 h 15 min · 1 serving'],
-    [{ durationMinutes: 60, servings: 1 }, 'de', '1 Std. · 1 Portion'],
+    [{}, 'en', '35\u00a0min · 4 servings'],
+    [{}, 'de', '35\u00a0Min. · 4 Portionen'],
+    [{ durationMinutes: 75, servings: 1 }, 'en', '1\u00a0h 15\u00a0min · 1 serving'],
+    [{ durationMinutes: 60, servings: 1 }, 'de', '1\u00a0Std. · 1 Portion'],
     [{ durationMinutes: null, servings: 10 }, 'de', '10 Portionen'],
   ])('says how long and for how many: %o in %s', async (overrides, locale, text) => {
     const w = await mountTile(entry(overrides), locale)

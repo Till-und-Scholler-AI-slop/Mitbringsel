@@ -989,10 +989,10 @@
         "total": "= {value}",
         "placeholder": "–",
         "unit": "Min.",
-        "empty": "Leer lassen heißt keine Angabe.",
-        "minutes": "{minutes} Min.",
-        "hours": "{hours} Std.",
-        "hoursMinutes": "{hours} Std. {minutes} Min."
+        "empty": "Leer lassen heißt keine Angabe. Höchstens 24\u00a0Std.",
+        "minutes": "{minutes}\u00a0Min.",
+        "hours": "{hours}\u00a0Std.",
+        "hoursMinutes": "{hours}\u00a0Std. {minutes}\u00a0Min."
       },
       "classify": {
         "title": "Einordnen",

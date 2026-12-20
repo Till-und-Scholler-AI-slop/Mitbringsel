@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -32,19 +32,40 @@ const hint = computed(() =>
     : t('recipes.editor.duration.total', { value: durationText(minutes.value) }),
 )
 
+// The digits as typed, while the field has focus. Leading zeros stay, so
+// the text does not move under the caret: "105" with the 1 deleted is "05",
+// and a 2 typed there makes 205, not 52. `null` when not typing.
+const typed = ref<string | null>(null)
+const shown = computed(() => typed.value ?? (minutes.value === null ? '' : String(minutes.value)))
+
 /**
- * Only digits count, without leading zeros ("0" is no duration, the server
- * would refuse it), and at most 1440. The field shows what counts: when the
- * typed text differs, it is written back, as Vue does not render again for
- * an unchanged value.
+ * Only digits count. A typed non-digit goes away and the caret stays where
+ * it was (writing `value` would put it at the end). The minutes are the
+ * number, at most 1440; "0" is no duration, the server would refuse it.
  */
 function onInput(event: Event) {
   const field = event.target as HTMLInputElement
-  const digits = field.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, MAX_DIGITS)
-  const value = digits === '' ? null : Math.min(MAX_MINUTES, Number(digits))
-  const shown = value === null ? '' : String(value)
-  if (field.value !== shown) field.value = shown
+  const text = field.value
+  const digits = text.replace(/\D/g, '').slice(0, MAX_DIGITS)
+  if (digits !== text) {
+    const caret = field.selectionStart ?? text.length
+    const kept = text.slice(0, caret).replace(/\D/g, '').length
+    // Written by hand: when only a letter came in, `typed` stays the same
+    // and Vue does not render the field again.
+    field.value = digits
+    const at = Math.min(kept, digits.length)
+    field.setSelectionRange(at, at)
+  }
+  typed.value = digits
+  const value = Number(digits) === 0 ? null : Math.min(MAX_MINUTES, Number(digits))
   if (value !== minutes.value) minutes.value = value
+}
+
+/** On leaving, the field shows what counts: "05" is 5, "0" empty, "2000" 1440. */
+function onSettle(event: Event) {
+  typed.value = null
+  const field = event.target as HTMLInputElement
+  if (field.value !== shown.value) field.value = shown.value
 }
 </script>
 
@@ -61,7 +82,7 @@ function onInput(event: Event) {
       <!-- The unit first: "Dauer, 90, Min., = 1 Std. 30 Min." -->
       <input
         :id="id"
-        :value="minutes ?? ''"
+        :value="shown"
         type="text"
         inputmode="numeric"
         pattern="[0-9]*"
@@ -70,6 +91,8 @@ function onInput(event: Event) {
         :placeholder="t('recipes.editor.duration.placeholder')"
         :aria-describedby="`${id}-unit ${id}-hint ${id}-empty`"
         @input="onInput"
+        @change="onSettle"
+        @blur="onSettle"
       />
       <span :id="`${id}-unit`" class="unit">{{ t('recipes.editor.duration.unit') }}</span>
       <span :id="`${id}-empty`" class="sr-only">{{ t('recipes.editor.duration.empty') }}</span>
@@ -125,8 +148,12 @@ function onInput(event: Event) {
 }
 
 .entry {
-  flex: none;
+  /* May shrink, so "Min." wraps under the field rather than out of the
+     frame (320 px at 200 %). */
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1-5);
 }

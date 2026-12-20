@@ -24,7 +24,7 @@ const headingId = useId()
 </script>
 
 <template>
-  <!-- A heading of its own, so its headings (the slip, the duration) are
+  <!-- A heading of its own, so its headings (the slip, "Einordnen") are
        not under the one of the open step. -->
   <aside class="finish" :aria-labelledby="headingId">
     <h2 :id="headingId" class="sr-only">{{ t('recipes.editor.aside') }}</h2>

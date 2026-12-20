@@ -108,7 +108,7 @@ describe('RecipeReadView', () => {
 
     expect(fake.services.recipes.get).toHaveBeenCalledWith('r1')
     expect(wrapper.get('h1').text()).toBe('Linsencurry')
-    expect(wrapper.get('.summary').text()).toBe('für 4 Portionen · 35 Min.')
+    expect(wrapper.get('.summary').text()).toBe('für 4 Portionen · 35\u00a0Min.')
     expect(wrapper.get('.tags').text()).toBe('Vegetarisch · Vegan · Hauptgericht · Meine Haushalte')
     // Ingredients by step, those of no step first; steps numbered.
     expect(wrapper.findAll('.card h3').map((h) => h.text())).toEqual(['Schritt 1', 'Schritt 2'])
