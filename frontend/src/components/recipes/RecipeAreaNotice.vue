@@ -113,7 +113,9 @@ const empty = computed<Empty | null>(() => {
     </ul>
   </div>
 
-  <!-- A status, so a screen reader hears it when the area opens offline. -->
+  <!-- The card is the area's content and is read with it. role="status"
+       is a hint only: a live region inserted already filled is often not
+       announced (VoiceOver, NVDA). -->
   <div v-else-if="state === 'unreachable'" class="unreachable" role="status">
     <span class="badge"><BaseIcon name="cloudOff" :size="16" /> {{ t('offline.badge') }}</span>
     <p class="unreachable-title">{{ t(`recipes.area.unreachable.${otherArea}`) }}</p>
