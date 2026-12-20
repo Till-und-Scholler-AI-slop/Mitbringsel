@@ -245,11 +245,32 @@ export function defineRecipesStore(
       persistDraft(id)
     }
 
-    // The draft of `id` as stored on this device, e.g. by another tab.
-    async function readStoredDraft(id: string): Promise<RecipeDraft | undefined> {
+    // The drafts as stored on this device, e.g. by another tab.
+    async function readStoredDrafts(): Promise<RecipeDraft[]> {
       const userId = currentUserId()
-      if (!userId) return undefined
-      return (await storage.readRecipeDrafts(userId))?.find((d) => d.id === id)
+      if (!userId) return []
+      return (await storage.readRecipeDrafts(userId)) ?? []
+    }
+
+    async function readStoredDraft(id: string): Promise<RecipeDraft | undefined> {
+      return (await readStoredDrafts()).find((d) => d.id === id)
+    }
+
+    // Removes an own recipe that is gone on the server. Its draft goes too
+    // if no editor shows it (holdDraft) and it changes nothing against this
+    // very version (draftChanges); any other draft stays, so a change never
+    // vanishes. `stored` is the draft as stored on the device: if another
+    // tab stored a newer one, that one is judged instead of the one here.
+    // Synchronous, so nothing changes between the check and the removal.
+    function dropGoneRecipe(id: string, stored: RecipeDraft | undefined) {
+      const recipe = recipes.value[id]
+      const here = drafts.value[id]
+      if (recipe && here && !heldOpen.has(id)) {
+        const newer = stored && Date.parse(stored.updatedAt) > Date.parse(here.updatedAt)
+        const judged = newer ? stored : here
+        if (judged.baseSeq === recipe.serverSeq && !draftChanges(judged, recipe)) dropDraft(id)
+      }
+      dropRecipe(id)
     }
 
     /**
@@ -304,8 +325,8 @@ export function defineRecipesStore(
      * MAX_RECIPES_PER_GET. Own recipes the collection no longer names are
      * removed here, unless they were saved while it ran; a recipe removed
      * here while it ran does not come back. A draft of a removed recipe goes
-     * with it if it changes nothing (draftChanges) and no editor shows it
-     * (holdDraft); any other draft stays, so a change never vanishes.
+     * with it if it changes nothing against that version and no editor
+     * shows it (dropGoneRecipe); any other draft stays.
      * Keeps the summaries of the answer as `collection`, in memory only.
      * Never throws: a failure sets `status` and `collectionStatus` 'error'
      * and `errorCode`; the stored state and the last collection stay. A sync
@@ -347,6 +368,9 @@ export function defineRecipesStore(
         }
         const loaded = (await Promise.all(batches.map((ids) => service.getMany(ids)))).flat()
         if (started !== generation) return
+        // Read last: another tab may have changed a draft since loadLocal().
+        const storedDrafts = new Map((await readStoredDrafts()).map((d) => [d.id, d]))
+        if (started !== generation) return
 
         for (const recipe of loaded) {
           // Not brought back if it was removed here while the sync ran.
@@ -359,10 +383,7 @@ export function defineRecipesStore(
         for (const id of requested) if (!answered.has(id)) own.delete(id)
         for (const id of Object.keys(recipes.value)) {
           if (own.has(id) || (changedAtClock.get(id) ?? 0) >= startedAt) continue
-          const held = drafts.value[id]
-          // Compared before the recipe goes: without it, every draft counts.
-          if (held && !heldOpen.has(id) && !draftChanges(held, recipes.value[id]!)) dropDraft(id)
-          dropRecipe(id)
+          dropGoneRecipe(id, storedDrafts.get(id))
         }
         collection.value = summaries
         status.value = 'ready'
@@ -417,8 +438,8 @@ export function defineRecipesStore(
     /**
      * Loads one recipe fresh, e.g. when it is opened. An own recipe is kept
      * (and stored); someone else's is only returned. null if it is gone or
-     * not readable: an own copy here is removed then, a draft stays. Throws
-     * an ApiError on any other failure, e.g. offline.
+     * not readable: an own copy here is removed then, with its draft by the
+     * rule of sync(). Throws an ApiError on any other failure, e.g. offline.
      */
     async function fetch(id: string): Promise<Recipe | null> {
       const started = generation
@@ -429,7 +450,9 @@ export function defineRecipesStore(
         return recipe
       } catch (err) {
         if (!isNotFound(err)) throw err
-        if (started === generation && recipes.value[id]) dropRecipe(id)
+        if (started !== generation || !recipes.value[id]) return null
+        const stored = await readStoredDraft(id)
+        if (started === generation && recipes.value[id]) dropGoneRecipe(id, stored)
         return null
       }
     }
