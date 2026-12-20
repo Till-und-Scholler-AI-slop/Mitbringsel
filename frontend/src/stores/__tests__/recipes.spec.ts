@@ -793,15 +793,116 @@ describe('recipes store', () => {
       expect(stores.recipes.mine).toHaveLength(51)
     })
 
-    it('never touches drafts', async () => {
-      const { stores, services, storage } = setup()
-      storage.readRecipeDrafts.mockResolvedValue([storedDraft()])
-      services.recipes.collection.mockResolvedValueOnce([])
+    describe('drafts of recipes deleted elsewhere', () => {
+      const saved = recipe({ title: 'Pfannkuchen', steps: ['Backen.'], serverSeq: 3 })
+      const unchanged = storedDraft({ baseSeq: 3, content: contentOf(saved) })
 
-      await stores.recipes.sync()
+      async function syncWithout(draft: RecipeDraft, held: Recipe | null = saved) {
+        const context = setup()
+        context.storage.readRecipes.mockResolvedValueOnce(held ? [held] : [])
+        context.storage.readRecipeDrafts.mockResolvedValue([draft])
+        context.services.recipes.collection.mockResolvedValueOnce([])
+        await context.stores.recipes.sync()
+        await flushPromises()
+        return context
+      }
 
-      expect(stores.recipes.draft(R1)).toEqual(storedDraft())
-      expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+      it('throws away a draft that changes nothing, here and on the device', async () => {
+        const { stores, storage } = await syncWithout(unchanged)
+
+        expect(stores.recipes.get(R1)).toBeNull()
+        expect(stores.recipes.draft(R1)).toBeNull()
+        expect(stores.recipes.mine).toEqual([])
+        expect(storage.removeRecipeDraft).toHaveBeenCalledWith(ME, R1)
+      })
+
+      it('also when it was deleted between collection and batch', async () => {
+        const { stores, services, storage } = setup()
+        storage.readRecipes.mockResolvedValueOnce([saved])
+        storage.readRecipeDrafts.mockResolvedValue([unchanged])
+        services.recipes.collection.mockResolvedValueOnce([summary({ ...saved, serverSeq: 4 })])
+        services.recipes.getMany.mockResolvedValueOnce([])
+
+        await stores.recipes.sync()
+
+        expect(stores.recipes.get(R1)).toBeNull()
+        expect(stores.recipes.draft(R1)).toBeNull()
+      })
+
+      it.each([
+        [
+          'other content',
+          storedDraft({ baseSeq: 3, content: { ...contentOf(saved), title: 'Crêpes' } }),
+        ],
+        [
+          'a typed line',
+          storedDraft({
+            baseSeq: 3,
+            content: contentOf(saved),
+            editor: { v: 1, screen: 'steps', active: 0, line: '2 Eier' },
+          }),
+        ],
+      ])('keeps a draft with %s', async (_, changed) => {
+        const { stores, storage } = await syncWithout(changed)
+
+        expect(stores.recipes.get(R1)).toBeNull()
+        expect(stores.recipes.draft(R1)).toEqual(changed)
+        expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+      })
+
+      it('keeps a draft of a recipe this device does not hold', async () => {
+        const { stores, storage } = await syncWithout(unchanged, null)
+
+        expect(stores.recipes.draft(R1)).toEqual(unchanged)
+        expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+      })
+
+      it('keeps a draft never saved', async () => {
+        const fresh = storedDraft({ id: R2, baseSeq: null })
+        const { stores, storage } = await syncWithout(fresh)
+
+        expect(stores.recipes.draft(R2)).toEqual(fresh)
+        expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+      })
+
+      it('keeps an unchanged draft of a recipe that is still there', async () => {
+        const { stores, services, storage } = setup()
+        storage.readRecipes.mockResolvedValueOnce([saved])
+        storage.readRecipeDrafts.mockResolvedValue([unchanged])
+        services.recipes.collection.mockResolvedValueOnce([summary(saved)])
+
+        await stores.recipes.sync()
+
+        expect(stores.recipes.draft(R1)).toEqual(unchanged)
+        expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+      })
+
+      it('keeps an unchanged draft while an editor shows it, not after', async () => {
+        const { stores, services, storage } = setup()
+        storage.readRecipes.mockResolvedValueOnce([saved])
+        storage.readRecipeDrafts.mockResolvedValue([unchanged])
+        await stores.recipes.loadLocal()
+        const release = stores.recipes.holdDraft(R1)
+        const again = stores.recipes.holdDraft(R1)
+        services.recipes.collection.mockResolvedValue([])
+
+        await stores.recipes.sync()
+        expect(stores.recipes.get(R1)).toBeNull()
+        expect(stores.recipes.draft(R1)).toEqual(unchanged)
+
+        // Released twice by the same editor: the other one still holds it.
+        release()
+        release()
+        services.recipes.collection.mockResolvedValueOnce([])
+        stores.recipes.recipes[R1] = saved
+        await stores.recipes.sync()
+        expect(stores.recipes.draft(R1)).toEqual(unchanged)
+
+        again()
+        stores.recipes.recipes[R1] = saved
+        await stores.recipes.sync()
+        expect(stores.recipes.draft(R1)).toBeNull()
+      })
     })
 
     it('never throws: a failure keeps the stored state and reports the error', async () => {
@@ -1465,6 +1566,29 @@ describe('recipes store: after a reload', () => {
     await second.store.loadLocal()
     expect(second.store.collectionStatus).toBe('idle')
     expect(second.store.mine.map((e) => e.id)).toEqual([R1])
+  })
+
+  it('throws away an unchanged draft of a recipe deleted elsewhere, also on the device', async () => {
+    const server = fakeServer()
+    const own = stored(R1, content('Pfannkuchen'), 4)
+    server.held.set(R1, own)
+    const first = openApp(server.service)
+    await first.store.fetch(R1)
+    await first.store.startEdit(R1)
+    // As the editor stores it on a change of screen: the same content.
+    first.store.updateDraft(R1, contentOf(own), { v: 1, screen: 'steps', active: 0, line: '' })
+    await written(first.data)
+    expect(await first.data.readRecipeDrafts(ME)).toHaveLength(1)
+
+    // Deleted on another device; this one syncs after a reload.
+    server.held.delete(R1)
+    const second = openApp(server.service)
+    await second.store.sync()
+    await written(second.data)
+
+    expect(second.store.mine).toEqual([])
+    expect(await second.data.readRecipeDrafts(ME)).toEqual([])
+    expect(await second.data.readRecipes(ME)).toEqual([])
   })
 
   it('brings back a new recipe whose create answer got lost, and saving it counts', async () => {

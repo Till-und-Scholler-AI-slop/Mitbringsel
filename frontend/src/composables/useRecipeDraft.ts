@@ -111,6 +111,8 @@ const KEY: InjectionKey<RecipeDraftControl> = Symbol('recipeDraft')
  */
 export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const recipes = useRecipesStore()
+  // While the editor is here, sync() does not throw the draft away.
+  const release = recipes.holdDraft(draft.id)
   const edit = draft.baseSeq !== null
   const content = shallowRef(forEditing(draft.content))
   // A saved recipe opens at the end, as the overview of what it says.
@@ -193,6 +195,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     window.removeEventListener('pagehide', flush)
     document.removeEventListener('visibilitychange', onVisibilityChange)
     flush()
+    release()
   })
 
   const control: RecipeDraftControl = {

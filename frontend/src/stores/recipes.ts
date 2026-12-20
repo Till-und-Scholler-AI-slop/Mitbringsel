@@ -9,6 +9,7 @@ import {
   sameContent,
   type RecipeDraft,
 } from '@/services/recipeContent'
+import { draftChanges } from '@/services/recipeEditor'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
@@ -147,6 +148,9 @@ export function defineRecipesStore(
     const draftRevisions = new Map<string, number>()
     // One running save per draft ID; a second tap gets the same promise.
     const saving = new Map<string, Promise<SaveResult>>()
+    // Drafts an editor shows (holdDraft), counted per ID: sync() leaves them.
+    // reset() keeps it: each editor releases its own hold when it goes away.
+    const heldOpen = new Map<string, number>()
     let restoring: Promise<void> | null = null
     let syncing: Promise<void> | null = null
     // Date.now() when the last sync succeeded; null before the first one.
@@ -299,7 +303,9 @@ export function defineRecipesStore(
      * the own recipes that are missing or changed (serverSeq), in batches of
      * MAX_RECIPES_PER_GET. Own recipes the collection no longer names are
      * removed here, unless they were saved while it ran; a recipe removed
-     * here while it ran does not come back. Drafts stay as they are.
+     * here while it ran does not come back. A draft of a removed recipe goes
+     * with it if it changes nothing (draftChanges) and no editor shows it
+     * (holdDraft); any other draft stays, so a change never vanishes.
      * Keeps the summaries of the answer as `collection`, in memory only.
      * Never throws: a failure sets `status` and `collectionStatus` 'error'
      * and `errorCode`; the stored state and the last collection stay. A sync
@@ -352,7 +358,11 @@ export function defineRecipesStore(
         const answered = new Set(loaded.map((r) => r.id))
         for (const id of requested) if (!answered.has(id)) own.delete(id)
         for (const id of Object.keys(recipes.value)) {
-          if (!own.has(id) && (changedAtClock.get(id) ?? 0) < startedAt) dropRecipe(id)
+          if (own.has(id) || (changedAtClock.get(id) ?? 0) >= startedAt) continue
+          const held = drafts.value[id]
+          // Compared before the recipe goes: without it, every draft counts.
+          if (held && !heldOpen.has(id) && !draftChanges(held, recipes.value[id]!)) dropDraft(id)
+          dropRecipe(id)
         }
         collection.value = summaries
         status.value = 'ready'
@@ -425,6 +435,25 @@ export function defineRecipesStore(
     }
 
     // ---- Drafts ----
+
+    /**
+     * Marks the draft of `id` as shown by an editor, until the returned
+     * function is called (when the editor goes away). sync() then leaves it
+     * even if it changes nothing: the editor may hold a change not stored
+     * yet (a keystroke on the way, a correction in the ingredient field),
+     * and updateDraft() would not bring a thrown away draft back.
+     */
+    function holdDraft(id: string): () => void {
+      heldOpen.set(id, (heldOpen.get(id) ?? 0) + 1)
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        const count = (heldOpen.get(id) ?? 1) - 1
+        if (count > 0) heldOpen.set(id, count)
+        else heldOpen.delete(id)
+      }
+    }
 
     /** Starts a new recipe: a draft with a new ID (UUIDv7) and empty content. */
     function startNew(): RecipeDraft {
@@ -680,6 +709,7 @@ export function defineRecipesStore(
       fetch,
       startNew,
       startEdit,
+      holdDraft,
       updateDraft,
       discardDraft,
       keepAsNew,

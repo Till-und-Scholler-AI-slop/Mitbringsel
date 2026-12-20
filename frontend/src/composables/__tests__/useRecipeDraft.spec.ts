@@ -113,6 +113,19 @@ describe('useRecipeDraft', () => {
     expect(update).toHaveBeenCalledTimes(1)
   })
 
+  it('holds the draft for sync while the editor is there', () => {
+    const release = vi.fn()
+    const hold = vi.spyOn(fake.stores.recipes, 'holdDraft').mockReturnValue(release)
+    const { draft, wrapper } = mountDraft()
+
+    expect(hold).toHaveBeenCalledExactlyOnceWith(draft.id)
+    expect(release).not.toHaveBeenCalled()
+
+    wrapper.unmount()
+
+    expect(release).toHaveBeenCalledOnce()
+  })
+
   it('stores what is left when the editor goes away, and listens no more', () => {
     const { update, control, wrapper } = mountDraft()
 
