@@ -7,8 +7,10 @@ import BaseDialog from '@/components/base/BaseDialog.vue'
 import SettingsSectionList from '@/components/app-settings/SettingsSectionList.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import { recipesViewProps } from '@/components/recipes/recipeAreas'
+import { SEARCH_ADDRESS_DELAY_MS } from '@/composables/useRecipeArea'
 import { createAppI18n } from '@/i18n'
 import {
+  closeOverlay,
   HOUSEHOLD_BEHIND,
   installOverlayReturn,
   overlayBackground,
@@ -576,8 +578,8 @@ describe('App settings overlay over a framed page', () => {
 
 describe('App settings overlay over the recipes area', () => {
   // The real RecipesView behind the desktop window, wired as in the app: it
-  // gets the area from its route, not from the window's route.
-  it('keeps the area of the address behind the window', async () => {
+  // gets area and search from its route, not from the window's route.
+  async function openRecipes(path: string) {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     fake = createFakeStores({ userId: 'u1' })
     fake.services.auth.getMe.mockResolvedValue(
@@ -594,7 +596,7 @@ describe('App settings overlay over the recipes area', () => {
       ...createTestRouter().options.routes.filter((r) => r.name !== 'recipes'),
     ])
     installOverlayReturn(router)
-    await router.push('/recipes?area=saved')
+    await router.push(path)
     const wrapper = mount(App, {
       global: {
         plugins: [fake.pinia, createAppI18n(['en'], null), router],
@@ -603,6 +605,11 @@ describe('App settings overlay over the recipes area', () => {
       attachTo: document.body,
     })
     await flushPromises()
+    return { router, wrapper }
+  }
+
+  it('keeps the area of the address behind the window', async () => {
+    const { router, wrapper } = await openRecipes('/recipes?area=saved')
     const shownArea = () => wrapper.get('h1 .title-area').text()
     const current = () => wrapper.get('nav.area-bar a[aria-current="page"]').text()
     expect(shownArea()).toBe('Saved')
@@ -615,6 +622,30 @@ describe('App settings overlay over the recipes area', () => {
     expect(shownArea()).toBe('Saved')
     expect(current()).toContain('Saved')
     wrapper.unmount()
+  })
+
+  // Typed, and the window opened before the search reached the address.
+  it('keeps the search behind the window and takes it to the way back', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { router, wrapper } = await openRecipes('/recipes?area=saved')
+    await wrapper.get('input[type="search"]').setValue('linsen')
+
+    await router.push('/settings/general')
+    await flushPromises()
+    vi.advanceTimersByTime(SEARCH_ADDRESS_DELAY_MS)
+    await flushPromises()
+
+    // The window stays; the page behind it and the way back have the search.
+    expect(router.currentRoute.value.name).toBe('settings-general')
+    expect(overlayBackground(router).value?.fullPath).toBe('/recipes?q=linsen&area=saved')
+    expect(wrapper.get<HTMLInputElement>('input[type="search"]').element.value).toBe('linsen')
+
+    await closeOverlay(router)
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/recipes?q=linsen&area=saved')
+    wrapper.unmount()
+    vi.useRealTimers()
   })
 })
 

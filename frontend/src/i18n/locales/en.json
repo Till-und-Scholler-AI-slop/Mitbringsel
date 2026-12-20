@@ -767,6 +767,17 @@
       "ingredients": "no ingredients | {count} ingredient | {count} ingredients"
     },
     "new": "New recipe",
+    "search": {
+      "label": "Search “{area}”, in titles and ingredients",
+      "placeholder": "Title or ingredient",
+      "placeholderShort": "Title, ingredient",
+      "clear": "Clear search",
+      "hits": "{count} hit in “{area}” | {count} hits in “{area}”",
+      "nothing": "Nothing found for “{query}”",
+      "nothingHint": "Searched in titles and ingredients, only in “{area}”.",
+      "elsewhere": "Found in another area",
+      "inArea": "In “{area}”: {count} hit | In “{area}”: {count} hits"
+    },
     "sort": {
       "label": "Sort: {option}",
       "heading": "Sort",
@@ -852,7 +863,8 @@
       "households": "Households",
       "public": "Public",
       "copiedFrom": "based on {name}",
-      "saved": "saved"
+      "saved": "saved",
+      "ingredient": "Ingredient:"
     },
     "read": {
       "back": "Back to recipes",

@@ -433,4 +433,13 @@ describe('RecipeSortMenu', () => {
     expect(popover.attributes('style')).toContain('top: 162px')
     widthSpy.mockRestore()
   })
+
+  it('tells the page whether it is open (v-model:open), e.g. to dim behind it', async () => {
+    const wrapper = mountMenu()
+
+    await openWithClick(wrapper)
+    await key(wrapper, 'Escape')
+
+    expect(wrapper.emitted('update:open')).toEqual([[true], [false]])
+  })
 })

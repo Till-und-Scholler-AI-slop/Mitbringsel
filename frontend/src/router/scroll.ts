@@ -12,8 +12,8 @@ import { isOverlayRoute } from './overlayReturn'
  * position here, on every page. Back to the recipes area it lands where it
  * was: the grid stands at once from memory (PLAN "Zurück vom Rezept").
  *
- * The recipes area changes its query while one stays on it (later search
- * and filters): that keeps the position. Into the area, out of it (a
+ * The recipes area changes its query while one stays on it (the search,
+ * later the filters): that keeps the position. Into the area, out of it (a
  * recipe) and to another area the new content starts at its top. Every
  * other navigation keeps the position, as before there was a
  * scrollBehavior. Into and out of a window (settings, manage household)

@@ -43,6 +43,9 @@ const props = withDefaults(
  */
 const model = defineModel<T>({ required: true })
 
+/** Whether the menu is open; the page dims itself behind it on phones. */
+const open = defineModel<boolean>('open', { default: false })
+
 const { t } = useI18n()
 const menuId = useId()
 
@@ -50,7 +53,6 @@ const root = ref<HTMLElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
 const popover = ref<HTMLElement | null>(null)
 const itemElements: (HTMLElement | null)[] = []
-const open = ref(false)
 
 const current = computed(
   () => props.options.find((option) => option.value === model.value) ?? props.options[0],

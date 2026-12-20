@@ -767,6 +767,17 @@
       "ingredients": "keine Zutaten | {count} Zutat | {count} Zutaten"
     },
     "new": "Neues Rezept",
+    "search": {
+      "label": "In „{area}“ suchen, in Titel und Zutaten",
+      "placeholder": "Titel oder Zutat",
+      "placeholderShort": "Titel, Zutat",
+      "clear": "Suche leeren",
+      "hits": "{count} Treffer in „{area}“",
+      "nothing": "Nichts gefunden für „{query}“",
+      "nothingHint": "Gesucht wird in Titel und Zutaten, nur in „{area}“.",
+      "elsewhere": "Gefunden in einem anderen Bereich",
+      "inArea": "In „{area}“: {count} Treffer"
+    },
     "sort": {
       "label": "Sortieren: {option}",
       "heading": "Sortieren",
@@ -852,7 +863,8 @@
       "households": "Haushalte",
       "public": "Öffentlich",
       "copiedFrom": "nach {name}",
-      "saved": "gemerkt"
+      "saved": "gemerkt",
+      "ingredient": "Zutat:"
     },
     "read": {
       "back": "Zurück zu den Rezepten",

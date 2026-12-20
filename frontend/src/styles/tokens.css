@@ -224,6 +224,8 @@
   --color-row-selected-bg: #ffede6;
   --color-spinner-track: rgb(22 24 29 / 0.15);
   --color-scrim: rgb(22 24 29 / 0.45);
+  /* Behind an open menu on phones (recipes sort): lighter than the scrim. */
+  --color-menu-dim: rgb(22 24 29 / 0.18);
   /* Toasts: an ink surface that stands out from the light page. */
   --color-toast-bg: #16181d;
   --color-toast-text: #ffffff;
@@ -315,6 +317,7 @@
     --color-row-selected-bg: #3a2230;
     --color-spinner-track: rgb(242 245 250 / 0.2);
     --color-scrim: rgb(0 0 0 / 0.55);
+    --color-menu-dim: rgb(0 0 0 / 0.35);
     /* Toasts: a light surface that stands out from the dark page. */
     --color-toast-bg: #f2f5fa;
     --color-toast-text: #16181d;
@@ -400,6 +403,7 @@
   --color-row-selected-bg: #3a2230;
   --color-spinner-track: rgb(242 245 250 / 0.2);
   --color-scrim: rgb(0 0 0 / 0.55);
+  --color-menu-dim: rgb(0 0 0 / 0.35);
   /* Toasts: a light surface that stands out from the dark page. */
   --color-toast-bg: #f2f5fa;
   --color-toast-text: #16181d;
