@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
 import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
-import type { Recipe, RecipeContent, RecipeIngredient, RecipeSummary } from '@/types/api'
+import type { Recipe, RecipeContent, RecipeSummary } from '@/types/api'
 
 import RecipesView from '../RecipesView.vue'
 
@@ -28,12 +28,12 @@ function draft(overrides: Partial<RecipeDraft> = {}): RecipeDraft {
   }
 }
 
-// An own recipe as the collection names it.
-function summary(r: Recipe): RecipeSummary {
+// A recipe as the collection names it; by default an own one.
+function summary(r: Recipe, relations: RecipeSummary['relations'] = ['mine']): RecipeSummary {
   return {
     id: r.id,
     serverSeq: r.serverSeq,
-    relations: ['mine'],
+    relations,
     author: r.author,
     visibility: r.visibility,
     title: r.title,
@@ -49,18 +49,6 @@ function summary(r: Recipe): RecipeSummary {
     savedAt: null,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
-  }
-}
-
-function ingredient(name: string): RecipeIngredient {
-  return {
-    name,
-    quantity: null,
-    unit: null,
-    note: null,
-    optional: false,
-    section: null,
-    step: null,
   }
 }
 
@@ -85,14 +73,19 @@ async function signIn(recipes = true) {
   await fake.stores.auth.load()
 }
 
+let wrapper: VueWrapper | undefined
+
 afterEach(() => {
+  wrapper?.unmount()
+  wrapper = undefined
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
 async function mountView(locale: 'de' | 'en' = 'en') {
   const router = createTestRouter()
   await router.push('/recipes')
-  const wrapper = mount(RecipesView, {
+  wrapper = mount(RecipesView, {
     global: { plugins: [createAppI18n([locale], null), router] },
     attachTo: document.body,
   })
@@ -100,39 +93,239 @@ async function mountView(locale: 'de' | 'en' = 'en') {
   return wrapper
 }
 
-type Mounted = Awaited<ReturnType<typeof mountView>>
-const rows = (w: Mounted) => w.findAll('.rows a')
-const rowTexts = (w: Mounted) =>
-  rows(w).map((r) => [
-    r.get('.row-title').text(),
-    r.find('.badge').exists() ? r.get('.badge').text() : null,
-    r.get('.row-details').text(),
+const tiles = (w: VueWrapper) => w.findAll('.grid > li')
+const titles = (w: VueWrapper) => tiles(w).map((t) => t.get('a').text())
+const tileTexts = (w: VueWrapper) =>
+  tiles(w).map((t) => [
+    t.get('a').text(),
+    t
+      .findAll('.mark')
+      .map((m) => m.text())
+      .join(),
   ])
+const status = (w: VueWrapper) => w.find('[role="status"]')
 
 describe('RecipesView', () => {
-  it('shows an empty state and the hint when there are no recipes', async () => {
-    await signIn()
-    const wrapper = await mountView()
+  describe('head', () => {
+    it('names the area and leads back to the start page and to a new recipe', async () => {
+      const w = await mountView()
 
-    expect(wrapper.get('h1').text()).toBe('Recipes')
-    expect(wrapper.get('.empty-state').text()).toContain('No recipes yet')
-    expect(wrapper.get('.hint').text()).toBe(
-      'Your own recipes. Those of your households and saved ones come later.',
-    )
-    expect(wrapper.find('.rows').exists()).toBe(false)
+      expect(w.get('h1').text()).toBe('My recipes')
+      const back = w.get('a.back')
+      expect(back.text()).toBe('Start')
+      expect(back.attributes('href')).toBe('/')
+      const add = w.get('a.new')
+      expect(add.attributes('href')).toBe('/recipes/new')
+      // Phone and desktop words in one link; CSS shows one of them.
+      expect(add.findAll('span').map((s) => s.text())).toEqual(['New', 'New recipe'])
+    })
+
+    it('speaks German', async () => {
+      const w = await mountView('de')
+
+      expect(w.get('h1').text()).toBe('Meine Rezepte')
+      expect(w.get('a.back').text()).toBe('Start')
+      expect(
+        w
+          .get('a.new')
+          .findAll('span')
+          .map((s) => s.text()),
+      ).toEqual(['Neu', 'Neues Rezept'])
+    })
   })
 
-  it('says in German which recipes it lists', async () => {
-    await signIn()
-    const wrapper = await mountView('de')
+  describe('tiles', () => {
+    it('shows the own recipes and drafts as tiles, counted, with the note below', async () => {
+      fake.storage.readRecipes.mockResolvedValueOnce([
+        recipe({ id: 'r1', title: 'Linsencurry', visibility: 'households' }),
+        recipe({ id: 'r2', title: 'Pfannkuchen', visibility: 'private' }),
+      ])
+      fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+        draft({ id: 'd1', content: content({ title: 'Shakshuka' }) }),
+      ])
 
-    expect(wrapper.get('.hint').text()).toBe(
-      'Deine eigenen Rezepte. Die deiner Haushalte und gemerkte kommen später.',
-    )
+      const w = await mountView('de')
+
+      expect(w.get('.count').text()).toBe('3 Rezepte')
+      expect(tiles(w)).toHaveLength(3)
+      expect(w.get('.note').text()).toBe(
+        'Deine eigenen Rezepte liegen auch offline auf diesem Gerät.',
+      )
+    })
+
+    it('counts one recipe in the singular', async () => {
+      fake.storage.readRecipes.mockResolvedValueOnce([recipe({ id: 'r1' })])
+
+      const w = await mountView()
+
+      expect(w.get('.count').text()).toBe('1 recipe')
+    })
+
+    it('puts drafts never saved on top, then the newest recipe first', async () => {
+      fake.storage.readRecipes.mockResolvedValueOnce([
+        recipe({ id: 'r1', title: 'Alt', createdAt: '2026-01-01T10:00:00Z' }),
+        // Changed last, but created in between: the creation counts.
+        recipe({
+          id: 'r2',
+          title: 'Mitte',
+          createdAt: '2026-01-02T10:00:00Z',
+          updatedAt: '2026-01-09T10:00:00Z',
+        }),
+        recipe({ id: 'r3', title: 'Neu', createdAt: '2026-01-03T10:00:00Z' }),
+      ])
+      fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+        draft({
+          id: 'd1',
+          content: content({ title: 'Entwurf' }),
+          createdAt: '2025-12-01T10:00:00Z',
+        }),
+      ])
+
+      const w = await mountView()
+
+      expect(titles(w)).toEqual(['Entwurf', 'Neu', 'Mitte', 'Alt'])
+    })
+
+    it('shows a draft of a recipe with the draft title and the mark "Draft"', async () => {
+      fake.storage.readRecipes.mockResolvedValueOnce([
+        recipe({ id: 'r1', title: 'Linsencurry', visibility: 'households' }),
+      ])
+      fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+        draft({ id: 'r1', baseSeq: 1, content: content({ title: 'Linsencurry mit Spinat' }) }),
+      ])
+
+      const w = await mountView()
+
+      expect(tileTexts(w)).toEqual([['Linsencurry mit Spinat', 'Draft']])
+      // Saved before: its read page, which offers to go on with the draft.
+      expect(tiles(w)[0]!.get('a').attributes('href')).toBe('/recipes/r1')
+    })
+
+    it('names a change without a title after the recipe it changes', async () => {
+      fake.storage.readRecipes.mockResolvedValueOnce([recipe({ id: 'r1', title: 'Linsencurry' })])
+      fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+        draft({ id: 'r1', baseSeq: 1, content: content({ title: '' }) }),
+      ])
+
+      const w = await mountView()
+
+      expect(tileTexts(w)).toEqual([['Linsencurry', 'Draft']])
+    })
+
+    it('marks no draft that says what the recipe says', async () => {
+      // Opened and left without its leave guard, e.g. the app was closed.
+      const saved = recipe({ id: 'r1', title: 'Linsencurry', steps: ['Kochen.'] })
+      fake.storage.readRecipes.mockResolvedValueOnce([saved])
+      fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+        draft({
+          id: 'r1',
+          baseSeq: saved.serverSeq,
+          content: contentOf(saved),
+          editor: { v: 1, screen: 'steps', active: 0, line: '' },
+        }),
+      ])
+
+      const w = await mountView()
+
+      expect(tileTexts(w)).toEqual([['Linsencurry', 'Private']])
+    })
+
+    it('opens a draft never saved in the editor, a saved recipe on the read page', async () => {
+      fake.storage.readRecipes.mockResolvedValueOnce([
+        recipe({ id: 'r1', createdAt: '2026-01-03T10:00:00Z' }),
+        recipe({ id: 'r2', createdAt: '2026-01-02T10:00:00Z' }),
+      ])
+      fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+        draft({ id: 'd1', content: content({ title: 'Neu' }) }),
+        draft({ id: 'r2', baseSeq: 1, content: content({ title: 'Geändert' }) }),
+      ])
+
+      const w = await mountView()
+
+      expect(tiles(w).map((t) => t.get('a').attributes('href'))).toEqual([
+        '/recipes/d1/edit',
+        '/recipes/r1',
+        '/recipes/r2',
+      ])
+    })
+
+    it('shows only own recipes, not those of households or saved ones', async () => {
+      await signIn()
+      const own = recipe({ id: 'r1', title: 'Linsencurry' })
+      const other = recipe({
+        id: 'r9',
+        title: 'Bananenbrot',
+        author: { id: 'u2', displayName: 'Sophie', avatarUrl: null },
+      })
+      fake.storage.readRecipes.mockResolvedValueOnce([own])
+      fake.services.recipes.collection.mockResolvedValueOnce([
+        summary(own),
+        summary(other, ['household', 'saved']),
+      ])
+
+      const w = await mountView()
+
+      expect(titles(w)).toEqual(['Linsencurry'])
+      expect(w.get('.count').text()).toBe('1 recipe')
+    })
+  })
+
+  describe('loading and empty', () => {
+    it('shows skeleton tiles under "Loading recipes" while the stored state is read', async () => {
+      const read = deferred<Recipe[] | null>()
+      fake.storage.readRecipes.mockReturnValueOnce(read.promise)
+
+      const w = await mountView()
+
+      expect(status(w).text()).toContain('Loading recipes')
+      expect(w.get('.skeleton').attributes('aria-hidden')).toBe('true')
+      expect(w.find('.empty-state').exists()).toBe(false)
+      expect(w.find('.count').exists()).toBe(false)
+
+      read.resolve([recipe({ id: 'r1', title: 'Linsencurry' })])
+      await flushPromises()
+
+      expect(status(w).exists()).toBe(false)
+      expect(titles(w)).toEqual(['Linsencurry'])
+    })
+
+    it('offers a first recipe when there is no recipe at all', async () => {
+      const w = await mountView('de')
+
+      const empty = w.get('.empty-state')
+      expect(empty.get('h2').text()).toBe('Noch keine Rezepte')
+      const action = empty.get('a')
+      expect(action.text()).toBe('Erstes Rezept anlegen')
+      expect(action.attributes('href')).toBe('/recipes/new')
+      expect(w.find('.count').exists()).toBe(false)
+      expect(w.find('.note').exists()).toBe(false)
+    })
+
+    it('says there is no own recipe yet when other areas have some', async () => {
+      await signIn()
+      const other = recipe({
+        id: 'r9',
+        author: { id: 'u2', displayName: 'Sophie', avatarUrl: null },
+      })
+      fake.services.recipes.collection.mockResolvedValueOnce([summary(other, ['household'])])
+
+      const w = await mountView('de')
+
+      const empty = w.get('.empty-state')
+      expect(empty.get('h2').text()).toBe('Noch kein eigenes Rezept')
+      expect(empty.get('a').text()).toBe('Rezept anlegen')
+    })
+
+    it('says in English what is empty', async () => {
+      const w = await mountView()
+
+      expect(w.get('.empty-state h2').text()).toBe('No recipes yet')
+      expect(w.get('.empty-state a').text()).toBe('Create your first recipe')
+    })
   })
 
   describe('sync', () => {
-    it('syncs the own recipes once where the server serves them', async () => {
+    it('syncs once where the server serves recipes', async () => {
       await signIn()
       await mountView()
 
@@ -154,246 +347,124 @@ describe('RecipesView', () => {
       expect(fake.services.recipes.collection).not.toHaveBeenCalled()
     })
 
+    it('syncs again on opening only after a minute', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-01-10T10:00:00Z'))
+      await signIn()
+      await fake.stores.recipes.sync()
+
+      await mountView()
+      wrapper!.unmount()
+      expect(fake.services.recipes.collection).toHaveBeenCalledTimes(1)
+
+      vi.setSystemTime(new Date('2026-01-10T10:01:01Z'))
+      await mountView()
+
+      expect(fake.services.recipes.collection).toHaveBeenCalledTimes(2)
+    })
+
     it('joins a sync that runs already, e.g. after ready: one request', async () => {
       await signIn()
       const collection = deferred<RecipeSummary[]>()
       fake.services.recipes.collection.mockReturnValueOnce(collection.promise)
       const running = fake.stores.recipes.sync()
-      const sync = vi.spyOn(fake.stores.recipes, 'sync')
 
       await mountView()
       collection.resolve([])
       await running
 
-      // The view asked for a sync and joined the running one.
-      expect(sync).toHaveBeenCalledTimes(1)
       expect(fake.services.recipes.collection).toHaveBeenCalledTimes(1)
     })
 
     it('shows the stored recipes at once and adds those the sync brings', async () => {
       await signIn()
-      const here = recipe({ id: 'r1', title: 'Linsencurry', updatedAt: '2026-01-01T10:00:00Z' })
-      const elsewhere = recipe({ id: 'r2', title: 'Brot', updatedAt: '2026-01-05T10:00:00Z' })
+      const here = recipe({ id: 'r1', title: 'Linsencurry', createdAt: '2026-01-01T10:00:00Z' })
+      const elsewhere = recipe({ id: 'r2', title: 'Brot', createdAt: '2026-01-05T10:00:00Z' })
       fake.storage.readRecipes.mockResolvedValueOnce([here])
       const collection = deferred<RecipeSummary[]>()
       fake.services.recipes.collection.mockReturnValueOnce(collection.promise)
       fake.services.recipes.getMany.mockResolvedValueOnce([elsewhere])
 
-      const wrapper = await mountView()
+      const w = await mountView()
 
-      expect(rowTexts(wrapper).map(([title]) => title)).toEqual(['Linsencurry'])
-      expect(wrapper.find('[role="status"]').exists()).toBe(false)
+      expect(titles(w)).toEqual(['Linsencurry'])
+      expect(status(w).exists()).toBe(false)
 
       collection.resolve([summary(elsewhere), summary(here)])
       await flushPromises()
 
       expect(fake.services.recipes.getMany).toHaveBeenCalledWith(['r2'])
-      expect(rowTexts(wrapper).map(([title]) => title)).toEqual(['Brot', 'Linsencurry'])
+      expect(titles(w)).toEqual(['Brot', 'Linsencurry'])
       // Written on another device, opened on its read page.
-      expect(rows(wrapper)[0]!.attributes('href')).toBe('/recipes/r2')
+      expect(tiles(w)[0]!.get('a').attributes('href')).toBe('/recipes/r2')
     })
 
-    it('shows the loading line, not "no recipes", while an empty device syncs', async () => {
+    it('shows the skeleton, not "no recipes", while an empty device syncs', async () => {
       await signIn()
       const elsewhere = recipe({ id: 'r2', title: 'Brot' })
       const collection = deferred<RecipeSummary[]>()
       fake.services.recipes.collection.mockReturnValueOnce(collection.promise)
       fake.services.recipes.getMany.mockResolvedValueOnce([elsewhere])
 
-      const wrapper = await mountView()
+      const w = await mountView()
 
-      expect(wrapper.find('[role="status"]').text()).toContain('Loading recipes')
-      expect(wrapper.find('.empty-state').exists()).toBe(false)
+      expect(status(w).text()).toContain('Loading recipes')
+      expect(w.find('.empty-state').exists()).toBe(false)
 
       collection.resolve([summary(elsewhere)])
       await flushPromises()
 
-      expect(wrapper.find('[role="status"]').exists()).toBe(false)
-      expect(rowTexts(wrapper).map(([title]) => title)).toEqual(['Brot'])
+      expect(status(w).exists()).toBe(false)
+      expect(titles(w)).toEqual(['Brot'])
     })
 
-    it('shows the empty state when the sync fails on an empty device', async () => {
+    it('shows the empty state, no error, when the sync fails on an empty device', async () => {
       await signIn()
       fake.services.recipes.collection.mockRejectedValueOnce(new Error('boom'))
 
-      const wrapper = await mountView()
+      const w = await mountView()
 
-      expect(wrapper.get('.empty-state').text()).toContain('No recipes yet')
+      expect(w.get('.empty-state').text()).toContain('No recipes yet')
+      expect(w.find('[role="alert"]').exists()).toBe(false)
     })
 
     it('drops a recipe deleted elsewhere, but keeps a changed draft of it', async () => {
       await signIn()
-      const kept = recipe({ id: 'r1', title: 'Linsencurry' })
+      const kept = recipe({ id: 'r1', title: 'Linsencurry', createdAt: '2026-01-01T10:00:00Z' })
       const gone = recipe({ id: 'r2', title: 'Brot' })
-      const goneWithDraft = recipe({ id: 'r3', title: 'Suppe' })
+      const goneWithDraft = recipe({ id: 'r3', title: 'Suppe', createdAt: '2026-01-02T10:00:00Z' })
       fake.storage.readRecipes.mockResolvedValueOnce([kept, gone, goneWithDraft])
       fake.storage.readRecipeDrafts.mockResolvedValueOnce([
         draft({
           id: 'r3',
           baseSeq: goneWithDraft.serverSeq,
           content: content({ title: 'Suppe mit Brot' }),
-          updatedAt: '2026-01-06T10:00:00Z',
         }),
       ])
       fake.services.recipes.collection.mockResolvedValueOnce([summary(kept)])
 
-      const wrapper = await mountView()
+      const w = await mountView()
 
-      expect(rowTexts(wrapper).map(([title, badge]) => [title, badge])).toEqual([
+      expect(tileTexts(w)).toEqual([
         ['Suppe mit Brot', 'Draft'],
-        ['Linsencurry', null],
+        ['Linsencurry', 'Private'],
       ])
       // Saving it again finds it gone and offers to keep it as a new recipe.
-      expect(rows(wrapper)[0]!.attributes('href')).toBe('/recipes/r3/edit')
+      expect(tiles(w)[0]!.get('a').attributes('href')).toBe('/recipes/r3/edit')
     })
   })
 
-  it('shows the loading line while the stored state is read', async () => {
-    const read = deferred<Recipe[] | null>()
-    fake.storage.readRecipes.mockReturnValueOnce(read.promise)
+  describe('offline', () => {
+    it('says that writing works and saving needs a connection, and offers a new recipe', async () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
 
-    const wrapper = await mountView()
+      const w = await mountView('de')
 
-    expect(wrapper.find('[role="status"]').text()).toContain('Loading recipes')
-    expect(wrapper.find('.empty-state').exists()).toBe(false)
-
-    read.resolve([recipe({ id: 'r1', title: 'Linsencurry' })])
-    await flushPromises()
-
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
-    expect(rowTexts(wrapper).map(([title]) => title)).toEqual(['Linsencurry'])
-  })
-
-  it('lists recipes and drafts newest first, the draft name before the recipe name', async () => {
-    fake.storage.readRecipes.mockResolvedValueOnce([
-      recipe({
-        id: 'r1',
-        title: 'Linsencurry',
-        servings: 4,
-        ingredients: Array.from({ length: 12 }, (_, i) => ingredient(`Zutat ${i}`)),
-        updatedAt: '2026-01-01T10:00:00Z',
-      }),
-      recipe({ id: 'r2', title: 'Brot', servings: 1, updatedAt: '2026-01-05T10:00:00Z' }),
-    ])
-    fake.storage.readRecipeDrafts.mockResolvedValueOnce([
-      // A change of r1, newer than r2.
-      draft({
-        id: 'r1',
-        baseSeq: 1,
-        content: content({ title: 'Linsencurry mit Spinat', servings: 2 }),
-        updatedAt: '2026-01-06T10:00:00Z',
-      }),
-      // A new recipe without a name yet, the oldest entry.
-      draft({ id: 'd1', updatedAt: '2025-12-31T10:00:00Z' }),
-    ])
-
-    const wrapper = await mountView()
-
-    expect(rowTexts(wrapper)).toEqual([
-      ['Linsencurry mit Spinat', 'Draft', 'serves 2 · no ingredients'],
-      ['Brot', null, 'serves 1 · no ingredients'],
-      ['Untitled', 'Draft', 'serves 4 · no ingredients'],
-    ])
-  })
-
-  it('names a draft of only spaces "Untitled"', async () => {
-    fake.storage.readRecipeDrafts.mockResolvedValueOnce([
-      draft({ id: 'd1', content: content({ title: '   ' }) }),
-    ])
-
-    const wrapper = await mountView()
-
-    expect(rowTexts(wrapper).map(([title]) => title)).toEqual(['Untitled'])
-  })
-
-  it('names a change without a name after the recipe it changes', async () => {
-    fake.storage.readRecipes.mockResolvedValueOnce([recipe({ id: 'r1', title: 'Linsencurry' })])
-    fake.storage.readRecipeDrafts.mockResolvedValueOnce([
-      draft({ id: 'r1', baseSeq: 1, content: content({ title: '' }) }),
-    ])
-
-    const wrapper = await mountView()
-
-    expect(rowTexts(wrapper).map(([title, badge]) => [title, badge])).toEqual([
-      ['Linsencurry', 'Draft'],
-    ])
-  })
-
-  it('marks no draft that says what the recipe says', async () => {
-    // Opened and left without its leave guard, e.g. the app was closed.
-    const saved = recipe({ id: 'r1', title: 'Linsencurry', steps: ['Kochen.'] })
-    fake.storage.readRecipes.mockResolvedValueOnce([saved])
-    fake.storage.readRecipeDrafts.mockResolvedValueOnce([
-      draft({
-        id: 'r1',
-        baseSeq: saved.serverSeq,
-        content: contentOf(saved),
-        editor: { v: 1, screen: 'steps', active: 0, line: '' },
-      }),
-    ])
-
-    const wrapper = await mountView()
-
-    expect(rowTexts(wrapper).map(([title, badge]) => [title, badge])).toEqual([
-      ['Linsencurry', null],
-    ])
-  })
-
-  it('counts the ingredients of the recipe without a draft', async () => {
-    fake.storage.readRecipes.mockResolvedValueOnce([
-      recipe({
-        id: 'r1',
-        title: 'Linsencurry',
-        ingredients: [ingredient('Linsen')],
-      }),
-    ])
-
-    const wrapper = await mountView('de')
-
-    expect(rowTexts(wrapper)).toEqual([['Linsencurry', null, 'für 4 Portionen · 1 Zutat']])
-  })
-
-  it('opens a draft never saved in the editor, a saved recipe on the read page', async () => {
-    fake.storage.readRecipes.mockResolvedValueOnce([
-      recipe({ id: 'r1', updatedAt: '2026-01-03T10:00:00Z' }),
-      recipe({ id: 'r2', updatedAt: '2026-01-02T10:00:00Z' }),
-    ])
-    fake.storage.readRecipeDrafts.mockResolvedValueOnce([
-      draft({ id: 'd1', updatedAt: '2026-01-04T10:00:00Z' }),
-      draft({ id: 'r2', baseSeq: 1, updatedAt: '2026-01-01T10:00:00Z' }),
-      // Of a recipe this device no longer holds (deleted elsewhere).
-      draft({ id: 'r3', baseSeq: 2, updatedAt: '2025-12-31T10:00:00Z' }),
-    ])
-
-    const wrapper = await mountView()
-
-    expect(rows(wrapper).map((r) => r.attributes('href'))).toEqual([
-      '/recipes/d1/edit',
-      '/recipes/r1',
-      '/recipes/r2',
-      '/recipes/r3/edit',
-    ])
-  })
-
-  // Until "New recipe" comes (PR 3), the notice promises nothing about writing.
-  it('offers a new recipe, also when the list is empty and offline', async () => {
-    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-
-    const wrapper = await mountView()
-
-    const link = wrapper.get('a.new')
-    expect(link.text()).toBe('New recipe')
-    expect(link.attributes('href')).toBe('/recipes/new')
-  })
-
-  it('says offline that writing works and saving needs a connection', async () => {
-    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-
-    const wrapper = await mountView('de')
-
-    expect(wrapper.get('.offline').text()).toContain(
-      'Neue Rezepte schreiben geht, speichern erst mit Verbindung.',
-    )
-    expect(wrapper.get('.empty-state').text()).toContain('Noch keine Rezepte')
+      expect(w.get('.offline').text()).toContain(
+        'Neue Rezepte schreiben geht, speichern erst mit Verbindung.',
+      )
+      expect(w.get('a.new').attributes('href')).toBe('/recipes/new')
+      expect(w.get('.empty-state h2').text()).toBe('Noch keine Rezepte')
+    })
   })
 })

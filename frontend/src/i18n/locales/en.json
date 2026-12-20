@@ -763,12 +763,8 @@
     "title": "Recipes",
     "home": "To the start page",
     "list": {
-      "loading": "Loading recipes …",
-      "empty": "No recipes yet",
-      "hint": "Your own recipes. Those of your households and saved ones come later.",
       "offline": "You can write new recipes; saving needs a connection.",
       "untitled": "Untitled",
-      "draft": "Draft",
       "servings": "serves {count} | serves {count}",
       "ingredients": "no ingredients | {count} ingredient | {count} ingredients"
     },
