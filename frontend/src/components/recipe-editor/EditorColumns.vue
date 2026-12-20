@@ -66,15 +66,12 @@ defineExpose<EditorLayout>({
   showMissing,
   showTitle: fixTitle,
   commitLine: lineTaken,
-  takeFocus(saving) {
-    if (saving) header.value?.focusSave()
-    else header.value?.focus()
-  },
   focusArea(): FocusArea {
     if (titleCard.value?.hasFocus()) return 'title'
     return stepList.value?.focusArea() ?? (header.value?.saveHasFocus() ? 'save' : 'top')
   },
-  // After a change of layout: the focus where it was in the other one.
+  // After a change of layout, or in an editor that replaced another one:
+  // the focus where it was in the other one.
   restoreFocus(area) {
     if (area === 'title') titleCard.value?.focus()
     else if (area === 'stepText') stepList.value?.focusText()

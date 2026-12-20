@@ -4,13 +4,13 @@ import { onBeforeRouteLeave, useRouter, type RouteLocationNormalized } from 'vue
 import { isOverlayRoute } from '@/router/overlayReturn'
 import { useRecipesStore } from '@/stores/recipes'
 
-import { draftChanges, type RecipeDraftControl } from './useRecipeDraft'
+import type { RecipeDraftControl } from './useRecipeDraft'
 
 /**
  * Asks before the editor is left (X, the browser's back, the sidebar):
  * every way out runs through the route's leave guard. The draft is stored
  * first. If leaving loses nothing (`draft.unchanged`: a new recipe without
- * input, a change that still says what the saved recipe says) the draft is
+ * input, a change that still says what its version says) the draft is
  * thrown away and the editor closes without a question; otherwise `asking`
  * opens the sheet ("Noch nicht gespeichert", for a change "Änderungen
  * nicht gespeichert"), and keep() or discard() go on to where the user
@@ -27,7 +27,9 @@ import { draftChanges, type RecipeDraftControl } from './useRecipeDraft'
  * What is thrown away is the draft as stored on this device, so it is that
  * one that must be unchanged. After flush() it is what the editor shows,
  * unless the store kept a newer one: written in another tab while this one
- * saved. That one stays (the read page offers to go on with it).
+ * saved. That one stays (the read page offers to go on with it), and so
+ * does a newer change another tab stored on the device meanwhile
+ * (discardDraftUnlessNewerStored).
  */
 export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<boolean>) {
   const router = useRouter()
@@ -36,14 +38,16 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<bool
   let pending: RouteLocationNormalized | null = null
   let allowed = false
 
-  onBeforeRouteLeave((to) => {
+  onBeforeRouteLeave(async (to) => {
     if (allowed || saving.value) return true
     draft.flush()
     if (isOverlayRoute(to)) return true
     // Gone meanwhile (reset() after the user changed): nothing left to ask about.
     if (!recipes.draft(draft.id)) return true
     if (draft.unchanged.value) {
-      discardIfUnchanged()
+      // Read from the device before leaving, so the list it may lead to
+      // shows no draft that is gone a moment later.
+      await discardIfUnchanged()
       return true
     }
     pending = to
@@ -52,15 +56,15 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<bool
   })
 
   // A new recipe's draft is the editor's alone; a change is compared as stored.
-  function discardIfUnchanged() {
+  async function discardIfUnchanged() {
     const stored = recipes.draft(draft.id)
     if (!stored) return
-    if (draft.edit && draftChanges(stored, recipes.get(draft.id))) return
-    recipes.discardDraft(draft.id)
+    if (draft.edit && draft.storedChanges(stored)) return
+    await recipes.discardDraftUnlessNewerStored(draft.id, draft.storedChanges)
   }
 
   onScopeDispose(() => {
-    if (draft.unchanged.value) discardIfUnchanged()
+    if (draft.unchanged.value) void discardIfUnchanged()
   })
 
   watch(asking, (open) => {

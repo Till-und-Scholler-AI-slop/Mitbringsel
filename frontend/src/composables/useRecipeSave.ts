@@ -1,15 +1,16 @@
-import { onScopeDispose, ref, shallowRef } from 'vue'
+import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
+import type { FocusArea } from '@/components/recipe-editor/editorLayout'
 import { backOrReplace } from '@/router/historyNav'
 import type { RecipeDraft } from '@/services/recipeContent'
-import { forSaving } from '@/services/recipeEditor'
+import { editorStateOf, forEditing, forSaving, type EditorState } from '@/services/recipeEditor'
 import { savedAt } from '@/services/relativeTime'
 import { useGroupsStore } from '@/stores/groups'
 import { useRecipesStore, type SaveOptions, type SaveResult } from '@/stores/recipes'
 import { useToastsStore } from '@/stores/toasts'
-import type { Recipe, RecipeVisibility } from '@/types/api'
+import type { Recipe, RecipeContent, RecipeVisibility } from '@/types/api'
 
 import { useErrorText } from './useErrorMessage'
 import type { RecipeDraftControl } from './useRecipeDraft'
@@ -29,16 +30,25 @@ export interface SaveTargets {
   showMissing(): void
   /** The name field, with the refusal at it. */
   showTitle(): void
+  /** Where the focus is in the editor now; null if it is not in the editor. */
+  focusArea(): FocusArea | null
+  /** Whether a sheet of the editor is open (to paste lines, to delete, …). */
+  sheetOpen(): boolean
   /**
    * Goes on with another draft in place of this one: the reloaded version
-   * after a conflict, or the draft of a new recipe after `gone`, which is
-   * to be saved at once.
+   * after a conflict or the version saved elsewhere it follows, or the
+   * draft of a new recipe after `gone`, which is to be saved at once.
+   * `focus`: where the new editor puts the focus; null leaves it.
    */
-  replaceDraft(next: RecipeDraft, how: DraftSwap): void
+  replaceDraft(next: RecipeDraft, how: DraftSwap, focus: FocusArea | null): void
 }
 
-/** Why the editor goes on with another draft (SaveTargets.replaceDraft). */
-export type DraftSwap = 'reloaded' | 'saveAsNew'
+/**
+ * Why the editor goes on with another draft (SaveTargets.replaceDraft):
+ * reloaded after a conflict, followed a version saved elsewhere while
+ * nothing was changed here (#401), or saved as a new recipe after `gone`.
+ */
+export type DraftSwap = 'reloaded' | 'followed' | 'saveAsNew'
 
 /**
  * "Speichern" of the recipe editor (plan of the editor, #285): stores the
@@ -50,6 +60,15 @@ export type DraftSwap = 'reloaded' | 'saveAsNew'
  * conflict and a recipe deleted elsewhere open a sheet (`conflict`, `gone`)
  * whose ways out are overwrite() or reload(), keepAsNew() or discard(). The
  * draft stays in every case but `saved` and the ways that throw it away.
+ *
+ * Saved elsewhere while the draft changes nothing against its version
+ * (`draft.unchanged`, `draft.base`), the editor follows: it goes on with a
+ * fresh draft of the newer version, quietly, at the same view if it fits
+ * (#401). Only when the store gets the newer version, and not while a save
+ * runs or a sheet is open (closing the sheet catches up: followIfBehind): a
+ * change, even a keystroke still waiting, keeps the draft, and saving it
+ * leads to the conflict sheet. A newer change another tab stored of it
+ * stays as well: the editor then stays at its version.
  *
  * Called by the editor's root component, below provideRecipeDraft.
  */
@@ -168,44 +187,112 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     await send({ overwrite: current.serverSeq })
   }
 
+  // Throws this draft away (`throwAway`, false if it stays) and starts a
+  // new one from the version the store holds now, at `at` (the editor
+  // state for its content), and stores it. null if there is none: the
+  // draft stays, or the recipe cannot be read any more (the editor goes to
+  // the list).
+  async function restart(
+    throwAway: () => boolean | Promise<boolean>,
+    at: (content: RecipeContent) => EditorState,
+  ) {
+    // Busy until the new draft is read: the editor stays locked (inert)
+    // and "Speichern" does nothing, as in send().
+    saving.value = true
+    try {
+      draft.flush()
+      if (!(await throwAway())) return null
+      // Nothing of this draft may be written after it is gone: the new
+      // draft has the same ID, and a late write (a change in the window,
+      // the flush when this editor goes away) would put this version over
+      // it, on the base of the other one.
+      draft.close()
+      const started = await recipes.startEdit(draft.id)
+      if (!started) {
+        leave()
+        return null
+      }
+      recipes.updateDraft(started.id, started.content, at(started.content))
+      return recipes.draft(started.id) ?? started
+    } finally {
+      saving.value = false
+    }
+  }
+
   /** After a conflict: throws the draft away and goes on from the newest version. */
   async function reload() {
     const current = conflict.value
     if (!current || saving.value) return
     conflict.value = null
-    // Busy until the new draft is read: the editor stays locked (inert)
-    // and "Speichern" does nothing, as in send().
-    saving.value = true
-    try {
-      // Nothing of this draft may be written after it is gone: the
-      // reloaded draft has the same ID, and a late write (a change in
-      // the window, the flush when this editor goes away) would put this
-      // version over it, on the base of the other one.
-      draft.close()
-      recipes.discardDraft(draft.id)
-      // The store holds `current` since the conflict: the new draft starts
-      // from it, and opens at the end, where the user was.
-      const started = await recipes.startEdit(draft.id)
-      if (!started) return leave()
-      recipes.updateDraft(started.id, started.content, {
-        ...draft.editor.value,
-        screen: 'end',
-        active: 0,
-        line: '',
-      })
-      const fresh = recipes.draft(started.id) ?? started
-      toasts.show({
-        kind: 'success',
-        icon: 'retry',
-        text: t('recipes.editor.conflict.reloaded'),
-        detail: t('recipes.editor.conflict.reloadedDetail', {
-          when: savedAt(new Date(current.updatedAt), new Date(), locale.value),
-        }),
-      })
-      if (open) targets.replaceDraft(fresh, 'reloaded')
-    } finally {
-      saving.value = false
+    // The store holds `current` since the conflict: the new draft starts
+    // from it, and opens at the end, where the user was.
+    const fresh = await restart(
+      () => {
+        recipes.discardDraft(draft.id)
+        return true
+      },
+      () => ({ ...draft.editor.value, screen: 'end', active: 0, line: '' }),
+    )
+    if (!fresh) return
+    toasts.show({
+      kind: 'success',
+      icon: 'retry',
+      text: t('recipes.editor.conflict.reloaded'),
+      detail: t('recipes.editor.conflict.reloadedDetail', {
+        when: savedAt(new Date(current.updatedAt), new Date(), locale.value),
+      }),
+    })
+    if (open) targets.replaceDraft(fresh, 'reloaded', 'top')
+  }
+
+  // Saved elsewhere: an unchanged draft follows the newer version, at the
+  // view and step it was at if they fit it. No toast; the status line says
+  // which version it is. The focus is read first, as the locked editor
+  // loses it; the new editor puts it at the same place. Not if another tab
+  // stored a newer change of this draft: throwing it away would lose that.
+  async function follow() {
+    const focus = targets.focusArea()
+    const at = { ...draft.editor.value, line: '' }
+    let landed = at
+    const fresh = await restart(
+      () => recipes.discardDraftUnlessNewerStored(draft.id, draft.storedChanges),
+      (content) => (landed = editorStateOf(at, forEditing(content).steps?.length ?? 0, 'end')),
+    )
+    if (!fresh || !open) return
+    // At another view (the step is gone), the place is gone too: the top.
+    targets.replaceDraft(fresh, 'followed', focus && landed.screen !== at.screen ? 'top' : focus)
+  }
+
+  // Whether the store holds a newer version than the one this draft is on.
+  function behind() {
+    const now = recipes.get(draft.id)?.serverSeq
+    return draft.base !== null && now !== undefined && now > draft.base.serverSeq
+  }
+
+  // A newer version came while a sheet was open: followed once it closes.
+  let missed = false
+
+  function followIfAllowed() {
+    if (!behind() || !draft.unchanged.value || saving.value || conflict.value || gone.value) return
+    if (targets.sheetOpen()) {
+      missed = true
+      return
     }
+    void follow()
+  }
+
+  // Triggered by the store only: an editor that turns unchanged again
+  // (a character deleted and typed again) does not swap under the hands.
+  watch(() => recipes.get(draft.id)?.serverSeq, followIfAllowed)
+
+  /**
+   * Called when a sheet of the editor closes: follows a newer version that
+   * came while it was open, by the same rule as when it comes.
+   */
+  function followIfBehind() {
+    if (!missed) return
+    missed = false
+    followIfAllowed()
   }
 
   /** After `gone`: saves the draft as a new recipe, with a new ID. */
@@ -214,7 +301,7 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     draft.flush()
     const renamed = recipes.keepAsNew(draft.id)
     if (!renamed) return leave()
-    targets.replaceDraft(renamed, 'saveAsNew')
+    targets.replaceDraft(renamed, 'saveAsNew', 'save')
   }
 
   /** Closes either sheet: the draft stays as it is, the next save asks again. */
@@ -230,7 +317,18 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     leave()
   }
 
-  return { saving, save, conflict, gone, overwrite, reload, keepAsNew, discard, dismiss }
+  return {
+    saving,
+    save,
+    conflict,
+    gone,
+    overwrite,
+    reload,
+    keepAsNew,
+    discard,
+    dismiss,
+    followIfBehind,
+  }
 }
 
 /** "Speichern" of an editor and the ways out of its sheets (useRecipeSave). */

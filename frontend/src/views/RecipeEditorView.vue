@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
+import type { FocusArea } from '@/components/recipe-editor/editorLayout'
 import RecipeEditor from '@/components/recipe-editor/RecipeEditor.vue'
 import { useLeaveDeletedRecipe } from '@/composables/useLeaveDeletedRecipe'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
@@ -34,8 +35,8 @@ const draft = shallowRef<RecipeDraft | null>(null)
 // Remounts the editor for another draft with the same ID (reloaded).
 const generation = ref(0)
 const swap = ref<DraftSwap | null>(null)
-// Whether the editor replaced another one, which had the focus.
-const swapped = ref(false)
+// Where the editor puts the focus the one it replaced had.
+const focus = ref<FocusArea | null>(null)
 
 onMounted(async () => {
   if (wasDeletedHere(props.id)) {
@@ -56,12 +57,13 @@ onMounted(async () => {
 })
 
 // The editor goes on with another draft: the reloaded version after a
-// conflict (same ID), or a new recipe after `gone` (new ID, which the
-// address takes over without a history entry).
-function replace(next: RecipeDraft, how: DraftSwap) {
+// conflict or the version saved elsewhere it follows (same ID), or a new
+// recipe after `gone` (new ID, which the address takes over without a
+// history entry). The new editor puts the focus where `focus` says.
+function replace(next: RecipeDraft, how: DraftSwap, at: FocusArea | null) {
   draft.value = next
   swap.value = how
-  swapped.value = true
+  focus.value = at
   generation.value++
   if (next.id !== props.id) replacePage({ name: 'recipe-edit', params: { id: next.id } })
 }
@@ -74,8 +76,8 @@ function replace(next: RecipeDraft, how: DraftSwap) {
       :key="`${draft.id}-${generation}`"
       :draft="draft"
       :save-at-start="swap === 'saveAsNew'"
-      :reloaded="swap === 'reloaded'"
-      :take-focus="swapped"
+      :reloaded="swap === 'reloaded' || swap === 'followed'"
+      :focus="focus"
       @replace="replace"
     />
     <BaseLoadingState v-else class="loading" :text="t('recipes.editor.loading')" />

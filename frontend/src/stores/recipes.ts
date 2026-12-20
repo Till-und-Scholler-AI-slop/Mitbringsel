@@ -256,21 +256,32 @@ export function defineRecipesStore(
       return (await readStoredDrafts()).find((d) => d.id === id)
     }
 
-    // Removes an own recipe that is gone on the server. Its draft goes too
-    // if no editor shows it (holdDraft) and it changes nothing against this
-    // very version (draftChanges); any other draft stays, so a change never
-    // vanishes. `stored` is the draft as stored on the device: if another
-    // tab stored a newer one, that one is judged instead of the one here.
+    // Replaces an own recipe with the version the server has now (`next`),
+    // or removes it if it is gone (`next` null). A draft of it can only be
+    // judged before its base is replaced: afterwards nothing tells whether
+    // it changes anything. So if the recipe moves on (a newer serverSeq) or
+    // is gone, its draft goes too, when no editor shows it (holdDraft) and
+    // it loses nothing: it is based on the version here and changes nothing
+    // against it, or it already says what `next` says. Any other draft
+    // stays as it is, base included, so a change never vanishes and saving
+    // it leads to the conflict sheet. A draft is never moved to the new
+    // version: startEdit() builds a fresh one from it when needed.
+    // `stored` is the draft as stored on the device: if another tab stored
+    // a newer one, that one is judged instead of the one here.
     // Synchronous, so nothing changes between the check and the removal.
-    function dropGoneRecipe(id: string, stored: RecipeDraft | undefined) {
-      const recipe = recipes.value[id]
+    function replaceOwnRecipe(id: string, next: Recipe | null, stored: RecipeDraft | undefined) {
+      const previous = recipes.value[id]
       const here = drafts.value[id]
-      if (recipe && here && !heldOpen.has(id)) {
+      const movesOn = !next || (previous !== undefined && next.serverSeq > previous.serverSeq)
+      if (previous && here && movesOn && !heldOpen.has(id)) {
         const newer = stored && Date.parse(stored.updatedAt) > Date.parse(here.updatedAt)
         const judged = newer ? stored : here
-        if (judged.baseSeq === recipe.serverSeq && !draftChanges(judged, recipe)) dropDraft(id)
+        const onPrevious = judged.baseSeq === previous.serverSeq && !draftChanges(judged, previous)
+        const saysNext = next !== null && judged.baseSeq !== null && !draftChanges(judged, next)
+        if (onPrevious || saysNext) dropDraft(id)
       }
-      dropRecipe(id)
+      if (next) setRecipe(next)
+      else dropRecipe(id)
     }
 
     /**
@@ -324,9 +335,9 @@ export function defineRecipesStore(
      * the own recipes that are missing or changed (serverSeq), in batches of
      * MAX_RECIPES_PER_GET. Own recipes the collection no longer names are
      * removed here, unless they were saved while it ran; a recipe removed
-     * here while it ran does not come back. A draft of a removed recipe goes
-     * with it if it changes nothing against that version and no editor
-     * shows it (dropGoneRecipe); any other draft stays.
+     * here while it ran does not come back. A draft of a recipe that changed
+     * or was removed goes with the old version if it loses nothing and no
+     * editor shows it (replaceOwnRecipe); any other draft stays.
      * Keeps the summaries of the answer as `collection`, in memory only.
      * Never throws: a failure sets `status` and `collectionStatus` 'error'
      * and `errorCode`; the stored state and the last collection stay. A sync
@@ -376,14 +387,14 @@ export function defineRecipesStore(
           // Not brought back if it was removed here while the sync ran.
           const removedMeanwhile =
             (changedAtClock.get(recipe.id) ?? 0) > startedAt && !recipes.value[recipe.id]
-          if (!removedMeanwhile) setRecipe(recipe)
+          if (!removedMeanwhile) replaceOwnRecipe(recipe.id, recipe, storedDrafts.get(recipe.id))
         }
         // Requested but not answered: deleted since the collection was read.
         const answered = new Set(loaded.map((r) => r.id))
         for (const id of requested) if (!answered.has(id)) own.delete(id)
         for (const id of Object.keys(recipes.value)) {
           if (own.has(id) || (changedAtClock.get(id) ?? 0) >= startedAt) continue
-          dropGoneRecipe(id, storedDrafts.get(id))
+          replaceOwnRecipe(id, null, storedDrafts.get(id))
         }
         collection.value = summaries
         status.value = 'ready'
@@ -437,22 +448,30 @@ export function defineRecipesStore(
 
     /**
      * Loads one recipe fresh, e.g. when it is opened. An own recipe is kept
-     * (and stored); someone else's is only returned. null if it is gone or
-     * not readable: an own copy here is removed then, with its draft by the
-     * rule of sync(). Throws an ApiError on any other failure, e.g. offline.
+     * (and stored), its draft judged by the rule of sync(); someone else's is
+     * only returned. null if it is gone or not readable: an own copy here is
+     * removed then, with its draft by the same rule. Throws an ApiError on
+     * any other failure, e.g. offline.
      */
     async function fetch(id: string): Promise<Recipe | null> {
       const started = generation
-      void loadLocal()
+      const restored = loadLocal()
       try {
         const recipe = await service.get(id)
-        if (started === generation && recipe.author.id === currentUserId()) setRecipe(recipe)
+        // The stored state first, as in sync(): judged without it, a draft
+        // would lose its base and stay (a cold start on the read page).
+        await restored
+        if (started !== generation || recipe.author.id !== currentUserId()) return recipe
+        // Only with a draft here: then it is judged as stored on the device.
+        const stored = drafts.value[id] ? await readStoredDraft(id) : undefined
+        if (started === generation) replaceOwnRecipe(id, recipe, stored)
         return recipe
       } catch (err) {
         if (!isNotFound(err)) throw err
+        await restored
         if (started !== generation || !recipes.value[id]) return null
         const stored = await readStoredDraft(id)
-        if (started === generation && recipes.value[id]) dropGoneRecipe(id, stored)
+        if (started === generation && recipes.value[id]) replaceOwnRecipe(id, null, stored)
         return null
       }
     }
@@ -552,6 +571,31 @@ export function defineRecipesStore(
     function discardDraft(id: string) {
       if (!drafts.value[id]) return
       dropDraft(id)
+    }
+
+    /**
+     * Throws the draft away, here and on this device, unless the device
+     * stores a newer one of it (written by another tab) that changes
+     * something (`changes`, e.g. RecipeDraftControl.storedChanges): that
+     * one stays, and with it the draft here. For an editor that goes away
+     * or follows a newer version while its own draft changes nothing.
+     * Reads the device first, so it also keeps the draft if it changed
+     * here meanwhile or the user changed. Resolves to whether it is gone.
+     */
+    async function discardDraftUnlessNewerStored(
+      id: string,
+      changes: (stored: RecipeDraft) => boolean,
+    ): Promise<boolean> {
+      const started = generation
+      const revision = draftRevisions.get(id)
+      const stored = await readStoredDraft(id)
+      const here = drafts.value[id]
+      if (started !== generation || !here || draftRevisions.get(id) !== revision) return false
+      if (stored && Date.parse(stored.updatedAt) > Date.parse(here.updatedAt) && changes(stored)) {
+        return false
+      }
+      dropDraft(id)
+      return true
     }
 
     /**
@@ -735,6 +779,7 @@ export function defineRecipesStore(
       holdDraft,
       updateDraft,
       discardDraft,
+      discardDraftUnlessNewerStored,
       keepAsNew,
       saveDraft,
       remove,

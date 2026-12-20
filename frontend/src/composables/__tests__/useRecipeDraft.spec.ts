@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 
+import { contentOf, type RecipeDraft } from '@/services/recipeContent'
 import { addStep, setStepText } from '@/services/recipeEditor'
+import { makeRecipe } from '@/test/fixtures'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
+import type { Recipe } from '@/types/api'
 
 import { DRAFT_SAVE_DELAY_MS, provideRecipeDraft, type RecipeDraftControl } from '../useRecipeDraft'
 
@@ -174,5 +177,81 @@ describe('useRecipeDraft', () => {
     control.setEditor({ line: ' ' })
     control.change({ ...control.content.value, title: 'Curry' })
     expect(control.hasInput.value).toBe(true)
+  })
+})
+
+describe('useRecipeDraft, a change to a saved recipe (#401)', () => {
+  const v1 = makeRecipe({ id: 'r1', title: 'Linsencurry', steps: ['Kochen.'], serverSeq: 1 })
+  const v2 = { ...v1, title: 'Linsencurry mit Reis', serverSeq: 2 }
+
+  // The store holds `recipe` as the server sent it.
+  async function holds(recipe: Recipe) {
+    fake.services.recipes.get.mockResolvedValueOnce(recipe)
+    await fake.stores.recipes.fetch(recipe.id)
+  }
+
+  async function mountEdit() {
+    const draft = (await fake.stores.recipes.startEdit('r1'))!
+    let control!: RecipeDraftControl
+    mount(
+      defineComponent({
+        setup() {
+          control = provideRecipeDraft(draft)
+          return () => h('p')
+        },
+      }),
+      { global: { plugins: [fake.pinia] } },
+    )
+    return control
+  }
+
+  it('stays unchanged against its base once the store holds a newer version', async () => {
+    await holds(v1)
+    const control = await mountEdit()
+    expect(control.base).toEqual(v1)
+
+    await holds(v2)
+
+    expect(fake.stores.recipes.get('r1')).toEqual(v2)
+    expect(control.unchanged.value).toBe(true)
+    expect(control.storedChanges(fake.stores.recipes.draft('r1')!)).toBe(false)
+    control.change({ ...control.content.value, title: 'Dal' })
+    expect(control.unchanged.value).toBe(false)
+  })
+
+  it('is unchanged as well when it says what the version saved now says', async () => {
+    await holds(v1)
+    const control = await mountEdit()
+
+    control.change({ ...control.content.value, title: v2.title })
+    expect(control.unchanged.value).toBe(false)
+    // Saved by this editor, or elsewhere with the same words.
+    await holds(v2)
+
+    expect(control.unchanged.value).toBe(true)
+  })
+
+  it('has no base when its version is no longer here, and is compared with the one that is', async () => {
+    const older: RecipeDraft = {
+      id: 'r1',
+      baseSeq: 1,
+      content: contentOf(v1),
+      editor: null,
+      createdAt: '2026-01-02T10:00:00Z',
+      updatedAt: '2026-01-02T10:00:00Z',
+    }
+    fake.storage.readRecipeDrafts.mockResolvedValue([older])
+    await holds(v2)
+    const control = await mountEdit()
+
+    expect(control.base).toBeNull()
+    expect(control.unchanged.value).toBe(false)
+    expect(control.storedChanges(older)).toBe(true)
+  })
+
+  it('has no base for a new recipe', () => {
+    const { control } = mountDraft()
+
+    expect(control.base).toBeNull()
   })
 })

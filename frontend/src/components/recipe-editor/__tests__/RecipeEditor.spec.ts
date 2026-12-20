@@ -1024,6 +1024,8 @@ describe('RecipeEditor, leaving more ways', () => {
     const emptyId = draft.id
     await router.push('/settings/general')
     empty.unmount()
+    // Once the device is read: another tab may have stored a newer one.
+    await flushPromises()
     expect(fake.stores.recipes.draft(emptyId)).toBeNull()
 
     const written = await mountEditor(fake.stores.recipes.startNew())
