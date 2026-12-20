@@ -204,8 +204,10 @@ async function useGoogleName() {
     overflow-wrap: break-word;
   }
 
+  /* Less room at the sides, as in InviteLinkBox: "Ändern" fits whole. */
   .edit {
     max-width: 100%;
+    padding-inline: var(--space-2);
     overflow-wrap: anywhere;
     hyphens: auto;
   }
