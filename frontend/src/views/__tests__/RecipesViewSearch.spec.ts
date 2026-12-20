@@ -438,6 +438,61 @@ describe('RecipesView search', () => {
     })
   })
 
+  describe('in an empty area', () => {
+    beforeEach(() => {
+      collection(summary({ id: 'h1', title: 'Käsespätzle' }, ['household']))
+    })
+
+    it('leads to the other areas with hits below the empty state', async () => {
+      fakeTimers()
+      const w = await mountView('/recipes?area=saved')
+      await flushPromises()
+
+      await type(w, 'spätzle')
+
+      expect(w.get('.empty-state .title').text()).toBe('Noch nichts gemerkt')
+      // The empty state says why; no "nothing found" on top.
+      expect(w.find('.no-results h2').exists()).toBe(false)
+      const others = w.findAll('.others a')
+      expect(others.map((a) => a.text())).toEqual(['In „Haushalte“: 1 Treffer'])
+      vi.advanceTimersByTime(1000)
+      await flushPromises()
+      expect(live(w).text()).toBe('0 Treffer in „Gemerkt“')
+
+      await others[0]!.trigger('click')
+      await flushPromises()
+
+      expect(address()).toBe('/recipes?q=sp%C3%A4tzle&area=households')
+      expect(titles(w)).toEqual(['Käsespätzle'])
+    })
+
+    it('shows only the empty state without hits elsewhere', async () => {
+      const w = await mountView('/recipes?area=saved&q=tofu')
+      await flushPromises()
+
+      expect(w.get('.empty-state .title').text()).toBe('Noch nichts gemerkt')
+      expect(w.find('.no-results').exists()).toBe(false)
+    })
+
+    it('offline counts only the areas one can open', async () => {
+      fake.services.recipes.getMany.mockResolvedValue([])
+      fake.storage.readRecipes.mockResolvedValue([])
+      fake.services.recipes.collection.mockResolvedValue([
+        summary({ id: 'h1', title: 'Käsespätzle' }, ['household']),
+      ])
+      const w = await mountView('/recipes?q=spätzle')
+      await flushPromises()
+      expect(w.get('.empty-state .title').text()).toBe('Noch kein eigenes Rezept')
+      expect(w.findAll('.others a').map((a) => a.text())).toEqual(['In „Haushalte“: 1 Treffer'])
+
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      window.dispatchEvent(new Event('offline'))
+      await flushPromises()
+
+      expect(w.find('.no-results').exists()).toBe(false)
+    })
+  })
+
   it('reads the number of hits out 1 s after the last change, not while typing', async () => {
     fakeTimers()
     const w = await mountView()

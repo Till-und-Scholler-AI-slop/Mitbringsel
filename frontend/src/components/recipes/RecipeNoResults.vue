@@ -12,6 +12,8 @@ import type { RecipeArea } from './recipeAreas'
 // without "search the catalog"): what was searched where, and below the
 // other areas with hits for the same search, each a way there that keeps the
 // search. The filters (PR 7) add their own sentence and suggestions here.
+// Below the empty state of an empty area only the other areas show: the
+// state already says why there is nothing.
 defineProps<{
   /** The search, trimmed. */
   query: string
@@ -20,6 +22,8 @@ defineProps<{
   others: readonly AreaHits[]
   /** Where a hit notice leads: the area with the same search. */
   locationOf: (area: RecipeArea) => RouteLocationRaw
+  /** Only the other areas, without "nothing found" (an empty area). */
+  elsewhereOnly?: boolean
 }>()
 
 const { t } = useI18n()
@@ -28,7 +32,7 @@ const othersId = useId()
 
 <template>
   <div class="no-results">
-    <div class="box">
+    <div v-if="!elsewhereOnly" class="box">
       <h2 class="title">{{ t('recipes.search.nothing', { query }) }}</h2>
       <p class="hint">
         {{ t('recipes.search.nothingHint', { area: t(`recipes.area.${area}`) }) }}

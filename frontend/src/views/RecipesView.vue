@@ -161,6 +161,17 @@ function otherNotice(other: 'households' | 'saved'): RecipeAreaState | null {
 
 const notice = computed(() => (area.value === 'mine' ? mineNotice() : otherNotice(area.value)))
 
+// An area with nothing in it, as opposed to loading or out of reach: a
+// search there still leads to the other areas with hits.
+const EMPTY_STATES: readonly RecipeAreaState[] = [
+  'emptyAll',
+  'emptyMine',
+  'noHousehold',
+  'emptyHouseholds',
+  'emptySaved',
+]
+const empty = computed(() => notice.value !== null && EMPTY_STATES.includes(notice.value))
+
 // The last sync failed: households and saved show the error with "Retry"
 // (above the last collection known, if there is one). "Meine" shows the
 // device's state without an error.
@@ -195,12 +206,12 @@ const otherHits = computed(() =>
 
 // The number of hits for screen readers, 1 s after the last change, so
 // typing a word is not read out letter by letter. Only while searching
-// among tiles; without a search the region is empty.
+// among tiles or in an empty area; without a search the region is empty.
 const ANNOUNCE_DELAY_MS = 1000
 const announced = ref('')
 let announceTimer: ReturnType<typeof setTimeout> | undefined
 watch(
-  () => (searching.value && notice.value === null ? totalText.value : ''),
+  () => (searching.value && (notice.value === null || empty.value) ? totalText.value : ''),
   (text) => {
     clearTimeout(announceTimer)
     if (text === '') announced.value = ''
@@ -264,7 +275,17 @@ onUnmounted(() => clearTimeout(announceTimer))
       <p class="sr-only" role="status">{{ announced }}</p>
 
       <main class="content">
-        <RecipeAreaNotice v-if="notice" :state="notice" :area="area" />
+        <template v-if="notice">
+          <RecipeAreaNotice :state="notice" :area="area" />
+          <RecipeNoResults
+            v-if="empty && otherHits.length > 0"
+            :query="searchTerm"
+            :area="area"
+            :others="otherHits"
+            :location-of="areaWithSearch"
+            elsewhere-only
+          />
+        </template>
 
         <template v-else>
           <BaseLoadError
