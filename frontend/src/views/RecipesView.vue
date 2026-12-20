@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseLoadError from '@/components/base/BaseLoadError.vue'
@@ -9,7 +9,7 @@ import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeAreaBar from '@/components/recipes/RecipeAreaBar.vue'
 import RecipeAreaNotice, { type RecipeAreaState } from '@/components/recipes/RecipeAreaNotice.vue'
 import RecipeTile from '@/components/recipes/RecipeTile.vue'
-import { recipeAreaOf, type RecipeArea } from '@/components/recipes/recipeAreas'
+import type { RecipeArea } from '@/components/recipes/recipeAreas'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import {
@@ -34,15 +34,20 @@ import { useRecipesStore } from '@/stores/recipes'
 // alone. Opening the page or another area syncs in the background (online,
 // where the server serves recipes, at most once a minute, always after a
 // failed sync). Search, sort and filter follow (PR 6–7).
+//
+// The route hands the area over as a prop (recipesViewProps): behind a
+// desktop window (settings, manage household) useRoute() gives the
+// window's route. Search and filters (PR 6–7) come as props the same way.
+
+const props = defineProps<{ area: RecipeArea }>()
 
 const { t, locale } = useI18n()
-const route = useRoute()
 const auth = useAuthStore()
 const groups = useGroupsStore()
 const recipes = useRecipesStore()
 const { online } = useOnlineStatus()
 
-const area = computed(() => recipeAreaOf(route.query))
+const area = toRef(() => props.area)
 const loaded = ref(false)
 
 // Never throws, and joins a sync that runs already (e.g. the one after

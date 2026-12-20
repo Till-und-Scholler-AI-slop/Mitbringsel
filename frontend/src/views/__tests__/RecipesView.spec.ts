@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import type { Router } from 'vue-router'
+import { h } from 'vue'
+import { RouterView, type Router } from 'vue-router'
 
+import { recipesViewProps } from '@/components/recipes/recipeAreas'
 import { createAppI18n } from '@/i18n'
 import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { makeGroup, makeRecipe, makeUser } from '@/test/fixtures'
@@ -95,10 +97,17 @@ afterEach(() => {
 
 let router: Router
 
+// The app's routes, the area page as in the app: behind a real RouterView,
+// with the area as a prop from the route, so a new URL reaches the view.
+const routes = [
+  { path: '/recipes', name: 'recipes', component: RecipesView, props: recipesViewProps },
+  ...createTestRouter().options.routes.filter((r) => r.name !== 'recipes'),
+]
+
 async function mountView(locale: 'de' | 'en' = 'en', path = '/recipes') {
-  router = createTestRouter()
+  router = createTestRouter(routes)
   await router.push(path)
-  wrapper = mount(RecipesView, {
+  wrapper = mount(() => h(RouterView), {
     global: { plugins: [createAppI18n([locale], null), router] },
     attachTo: document.body,
   })
@@ -556,6 +565,26 @@ describe('RecipesView', () => {
       expect(w.get('.note').text()).toBe(
         'Saved recipes follow the original: when the author changes it, it changes here too.',
       )
+    })
+
+    it('shows the area of its prop, not of the current route (behind a desktop window)', async () => {
+      await signIn()
+      fake.services.recipes.collection.mockResolvedValueOnce([
+        summary(othersRecipe({ id: 'r9', title: 'Bananenbrot' }), ['household']),
+      ])
+      router = createTestRouter()
+      await router.push('/settings/general')
+
+      wrapper = mount(RecipesView, {
+        props: { area: 'households' },
+        global: { plugins: [createAppI18n(['en'], null), router] },
+        attachTo: document.body,
+      })
+      await flushPromises()
+
+      expect(headings(wrapper)[0]).toBe('From your households')
+      expect(titles(wrapper)).toEqual(['Bananenbrot'])
+      expect(barLink(wrapper, 'Households').attributes('aria-current')).toBe('page')
     })
 
     it('opens "Mine" for an area it does not know', async () => {

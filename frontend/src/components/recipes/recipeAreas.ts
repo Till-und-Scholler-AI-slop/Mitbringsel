@@ -33,3 +33,18 @@ export function recipeAreaLocation(
     query: area === 'mine' ? rest : { ...rest, [RECIPE_AREA_QUERY_KEY]: area },
   }
 }
+
+/** What the route `recipes` hands `RecipesView`. */
+export interface RecipesViewProps {
+  area: RecipeArea
+}
+
+/**
+ * The props of the route `recipes`, read from its query. The view stays
+ * behind the desktop windows (settings, manage household), where
+ * `useRoute()` gives the window's route: so it reads nothing from the
+ * route itself. Search and filters (PR 6–7) come the same way.
+ */
+export function recipesViewProps(route: { query: LocationQuery }): RecipesViewProps {
+  return { area: recipeAreaOf(route.query) }
+}
