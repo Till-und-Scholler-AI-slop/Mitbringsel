@@ -1,5 +1,12 @@
 import { computed, onScopeDispose, ref, watch, type Ref, type WritableComputedRef } from 'vue'
-import { useRouter, type LocationQueryRaw, type RouteLocationRaw } from 'vue-router'
+import {
+  isNavigationFailure,
+  NavigationFailureType,
+  useRouter,
+  type LocationQueryRaw,
+  type NavigationFailure,
+  type RouteLocationRaw,
+} from 'vue-router'
 
 import {
   RECIPE_SEARCH_QUERY_KEY,
@@ -93,8 +100,8 @@ export function useRecipeArea(props: { area: () => RecipeArea; q: () => string }
 
   // The search the address holds, or is about to hold after a write. A new
   // `q` from the route that is not this one came from elsewhere (back and
-  // forward, the bar, a hit notice) and replaces what is typed; the echo of
-  // the view's own write does not, so typing on while it lands loses nothing.
+  // forward, a hit notice) and replaces what is typed; the echo of the
+  // view's own write does not, so typing on while it lands loses nothing.
   let inAddress = props.q()
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -103,11 +110,19 @@ export function useRecipeArea(props: { area: () => RecipeArea; q: () => string }
     timer = undefined
   }
 
-  watch(props.q, (q) => {
-    if (q === inAddress) return
+  // Takes the route's `q` as the search, dropping a write still waiting.
+  function followAddress(q: string) {
     inAddress = q
     cancelWrite()
     search.value = q
+  }
+
+  // A new area always brings its own `q`: the bar clears the search even
+  // while it has not reached the address yet, and a hit notice carries it.
+  // The echo rule only holds within the same area.
+  watch([props.area, props.q], ([area, q], [oldArea]) => {
+    if (area === oldArea && q === inAddress) return
+    followAddress(q)
   })
 
   watch(search, () => {
@@ -126,7 +141,17 @@ export function useRecipeArea(props: { area: () => RecipeArea; q: () => string }
     inAddress = term
     const to = recipeAreaLocation(props.area(), searchQuery(term))
     if (inBackground.value) retargetOverlayBackground(router, to)
-    else if (router.currentRoute.value.name === 'recipes') void router.replace(to)
+    else if (router.currentRoute.value.name === 'recipes')
+      void router.replace(to).then((failure) => overtaken(failure, term))
+  }
+
+  // Another navigation overtook the write while it was on its way (a tap on
+  // the bar or a tile right after the field let go): the address kept its
+  // `q`, so the field takes it back. If that navigation brought a new area
+  // or `q`, the watcher has taken it over already (inAddress moved on).
+  function overtaken(failure: NavigationFailure | void | undefined, term: string) {
+    const lost = NavigationFailureType.aborted | NavigationFailureType.cancelled
+    if (isNavigationFailure(failure, lost) && inAddress === term) followAddress(props.q())
   }
 
   function commitSearch() {
