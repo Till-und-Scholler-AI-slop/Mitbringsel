@@ -7,11 +7,13 @@ import {
   emptyFilter,
   FILTER_QUERY_KEYS,
   filterFromQuery,
+  filterKey,
   filterSuggestions,
   filterToQuery,
   INGREDIENT_TERM_MAX_LENGTH,
   INGREDIENT_TERMS_MAX,
   matcherFor,
+  toggleFilterTime,
   toggleFilterValue,
   withoutChip,
   type FilterChip,
@@ -323,11 +325,12 @@ describe('activeChips and withoutChip', () => {
     { kind: 'classification', key: 'diets', value: 'vegetarian' },
     { kind: 'classification', key: 'diets', value: 'glutenFree' },
     { kind: 'classification', key: 'course', value: 'main' },
+    // The time after the course, as in the sheet.
+    { kind: 'time', minutes: 30 },
     { kind: 'classification', key: 'difficulty', value: 'easy' },
     { kind: 'classification', key: 'seasons', value: 'winter' },
     { kind: 'classification', key: 'cuisine', value: 'indian' },
     { kind: 'classification', key: 'cuisine', value: 'asian' },
-    { kind: 'time', minutes: 30 },
     { kind: 'include', term: 'Linsen' },
     { kind: 'include', term: 'Reis' },
     { kind: 'exclude', term: 'Eier' },
@@ -523,5 +526,28 @@ describe('filter and URL query', () => {
     expect(f).toEqual(want)
     // And the round trip from there is stable.
     expect(filterToQuery(filterFromQuery(filterToQuery(f)))).toEqual(filterToQuery(f))
+  })
+})
+
+describe('toggleFilterTime', () => {
+  it('chooses one step, another replaces it, the same takes it back', () => {
+    const f = toggleFilterTime(emptyFilter(), 30)
+    expect(f.time).toBe(30)
+    expect(toggleFilterTime(f, 45).time).toBe(45)
+    expect(toggleFilterTime(f, 30)).toEqual(emptyFilter())
+  })
+})
+
+describe('filterKey', () => {
+  it('is the same for equal filters and differs for others', () => {
+    const a = filter({ diets: ['vegan'], include: ['Linsen', 'Reis'] })
+    const b = toggleFilterValue(filter({ include: ['Linsen', 'Reis'] }), 'diets', 'vegan')
+    expect(filterKey(a)).toBe(filterKey(b))
+    expect(filterKey(a)).not.toBe(filterKey(filter({ diets: ['vegan'], include: ['Reis'] })))
+    // A term with a comma is not two terms.
+    expect(filterKey(filter({ include: ['a,b'] }))).not.toBe(
+      filterKey(filter({ include: ['a', 'b'] })),
+    )
+    expect(filterKey(emptyFilter())).toBe('')
   })
 })
