@@ -30,16 +30,22 @@ export function ing(name: string, step: number, more: Partial<RecipeIngredientIn
   }
 }
 
-/** A draft in the store, as if written a minute ago and stored on this device. */
+/**
+ * A draft in the store, as if written a minute ago and stored on this device.
+ * A clock the spec pinned stays pinned where it was.
+ */
 export function storedDraft(
   fake: FakeStoresContext,
   content: Partial<RecipeContent>,
   editor: unknown = null,
 ): RecipeDraft {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(Date.now() - 60 * 1000)
+  const pinned = vi.isFakeTimers()
+  const now = Date.now()
+  if (!pinned) vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(now - 60 * 1000)
   const started = fake.stores.recipes.startNew()
-  vi.useRealTimers()
+  if (pinned) vi.setSystemTime(now)
+  else vi.useRealTimers()
   fake.stores.recipes.updateDraft(started.id, { ...emptyRecipeContent(), ...content }, editor)
   return fake.stores.recipes.draft(started.id)!
 }

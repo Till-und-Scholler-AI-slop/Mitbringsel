@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useLineFormat } from '@/composables/useLineFormat'
 import { quantityText } from '@/services/ingredientLine'
-import { slipCount, slipOf } from '@/services/recipeEditor'
+import { slipCount, slipOf, type SlipRow } from '@/services/recipeEditor'
 import type { RecipeContent } from '@/types/api'
 
 // The ingredient slip (design board "rezepte-weg3b-a4"): every ingredient
@@ -34,6 +34,12 @@ const summaryLabel = computed(() =>
   }),
 )
 const stepTag = computed(() => (props.heading ? 'h4' : 'h3'))
+
+// "heiß, optional" after the name, joined as on the reading page.
+function extraOf(row: SlipRow): string {
+  const optional = row.optional ? t('recipes.editor.ingredient.optional') : null
+  return [row.note, optional].filter(Boolean).join(', ')
+}
 
 function also(steps: number[]): string {
   return t('recipes.editor.slip.also', { steps: steps.join(', ') }, steps.length)
@@ -71,10 +77,7 @@ function also(steps: number[]): string {
           <span class="quantity">{{ quantityText(row, format) }}</span>
           <span class="name">
             {{ row.name }}
-            <span v-if="row.note" class="extra">{{ row.note }}</span>
-            <span v-if="row.optional" class="extra">
-              {{ t('recipes.editor.ingredient.optional') }}
-            </span>
+            <span v-if="extraOf(row)" class="extra">{{ extraOf(row) }}</span>
             <span v-if="row.alsoSteps.length > 0" class="extra"> · {{ also(row.alsoSteps) }} </span>
           </span>
         </li>
