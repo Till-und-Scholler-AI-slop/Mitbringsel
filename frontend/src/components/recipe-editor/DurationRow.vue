@@ -1,30 +1,24 @@
 <script setup lang="ts">
-import { computed, nextTick, useTemplateRef } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import BaseStepper from '@/components/base/BaseStepper.vue'
 import { useDurationText } from '@/composables/useDurationText'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 
-// How long the recipe takes, optional (design "rezepte-weg3b-c5", without
-// the guess from the steps of a7): "+ Dauer" starts at 30 minutes, −/+ go
-// in steps of 5, "weglassen" takes it out again. The focus goes with it, so
-// it is not lost when its button goes away. `narrow` (the right column of
-// the two, design "rezepte-weg3b-d7"): the value stands in the label,
-// "Dauer: 35 Min.", and only −/+ next to it, so nothing is squeezed.
-defineProps<{ narrow?: boolean }>()
+// How long the recipe takes, optional (design "Dauer-Zeile", proposal D
+// "Minuten eintippen", #391): a small field for the minutes. Below "Dauer"
+// it says "Freiwillig", from 60 minutes "= 1 Std. 30 Min.". An empty field
+// is no duration, so there is nothing to add or take out. The same row on
+// the phone and in the right column of the two.
 
-/** Where "+ Dauer" starts. */
-const START_MINUTES = 30
-const STEP_MINUTES = 5
-// The server takes 1 to 1440 minutes; the steps keep to whole 5 minutes.
-const MIN_MINUTES = 5
+// The server takes 1 to 1440 minutes (24 hours).
 const MAX_MINUTES = 1440
+const MAX_DIGITS = String(MAX_MINUTES).length
 
 const { t } = useI18n()
 const draft = useRecipeDraft()
-const row = useTemplateRef<HTMLElement>('row')
+const id = useId()
 
 const minutes = computed({
   get: () => draft.content.value.durationMinutes ?? null,
@@ -32,134 +26,167 @@ const minutes = computed({
 })
 
 const durationText = useDurationText()
-const text = computed(() => durationText(minutes.value ?? 0))
+const hint = computed(() =>
+  minutes.value === null || minutes.value < 60
+    ? t('recipes.editor.duration.optional')
+    : t('recipes.editor.duration.total', { value: durationText(minutes.value) }),
+)
 
-async function set(value: number | null, focus: string) {
-  minutes.value = value
-  await nextTick()
-  row.value?.querySelector<HTMLElement>(focus)?.focus()
+// The digits as typed, while the field has focus. Leading zeros stay, so
+// the text does not move under the caret: "105" with the 1 deleted is "05",
+// and a 2 typed there makes 205, not 52. `null` when not typing.
+const typed = ref<string | null>(null)
+const shown = computed(() => typed.value ?? (minutes.value === null ? '' : String(minutes.value)))
+
+/**
+ * Only digits count. A typed non-digit goes away and the caret stays where
+ * it was (writing `value` would put it at the end). The minutes are the
+ * number, at most 1440; "0" is no duration, the server would refuse it.
+ */
+function onInput(event: Event) {
+  const field = event.target as HTMLInputElement
+  const text = field.value
+  const digits = text.replace(/\D/g, '').slice(0, MAX_DIGITS)
+  if (digits !== text) {
+    const caret = field.selectionStart ?? text.length
+    const kept = text.slice(0, caret).replace(/\D/g, '').length
+    // Written by hand: when only a letter came in, `typed` stays the same
+    // and Vue does not render the field again.
+    field.value = digits
+    const at = Math.min(kept, digits.length)
+    field.setSelectionRange(at, at)
+  }
+  typed.value = digits
+  const value = Number(digits) === 0 ? null : Math.min(MAX_MINUTES, Number(digits))
+  if (value !== minutes.value) minutes.value = value
+}
+
+/** On leaving, the field shows what counts: "05" is 5, "0" empty, "2000" 1440. */
+function onSettle(event: Event) {
+  typed.value = null
+  const field = event.target as HTMLInputElement
+  if (field.value !== shown.value) field.value = shown.value
 }
 </script>
 
 <template>
-  <section ref="row" class="duration">
-    <BaseIcon class="clock" name="clock" :size="22" />
-    <template v-if="minutes === null">
-      <h3 class="label">
-        {{ t('recipes.editor.duration.label') }}
-        <span class="optional">{{ t('recipes.editor.duration.optional') }}</span>
-      </h3>
-      <button
-        type="button"
-        class="add"
-        :aria-label="t('recipes.editor.duration.addLabel')"
-        @click="set(START_MINUTES, '.stepper button:last-of-type')"
-      >
-        <BaseIcon name="plus" :size="18" :stroke-width="2.75" />
-        {{ t('recipes.editor.duration.add') }}
-      </button>
-    </template>
-    <template v-else>
-      <div class="text">
-        <h3 class="label">
-          {{
-            narrow
-              ? t('recipes.editor.duration.labelWithValue', { value: text })
-              : t('recipes.editor.duration.label')
-          }}
-        </h3>
-        <button
-          type="button"
-          class="clear"
-          :aria-label="t('recipes.editor.duration.clearLabel')"
-          @click="set(null, '.add')"
-        >
-          {{ t('recipes.editor.duration.clear') }}
-        </button>
-      </div>
-      <BaseStepper
-        :model-value="minutes"
-        :label="t('recipes.editor.duration.label')"
-        :decrease-label="t('recipes.editor.duration.less')"
-        :increase-label="t('recipes.editor.duration.more')"
-        :min="MIN_MINUTES"
-        :max="MAX_MINUTES"
-        :step="STEP_MINUTES"
-        :value-text="text"
-        :value-hidden="narrow"
-        @update:model-value="minutes = $event"
+  <div class="duration">
+    <span class="text">
+      <BaseIcon class="clock" name="clock" :size="22" />
+      <span class="words">
+        <label :for="id" class="label">{{ t('recipes.editor.duration.label') }}</label>
+        <span :id="`${id}-hint`" class="note">{{ hint }}</span>
+      </span>
+    </span>
+    <span class="entry">
+      <!-- The unit first: "Dauer, 90, Min., = 1 Std. 30 Min." -->
+      <input
+        :id="id"
+        :value="shown"
+        type="text"
+        inputmode="numeric"
+        pattern="[0-9]*"
+        :maxlength="MAX_DIGITS"
+        autocomplete="off"
+        :placeholder="t('recipes.editor.duration.placeholder')"
+        :aria-describedby="`${id}-unit ${id}-hint ${id}-empty`"
+        @input="onInput"
+        @change="onSettle"
+        @blur="onSettle"
       />
-    </template>
-  </section>
+      <span :id="`${id}-unit`" class="unit">{{ t('recipes.editor.duration.unit') }}</span>
+      <span :id="`${id}-empty`" class="sr-only">{{ t('recipes.editor.duration.empty') }}</span>
+    </span>
+  </div>
 </template>
 
 <style scoped>
 .duration {
+  /* For the query below: the field goes under "Dauer" once both do not
+     fit side by side (large fonts), but not on a 320 px phone at 100 %. */
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
-  min-height: 4.5rem;
+  gap: var(--space-2) 0.625rem;
+  min-height: 4rem;
   box-sizing: border-box;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) 0.625rem var(--space-2) var(--space-3);
   border: var(--border-width-md) dashed var(--color-text-muted);
   border-radius: var(--radius-lg);
 }
 
-.clock {
-  flex: none;
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
 }
 
-.text {
-  flex: 1;
+.clock {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.words {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
 }
 
 .label {
-  flex: 1;
-  margin: 0;
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-black);
+  cursor: pointer;
 }
 
-.optional {
-  margin-left: var(--space-1);
+.note {
   color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
+  font-size: 0.8125rem;
   font-weight: var(--font-weight-bold);
 }
 
-.add {
+.entry {
+  /* May shrink, so "Min." wraps under the field rather than out of the
+     frame (320 px at 200 %). */
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1-5);
-  min-height: var(--size-touch);
-  box-sizing: border-box;
-  padding: 0 var(--space-4) 0 var(--space-3);
-  border: var(--border-width-md) dashed var(--color-border);
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-black);
-  cursor: pointer;
 }
 
-.clear {
-  min-height: var(--size-touch);
-  margin: calc(var(--space-2) * -1) 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-success);
+input {
+  width: 4.25rem;
+  height: var(--size-touch);
+  box-sizing: border-box;
+  padding: 0 var(--space-1-5);
+  border: var(--border-width-sm) solid var(--color-border);
+  border-radius: var(--radius-menu-item);
+  background: var(--color-field);
+  color: var(--color-text);
   font: inherit;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-black);
-  text-decoration: underline;
-  cursor: pointer;
+  text-align: center;
+}
+
+input::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+.unit {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-heavy);
+}
+
+/* Under "Dauer", in line with it: past the clock (22 px) and its gap. */
+@container (width < 16rem) {
+  .entry {
+    margin-left: calc(22px + 0.625rem);
+  }
 }
 </style>

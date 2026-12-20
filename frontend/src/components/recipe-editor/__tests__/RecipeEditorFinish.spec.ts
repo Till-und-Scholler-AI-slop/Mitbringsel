@@ -50,6 +50,29 @@ const byLabel = (label: string) =>
   document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!
 const buttonByText = (text: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => textOf(b) === text)!
+const durationField = () => document.querySelector<HTMLInputElement>('.duration input')!
+const durationHint = () => textOf(document.querySelector('.duration .note')!)
+/** The accessible description of the field, from its aria-describedby. */
+const described = (field: HTMLElement) =>
+  field
+    .getAttribute('aria-describedby')!
+    .split(' ')
+    .map((id) => textOf(document.getElementById(id)!))
+    .join(' ')
+
+/** Types into the duration field as the browser does: the whole text, then input. */
+async function typeDuration(text: string, caret = text.length) {
+  durationField().value = text
+  durationField().setSelectionRange(caret, caret)
+  durationField().dispatchEvent(new Event('input'))
+  await flushPromises()
+}
+
+/** Leaves the duration field, as Tab or a tap elsewhere does. */
+async function leaveDuration() {
+  durationField().dispatchEvent(new FocusEvent('blur'))
+  await flushPromises()
+}
 
 async function atEnd(content: Partial<RecipeContent>, locale: 'de' | 'en' = 'de') {
   const draft = storedDraft(fake, content, AT_END)
@@ -87,7 +110,7 @@ describe('RecipeEditor, the end', () => {
     expect(wrapper.get('.end h2').text()).toBe('Linsencurry')
     expect(wrapper.get('.summary').text()).toBe('für 4 Portionen · 1 Schritt')
     expect(wrapper.find('.missing').exists()).toBe(false)
-    expect(wrapper.get('.duration').text()).toContain('freiwillig')
+    expect(durationHint()).toBe('Freiwillig')
     expect(wrapper.get('.classify .summary').text()).toBe('freiwillig')
     expect(wrapper.get('legend').text()).toBe('Wer sieht es?')
     expect(hint()).toBe('Dauer und Einordnen sind freiwillig.')
@@ -269,7 +292,7 @@ describe('RecipeEditor, saving', () => {
   it('sends a change that is still waiting to be stored', async () => {
     const { draft } = await atEnd(CURRY)
     vi.useFakeTimers()
-    await click(buttonByText('Dauer'))
+    await typeDuration('30')
     // The draft on the device does not have it yet.
     expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBeNull()
 
@@ -288,7 +311,7 @@ describe('RecipeEditor, saving', () => {
     // jsdom does not enforce inert; the browser keeps taps and the focus out.
     expect(document.querySelector('header.bar')!.hasAttribute('inert')).toBe(true)
     expect(document.querySelector('main.content')!.hasAttribute('inert')).toBe(true)
-    expect(buttonByText('Dauer').closest('[inert]')).not.toBeNull()
+    expect(durationField().closest('[inert]')).not.toBeNull()
     expect(saveButton().closest('[inert]')).toBeNull()
 
     done()
@@ -337,7 +360,7 @@ describe('RecipeEditor, saving', () => {
     expect(missingRows()).toEqual([
       'Ein Schritt ist leer oder länger als 2000 Zeichen, oder es sind mehr als 50 Schritte.',
     ])
-    await click(buttonByText('Dauer'))
+    await typeDuration('30')
     expect(wrapper.find('.missing').exists()).toBe(false)
   })
 
@@ -425,36 +448,117 @@ describe('RecipeEditor, saving', () => {
 })
 
 describe('RecipeEditor, duration', () => {
-  it('starts at 30 minutes, goes in steps of 5 and can be left out again', async () => {
-    const { wrapper, draft } = await atEnd(CURRY)
+  it('is a field for minutes with a label, the unit and a hint', async () => {
+    const { wrapper } = await atEnd(CURRY)
+
+    const field = durationField()
+    expect(textOf(document.querySelector(`label[for="${field.id}"]`)!)).toBe('Dauer')
+    expect([field.value, field.placeholder, field.inputMode]).toEqual(['', '–', 'numeric'])
+    expect(described(field)).toBe(
+      'Min. Freiwillig Leer lassen heißt keine Angabe. Höchstens 24 Std.',
+    )
+    // No buttons to add or remove it: an empty field is no duration.
+    expect(wrapper.findAll('.duration button')).toHaveLength(0)
+  })
+
+  it('keeps the typed minutes and shows hours and minutes from 60', async () => {
+    const { draft } = await atEnd(CURRY)
     vi.useFakeTimers()
 
-    await buttonByText('Dauer').click()
-    await flushPromises()
-
-    expect(wrapper.get('.duration .value').text()).toBe('30 Min.')
-    expect(document.activeElement).toBe(byLabel('5 Minuten mehr'))
-    for (let i = 0; i < 7; i++) await click(byLabel('5 Minuten mehr'))
-    expect(wrapper.get('.duration .value').text()).toBe('1 Std. 5 Min.')
-    byLabel('5 Minuten weniger').click()
-    await flushPromises()
-    expect(wrapper.get('.duration .value').text()).toBe('1 Std.')
+    await typeDuration('45')
+    expect(durationHint()).toBe('Freiwillig')
+    await typeDuration('60')
+    expect(durationHint()).toBe('= 1 Std.')
+    await typeDuration('95')
+    expect(durationHint()).toBe('= 1 Std. 35 Min.')
+    // Number and unit stay together on a narrow line.
+    expect(document.querySelector('.duration .note')!.textContent).toBe(
+      '= 1\u00a0Std. 35\u00a0Min.',
+    )
+    expect(described(durationField())).toBe(
+      'Min. = 1 Std. 35 Min. Leer lassen heißt keine Angabe. Höchstens 24 Std.',
+    )
     vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
-    expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(60)
 
-    byLabel('Dauer weglassen').click()
-    await flushPromises()
+    expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(95)
+  })
 
-    expect(wrapper.find('.duration .value').exists()).toBe(false)
-    expect(document.activeElement).toBe(byLabel('Dauer eintragen'))
+  it.each([
+    ['3a0', '30', '30', 30],
+    ['1 h', '1', '1', 1],
+    ['007', '007', '7', 7],
+    ['0', '0', '', null],
+    ['2000', '2000', '1440', 1440],
+    ['-5', '5', '5', 5],
+  ])(
+    'takes only digits up to 1440: "%s" shows "%s", after leaving "%s"',
+    async (typed, whileTyping, afterwards, minutes) => {
+      const { draft } = await atEnd(CURRY)
+      vi.useFakeTimers()
+
+      await typeDuration(typed)
+      expect(durationField().value).toBe(whileTyping)
+      await leaveDuration()
+      vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
+
+      expect(durationField().value).toBe(afterwards)
+      expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(minutes)
+    },
+  )
+
+  it('keeps a leading zero while typing, so the next digit lands where the caret is', async () => {
+    const { draft } = await atEnd(CURRY)
+    vi.useFakeTimers()
+    await typeDuration('105')
+
+    // Backspace behind the 1: "05", the caret at the start.
+    await typeDuration('05', 0)
+    expect([durationField().value, durationField().selectionStart]).toEqual(['05', 0])
     vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
+    expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(5)
+
+    // A 2 there makes 205, not 52.
+    await typeDuration('205', 1)
+    vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
+    expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(205)
+
+    await typeDuration('05', 0)
+    await leaveDuration()
+    expect(durationField().value).toBe('5')
+  })
+
+  it('drops a letter typed in the middle and keeps the caret there', async () => {
+    const { draft } = await atEnd({ ...CURRY, durationMinutes: 90 })
+    vi.useFakeTimers()
+
+    // "x" typed between 9 and 0: the caret stays behind the 9.
+    await typeDuration('9x0', 2)
+    expect([durationField().value, durationField().selectionStart]).toEqual(['90', 1])
+
+    await typeDuration('950', 2)
+    vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
+    expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBe(950)
+  })
+
+  it('has no duration once the field is empty', async () => {
+    const { draft } = await atEnd({ ...CURRY, durationMinutes: 90 })
+    vi.useFakeTimers()
+    expect([durationField().value, durationHint()]).toEqual(['90', '= 1 Std. 30 Min.'])
+
+    await typeDuration('')
+    vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
+
+    expect(durationHint()).toBe('Freiwillig')
     expect(fake.stores.recipes.draft(draft.id)?.content.durationMinutes).toBeNull()
   })
 
   it('reads in English', async () => {
-    const { wrapper } = await atEnd({ ...CURRY, durationMinutes: 95 }, 'en')
+    await atEnd({ ...CURRY, durationMinutes: 95 }, 'en')
 
-    expect(wrapper.get('.duration .value').text()).toBe('1 h 35 min')
+    expect(textOf(document.querySelector(`label[for="${durationField().id}"]`)!)).toBe('Time')
+    expect(described(durationField())).toBe(
+      'min = 1 h 35 min Leave it empty for none. At most 24 h.',
+    )
   })
 })
 

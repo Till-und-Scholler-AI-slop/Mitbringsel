@@ -985,17 +985,14 @@
       },
       "duration": {
         "label": "Time",
-        "labelWithValue": "Time: {value}",
-        "optional": "optional",
-        "add": "Time",
-        "addLabel": "Add time",
-        "less": "5 minutes less",
-        "more": "5 minutes more",
-        "clear": "remove",
-        "clearLabel": "Remove time",
-        "minutes": "{minutes} min",
-        "hours": "{hours} h",
-        "hoursMinutes": "{hours} h {minutes} min"
+        "optional": "Optional",
+        "total": "= {value}",
+        "placeholder": "–",
+        "unit": "min",
+        "empty": "Leave it empty for none. At most 24\u00a0h.",
+        "minutes": "{minutes}\u00a0min",
+        "hours": "{hours}\u00a0h",
+        "hoursMinutes": "{hours}\u00a0h {minutes}\u00a0min"
       },
       "classify": {
         "title": "Tags",

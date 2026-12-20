@@ -121,9 +121,12 @@ async function editing(recipe: Recipe = curry(), drafts: RecipeDraft[] = []) {
   return { wrapper, router }
 }
 
-/** Changes the recipe: "+ Dauer" on the overview. */
+/** Changes the recipe: 30 minutes into the duration field of the overview. */
 async function change() {
-  await click(byText('Dauer'))
+  const field = document.querySelector<HTMLInputElement>('.duration input')!
+  field.value = '30'
+  field.dispatchEvent(new Event('input'))
+  await flushPromises()
 }
 
 /** X on the overview, and the sheet it opens if anything changed. */

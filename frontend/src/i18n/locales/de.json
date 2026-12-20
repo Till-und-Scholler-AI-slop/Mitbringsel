@@ -985,17 +985,14 @@
       },
       "duration": {
         "label": "Dauer",
-        "labelWithValue": "Dauer: {value}",
-        "optional": "freiwillig",
-        "add": "Dauer",
-        "addLabel": "Dauer eintragen",
-        "less": "5 Minuten weniger",
-        "more": "5 Minuten mehr",
-        "clear": "weglassen",
-        "clearLabel": "Dauer weglassen",
-        "minutes": "{minutes} Min.",
-        "hours": "{hours} Std.",
-        "hoursMinutes": "{hours} Std. {minutes} Min."
+        "optional": "Freiwillig",
+        "total": "= {value}",
+        "placeholder": "–",
+        "unit": "Min.",
+        "empty": "Leer lassen heißt keine Angabe. Höchstens 24\u00a0Std.",
+        "minutes": "{minutes}\u00a0Min.",
+        "hours": "{hours}\u00a0Std.",
+        "hoursMinutes": "{hours}\u00a0Std. {minutes}\u00a0Min."
       },
       "classify": {
         "title": "Einordnen",
