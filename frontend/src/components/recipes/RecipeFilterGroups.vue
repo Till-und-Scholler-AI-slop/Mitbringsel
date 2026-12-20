@@ -282,9 +282,11 @@ async function remove(chip: FilterChip, index: number) {
   min-height: 2.75rem;
   max-width: 100%;
   box-sizing: border-box;
-  padding: var(--space-1) 14px;
+  padding: var(--space-1) 0.875rem;
   border: var(--border-width-sm) solid var(--color-border);
-  border-radius: var(--radius-full);
+  /* A pill on one line; on several lines (a long term, large text) the
+     corners stay this round instead of cutting into the text. */
+  border-radius: calc(2.75rem / 2);
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
@@ -386,7 +388,7 @@ async function remove(chip: FilterChip, index: number) {
 }
 
 .term {
-  padding-right: 10px;
+  padding-right: 0.625rem;
 }
 
 .term-text {
