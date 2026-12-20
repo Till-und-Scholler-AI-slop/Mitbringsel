@@ -232,6 +232,8 @@ defineExpose({
 
 <style scoped>
 .step {
+  /* A size container for the narrow tool row below. */
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 0.625rem;
@@ -284,6 +286,22 @@ defineExpose({
 
 .tool--danger {
   color: var(--color-danger-text);
+}
+
+/* A very narrow step (a small phone at 200 %): ↑, ↓ and delete, 3rem each,
+   are wider than the step. They take a line of their own and share its
+   width, each still at least 44 px wide. A phone at 100 % keeps them as
+   they are. */
+@container (width < 10rem) {
+  .tools {
+    flex-basis: 100%;
+  }
+
+  .tool {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 44px;
+  }
 }
 
 .text {

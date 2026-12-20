@@ -59,7 +59,7 @@ async function remove(c: Classification, index: number) {
           @click="remove(c, i)"
         >
           {{ label(c) }}
-          <BaseIcon name="close" :size="16" :stroke-width="2.75" />
+          <BaseIcon class="chip-icon" name="close" :size="16" :stroke-width="2.75" />
         </button>
       </li>
     </ul>
@@ -130,6 +130,22 @@ async function remove(c: Classification, index: number) {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-black);
   cursor: pointer;
+}
+
+/* A chip is never wider than the card: at a large font on a small phone its
+   word breaks (with a hyphen where the browser can), the × keeps its size. */
+.chips li {
+  max-width: 100%;
+}
+
+.chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.chip-icon {
+  flex: none;
 }
 
 .all {
