@@ -164,11 +164,14 @@ describe('recipe routes', () => {
   })
 
   it.each([
-    { path: '/recipes?area=saved', area: 'saved' },
-    { path: '/recipes?area=households', area: 'households' },
-    { path: '/recipes', area: 'mine' },
-    { path: '/recipes?area=discover', area: 'mine' },
-  ])('hands the recipes view the area of $path as a prop', async ({ path, area }) => {
+    { path: '/recipes?area=saved', area: 'saved', q: '' },
+    { path: '/recipes?area=households', area: 'households', q: '' },
+    { path: '/recipes', area: 'mine', q: '' },
+    { path: '/recipes?area=discover', area: 'mine', q: '' },
+    // The search as typed; of a repeated parameter the first.
+    { path: '/recipes?q=Rote%20Linsen', area: 'mine', q: 'Rote Linsen' },
+    { path: '/recipes?area=saved&q=k%C3%A4se&q=tofu', area: 'saved', q: 'käse' },
+  ])('hands the recipes view area and search of $path as props', async ({ path, area, q }) => {
     const router = createAppRouter(
       () => fakeAuth('authenticated', false, true),
       createMemoryHistory(),
@@ -177,7 +180,7 @@ describe('recipe routes', () => {
     const route = router.currentRoute.value
     const props = route.matched[0]!.props.default
 
-    expect(typeof props === 'function' && props(route)).toEqual({ area })
+    expect(typeof props === 'function' && props(route)).toEqual({ area, q })
   })
 
   it('sends anonymous visitors to the login first, with the recipes as next page', async () => {

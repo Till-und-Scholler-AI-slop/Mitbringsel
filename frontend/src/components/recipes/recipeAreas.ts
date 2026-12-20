@@ -9,6 +9,9 @@ export { RECIPE_AREAS, type RecipeArea }
 /** The query parameter that names the area; "mine" has none (`/recipes`). */
 export const RECIPE_AREA_QUERY_KEY = 'area'
 
+/** The query parameter that holds the search; none without a search. */
+export const RECIPE_SEARCH_QUERY_KEY = 'q'
+
 /**
  * The area a query names: `?area=households|saved`, else "mine". An
  * unknown value (an old link, a typo) is dropped silently.
@@ -34,17 +37,29 @@ export function recipeAreaLocation(
   }
 }
 
+/**
+ * The search a query holds (`?q=`), as typed; empty without one. Of a
+ * repeated parameter the first counts.
+ */
+export function recipeSearchOf(query: LocationQuery): string {
+  const value = query[RECIPE_SEARCH_QUERY_KEY]
+  const first = Array.isArray(value) ? value[0] : value
+  return first ?? ''
+}
+
 /** What the route `recipes` hands `RecipesView`. */
 export interface RecipesViewProps {
   area: RecipeArea
+  /** The search in the address; empty without one. */
+  q: string
 }
 
 /**
  * The props of the route `recipes`, read from its query. The view stays
  * behind the desktop windows (settings, manage household), where
  * `useRoute()` gives the window's route: so it reads nothing from the
- * route itself. Search and filters (PR 6–7) come the same way.
+ * route itself. The filters (PR 7) come the same way.
  */
 export function recipesViewProps(route: { query: LocationQuery }): RecipesViewProps {
-  return { area: recipeAreaOf(route.query) }
+  return { area: recipeAreaOf(route.query), q: recipeSearchOf(route.query) }
 }
