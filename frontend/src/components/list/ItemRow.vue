@@ -280,6 +280,22 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
   }
 }
 
+/* A narrow row, as with a large font on the phone: the name and the note get
+   a line of their own with the whole width (ItemRowBody), below the box and
+   the avatar, so the name wraps between words, not after every letter. A
+   320 px phone at 100 % (about 18.5rem) keeps the one line. */
+@container item-row (width < 15rem) {
+  .toggle,
+  .open {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+
+  .toggle .box {
+    margin-right: auto;
+  }
+}
+
 /* The grip takes the place of the left padding (design "sortieren-ruhe"). */
 .row--sortable .toggle {
   padding-left: 2px;
