@@ -41,6 +41,11 @@ function clear() {
   emit('clear')
   input.value?.focus()
 }
+
+defineExpose({
+  /** Puts the focus into the field (the last filter chip went away). */
+  focusField: () => input.value?.focus(),
+})
 </script>
 
 <template>

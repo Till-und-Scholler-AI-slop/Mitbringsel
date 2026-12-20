@@ -1,4 +1,12 @@
-import { computed, onScopeDispose, ref, watch, type Ref, type WritableComputedRef } from 'vue'
+import {
+  computed,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+  type WritableComputedRef,
+} from 'vue'
 import {
   isNavigationFailure,
   NavigationFailureType,
@@ -16,6 +24,7 @@ import {
 import { retargetOverlayBackground } from '@/router/overlayReturn'
 import { sortFor, type RecipeSort } from '@/services/recipeCollection'
 import { trimSpace } from '@/services/recipeContent'
+import { filterKey, filterToQuery, type RecipeFilter } from '@/services/recipeFilter'
 
 import { useInBackground } from './useBackgroundScope'
 
@@ -57,25 +66,43 @@ export interface RecipeAreaState {
   commitSearch: () => void
   /** Empties the search, in the address too. */
   clearSearch: () => void
-  /** Another area with the same search (a hit notice), without a history entry. */
+  /** The filter: the tiles and the address follow a change at once. */
+  filter: Readonly<Ref<RecipeFilter>>
+  /** Sets the filter, in the address too (with a search still waiting). */
+  setFilter: (filter: RecipeFilter) => void
+  /** Another area with the same search and filter (a hit notice), without a history entry. */
   areaWithSearch: (area: RecipeArea) => RouteLocationRaw
-  /** What every entry of the area bar keeps of the query: not the search. */
+  /** What every entry of the area bar keeps of the query: the filter, not the search. */
   barQuery: Readonly<Ref<LocationQueryRaw>>
+}
+
+// The search and the filter as one value, to compare what the address
+// holds with what the view wrote.
+function addressKey(q: string, filter: RecipeFilter): string {
+  return JSON.stringify([q, filterKey(filter)])
 }
 
 /**
  * The state of the recipes area that is not the collection (#285, PLAN
- * "Navigation und Zustand"): the sort per area on this device and the search
- * in the address (`?q=`, replaced, so back from a recipe brings it back).
+ * "Navigation und Zustand"): the sort per area on this device, and the
+ * search and the filter in the address (`?q=`, `?diet=` …, replaced, so
+ * back from a recipe brings them back).
  *
- * `area` and `q` are the view's props from the route (recipesViewProps), not
- * useRoute(): behind a desktop window the route is the window's. For the
- * same reason the address is written with router.replace only while the
- * page is the current route; behind a window the window's way back is moved
- * instead (retargetOverlayBackground), and a page on its way out writes
- * nothing.
+ * `area`, `q` and `filter` are the view's props from the route
+ * (recipesViewProps), not useRoute(): behind a desktop window the route is
+ * the window's. For the same reason the address is written with
+ * router.replace only while the page is the current route; behind a window
+ * the window's way back is moved instead (retargetOverlayBackground), and a
+ * page on its way out writes nothing.
+ *
+ * Every write puts the whole query: area, search and filter. The bar keeps
+ * the filter and drops the search; a hit notice keeps both.
  */
-export function useRecipeArea(props: { area: () => RecipeArea; q: () => string }): RecipeAreaState {
+export function useRecipeArea(props: {
+  area: () => RecipeArea
+  q: () => string
+  filter: () => RecipeFilter
+}): RecipeAreaState {
   const router = useRouter()
   const inBackground = useInBackground()
 
@@ -93,16 +120,19 @@ export function useRecipeArea(props: { area: () => RecipeArea; q: () => string }
     },
   })
 
-  // ---- Search ----
+  // ---- Search and filter in the address ----
 
   const search = ref(props.q())
   const searchTerm = computed(() => trimSpace(search.value))
+  const filter = shallowRef(props.filter())
 
-  // The search the address holds, or is about to hold after a write. A new
-  // `q` from the route that is not this one came from elsewhere (back and
-  // forward, a hit notice) and replaces what is typed; the echo of the
-  // view's own write does not, so typing on while it lands loses nothing.
-  let inAddress = props.q()
+  // Search and filter as the address holds them, or is about to hold after
+  // a write. A new query from the route that is not this one came from
+  // elsewhere (back and forward, a hit notice) and replaces what is typed
+  // and chosen; the echo of the view's own write does not, so typing on
+  // while it lands loses nothing.
+  const routeKey = () => addressKey(props.q(), props.filter())
+  let inAddress = routeKey()
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function cancelWrite() {
@@ -110,57 +140,66 @@ export function useRecipeArea(props: { area: () => RecipeArea; q: () => string }
     timer = undefined
   }
 
-  // Takes the route's `q` as the search, dropping a write still waiting.
-  function followAddress(q: string) {
-    inAddress = q
+  // Takes the route's search and filter, dropping a write still waiting.
+  function followAddress() {
+    inAddress = routeKey()
     cancelWrite()
-    search.value = q
+    search.value = props.q()
+    filter.value = props.filter()
   }
 
-  // A new area always brings its own `q`: the bar clears the search even
+  // A new area always brings its own query: the bar clears the search even
   // while it has not reached the address yet, and a hit notice carries it.
   // The echo rule only holds within the same area.
-  watch([props.area, props.q], ([area, q], [oldArea]) => {
-    if (area === oldArea && q === inAddress) return
-    followAddress(q)
+  watch([props.area, routeKey], ([area, key], [oldArea]) => {
+    if (area === oldArea && key === inAddress) return
+    followAddress()
   })
 
   watch(search, () => {
     cancelWrite()
-    timer = setTimeout(writeSearch, SEARCH_ADDRESS_DELAY_MS)
+    timer = setTimeout(writeAddress, SEARCH_ADDRESS_DELAY_MS)
   })
 
-  function searchQuery(term: string): LocationQueryRaw {
-    return term === '' ? {} : { [RECIPE_SEARCH_QUERY_KEY]: term }
+  // The query of the search and filter, without the area.
+  function addressQuery(term: string, f: RecipeFilter): LocationQueryRaw {
+    return { ...(term === '' ? {} : { [RECIPE_SEARCH_QUERY_KEY]: term }), ...filterToQuery(f) }
   }
 
-  function writeSearch() {
+  function writeAddress() {
     cancelWrite()
     const term = searchTerm.value
-    if (term === inAddress) return
-    inAddress = term
-    const to = recipeAreaLocation(props.area(), searchQuery(term))
+    const key = addressKey(term, filter.value)
+    if (key === inAddress) return
+    inAddress = key
+    const to = recipeAreaLocation(props.area(), addressQuery(term, filter.value))
     if (inBackground.value) retargetOverlayBackground(router, to)
     else if (router.currentRoute.value.name === 'recipes')
-      void router.replace(to).then((failure) => overtaken(failure, term))
+      void router.replace(to).then((failure) => overtaken(failure, key))
   }
 
   // Another navigation overtook the write while it was on its way (a tap on
   // the bar or a tile right after the field let go): the address kept its
-  // `q`, so the field takes it back. If that navigation brought a new area
-  // or `q`, the watcher has taken it over already (inAddress moved on).
-  function overtaken(failure: NavigationFailure | void | undefined, term: string) {
+  // query, so the field and the filter take it back. If that navigation
+  // brought a new area or query, the watcher has taken it over already
+  // (inAddress moved on).
+  function overtaken(failure: NavigationFailure | void | undefined, key: string) {
     const lost = NavigationFailureType.aborted | NavigationFailureType.cancelled
-    if (isNavigationFailure(failure, lost) && inAddress === term) followAddress(props.q())
+    if (isNavigationFailure(failure, lost) && inAddress === key) followAddress()
   }
 
   function commitSearch() {
-    if (timer !== undefined) writeSearch()
+    if (timer !== undefined) writeAddress()
   }
 
   function clearSearch() {
     search.value = ''
-    writeSearch()
+    writeAddress()
+  }
+
+  function setFilter(next: RecipeFilter) {
+    filter.value = next
+    writeAddress()
   }
 
   onScopeDispose(cancelWrite)
@@ -171,8 +210,11 @@ export function useRecipeArea(props: { area: () => RecipeArea; q: () => string }
     searchTerm,
     commitSearch,
     clearSearch,
-    areaWithSearch: (area) => recipeAreaLocation(area, searchQuery(searchTerm.value)),
-    // The filters (PR 7) stay; the search goes with a switch over the bar.
-    barQuery: computed(() => ({})),
+    filter,
+    setFilter,
+    areaWithSearch: (area) =>
+      recipeAreaLocation(area, addressQuery(searchTerm.value, filter.value)),
+    // The filter stays; the search goes with a switch over the bar.
+    barQuery: computed(() => filterToQuery(filter.value)),
   }
 }

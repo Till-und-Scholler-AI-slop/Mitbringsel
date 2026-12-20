@@ -1,6 +1,7 @@
 import type { LocationQuery, LocationQueryRaw, RouteLocationRaw } from 'vue-router'
 
 import { RECIPE_AREAS, type RecipeArea } from '@/services/recipeCollection'
+import { filterFromQuery, type RecipeFilter } from '@/services/recipeFilter'
 
 // The areas of the recipes one can open, from the collection's own list;
 // "Discover" comes later (#285).
@@ -52,14 +53,20 @@ export interface RecipesViewProps {
   area: RecipeArea
   /** The search in the address; empty without one. */
   q: string
+  /** The filter in the address; unknown values dropped (filterFromQuery). */
+  filter: RecipeFilter
 }
 
 /**
  * The props of the route `recipes`, read from its query. The view stays
  * behind the desktop windows (settings, manage household), where
  * `useRoute()` gives the window's route: so it reads nothing from the
- * route itself. The filters (PR 7) come the same way.
+ * route itself.
  */
 export function recipesViewProps(route: { query: LocationQuery }): RecipesViewProps {
-  return { area: recipeAreaOf(route.query), q: recipeSearchOf(route.query) }
+  return {
+    area: recipeAreaOf(route.query),
+    q: recipeSearchOf(route.query),
+    filter: filterFromQuery(route.query),
+  }
 }
