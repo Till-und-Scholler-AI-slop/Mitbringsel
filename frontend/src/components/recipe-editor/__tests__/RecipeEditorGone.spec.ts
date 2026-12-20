@@ -91,6 +91,13 @@ const announced = () => textOf(document.querySelector('.editor > p.sr-only[aria-
 const stored = () => fake.stores.recipes.draft('r1')
 const saveButton = () => document.querySelector<HTMLButtonElement>('.footer .save')!
 const duration = () => document.querySelector<HTMLInputElement>('.duration input')!
+const lineField = () => document.querySelector<HTMLInputElement>('input.line')!
+
+async function typeInto(input: HTMLInputElement, text: string) {
+  input.value = text
+  input.dispatchEvent(new Event('input'))
+  await flushPromises()
+}
 
 function byText(text: string, root: ParentNode = document) {
   return [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => textOf(b) === text)
@@ -283,6 +290,36 @@ describe('RecipeEditor, deleted elsewhere while it is open (#409)', () => {
     })
   })
 
+  it('saves a line typed into the ingredient field from the card', async () => {
+    const { router } = await editing()
+    await click(byText('Schritte')!)
+    await typeInto(lineField(), '200 g Feta')
+    await syncDeleted()
+
+    await click(byText('Als neues Rezept speichern', card()!)!)
+
+    const sent = fake.services.recipes.create.mock.calls[0]![0]
+    expect(sent.recipe.ingredients.map((i) => [i.name, i.quantity, i.unit, i.step])).toEqual([
+      ['Zwiebel', 1, null, 1],
+      ['Feta', 200, 'g', 1],
+      ['Linsen', null, null, 2],
+    ])
+    await vi.waitFor(() => expect(router.currentRoute.value.params.id).toBe(sent.id))
+  })
+
+  it('stays at the field from the card when the typed line names no ingredient', async () => {
+    const { router } = await editing()
+    await click(byText('Schritte')!)
+    await typeInto(lineField(), '200')
+    await syncDeleted()
+
+    await click(byText('Als neues Rezept speichern', card()!)!)
+
+    expect(fake.services.recipes.create).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.name).toBe('recipe-edit')
+    expect(lineField().getAttribute('aria-invalid')).toBe('true')
+  })
+
   it('shows the card in the steps as well', async () => {
     await editing()
     await click(byText('Schritte')!)
@@ -360,6 +397,48 @@ describe('RecipeEditor, deleted elsewhere while it is open (#409)', () => {
     await vi.waitFor(() =>
       expect(announced()).toBe('„Linsencurry mit Spinat“ wurde anderswo gelöscht.'),
     )
+  })
+
+  describe('a draft of a recipe deleted before, announced when it opens', () => {
+    const draft: RecipeDraft = {
+      id: 'r1',
+      baseSeq: 3,
+      content: contentOf(curry()),
+      editor: null,
+      createdAt: new Date(2026, 11, 9, 18, 30).toISOString(),
+      updatedAt: new Date(2026, 11, 9, 18, 30).toISOString(),
+    }
+
+    // With the timeouts in hand: a screen reader takes what a live region
+    // holds in the task it comes into the page as its content, not as news.
+    async function openedLater() {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      vi.setSystemTime(NOW)
+      fake.storage.readRecipes.mockResolvedValue([])
+      fake.storage.readRecipeDrafts.mockResolvedValue([draft])
+      await syncDeleted()
+      return editing('de', { recipes: [], drafts: [draft] })
+    }
+
+    it('fills the live region a moment after it is in the page', async () => {
+      await openedLater()
+      expect(card()).not.toBeNull()
+      expect(announced()).toBe('')
+
+      vi.advanceTimersByTime(100)
+      await flushPromises()
+
+      expect(announced()).toBe('„Linsencurry“ wurde anderswo gelöscht.')
+    })
+
+    it('says nothing when the editor is gone before', async () => {
+      const { wrapper } = await openedLater()
+      const pending = vi.getTimerCount()
+
+      wrapper.unmount()
+
+      expect(vi.getTimerCount()).toBe(pending - 1)
+    })
   })
 
   it('locks saving as new offline, where the offline status wins', async () => {

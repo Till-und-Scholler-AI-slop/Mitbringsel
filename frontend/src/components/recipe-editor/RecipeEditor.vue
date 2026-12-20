@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -38,6 +47,8 @@ import SaveSheets from './SaveSheets.vue'
 
 /** A draft opened again after this long says when it was and where the user was. */
 const RESUME_AFTER_MS = 10 * 60 * 1000
+/** How long the live region is in the page before it says a recipe opened deleted. */
+const ANNOUNCE_AT_OPEN_MS = 100
 
 const props = withDefaults(
   defineProps<{
@@ -85,6 +96,7 @@ const deleting = ref(false)
 // Said once when the editor learns that its recipe was deleted elsewhere,
 // also when it opens so (#409); the card itself is no live region.
 const announcement = ref('')
+let announceTimer: ReturnType<typeof setTimeout> | undefined
 
 // Only for a draft written a while ago and left in its steps; one left at
 // the end was at no step. Decided once, so a change of layout keeps it.
@@ -121,10 +133,13 @@ onMounted(() => {
   root.value?.addEventListener('close', saver.followIfBehind, true)
   if (props.focus) void layout.value?.restoreFocus(props.focus)
   if (props.saveAtStart) void saver.save()
-  // After the first render: a live region speaks a change, not what it
-  // holds from the start.
-  if (draft.gone.value) announceGone()
+  // A moment after the first render: a screen reader takes what a live
+  // region holds in the task it comes into the page as its content and
+  // says nothing; a change after that it speaks.
+  if (draft.gone.value) announceTimer = setTimeout(announceGone, ANNOUNCE_AT_OPEN_MS)
 })
+
+onBeforeUnmount(() => clearTimeout(announceTimer))
 
 watch(draft.gone, (gone) => {
   if (gone) announceGone()
@@ -145,9 +160,17 @@ function announceGone() {
 // of the result. A recipe known to be deleted elsewhere is saved as a new
 // one right away, without the sheet for a deleted recipe (#409).
 function save() {
+  if (draft.gone.value) return keepAsNew()
   if (layout.value && !layout.value.commitLine()) return
-  if (draft.gone.value) return saver.keepAsNew()
   void saver.save()
+}
+
+// "Als neues Rezept speichern" of the card for a recipe deleted elsewhere
+// (#409), and "Speichern" then: like "Speichern", a typed line goes with it
+// or keeps the user at the field.
+function keepAsNew() {
+  if (layout.value && !layout.value.commitLine()) return
+  saver.keepAsNew()
 }
 
 function saveAndClose() {
@@ -190,7 +213,7 @@ function deleted() {
       @save="save"
       @close="close"
       @delete="askDelete"
-      @keep="saver.keepAsNew"
+      @keep="keepAsNew"
       @discard="saver.discard"
     />
     <p class="sr-only" aria-live="polite">{{ announcement }}</p>
