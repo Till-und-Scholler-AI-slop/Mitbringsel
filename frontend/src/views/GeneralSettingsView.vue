@@ -97,6 +97,20 @@ function onLocaleChange(event: Event) {
   color: var(--color-text);
 }
 
+/* A narrow section (SettingsSection is the container), as with a large font
+   on the phone: less room left and right of the language, so "Deutsch" is
+   not cut off. */
+@container (width < 15rem) {
+  .select {
+    /* The chevron is 20 px wide. */
+    padding: 0 calc(var(--space-3) + 20px + var(--space-1)) 0 var(--space-3);
+  }
+
+  .select-icon {
+    right: var(--space-3);
+  }
+}
+
 /* Matches DESKTOP_SETTINGS_QUERY in components/app-settings/sections.ts. */
 @media (min-width: 48rem) {
   .select-wrap {

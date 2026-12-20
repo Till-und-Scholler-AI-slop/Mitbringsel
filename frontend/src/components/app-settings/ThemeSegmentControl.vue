@@ -124,6 +124,25 @@ function onKeydown(event: KeyboardEvent, index: number) {
   flex: none;
 }
 
+/* A narrow section (SettingsSection is the container), as with a large font
+   on the phone: the three options do not fit side by side, so they stand one
+   below the other, each as wide as the control. The frame keeps the round
+   ends of the options. A 320 px phone at 100 % keeps them in one row. */
+@container (width < 15rem) {
+  .segment {
+    flex-direction: column;
+    border-radius: calc(var(--size-button-sm) / 2 + 3px + var(--border-width-md));
+  }
+
+  .option {
+    flex-basis: auto;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+}
+
 /* Matches DESKTOP_SETTINGS_QUERY in components/app-settings/sections.ts. */
 @media (min-width: 48rem) {
   .segment {
