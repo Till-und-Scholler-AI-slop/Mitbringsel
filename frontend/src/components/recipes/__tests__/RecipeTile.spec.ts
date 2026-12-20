@@ -1,0 +1,139 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
+
+import { createAppI18n, type Locale } from '@/i18n'
+import { fold, type CollectionEntry } from '@/services/recipeCollection'
+import { createTestRouter } from '@/test/helpers'
+
+import RecipeTile from '../RecipeTile.vue'
+
+function entry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
+  const title = overrides.title ?? 'Linsencurry'
+  return {
+    id: 'r1',
+    mine: true,
+    draft: false,
+    opensEditor: false,
+    title,
+    servings: 4,
+    durationMinutes: 35,
+    visibility: 'households',
+    author: { id: 'u1', displayName: 'Lena', avatarUrl: null },
+    copiedFrom: null,
+    saved: false,
+    bookmarkedAt: null,
+    createdAt: '2026-01-01T10:00:00Z',
+    course: null,
+    diets: [],
+    difficulty: null,
+    seasons: [],
+    cuisine: null,
+    ingredientNames: [],
+    folded: { title: fold(title), ingredients: [] },
+    ...overrides,
+  }
+}
+
+let wrapper: VueWrapper | undefined
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = undefined
+})
+
+async function mountTile(e: CollectionEntry, locale: Locale = 'en') {
+  const router = createTestRouter()
+  await router.push('/recipes')
+  wrapper = mount(RecipeTile, {
+    props: { entry: e },
+    global: { plugins: [createAppI18n([locale], null), router] },
+    attachTo: document.body,
+  })
+  return wrapper
+}
+
+const marks = (w: VueWrapper) => w.findAll('.mark').map((m) => m.text())
+
+describe('RecipeTile', () => {
+  it('is one link, named by the title alone, to the read page', async () => {
+    const w = await mountTile(entry())
+
+    const links = w.findAll('a')
+    expect(links).toHaveLength(1)
+    expect(links[0]!.text()).toBe('Linsencurry')
+    expect(links[0]!.attributes('href')).toBe('/recipes/r1')
+    expect(w.get('h2').text()).toBe('Linsencurry')
+  })
+
+  it('opens a draft never saved in the editor', async () => {
+    const w = await mountTile(entry({ id: 'd1', draft: true, opensEditor: true }))
+
+    expect(w.get('a').attributes('href')).toBe('/recipes/d1/edit')
+  })
+
+  it('hides the cover from screen readers and shows two letters of the title', async () => {
+    const w = await mountTile(entry())
+
+    const cover = w.get('.cover')
+    expect(cover.attributes('aria-hidden')).toBe('true')
+    expect(cover.text()).toBe('Li')
+  })
+
+  it('keeps the whole long title in the DOM', async () => {
+    const long = 'Linsencurry mit Spinat, Kokosmilch und viel zu vielen Zutaten '.repeat(3).trim()
+    const w = await mountTile(entry({ title: long }))
+
+    expect(w.get('a').text()).toBe(long)
+  })
+
+  it('names a draft without a title "Untitled", without letters on the cover', async () => {
+    const w = await mountTile(entry({ title: '', draft: true, opensEditor: true }))
+
+    expect(w.get('a').text()).toBe('Untitled')
+    expect(w.get('.cover').text()).toBe('')
+  })
+
+  it.each<[Partial<CollectionEntry>, Locale, string]>([
+    [{}, 'en', '35 min · 4 servings'],
+    [{}, 'de', '35 Min. · 4 Portionen'],
+    [{ durationMinutes: 75, servings: 1 }, 'en', '1 h 15 min · 1 serving'],
+    [{ durationMinutes: 60, servings: 1 }, 'de', '1 Std. · 1 Portion'],
+    [{ durationMinutes: null, servings: 10 }, 'de', '10 Portionen'],
+  ])('says how long and for how many: %o in %s', async (overrides, locale, text) => {
+    const w = await mountTile(entry(overrides), locale)
+
+    expect(w.get('.details').text()).toBe(text)
+  })
+
+  it.each<[CollectionEntry['visibility'], Locale, string]>([
+    ['private', 'en', 'Private'],
+    ['households', 'en', 'Households'],
+    ['public', 'en', 'Public'],
+    ['private', 'de', 'Privat'],
+    ['households', 'de', 'Haushalte'],
+    ['public', 'de', 'Öffentlich'],
+  ])('marks who sees an own %s recipe (%s)', async (visibility, locale, text) => {
+    const w = await mountTile(entry({ visibility }), locale)
+
+    expect(marks(w)).toEqual([text])
+  })
+
+  it('marks a draft as such instead of who sees it', async () => {
+    const w = await mountTile(entry({ draft: true, visibility: 'private' }), 'de')
+
+    expect(marks(w)).toEqual(['Entwurf'])
+  })
+
+  it('names the author of the original of an own copy', async () => {
+    const w = await mountTile(entry({ visibility: 'private', copiedFrom: 'Sophie' }), 'de')
+
+    expect(marks(w)).toEqual(['Privat'])
+    expect(w.get('.copied').text()).toBe('nach Sophie')
+  })
+
+  it('says nothing about who sees a recipe of someone else', async () => {
+    const w = await mountTile(entry({ mine: false, visibility: 'households' }))
+
+    expect(w.find('.marks').exists()).toBe(false)
+  })
+})

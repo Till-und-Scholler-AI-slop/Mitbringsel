@@ -761,14 +761,9 @@
   },
   "recipes": {
     "title": "Recipes",
-    "home": "To the start page",
     "list": {
-      "loading": "Loading recipes …",
-      "empty": "No recipes yet",
-      "hint": "Your own recipes. Those of your households and saved ones come later.",
       "offline": "You can write new recipes; saving needs a connection.",
       "untitled": "Untitled",
-      "draft": "Draft",
       "servings": "serves {count} | serves {count}",
       "ingredients": "no ingredients | {count} ingredient | {count} ingredients"
     },
@@ -809,7 +804,30 @@
       "soon": "Soon",
       "soonHint": "Coming soon: discover public recipes.",
       "offline": "offline",
-      "count": "{count} recipe | {count} recipes"
+      "count": "{count} recipe | {count} recipes",
+      "start": "Start",
+      "newShort": "New",
+      "heading": {
+        "mine": "My recipes"
+      },
+      "loading": "Loading recipes …",
+      "note": {
+        "mine": "Your own recipes are on this device, also offline."
+      },
+      "empty": {
+        "all": "No recipes yet",
+        "allAction": "Create your first recipe",
+        "mine": "No recipe of your own yet",
+        "mineAction": "Create a recipe"
+      }
+    },
+    "tile": {
+      "servings": "{count} serving | {count} servings",
+      "draft": "Draft",
+      "private": "Private",
+      "households": "Households",
+      "public": "Public",
+      "copiedFrom": "based on {name}"
     },
     "read": {
       "back": "Back to recipes",
