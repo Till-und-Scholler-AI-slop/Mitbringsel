@@ -268,7 +268,7 @@
     "RECIPE_FIELD_INVALID": "Eine Angabe am Rezept ist ungültig: Beschreibung, Dauer, Link oder Einordnung.",
     "RECIPE_VISIBILITY_INVALID": "Diese Sichtbarkeit gibt es nicht.",
     "RECIPE_PUBLIC_DISABLED": "Öffentliche Rezepte gibt es noch nicht.",
-    "RECIPE_OUTDATED": "Das Rezept wurde inzwischen auf einem anderen Gerät gespeichert. Lade es neu, bevor du speicherst.",
+    "RECIPE_OUTDATED": "Das Rezept wurde inzwischen anderswo gespeichert. Lade es neu, bevor du speicherst.",
     "RECIPE_ID_TAKEN": "Diese Rezeptkennung ist schon vergeben.",
     "TOO_MANY_RECIPES": "Du hast schon 200 Rezepte. Lösche eines, um ein neues anzulegen.",
     "TOO_MANY_RECIPE_SAVES": "Du hast schon 500 Rezepte gemerkt. Entferne eines, um ein neues zu merken.",
@@ -1037,8 +1037,8 @@
         "overwrittenDetail": "Deine Fassung gilt jetzt auf allen Geräten."
       },
       "conflict": {
-        "title": "Auf einem anderen Gerät geändert",
-        "text": "{when} wurde dieses Rezept auf einem anderen Gerät gespeichert, während du hier bearbeitet hast. Beide Fassungen lassen sich nicht mischen.",
+        "title": "Anderswo geändert",
+        "text": "{when} wurde dieses Rezept anderswo gespeichert, während du hier bearbeitet hast. Beide Fassungen lassen sich nicht mischen.",
         "today": "Heute um {time}",
         "yesterday": "Gestern um {time}",
         "earlier": "Am {date} um {time}",
@@ -1051,7 +1051,7 @@
       },
       "gone": {
         "title": "Rezept wurde gelöscht",
-        "text": "„{title}“ wurde auf einem anderen Gerät gelöscht, während du hier bearbeitet hast. Deine Fassung ist noch hier.",
+        "text": "„{title}“ wurde anderswo gelöscht, während du hier bearbeitet hast. Deine Fassung ist noch hier.",
         "keep": "Als neues Rezept speichern",
         "keepDetail": "Legt es mit deiner Fassung neu an.",
         "discard": "Verwerfen",

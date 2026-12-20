@@ -268,7 +268,7 @@
     "RECIPE_FIELD_INVALID": "A detail of the recipe is invalid: description, duration, link or classification.",
     "RECIPE_VISIBILITY_INVALID": "This visibility does not exist.",
     "RECIPE_PUBLIC_DISABLED": "Public recipes are not available yet.",
-    "RECIPE_OUTDATED": "The recipe was saved on another device in the meantime. Reload it before saving.",
+    "RECIPE_OUTDATED": "The recipe was saved elsewhere in the meantime. Reload it before saving.",
     "RECIPE_ID_TAKEN": "This recipe ID is already in use.",
     "TOO_MANY_RECIPES": "You already have 200 recipes. Delete one to create a new one.",
     "TOO_MANY_RECIPE_SAVES": "You have already saved 500 recipes. Remove one to save a new one.",
@@ -1037,8 +1037,8 @@
         "overwrittenDetail": "Your version now applies on all devices."
       },
       "conflict": {
-        "title": "Changed on another device",
-        "text": "{when}, this recipe was saved on another device while you were editing it here. The two versions can't be merged.",
+        "title": "Changed elsewhere",
+        "text": "{when}, this recipe was saved elsewhere while you were editing it here. The two versions can't be merged.",
         "today": "Today at {time}",
         "yesterday": "Yesterday at {time}",
         "earlier": "On {date} at {time}",
@@ -1051,7 +1051,7 @@
       },
       "gone": {
         "title": "Recipe was deleted",
-        "text": "“{title}” was deleted on another device while you were editing it here. Your version is still here.",
+        "text": "“{title}” was deleted elsewhere while you were editing it here. Your version is still here.",
         "keep": "Save as a new recipe",
         "keepDetail": "Creates it again with your version.",
         "discard": "Discard",

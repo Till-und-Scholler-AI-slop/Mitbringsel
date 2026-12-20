@@ -399,7 +399,7 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
       await click(byText('Speichern und schließen')!)
 
       expect(router.currentRoute.value.name).toBe('recipe-edit')
-      expect(textOf(dialog()?.querySelector('h2'))).toBe('Auf einem anderen Gerät geändert')
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Anderswo geändert')
       expect(fake.services.recipes.replace.mock.calls[0]![1]).toBe(3)
     })
 
@@ -460,11 +460,11 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
       fake.services.recipes.get.mockResolvedValue(fromLaptop)
       answer.reject(new ApiError('RECIPE_OUTDATED'))
       await flushPromises()
-      expect(textOf(dialog()?.querySelector('h2'))).toBe('Auf einem anderen Gerät geändert')
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Anderswo geändert')
 
       await syncBrings(curry({ title: 'Linsencurry vom Tablet', serverSeq: 5 }))
 
-      expect(textOf(dialog()?.querySelector('h2'))).toBe('Auf einem anderen Gerät geändert')
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Anderswo geändert')
       expect(textOf(document.querySelector('.end h2'))).toBe('Linsencurry')
       expect(startEdit).not.toHaveBeenCalled()
       expect(toasts()).toEqual([])
