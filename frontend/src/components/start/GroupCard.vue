@@ -98,8 +98,9 @@ const label = computed(() => {
 
 <style scoped>
 /* Lifts under the mouse and sinks onto its shadow when pressed
-   (press-sticker). */
+   (press-sticker). A size container for the narrow layout below. */
 .card {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 0.875rem;
@@ -221,6 +222,31 @@ const label = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A narrow card, as with a large font on the phone: the house and the
+   chevron keep the first line, the name and the members get the whole width
+   below them, so the name wraps between words, not after every letter, and
+   the avatars follow on a line of their own (however many there are). A
+   320 px phone at 100 % (about 15.75rem) keeps the one line. */
+@container (width < 15rem) {
+  .head {
+    flex-wrap: wrap;
+  }
+
+  .text {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .avatars {
+    order: 2;
+    flex-basis: 100%;
+  }
+
+  .chevron {
+    margin-left: auto;
+  }
 }
 
 /* Desktop: a little larger, as the cards stand in a grid with more room. */
