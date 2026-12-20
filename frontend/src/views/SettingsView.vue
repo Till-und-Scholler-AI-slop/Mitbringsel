@@ -127,6 +127,10 @@ function onBack() {
   line-height: 2.125rem;
   font-weight: var(--font-weight-black);
   letter-spacing: -0.03em;
+  /* "Einstellungen" at a large font is wider than the phone: it breaks
+     (with a hyphen where the browser can) instead of widening the page. */
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .phone-sub {

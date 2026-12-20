@@ -62,6 +62,7 @@ const idPrefix = useId()
 }
 
 .card {
+  container-type: inline-size;
   list-style: none;
   margin: 0;
   padding: var(--space-1-5);
@@ -113,6 +114,10 @@ const idPrefix = useId()
   font-size: 1.0625rem;
   line-height: 1.375rem;
   font-weight: var(--font-weight-black);
+  /* A word wider than the row breaks instead of running under the chevron
+     or out of the screen. */
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .summary {
@@ -124,6 +129,24 @@ const idPrefix = useId()
 
 .chevron {
   flex: none;
+}
+
+/* A narrow card, as with a large font on the phone: the tile and the
+   chevron keep the first line, the title and summary get the whole width
+   below them, so "Allgemein" does not break after a few letters. */
+@container (width < 15rem) {
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .copy {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .chevron {
+    margin-left: auto;
+  }
 }
 
 .version {
