@@ -24,6 +24,8 @@ import { ing, storedDraft } from './editorHarness'
 // conflict works as in the app.
 
 const ME = 'u1'
+// The time the tests run at, local; a saved curry is from today at 18:20.
+const NOW = new Date(2026, 11, 9, 19, 0)
 const STEPS = { v: 1, screen: 'steps', active: 0, line: '' }
 const CURRY: Partial<RecipeContent> = {
   title: 'Linsencurry',
@@ -42,6 +44,10 @@ const matchesWidth = (query: string) => {
 }
 
 beforeEach(() => {
+  // The clock stands still at NOW for the whole file, so no test sees
+  // "today" turn into "yesterday" at midnight (#394).
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
   widthRem = 90
   mediaListeners = []
   vi.stubGlobal(
@@ -63,6 +69,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   document.body.innerHTML = ''
@@ -166,7 +173,7 @@ function curry(overrides: Partial<Recipe> = {}): Recipe {
     steps: ['Zwiebel schneiden.', 'Köcheln lassen.'],
     ingredients: [ing('Zwiebel', 1, { quantity: 1 }), ing('Linsen', 2)],
     createdAt: '2026-01-02T10:00:00Z',
-    updatedAt: new Date(new Date().setHours(18, 20, 0, 0)).toISOString(),
+    updatedAt: new Date(2026, 11, 9, 18, 20).toISOString(),
     serverSeq: 3,
     ...overrides,
   })

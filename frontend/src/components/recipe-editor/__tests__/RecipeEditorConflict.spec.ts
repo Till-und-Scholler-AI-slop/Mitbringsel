@@ -28,12 +28,18 @@ const CURRY: Partial<RecipeContent> = {
   steps: ['Zwiebel schneiden.'],
   ingredients: [ing('Zwiebel', 1, { quantity: 1 })],
 }
+// The time the tests run at, local.
+const NOW = new Date(2026, 11, 9, 19, 0)
 // Saved on another device today at 18:42, changed since it was created.
-const OTHER_AT = new Date(new Date().setHours(18, 42, 0, 0)).toISOString()
+const OTHER_AT = new Date(2026, 11, 9, 18, 42).toISOString()
 
 let fake: FakeStoresContext
 
 beforeEach(() => {
+  // The clock stands still at NOW for the whole file, so no test sees
+  // "today" turn into "yesterday" at midnight (#394).
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   fake = createFakeStores({ userId: ME })
@@ -42,6 +48,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   document.body.innerHTML = ''
 })
@@ -267,33 +274,30 @@ describe('RecipeEditor, saved on another device meanwhile', () => {
 
   it('writes nothing of the old draft while the other version is read', async () => {
     const { wrapper, draft } = await atEnd()
-    // After atEnd: storedDraft sets and resets fake timers of its own.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-      fake.services.recipes.create.mockResolvedValue(otherVersion(draft.id))
-      await click(saveButton())
-      const read = deferred<Awaited<ReturnType<typeof fake.storage.readRecipeDrafts>>>()
-      fake.storage.readRecipeDrafts.mockReturnValueOnce(read.promise)
+    // Timeouts too, with the clock back at NOW (a new install resets it).
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(NOW)
+    fake.services.recipes.create.mockResolvedValue(otherVersion(draft.id))
+    await click(saveButton())
+    const read = deferred<Awaited<ReturnType<typeof fake.storage.readRecipeDrafts>>>()
+    fake.storage.readRecipeDrafts.mockReturnValueOnce(read.promise)
 
-      await click(choice('Verwerfen und neu laden'))
-      // Reading takes a moment: a change and "Speichern" in the old editor
-      // must not reach the reloaded draft (same ID) nor the server.
-      expect(wrapper.find('main').attributes('inert')).toBeDefined()
-      await click(wrapper.get<HTMLButtonElement>('.end .add').element)
-      await click(saveButton())
-      read.resolve(null)
-      await flushPromises()
-      vi.advanceTimersByTime(1000)
+    await click(choice('Verwerfen und neu laden'))
+    // Reading takes a moment: a change and "Speichern" in the old editor
+    // must not reach the reloaded draft (same ID) nor the server.
+    expect(wrapper.find('main').attributes('inert')).toBeDefined()
+    await click(wrapper.get<HTMLButtonElement>('.end .add').element)
+    await click(saveButton())
+    read.resolve(null)
+    await flushPromises()
+    vi.advanceTimersByTime(1000)
 
-      expect(wrapper.get('.end h2').text()).toBe('Linsencurry vom Handy')
-      const reloaded = fake.stores.recipes.draft(draft.id)!
-      expect([reloaded.baseSeq, reloaded.content.title]).toEqual([7, 'Linsencurry vom Handy'])
-      expect(reloaded.content.durationMinutes).toBeNull()
-      expect(fake.services.recipes.create).toHaveBeenCalledTimes(1)
-      expect(fake.services.recipes.replace).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
-    }
+    expect(wrapper.get('.end h2').text()).toBe('Linsencurry vom Handy')
+    const reloaded = fake.stores.recipes.draft(draft.id)!
+    expect([reloaded.baseSeq, reloaded.content.title]).toEqual([7, 'Linsencurry vom Handy'])
+    expect(reloaded.content.durationMinutes).toBeNull()
+    expect(fake.services.recipes.create).toHaveBeenCalledTimes(1)
+    expect(fake.services.recipes.replace).not.toHaveBeenCalled()
   })
 
   it('takes the focus at the name of the reloaded version', async () => {

@@ -23,8 +23,9 @@ import { ing } from './editorHarness'
 // page, with the real store on a fake service.
 
 const ME = 'u1'
-// Saved today at 18:20.
-const SAVED_AT = new Date(new Date().setHours(18, 20, 0, 0)).toISOString()
+// The time the tests run at, local; the recipe was saved today at 18:20.
+const NOW = new Date(2026, 11, 9, 19, 0)
+const SAVED_AT = new Date(2026, 11, 9, 18, 20).toISOString()
 
 function curry(overrides: Partial<Recipe> = {}): Recipe {
   return makeRecipe({
@@ -44,6 +45,10 @@ function curry(overrides: Partial<Recipe> = {}): Recipe {
 let fake: FakeStoresContext
 
 beforeEach(() => {
+  // The clock stands still at NOW for the whole file, so no test sees
+  // "today" turn into "yesterday" at midnight (#394).
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   fake = createFakeStores({ userId: ME })
@@ -52,6 +57,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   document.body.innerHTML = ''
 })
