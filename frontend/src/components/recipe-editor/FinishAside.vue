@@ -30,7 +30,7 @@ const headingId = useId()
     <h2 :id="headingId" class="sr-only">{{ t('recipes.editor.aside') }}</h2>
     <RecipeCover :recipe-id="draft.id" :title="draft.content.value.title" />
     <IngredientSlip heading :content="draft.content.value" @change="$emit('change', $event)" />
-    <DurationRow narrow />
+    <DurationRow />
     <ClassifyCard />
     <VisibilityPicker />
     <p class="hint" aria-live="polite">{{ hint }}</p>

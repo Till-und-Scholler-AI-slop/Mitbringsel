@@ -286,7 +286,7 @@ describe('RecipeEditor, saved on another device meanwhile', () => {
     // Reading takes a moment: a change and "Speichern" in the old editor
     // must not reach the reloaded draft (same ID) nor the server.
     expect(wrapper.find('main').attributes('inert')).toBeDefined()
-    await click(wrapper.get<HTMLButtonElement>('.end .add').element)
+    await wrapper.get('.end .duration input').setValue('30')
     await click(saveButton())
     read.resolve(null)
     await flushPromises()

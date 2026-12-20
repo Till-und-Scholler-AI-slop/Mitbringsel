@@ -535,18 +535,15 @@ describe('RecipeEditor in two columns, more of it', () => {
     expect([heading?.tagName, textOf(heading)]).toEqual(['H2', 'Zettel und Abschluss'])
   })
 
-  it('shows the duration in its label at the side, and only −/+ next to it', async () => {
+  it('has the duration field at the side too', async () => {
     await writing()
 
-    await click(document.querySelector<HTMLButtonElement>('aside [aria-label="Dauer eintragen"]')!)
+    await typeInto('aside .duration input', '90')
 
-    const row = document.querySelector('aside .duration')!
-    expect(textOf(row.querySelector('h3'))).toBe('Dauer: 30 Min.')
-    expect(row.querySelector('.stepper .value')).toBeNull()
-    // Still read out after each step.
-    expect(textOf(row.querySelector('.stepper [aria-live]'))).toBe('30 Min.')
-    await click(row.querySelector<HTMLButtonElement>('[aria-label="5 Minuten mehr"]')!)
-    expect(textOf(row.querySelector('h3'))).toBe('Dauer: 35 Min.')
+    const field = document.querySelector<HTMLInputElement>('aside .duration input')!
+    expect(textOf(document.querySelector(`label[for="${field.id}"]`))).toBe('Dauer')
+    expect(textOf(document.querySelector('aside .duration .note'))).toBe('= 1 Std. 30 Min.')
+    expect(field.value).toBe('90')
   })
 
   it('links "Speichern" offline to the status line that says why it is locked', async () => {
