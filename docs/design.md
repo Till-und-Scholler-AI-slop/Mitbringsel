@@ -152,6 +152,7 @@ Alternativ lassen sich die PNGs auch mit `google-chrome-stable --headless=new --
 - Gut lesbar bei Sonnenlicht und schnellem Drüberschauen
 - Sichtbarer Sync-Status, aber unaufdringlich
 - Platz für längere deutsche Wörter ("Frühstücksflocken", "Spülmaschinentabs")
+- Große Schrift: Auch bei 200 % Schriftgröße im Browser (Handy mit 390 px) ist keine Seite breiter als der Bildschirm, sonst wirken sie und jedes Blatt darauf verschoben und abgeschnitten. Was nebeneinander nicht passt, steht untereinander: per Container-Query auf die Karte oder Zeile mit einer Grenze in rem, gewählt so, dass ein 320-px-Handy bei 100 % unverändert bleibt (z.B. `SettingsCard` und die Karte der Einstellungsübersicht unter `15rem`, die Kopfleiste der Startseite unter `13rem` mit kleinem Logo), oder per `flex-wrap` bei Buttons, die erst dann umbrechen. Ein Wort, das allein nicht in seine Zeile passt (Seitentitel „Einstellungen“), bricht um (`overflow-wrap: break-word`, `hyphens: auto`).
 
 ## Startprompt für Claude Design
 
