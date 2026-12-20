@@ -2,6 +2,8 @@ import type { RouteLocationNormalized, RouterScrollBehavior } from 'vue-router'
 
 import { recipeAreaOf } from '@/components/recipes/recipeAreas'
 
+import { isOverlayRoute } from './overlayReturn'
+
 /**
  * Where the page scrolls after a navigation (vue-router's scrollBehavior).
  *
@@ -14,10 +16,12 @@ import { recipeAreaOf } from '@/components/recipes/recipeAreas'
  * and filters): that keeps the position. Into the area, out of it (a
  * recipe) and to another area the new content starts at its top. Every
  * other navigation keeps the position, as before there was a
- * scrollBehavior.
+ * scrollBehavior. Into and out of a window (settings, manage household)
+ * keeps it too: on the desktop the page stays behind the window.
  */
 export const scrollBehavior: RouterScrollBehavior = (to, from, savedPosition) => {
   if (savedPosition) return savedPosition
+  if (isOverlayRoute(to) || isOverlayRoute(from)) return false
   if (!isRecipes(to) && !isRecipes(from)) return false
   if (isRecipes(to) && isRecipes(from) && recipeAreaOf(to.query) === recipeAreaOf(from.query)) {
     return false

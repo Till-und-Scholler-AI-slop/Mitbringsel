@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { RouteLocationNormalized } from 'vue-router'
+import { createMemoryHistory, type RouteLocationNormalized } from 'vue-router'
 
 import { createTestRouter } from '@/test/helpers'
 
+import { createAppRouter } from '../index'
 import { scrollBehavior } from '../scroll'
 
 const router = createTestRouter()
@@ -36,7 +37,16 @@ describe('scrollBehavior', () => {
     ['the query of the same area changes', '/recipes?q=lins', '/recipes'],
     ['an unknown area is still "Mine"', '/recipes?area=nope', '/recipes'],
     ['a page outside the recipes', '/settings', '/'],
+    ['a window opens over the recipes area', '/settings', '/recipes?area=saved'],
+    ['the manage household window opens over the recipes area', '/groups/g1/settings', '/recipes'],
+    ['a window closes onto the recipes area', '/recipes?area=saved', '/settings/general'],
   ])('keeps the position when %s', (_, to, from) => {
     expect(scroll(to, from)).toBe(false)
+  })
+
+  it('is the scrollBehavior of the app router', () => {
+    const router = createAppRouter(undefined, createMemoryHistory())
+
+    expect(router.options.scrollBehavior).toBe(scrollBehavior)
   })
 })
