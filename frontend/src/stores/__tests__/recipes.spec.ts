@@ -1034,9 +1034,11 @@ describe('recipes store', () => {
       services.recipes.get.mockResolvedValueOnce(newer)
 
       const syncing = stores.recipes.sync()
-      await stores.recipes.fetch(R1)
+      // fetch() waits for the stored state as well.
+      const fetching = stores.recipes.fetch(R1)
+      await flushPromises()
       read.resolve([recipe({ serverSeq: 3 })])
-      await syncing
+      await Promise.all([syncing, fetching])
       await stores.recipes.sync()
 
       expect(stores.recipes.get(R1)).toEqual(newer)
@@ -1194,6 +1196,68 @@ describe('recipes store', () => {
       expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
     })
 
+    describe('discardDraftUnlessNewerStored', () => {
+      const newer = { ...changed, updatedAt: '2026-01-02T11:00:00Z' }
+
+      async function holding(draft: RecipeDraft, onDevice: RecipeDraft[]) {
+        const context = setup()
+        context.storage.readRecipes.mockResolvedValueOnce([v1])
+        context.storage.readRecipeDrafts.mockResolvedValueOnce([draft]).mockResolvedValue(onDevice)
+        await context.stores.recipes.loadLocal()
+        return context
+      }
+
+      it('throws the draft away if the device stores no newer one', async () => {
+        const { stores, storage } = await holding(unchanged, [unchanged])
+
+        await expect(stores.recipes.discardDraftUnlessNewerStored(R1, () => true)).resolves.toBe(
+          true,
+        )
+        await flushPromises()
+
+        expect(stores.recipes.draft(R1)).toBeNull()
+        expect(storage.removeRecipeDraft).toHaveBeenCalledWith(ME, R1)
+      })
+
+      it('keeps it if another tab stored a newer one that changes something', async () => {
+        const { stores, storage } = await holding(unchanged, [newer])
+        const changes = vi.fn(() => true)
+
+        await expect(stores.recipes.discardDraftUnlessNewerStored(R1, changes)).resolves.toBe(false)
+        await flushPromises()
+
+        expect(changes).toHaveBeenCalledWith(newer)
+        expect(stores.recipes.draft(R1)).toEqual(unchanged)
+        expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+      })
+
+      it('throws it away if the newer one changes nothing', async () => {
+        const { stores, storage } = await holding(unchanged, [newer])
+
+        await expect(stores.recipes.discardDraftUnlessNewerStored(R1, () => false)).resolves.toBe(
+          true,
+        )
+        await flushPromises()
+
+        expect(storage.removeRecipeDraft).toHaveBeenCalledWith(ME, R1)
+      })
+
+      it('keeps it if it changed here while the device was read', async () => {
+        const { stores, storage } = await holding(unchanged, [])
+        const read = deferred<RecipeDraft[] | null>()
+        storage.readRecipeDrafts.mockReturnValueOnce(read.promise)
+        const discarding = stores.recipes.discardDraftUnlessNewerStored(R1, () => true)
+
+        stores.recipes.updateDraft(R1, { ...contentOf(v1), title: 'Waffeln' })
+        read.resolve([])
+
+        await expect(discarding).resolves.toBe(false)
+        expect(stores.recipes.draft(R1)?.content.title).toBe('Waffeln')
+        await flushPromises()
+        expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+      })
+    })
+
     it('keeps an unchanged draft while the version stays', async () => {
       const { stores, storage } = await syncTo(v1, [unchanged])
 
@@ -1243,6 +1307,24 @@ describe('recipes store', () => {
         expect(stores.recipes.get(R1)).toEqual(v1)
         expect(stores.recipes.draft(R1)).toEqual(unchanged)
         expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+      })
+
+      it('judges after the stored state is read, on a cold start', async () => {
+        const { stores, services, storage } = setup()
+        const local = deferred<Recipe[] | null>()
+        storage.readRecipes.mockReturnValueOnce(local.promise)
+        storage.readRecipeDrafts.mockResolvedValue([unchanged])
+        services.recipes.get.mockResolvedValueOnce(v2)
+        const fetching = stores.recipes.fetch(R1)
+        await flushPromises()
+
+        local.resolve([v1])
+        await expect(fetching).resolves.toEqual(v2)
+        await flushPromises()
+
+        expect(stores.recipes.get(R1)).toEqual(v2)
+        expect(stores.recipes.draft(R1)).toBeNull()
+        expect(storage.removeRecipeDraft).toHaveBeenCalledWith(ME, R1)
       })
 
       it('changes nothing if the user changed while the stored draft was read', async () => {

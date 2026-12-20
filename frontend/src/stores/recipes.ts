@@ -455,9 +455,12 @@ export function defineRecipesStore(
      */
     async function fetch(id: string): Promise<Recipe | null> {
       const started = generation
-      void loadLocal()
+      const restored = loadLocal()
       try {
         const recipe = await service.get(id)
+        // The stored state first, as in sync(): judged without it, a draft
+        // would lose its base and stay (a cold start on the read page).
+        await restored
         if (started !== generation || recipe.author.id !== currentUserId()) return recipe
         // Only with a draft here: then it is judged as stored on the device.
         const stored = drafts.value[id] ? await readStoredDraft(id) : undefined
@@ -465,6 +468,7 @@ export function defineRecipesStore(
         return recipe
       } catch (err) {
         if (!isNotFound(err)) throw err
+        await restored
         if (started !== generation || !recipes.value[id]) return null
         const stored = await readStoredDraft(id)
         if (started === generation && recipes.value[id]) replaceOwnRecipe(id, null, stored)
@@ -567,6 +571,31 @@ export function defineRecipesStore(
     function discardDraft(id: string) {
       if (!drafts.value[id]) return
       dropDraft(id)
+    }
+
+    /**
+     * Throws the draft away, here and on this device, unless the device
+     * stores a newer one of it (written by another tab) that changes
+     * something (`changes`, e.g. RecipeDraftControl.storedChanges): that
+     * one stays, and with it the draft here. For an editor that goes away
+     * or follows a newer version while its own draft changes nothing.
+     * Reads the device first, so it also keeps the draft if it changed
+     * here meanwhile or the user changed. Resolves to whether it is gone.
+     */
+    async function discardDraftUnlessNewerStored(
+      id: string,
+      changes: (stored: RecipeDraft) => boolean,
+    ): Promise<boolean> {
+      const started = generation
+      const revision = draftRevisions.get(id)
+      const stored = await readStoredDraft(id)
+      const here = drafts.value[id]
+      if (started !== generation || !here || draftRevisions.get(id) !== revision) return false
+      if (stored && Date.parse(stored.updatedAt) > Date.parse(here.updatedAt) && changes(stored)) {
+        return false
+      }
+      dropDraft(id)
+      return true
     }
 
     /**
@@ -750,6 +779,7 @@ export function defineRecipesStore(
       holdDraft,
       updateDraft,
       discardDraft,
+      discardDraftUnlessNewerStored,
       keepAsNew,
       saveDraft,
       remove,
