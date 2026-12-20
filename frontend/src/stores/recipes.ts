@@ -224,6 +224,8 @@ export function defineRecipesStore(
 
     function setRecipe(recipe: Recipe) {
       recipes.value[recipe.id] = newerByServerSeq(recipes.value[recipe.id], recipe)
+      // The server just delivered it, so it exists: a mark was a false alarm.
+      goneElsewhere.value.delete(recipe.id)
       touchedRecipes.add(recipe.id)
       changedAtClock.set(recipe.id, ++clock)
       persistRecipes([recipe.id])
@@ -343,7 +345,9 @@ export function defineRecipesStore(
      * Whether this tab learned that the own recipe `id` was deleted
      * elsewhere, on another device or in another tab (#409): by sync(),
      * fetch() or a save that found it gone. Not for a recipe deleted here
-     * (remove) nor for the old ID after keepAsNew. Reactive.
+     * (remove) nor for the old ID after keepAsNew. Forgotten as soon as the
+     * server delivers the recipe again (a false alarm, e.g. a sync that read
+     * the collection before another tab created it). Reactive.
      */
     function wasDeletedElsewhere(id: string): boolean {
       return goneElsewhere.value.has(id)

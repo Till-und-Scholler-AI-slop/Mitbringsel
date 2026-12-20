@@ -1511,6 +1511,20 @@ describe('recipes store', () => {
       expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(false)
     })
 
+    it('forgets the mark when the server delivers the recipe again', async () => {
+      const { stores, services } = await opened()
+      services.recipes.collection.mockResolvedValueOnce([])
+      await stores.recipes.sync()
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(true)
+
+      services.recipes.collection.mockResolvedValueOnce([summary(v1)])
+      services.recipes.getMany.mockResolvedValueOnce([v1])
+      await stores.recipes.sync()
+
+      expect(stores.recipes.get(R1)).toEqual(v1)
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(false)
+    })
+
     it('forgets every mark on a reset', async () => {
       const { stores, services } = await opened()
       services.recipes.collection.mockResolvedValueOnce([])
