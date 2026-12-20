@@ -86,8 +86,9 @@ const to = computed<RouteLocationRaw>(() => ({
       </h2>
       <p class="details">{{ details }}</p>
       <p v-if="ingredientHit" class="ingredient">
-        {{ t('recipes.tile.ingredient') }}
-        <template v-if="ingredientHit.parts"
+        <!-- The space inside: the template drops it between the tags. -->
+        <span class="ingredient-label">{{ `${t('recipes.tile.ingredient')} ` }}</span
+        ><template v-if="ingredientHit.parts"
           >{{ ingredientHit.parts.before }}<mark class="hit">{{ ingredientHit.parts.hit }}</mark
           >{{ ingredientHit.parts.after }}</template
         ><template v-else>{{ ingredientHit.name }}</template>
@@ -181,6 +182,12 @@ const to = computed<RouteLocationRaw>(() => ({
 .ingredient {
   color: var(--color-text);
   line-height: 1.125rem;
+}
+
+/* Bold as in the board: the label stands out from the part of the name that
+   is not marked. */
+.ingredient-label {
+  font-weight: var(--font-weight-heavy);
 }
 
 /* The part the search found; the same colors in both themes, like a marker. */
