@@ -1,40 +1,58 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
+import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
+import RecipeAreaBar from '@/components/recipes/RecipeAreaBar.vue'
 import RecipeAreaNotice, { type RecipeAreaState } from '@/components/recipes/RecipeAreaNotice.vue'
 import RecipeTile from '@/components/recipes/RecipeTile.vue'
+import { recipeAreaOf, type RecipeArea } from '@/components/recipes/recipeAreas'
+import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
-import { areaCounts, collectionAreas, sortEntries, sortOptions } from '@/services/recipeCollection'
+import {
+  areaCounts,
+  collectionAreas,
+  sortEntries,
+  sortOptions,
+  type CollectionEntry,
+} from '@/services/recipeCollection'
 import { draftChanges } from '@/services/recipeEditor'
 import { useAuthStore } from '@/stores/auth'
+import { useGroupsStore } from '@/stores/groups'
 import { useRecipesStore } from '@/stores/recipes'
 
-// The recipes area (#285, PLAN "Rezepte-Bereich"), for now only "Meine":
-// the own recipes and the drafts of this device as tiles, newest first.
-// It shows what is stored here at once and syncs with the server in the
-// background (online, where the server serves recipes, at most once a
-// minute); a failed sync leaves the stored state, so "Meine" shows no
-// network error. The bar with the other areas, search, sort and filter
-// follow (PR 5–7).
-
-const AREA = 'mine'
+// The recipes area (#285, PLAN "Rezepte-Bereich"): the areas "Meine"
+// (own recipes and drafts of this device), "Haushalte" and "Gemerkt" (the
+// collection, in memory only) as tiles, newest first, with the area bar.
+// The area is in the address (`?area=`), so reloading and coming back from
+// a recipe keep it. "Meine" shows what is stored here at once and never a
+// network error; the other two need the server: offline they say so, and a
+// failed sync shows the last collection known with the error, or the error
+// alone. Opening the page or another area syncs in the background (online,
+// where the server serves recipes, at most once a minute, always after a
+// failed sync). Search, sort and filter follow (PR 6–7).
 
 const { t, locale } = useI18n()
+const route = useRoute()
 const auth = useAuthStore()
+const groups = useGroupsStore()
 const recipes = useRecipesStore()
 const { online } = useOnlineStatus()
 
+const area = computed(() => recipeAreaOf(route.query))
 const loaded = ref(false)
 
-onMounted(async () => {
-  // Never throws, and joins a sync that runs already (e.g. the one after
-  // the socket's `ready`). Elsewhere the recipe routes answer 404.
+// Never throws, and joins a sync that runs already (e.g. the one after
+// the socket's `ready`). Elsewhere the recipe routes answer 404.
+function syncIfStale() {
   if (auth.recipesEnabled && online.value) void recipes.syncIfStale()
+}
+
+onMounted(async () => {
+  syncIfStale()
   try {
     await recipes.loadLocal()
   } finally {
@@ -42,31 +60,82 @@ onMounted(async () => {
   }
 })
 
+// Switching areas keeps this view: opening one asks again as the page
+// does, e.g. after a failed sync.
+watch(area, syncIfStale)
+
 const areas = computed(() =>
   collectionAreas({ mine: recipes.mine, collection: recipes.collection, draftChanges }),
 )
-const tiles = computed(() => sortEntries(areas.value[AREA], sortOptions(AREA)[0]!, locale.value))
+const counts = computed(() => areaCounts(areas.value))
+const tiles = computed<CollectionEntry[]>(() =>
+  sortEntries(areas.value[area.value], sortOptions(area.value)[0]!, locale.value),
+)
 
-// Loading only while nothing is known yet: entries held from earlier show
-// at once, and a sync only keeps the skeleton up while there is nothing
-// to show. "No recipes at all" only once the collection is loaded: it is
-// held in memory only, so offline or after a failed sync it is empty
-// although households may have recipes; "none of your own" is true then.
-const notice = computed<RecipeAreaState | null>(() => {
+// The collection was answered at least once: it is held in memory only, so
+// before that (offline, first start) households and saved are not known.
+const collectionKnown = computed(
+  () => recipes.collectionStatus === 'ready' || recipes.collection.length > 0,
+)
+
+/** Households and saved need the server; offline they are out of reach. */
+const unreachable = computed<RecipeArea[]>(() => (online.value ? [] : ['households', 'saved']))
+
+/** The counts of the bar (desktop): only what is known and can be opened. */
+const barCounts = computed(() => {
+  const known: Partial<Record<RecipeArea, number>> = {}
+  if (loaded.value || counts.value.mine > 0) known.mine = counts.value.mine
+  if (online.value && collectionKnown.value) {
+    known.households = counts.value.households
+    known.saved = counts.value.saved
+  }
+  return known
+})
+
+// "Meine": loading only while nothing is known yet: entries held from
+// earlier show at once, and a sync only keeps the skeleton up while there
+// is nothing to show. "No recipes at all" only once the collection is
+// known; "none of your own" is true before.
+function mineNotice(): RecipeAreaState | null {
   if (tiles.value.length > 0) return null
   if (!loaded.value || recipes.status === 'loading') return 'loading'
-  const counts = areaCounts(areas.value)
-  return recipes.collectionStatus === 'ready' && counts.households + counts.saved === 0
-    ? 'emptyAll'
-    : 'emptyMine'
-})
+  const { households, saved } = counts.value
+  return recipes.collectionStatus === 'ready' && households + saved === 0 ? 'emptyAll' : 'emptyMine'
+}
+
+// Households and saved: offline out of reach, even with entries in memory
+// (their read pages do not open offline). Loading while the collection is
+// not known yet, empty once it is. A failure is `failed`, not a notice.
+function otherNotice(other: 'households' | 'saved'): RecipeAreaState | null {
+  if (!online.value) return 'unreachable'
+  if (tiles.value.length > 0 || recipes.collectionStatus === 'error') return null
+  if (!collectionKnown.value) return counts.value.mine > 0 ? 'loadingOthers' : 'loading'
+  if (other === 'saved') return 'emptySaved'
+  const noHousehold = groups.status === 'ready' && groups.groups.length === 0
+  return noHousehold ? 'noHousehold' : 'emptyHouseholds'
+}
+
+const notice = computed(() => (area.value === 'mine' ? mineNotice() : otherNotice(area.value)))
+
+// The last sync failed: households and saved show the error with "Retry"
+// (above the last collection known, if there is one). "Meine" shows the
+// device's state without an error.
+const failed = computed(
+  () => area.value !== 'mine' && online.value && recipes.collectionStatus === 'error',
+)
+const failedText = useErrorMessage(() => recipes.errorCode)
+
+function retry() {
+  void recipes.sync()
+}
 </script>
 
 <template>
-  <AppFrame section="recipes">
+  <AppFrame section="recipes" bottom-bar>
     <div class="recipes">
-      <!-- On the phone a green header with the way back; on the desktop the
-           plain top of the page, as the sidebar holds the way back. -->
+      <!-- On the phone a green header with the way back and the area's
+           title; on the desktop the plain top of the page, as the sidebar
+           holds the way back and the bar below names the area. -->
       <header class="head">
         <div class="head-row">
           <RouterLink class="back" :to="{ name: 'home' }">
@@ -75,7 +144,11 @@ const notice = computed<RecipeAreaState | null>(() => {
             </span>
             {{ t('recipes.area.start') }}
           </RouterLink>
-          <h1 class="title">{{ t('recipes.area.heading.mine') }}</h1>
+          <!-- One heading, one visible name: the other one is display: none. -->
+          <h1 class="title">
+            <span class="title-area">{{ t(`recipes.area.heading.${area}`) }}</span>
+            <span class="title-all">{{ t('recipes.area.heading.all') }}</span>
+          </h1>
           <RouterLink class="new press-sticker" :to="{ name: 'recipe-new' }">
             <BaseIcon name="plus" :size="18" :stroke-width="2.75" />
             <span class="new-short">{{ t('recipes.area.newShort') }}</span>
@@ -84,22 +157,33 @@ const notice = computed<RecipeAreaState | null>(() => {
         </div>
       </header>
 
-      <main class="content">
-        <BaseOfflineNotice v-if="!online" class="offline" :text="t('recipes.list.offline')" />
+      <!-- Phone: fixed at the bottom of the screen; desktop: above the grid. -->
+      <div class="bar-row">
+        <RecipeAreaBar :current="area" :unreachable="unreachable" :counts="barCounts" />
+      </div>
 
-        <RecipeAreaNotice v-if="notice" :state="notice" />
+      <main class="content">
+        <RecipeAreaNotice v-if="notice" :state="notice" :area="area" />
 
         <template v-else>
-          <p class="count">{{ t('recipes.area.count', { count: tiles.length }) }}</p>
-          <ul class="grid">
-            <li v-for="entry in tiles" :key="entry.id">
-              <RecipeTile :entry="entry" />
-            </li>
-          </ul>
-          <p class="note">
-            <BaseIcon class="note-icon" name="infoCircle" :size="16" />
-            <span>{{ t('recipes.area.note.mine') }}</span>
-          </p>
+          <BaseLoadError
+            v-if="failed"
+            :title="t(`recipes.area.loadFailed.${area}`)"
+            :message="failedText"
+            @retry="retry"
+          />
+          <template v-if="tiles.length > 0">
+            <p class="total">{{ t('recipes.area.count', { count: tiles.length }) }}</p>
+            <ul class="grid">
+              <li v-for="entry in tiles" :key="entry.id">
+                <RecipeTile :entry="entry" />
+              </li>
+            </ul>
+            <p class="note">
+              <BaseIcon class="note-icon" name="infoCircle" :size="16" />
+              <span>{{ t(`recipes.area.note.${area}`) }}</span>
+            </p>
+          </template>
         </template>
       </main>
     </div>
@@ -189,8 +273,9 @@ const notice = computed<RecipeAreaState | null>(() => {
 }
 
 /* One link, one visible name: the other one is display: none, so the
-   accessible name is the text on screen. */
-.new-long {
+   accessible name is the text on screen. The same for the heading. */
+.new-long,
+.title-all {
   display: none;
 }
 
@@ -205,14 +290,13 @@ const notice = computed<RecipeAreaState | null>(() => {
   gap: 10px;
   width: 100%;
   box-sizing: border-box;
-  padding: var(--space-2) var(--space-3) var(--space-8);
+  /* Room for the area bar fixed below (RecipeAreaBar), which sits on the
+     safe area; the content scrolls behind the bar. */
+  padding: var(--space-2) var(--space-3)
+    calc(var(--space-8) + var(--size-recipe-area-bar) + env(safe-area-inset-bottom));
 }
 
-.offline {
-  margin-top: var(--space-2);
-}
-
-.count {
+.total {
   margin: 0;
   padding: var(--space-1) 6px 0;
   color: var(--color-text-muted);
@@ -269,9 +353,17 @@ const notice = computed<RecipeAreaState | null>(() => {
     color: var(--color-text);
   }
 
+  /* Title and "Neues Rezept" in a row; with large text the button goes
+     below the title instead of breaking "Rezepte" in the middle. */
   .head-row {
-    grid-template-areas: 'title new';
-    gap: var(--space-4);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .title {
+    flex: 1 1 auto;
   }
 
   .back {
@@ -294,12 +386,23 @@ const notice = computed<RecipeAreaState | null>(() => {
     font-size: var(--font-size-button-lg);
   }
 
-  .new-short {
+  .new-short,
+  .title-area {
     display: none;
   }
 
-  .new-long {
+  .new-long,
+  .title-all {
     display: inline;
+  }
+
+  /* The bar in the flow, between the title and the grid. */
+  .bar-row {
+    width: 100%;
+    max-width: 70rem;
+    box-sizing: border-box;
+    margin: 0 auto;
+    padding: var(--space-5) var(--space-8) 0;
   }
 
   .content {

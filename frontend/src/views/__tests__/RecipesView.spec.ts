@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import type { Router } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
-import { makeRecipe, makeUser } from '@/test/fixtures'
+import { makeGroup, makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { Recipe, RecipeContent, RecipeSummary } from '@/types/api'
@@ -52,6 +53,16 @@ function summary(r: Recipe, relations: RecipeSummary['relations'] = ['mine']): R
   }
 }
 
+// A recipe of someone else, e.g. from a household.
+function othersRecipe(overrides: Partial<Recipe> = {}): Recipe {
+  return makeRecipe({
+    id: 'r9',
+    title: 'Bananenbrot',
+    author: { id: 'u2', displayName: 'Sophie', avatarUrl: null },
+    ...overrides,
+  })
+}
+
 function content(overrides: Partial<RecipeContent>): RecipeContent {
   return { ...emptyRecipeContent(), ...overrides }
 }
@@ -82,9 +93,11 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function mountView(locale: 'de' | 'en' = 'en') {
-  const router = createTestRouter()
-  await router.push('/recipes')
+let router: Router
+
+async function mountView(locale: 'de' | 'en' = 'en', path = '/recipes') {
+  router = createTestRouter()
+  await router.push(path)
   wrapper = mount(RecipesView, {
     global: { plugins: [createAppI18n([locale], null), router] },
     attachTo: document.body,
@@ -103,14 +116,30 @@ const tileTexts = (w: VueWrapper) =>
       .map((m) => m.text())
       .join(),
   ])
-const status = (w: VueWrapper) => w.find('[role="status"]')
+const status = (w: VueWrapper) => w.find('.content [role="status"]')
+const headings = (w: VueWrapper) =>
+  w
+    .get('h1')
+    .findAll('span')
+    .map((s) => s.text())
+const bar = (w: VueWrapper) => w.get('nav.area-bar')
+const barLink = (w: VueWrapper, word: string) =>
+  bar(w)
+    .findAll('a')
+    .find((a) => a.text().includes(word))!
+const barCounts = (w: VueWrapper) =>
+  bar(w)
+    .findAll('a')
+    .map((a) => a.find('.count [aria-hidden="true"]'))
+    .map((c) => (c.exists() ? c.text() : null))
 
 describe('RecipesView', () => {
   describe('head', () => {
     it('names the area and leads back to the start page and to a new recipe', async () => {
       const w = await mountView()
 
-      expect(w.get('h1').text()).toBe('My recipes')
+      // The area on the phone, the page on the desktop; CSS shows one.
+      expect(headings(w)).toEqual(['My recipes', 'Recipes'])
       const back = w.get('a.back')
       expect(back.text()).toBe('Start')
       expect(back.attributes('href')).toBe('/')
@@ -123,7 +152,7 @@ describe('RecipesView', () => {
     it('speaks German', async () => {
       const w = await mountView('de')
 
-      expect(w.get('h1').text()).toBe('Meine Rezepte')
+      expect(headings(w)).toEqual(['Meine Rezepte', 'Rezepte'])
       expect(w.get('a.back').text()).toBe('Start')
       expect(
         w
@@ -146,7 +175,7 @@ describe('RecipesView', () => {
 
       const w = await mountView('de')
 
-      expect(w.get('.count').text()).toBe('3 Rezepte')
+      expect(w.get('.total').text()).toBe('3 Rezepte')
       expect(tiles(w)).toHaveLength(3)
       expect(w.get('.note').text()).toBe(
         'Deine eigenen Rezepte liegen auch offline auf diesem Gerät.',
@@ -158,7 +187,7 @@ describe('RecipesView', () => {
 
       const w = await mountView()
 
-      expect(w.get('.count').text()).toBe('1 recipe')
+      expect(w.get('.total').text()).toBe('1 recipe')
     })
 
     it('puts drafts never saved on top, then the newest recipe first', async () => {
@@ -266,7 +295,7 @@ describe('RecipesView', () => {
       const w = await mountView()
 
       expect(titles(w)).toEqual(['Linsencurry'])
-      expect(w.get('.count').text()).toBe('1 recipe')
+      expect(w.get('.total').text()).toBe('1 recipe')
     })
   })
 
@@ -280,7 +309,7 @@ describe('RecipesView', () => {
       expect(status(w).text()).toContain('Loading recipes')
       expect(w.get('.skeleton').attributes('aria-hidden')).toBe('true')
       expect(w.find('.empty-state').exists()).toBe(false)
-      expect(w.find('.count').exists()).toBe(false)
+      expect(w.find('.total').exists()).toBe(false)
 
       read.resolve([recipe({ id: 'r1', title: 'Linsencurry' })])
       await flushPromises()
@@ -298,7 +327,7 @@ describe('RecipesView', () => {
       const action = empty.get('a')
       expect(action.text()).toBe('Erstes Rezept anlegen')
       expect(action.attributes('href')).toBe('/recipes/new')
-      expect(w.find('.count').exists()).toBe(false)
+      expect(w.find('.total').exists()).toBe(false)
       expect(w.find('.note').exists()).toBe(false)
     })
 
@@ -477,18 +506,318 @@ describe('RecipesView', () => {
     })
   })
 
+  describe('areas', () => {
+    it('opens the area the address names, with its title, note and the authors', async () => {
+      await signIn()
+      fake.storage.readRecipes.mockResolvedValueOnce([recipe({ id: 'r1', title: 'Linsencurry' })])
+      fake.services.recipes.collection.mockResolvedValueOnce([
+        summary(recipe({ id: 'r1', title: 'Linsencurry' })),
+        summary(
+          othersRecipe({ id: 'r8', title: 'Apfelkuchen', createdAt: '2026-01-02T10:00:00Z' }),
+          ['household'],
+        ),
+        summary(
+          othersRecipe({ id: 'r9', title: 'Bananenbrot', createdAt: '2026-01-03T10:00:00Z' }),
+          ['household'],
+        ),
+      ])
+
+      const w = await mountView('de', '/recipes?area=households')
+
+      expect(headings(w)).toEqual(['Aus deinen Haushalten', 'Rezepte'])
+      // Newest first; someone else's recipe names its author, not who sees it.
+      expect(titles(w)).toEqual(['Bananenbrot', 'Apfelkuchen'])
+      expect(tiles(w).map((t) => t.get('.author-name').text())).toEqual(['Sophie', 'Sophie'])
+      expect(w.findAll('.grid .mark')).toHaveLength(0)
+      expect(w.get('.total').text()).toBe('2 Rezepte')
+      expect(w.get('.note').text()).toBe('Von allen, mit denen du gerade in einem Haushalt bist.')
+    })
+
+    it('shows the saved recipes, the last saved first, with the bookmark', async () => {
+      await signIn()
+      fake.services.recipes.collection.mockResolvedValueOnce([
+        {
+          ...summary(othersRecipe({ id: 'r8', title: 'Apfelkuchen' }), ['saved']),
+          saved: true,
+          savedAt: '2026-01-05T10:00:00Z',
+        },
+        {
+          ...summary(othersRecipe({ id: 'r9', title: 'Bananenbrot' }), ['household', 'saved']),
+          saved: true,
+          savedAt: '2026-01-09T10:00:00Z',
+        },
+      ])
+
+      const w = await mountView('en', '/recipes?area=saved')
+
+      expect(headings(w)).toEqual(['Saved', 'Recipes'])
+      expect(titles(w)).toEqual(['Bananenbrot', 'Apfelkuchen'])
+      expect(tiles(w).map((t) => t.get('.bookmark').text())).toEqual(['saved', 'saved'])
+      expect(w.get('.note').text()).toBe(
+        'Saved recipes follow the original: when the author changes it, it changes here too.',
+      )
+    })
+
+    it('opens "Mine" for an area it does not know', async () => {
+      fake.storage.readRecipes.mockResolvedValueOnce([recipe({ id: 'r1', title: 'Linsencurry' })])
+
+      const w = await mountView('en', '/recipes?area=discover')
+
+      expect(headings(w)[0]).toBe('My recipes')
+      expect(titles(w)).toEqual(['Linsencurry'])
+      expect(barLink(w, 'Mine').attributes('aria-current')).toBe('page')
+    })
+
+    it('marks the open area in the bar and counts each area (desktop)', async () => {
+      await signIn()
+      const own = recipe({ id: 'r1' })
+      fake.storage.readRecipes.mockResolvedValueOnce([own])
+      fake.services.recipes.collection.mockResolvedValueOnce([
+        summary(own),
+        summary(othersRecipe({ id: 'r8' }), ['household']),
+        summary(othersRecipe({ id: 'r9' }), ['household', 'saved']),
+      ])
+
+      const w = await mountView('en', '/recipes?area=households')
+
+      expect(bar(w).attributes('aria-label')).toBe('Recipe areas')
+      expect(barLink(w, 'Households').attributes('aria-current')).toBe('page')
+      expect(barLink(w, 'Mine').attributes('aria-current')).toBeUndefined()
+      expect(barCounts(w)).toEqual(['1', '2', '1'])
+    })
+
+    it('counts no area of the collection before it is known', async () => {
+      await signIn()
+      fake.storage.readRecipes.mockResolvedValueOnce([recipe({ id: 'r1' })])
+      fake.services.recipes.collection.mockReturnValueOnce(deferred<RecipeSummary[]>().promise)
+
+      const w = await mountView()
+
+      expect(barCounts(w)).toEqual(['1', null, null])
+    })
+
+    it('switches areas over the bar, in place of the history entry', async () => {
+      await signIn()
+      fake.services.recipes.collection.mockResolvedValueOnce([
+        summary(othersRecipe({ id: 'r9', title: 'Bananenbrot' }), ['household']),
+      ])
+      const w = await mountView()
+      const replace = vi.spyOn(router, 'replace')
+
+      await barLink(w, 'Households').trigger('click')
+      await flushPromises()
+
+      expect(replace).toHaveBeenCalled()
+      expect(router.currentRoute.value.fullPath).toBe('/recipes?area=households')
+      expect(titles(w)).toEqual(['Bananenbrot'])
+      expect(barLink(w, 'Households').attributes('aria-current')).toBe('page')
+    })
+
+    it('asks the server again when an area opens after a failed sync', async () => {
+      await signIn()
+      fake.services.recipes.collection.mockRejectedValueOnce(new Error('boom'))
+      const w = await mountView()
+      expect(fake.services.recipes.collection).toHaveBeenCalledTimes(1)
+
+      fake.services.recipes.collection.mockResolvedValueOnce([
+        summary(othersRecipe({ id: 'r9', title: 'Bananenbrot' }), ['household']),
+      ])
+      await barLink(w, 'Households').trigger('click')
+      await flushPromises()
+
+      expect(fake.services.recipes.collection).toHaveBeenCalledTimes(2)
+      expect(titles(w)).toEqual(['Bananenbrot'])
+    })
+
+    it('does not ask again within a minute when the area changes', async () => {
+      await signIn()
+      const w = await mountView()
+
+      await barLink(w, 'Saved').trigger('click')
+      await flushPromises()
+
+      expect(fake.services.recipes.collection).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('states of households and saved', () => {
+    it('says the own recipes are there while the households load', async () => {
+      await signIn()
+      fake.storage.readRecipes.mockResolvedValueOnce([recipe({ id: 'r1' })])
+      const collection = deferred<RecipeSummary[]>()
+      fake.services.recipes.collection.mockReturnValueOnce(collection.promise)
+
+      const w = await mountView('de', '/recipes?area=households')
+
+      expect(status(w).text()).toContain('Eigene da · Haushalte laden …')
+      expect(w.get('.skeleton').attributes('aria-hidden')).toBe('true')
+
+      collection.resolve([summary(othersRecipe({ title: 'Bananenbrot' }), ['household'])])
+      await flushPromises()
+
+      expect(status(w).exists()).toBe(false)
+      expect(titles(w)).toEqual(['Bananenbrot'])
+    })
+
+    it('says only "Loading recipes" while nothing is known', async () => {
+      await signIn()
+      fake.services.recipes.collection.mockReturnValueOnce(deferred<RecipeSummary[]>().promise)
+
+      const w = await mountView('en', '/recipes?area=saved')
+
+      expect(status(w).text()).toContain('Loading recipes')
+    })
+
+    it('names the saved ones that load in "Saved"', async () => {
+      await signIn()
+      fake.storage.readRecipes.mockResolvedValueOnce([recipe({ id: 'r1' })])
+      fake.services.recipes.collection.mockReturnValueOnce(deferred<RecipeSummary[]>().promise)
+
+      const w = await mountView('en', '/recipes?area=saved')
+
+      expect(status(w).text()).toContain('Yours are here · loading saved …')
+    })
+
+    it('says "nothing saved yet" and that saving comes later, without a way on', async () => {
+      await signIn()
+      const w = await mountView('de', '/recipes?area=saved')
+
+      const empty = w.get('.empty-state')
+      expect(empty.get('h2').text()).toBe('Noch nichts gemerkt')
+      expect(empty.text()).toContain('Merken kommt mit der Rezeptansicht.')
+      expect(empty.find('a').exists()).toBe(false)
+      expect(w.find('.total').exists()).toBe(false)
+    })
+
+    it('leads to the start page when the user is in no household', async () => {
+      await signIn()
+      await fake.stores.groups.load()
+
+      const w = await mountView('de', '/recipes?area=households')
+
+      const empty = w.get('.empty-state')
+      expect(empty.get('h2').text()).toBe('Du bist noch in keinem Haushalt')
+      expect(empty.get('a').text()).toBe('Zur Startseite')
+      expect(empty.get('a').attributes('href')).toBe('/')
+    })
+
+    it('says when the households share no recipe yet', async () => {
+      await signIn()
+      fake.services.groups.list.mockResolvedValue([makeGroup()])
+      await fake.stores.groups.load()
+
+      const w = await mountView('en', '/recipes?area=households')
+
+      const empty = w.get('.empty-state')
+      expect(empty.get('h2').text()).toBe('No recipes from your households yet')
+      expect(empty.text()).toContain('When someone in your households shares a recipe')
+    })
+
+    it('shows the error with "Retry" when nothing was loaded, and loads again', async () => {
+      await signIn()
+      fake.services.recipes.collection.mockRejectedValueOnce(new Error('boom'))
+
+      const w = await mountView('de', '/recipes?area=households')
+
+      const alert = w.get('[role="alert"]')
+      expect(alert.text()).toContain(
+        'Die Rezepte aus deinen Haushalten konnten nicht geladen werden.',
+      )
+      expect(tiles(w)).toHaveLength(0)
+      expect(w.find('.empty-state').exists()).toBe(false)
+
+      fake.services.recipes.collection.mockResolvedValueOnce([
+        summary(othersRecipe({ title: 'Bananenbrot' }), ['household']),
+      ])
+      await alert.get('button').trigger('click')
+      await flushPromises()
+
+      expect(w.find('[role="alert"]').exists()).toBe(false)
+      expect(titles(w)).toEqual(['Bananenbrot'])
+    })
+
+    it('keeps the last collection known under the error', async () => {
+      await signIn()
+      fake.services.recipes.collection.mockResolvedValueOnce([
+        { ...summary(othersRecipe({ title: 'Bananenbrot' }), ['saved']), saved: true },
+      ])
+      await fake.stores.recipes.sync()
+      // Opening the area asks again, and fails again.
+      fake.services.recipes.collection.mockRejectedValue(new Error('boom'))
+      await fake.stores.recipes.sync()
+
+      const w = await mountView('en', '/recipes?area=saved')
+
+      expect(fake.services.recipes.collection).toHaveBeenCalledTimes(3)
+      expect(w.get('[role="alert"]').text()).toContain('The saved recipes could not be loaded.')
+      expect(titles(w)).toEqual(['Bananenbrot'])
+    })
+  })
+
   describe('offline', () => {
-    it('says that writing works and saving needs a connection, and offers a new recipe', async () => {
+    beforeEach(() => {
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    })
+
+    it('shows the own recipes without a notice, the other areas dimmed in the bar', async () => {
+      fake.storage.readRecipes.mockResolvedValueOnce([recipe({ id: 'r1', title: 'Linsencurry' })])
 
       const w = await mountView('de')
 
-      expect(w.get('.offline').text()).toContain(
-        'Neue Rezepte schreiben geht, speichern erst mit Verbindung.',
+      expect(titles(w)).toEqual(['Linsencurry'])
+      expect(w.find('.content [role="status"]').exists()).toBe(false)
+      expect(w.get('.note').text()).toBe(
+        'Deine eigenen Rezepte liegen auch offline auf diesem Gerät.',
       )
-      expect(w.get('a.new').attributes('href')).toBe('/recipes/new')
+      // Dimmed but still links, described as offline; only "Meine" counts.
+      expect(barLink(w, 'Haushalte').classes()).toContain('entry--offline')
+      expect(barLink(w, 'Gemerkt').classes()).toContain('entry--offline')
+      expect(barLink(w, 'Meine').classes()).not.toContain('entry--offline')
+      expect(barCounts(w)).toEqual(['1', null, null])
+    })
+
+    it('says no own recipe, not "no recipes", on an empty device', async () => {
+      const w = await mountView('de')
+
       // Offline the collection is not loaded: households may have recipes.
       expect(w.get('.empty-state h2').text()).toBe('Noch kein eigenes Rezept')
+      expect(w.get('a.new').attributes('href')).toBe('/recipes/new')
+    })
+
+    it.each([
+      ['households', 'Haushalts-Rezepte brauchen Netz'],
+      ['saved', 'Gemerktes braucht Netz'],
+    ])('says %s need a connection and leads to the own recipes', async (area, title) => {
+      const w = await mountView('de', `/recipes?area=${area}`)
+
+      const card = w.get('.unreachable')
+      expect(card.attributes('role')).toBe('status')
+      expect(card.text()).toContain('Offline')
+      expect(card.get('.unreachable-title').text()).toBe(title)
+      expect(card.text()).toContain(
+        'Ohne Verbindung liegen nur deine eigenen Rezepte auf diesem Gerät.',
+      )
+      const link = card.get('a')
+      expect(link.text()).toBe('Zu meinen Rezepten')
+      expect(link.attributes('href')).toBe('/recipes')
+      await link.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/recipes')
+    })
+
+    it('shows no tiles of households held in memory: they do not open offline', async () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+      await signIn()
+      fake.services.recipes.collection.mockResolvedValueOnce([
+        summary(othersRecipe(), ['household']),
+      ])
+      await fake.stores.recipes.sync()
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+      const w = await mountView('en', '/recipes?area=households')
+
+      expect(tiles(w)).toHaveLength(0)
+      expect(w.get('.unreachable-title').text()).toBe('Household recipes need a connection')
     })
   })
 })

@@ -762,7 +762,6 @@
   "recipes": {
     "title": "Recipes",
     "list": {
-      "offline": "You can write new recipes; saving needs a connection.",
       "untitled": "Untitled",
       "servings": "serves {count} | serves {count}",
       "ingredients": "no ingredients | {count} ingredient | {count} ingredients"
@@ -808,17 +807,42 @@
       "start": "Start",
       "newShort": "New",
       "heading": {
-        "mine": "My recipes"
+        "all": "Recipes",
+        "mine": "My recipes",
+        "households": "From your households",
+        "saved": "Saved"
       },
       "loading": "Loading recipes …",
       "note": {
-        "mine": "Your own recipes are on this device, also offline."
+        "mine": "Your own recipes are on this device, also offline.",
+        "households": "From everyone you currently share a household with.",
+        "saved": "Saved recipes follow the original: when the author changes it, it changes here too."
       },
       "empty": {
         "all": "No recipes yet",
         "allAction": "Create your first recipe",
         "mine": "No recipe of your own yet",
-        "mineAction": "Create a recipe"
+        "mineAction": "Create a recipe",
+        "noHousehold": "You are not in a household yet",
+        "noHouseholdAction": "Go to the start page",
+        "households": "No recipes from your households yet",
+        "householdsText": "When someone in your households shares a recipe, it shows up here.",
+        "saved": "Nothing saved yet",
+        "savedText": "Saving comes with the recipe view."
+      },
+      "loadingOthers": {
+        "households": "Yours are here · loading households …",
+        "saved": "Yours are here · loading saved …"
+      },
+      "unreachable": {
+        "households": "Household recipes need a connection",
+        "saved": "Saved recipes need a connection",
+        "text": "Without a connection, only your own recipes are on this device. Everything else is back as soon as you are online.",
+        "toMine": "To my recipes"
+      },
+      "loadFailed": {
+        "households": "The recipes from your households could not be loaded.",
+        "saved": "The saved recipes could not be loaded."
       }
     },
     "tile": {
