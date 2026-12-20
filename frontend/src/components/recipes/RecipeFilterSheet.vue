@@ -142,6 +142,40 @@ function apply() {
   cursor: pointer;
 }
 
+/* A narrow header (large text): × and title as in every dialog
+   (BaseDialog), "Zurücksetzen" below the title instead of a line of its
+   own above them. */
+@container (width < 14rem) {
+  .reset {
+    order: 2;
+  }
+}
+
+/* Large text or a low window (the phone at 200 %, on its side): title and
+   button would leave the groups almost no room, so the whole sheet
+   scrolls and the button sticks at its bottom. In em, so the media query
+   follows the font size the user set. */
+@media (max-height: 36em) {
+  .body {
+    flex: none;
+    overflow: visible;
+  }
+
+  .footer {
+    position: sticky;
+    bottom: 0;
+    background: var(--color-surface);
+  }
+}
+
+/* As on the board: no scrollbar beside the chips on the phone, where it
+   would take room from them. */
+@media (max-width: 47.99rem) {
+  .body {
+    scrollbar-width: none;
+  }
+}
+
 @media (min-width: 48rem) {
   .filter-sheet :deep(.panel--inner-scroll) {
     max-height: 100%;

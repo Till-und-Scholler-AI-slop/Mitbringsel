@@ -159,11 +159,11 @@ async function remove(chip: FilterChip, index: number) {
         </label>
         <div class="term-buttons">
           <button type="button" class="add add--include" @click="add('include')">
-            <BaseIcon name="plus" :size="18" :stroke-width="2.75" />
+            <BaseIcon name="plus" :size="16" :stroke-width="2.75" />
             {{ t('recipes.filter.include') }}
           </button>
           <button type="button" class="add add--exclude" @click="add('exclude')">
-            <BaseIcon name="minus" :size="18" :stroke-width="2.75" />
+            <BaseIcon name="minus" :size="16" :stroke-width="2.75" />
             {{ t('recipes.filter.exclude') }}
           </button>
         </div>
@@ -332,6 +332,10 @@ async function remove(chip: FilterChip, index: number) {
 .add {
   flex: 1 1 8.125rem;
   justify-content: center;
+  gap: var(--space-1);
+  /* Narrower than the options, so "Darf nicht rein" keeps one line next
+     to "Muss rein" on a 390px phone. */
+  padding-inline: 10px;
   text-align: center;
 }
 
