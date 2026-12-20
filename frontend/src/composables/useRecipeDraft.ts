@@ -131,6 +131,8 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const edit = draft.baseSeq !== null
   // Only in memory: once the store replaces this version, nothing else
   // tells whether the draft changes anything.
+  // A version that came while the draft was read (startEdit, also when the
+  // editor follows) leaves `base` null: leaving then asks, nothing is lost.
   const opened = recipes.get(draft.id)
   const base = edit && opened?.serverSeq === draft.baseSeq ? opened : null
   const content = shallowRef(forEditing(draft.content))

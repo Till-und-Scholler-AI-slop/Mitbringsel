@@ -24,14 +24,13 @@ export interface EditorLayout {
    * if it names no ingredient (the user stays at the field with a message).
    */
   commitLine(): boolean
-  /**
-   * After the editor replaced another one that had the focus: takes it, at
-   * "Speichern" while the new one saves at once (`saving`), else at the top.
-   */
-  takeFocus(saving: boolean): void
   /** Where the focus is in the layout ('top' for what has no place of its own). */
   focusArea(): FocusArea
-  /** Puts the focus at `area`, opening the view that shows it where it can. */
+  /**
+   * Puts the focus at `area`, opening the view that shows it where it can:
+   * after a change of layout, and in an editor that replaced another one
+   * which had the focus.
+   */
   restoreFocus(area: FocusArea): void | Promise<void>
 }
 

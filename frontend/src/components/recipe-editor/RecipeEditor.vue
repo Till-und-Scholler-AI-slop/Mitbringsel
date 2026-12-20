@@ -18,7 +18,12 @@ import { useRecipesStore } from '@/stores/recipes'
 import type { Recipe } from '@/types/api'
 
 import EditorColumns from './EditorColumns.vue'
-import { EDITOR_COLUMNS_QUERY, type EditorLayout, type Resumed } from './editorLayout'
+import {
+  EDITOR_COLUMNS_QUERY,
+  type EditorLayout,
+  type FocusArea,
+  type Resumed,
+} from './editorLayout'
 import EditorScreens from './EditorScreens.vue'
 import LeaveDialog from './LeaveDialog.vue'
 import SaveSheets from './SaveSheets.vue'
@@ -38,17 +43,19 @@ const props = withDefaults(
   defineProps<{
     draft: RecipeDraft
     saveAtStart?: boolean
-    takeFocus?: boolean
+    focus?: FocusArea | null
     reloaded?: boolean
   }>(),
-  { saveAtStart: false, takeFocus: false, reloaded: false },
+  { saveAtStart: false, focus: null, reloaded: false },
 )
 // Another draft in place of this one (after a conflict or `gone`, or the
 // version saved elsewhere it follows); the page swaps the editor,
 // `saveAtStart` asks the new one to save at once, `reloaded` says it is the
-// version of another device, and `takeFocus` lets it take the focus the old
+// version of another device, and `focus` is where it puts the focus the old
 // one had.
-const emit = defineEmits<{ replace: [draft: RecipeDraft, how: DraftSwap, takeFocus: boolean] }>()
+const emit = defineEmits<{
+  replace: [draft: RecipeDraft, how: DraftSwap, focus: FocusArea | null]
+}>()
 
 const { locale } = useI18n()
 const router = useRouter()
@@ -61,8 +68,10 @@ const root = useTemplateRef<HTMLElement>('root')
 const saver = useRecipeSave(draft, {
   showMissing: () => void layout.value?.showMissing(),
   showTitle: () => void layout.value?.showTitle(),
-  holdsFocus: () => !!root.value?.contains(document.activeElement),
-  replaceDraft: (next, how, takeFocus) => emit('replace', next, how, takeFocus),
+  focusArea: () =>
+    root.value?.contains(document.activeElement) ? (layout.value?.focusArea() ?? 'top') : null,
+  sheetOpen: () => !!root.value?.querySelector('dialog[open]'),
+  replaceDraft: (next, how, focus) => emit('replace', next, how, focus),
 })
 const { saving } = saver
 const leave = useLeaveRecipeEditor(draft, saving)
@@ -103,7 +112,11 @@ watch(
 )
 
 onMounted(() => {
-  if (props.takeFocus) layout.value?.takeFocus(props.saveAtStart)
+  // A sheet that closes lets the editor follow a version saved meanwhile.
+  // "close" does not bubble: caught on the way down. A plain listener, as
+  // Vue's would stamp the event and so could skip the sheet's own handler.
+  root.value?.addEventListener('close', saver.followIfBehind, true)
+  if (props.focus) void layout.value?.restoreFocus(props.focus)
   if (props.saveAtStart) void saver.save()
 })
 

@@ -110,7 +110,8 @@ async function toEnd() {
   end.value?.focus()
 }
 
-// After a change of layout: the focus where it was in the other one. The
+// After a change of layout, or in an editor that replaced another one: the
+// focus where it was in the other one. The
 // name and the step are in the steps view; "Speichern" only at the end or
 // while saving.
 async function restoreFocus(area: FocusArea) {
@@ -161,11 +162,6 @@ defineExpose<EditorLayout>({
   // The sheet that swapped the editor gave the focus back to the old one,
   // which is gone: the new one takes it, at the button that saves now (the
   // rest is locked while saving) or where the user is.
-  takeFocus(saving) {
-    if (saving) saveFooter.value?.focus()
-    else if (onSteps.value) stepList.value?.focusText()
-    else end.value?.focus()
-  },
   focusArea,
   restoreFocus,
 })

@@ -5,6 +5,7 @@ import { RouterView } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
+import { contentOf, type RecipeDraft } from '@/services/recipeContent'
 import { DRAFT_SAVE_DELAY_MS } from '@/composables/useRecipeDraft'
 import { useToastsStore } from '@/stores/toasts'
 import { makeRecipe, makeUser } from '@/test/fixtures'
@@ -49,6 +50,17 @@ const fromLaptop = curry({
   updatedAt: LAPTOP_AT,
   serverSeq: 4,
 })
+
+// What another tab of this browser stored meanwhile: a change of v3,
+// written after this editor opened.
+const fromTab: RecipeDraft = {
+  id: 'r1',
+  baseSeq: 3,
+  content: { ...contentOf(curry()), title: 'Linsencurry aus dem anderen Tab' },
+  editor: null,
+  createdAt: new Date(2026, 11, 9, 19, 1).toISOString(),
+  updatedAt: new Date(2026, 11, 9, 19, 1).toISOString(),
+}
 
 function summary(r: Recipe): RecipeSummary {
   return {
@@ -103,6 +115,7 @@ const stored = () => fake.stores.recipes.draft('r1')
 const stepText = () => document.querySelector<HTMLTextAreaElement>('.step textarea.text')!
 const lineField = () => document.querySelector<HTMLInputElement>('input.line')!
 const saveButton = () => document.querySelector<HTMLButtonElement>('.footer .save')!
+const pasteText = () => document.querySelector<HTMLTextAreaElement>('dialog[open] textarea')!
 
 async function typeInto(input: HTMLInputElement | HTMLTextAreaElement, text: string) {
   input.value = text
@@ -205,6 +218,7 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
       const { wrapper } = await editing()
       await atStep(2)
       expect(wrapper.find('.end').exists()).toBe(false)
+      stepText().focus()
 
       const oneStep = curry({
         steps: ['Alles in einen Topf.'],
@@ -216,6 +230,8 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
       expect(status()).toBe('Fassung von 18:20 geladen')
       expect(wrapper.find('.end').exists()).toBe(true)
       expect(textOf(document.querySelector('.end h2'))).toBe('Linsencurry')
+      // The step it was in is gone: the focus goes to the top.
+      expect(document.activeElement).toBe(document.querySelector('.end h2'))
     })
 
     it('keeps the focus outside the editor where it is', async () => {
@@ -230,13 +246,130 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
       expect(document.activeElement).toBe(outside)
     })
 
-    it('takes the focus at the name if the editor had it', async () => {
+    it('keeps the focus at the top of the overview if it was there', async () => {
       await editing()
       header().focus()
 
       await syncBrings(fromLaptop)
 
       expect(document.activeElement).toBe(document.querySelector('.end h2'))
+    })
+
+    it('keeps the focus in the ingredient field of the step it was at', async () => {
+      await editing()
+      await atStep(2)
+      lineField().focus()
+
+      await syncBrings(fromLaptop)
+
+      expect(stepText().value).toBe('Mit Linsen köcheln.')
+      expect(document.activeElement).toBe(lineField())
+    })
+
+    it('keeps the focus at the top of the step, out of its text', async () => {
+      await editing()
+      await atStep(2)
+      header().focus()
+
+      await syncBrings(fromLaptop)
+
+      expect(stepText().value).toBe('Mit Linsen köcheln.')
+      expect(document.activeElement).not.toBe(stepText())
+      expect(document.querySelector('header.bar')!.contains(document.activeElement)).toBe(true)
+    })
+  })
+
+  describe('a sheet open here', () => {
+    it('waits while it is open, keeps its text, and follows once it closes', async () => {
+      await editing()
+      await atStep(1)
+      await click(byText('Mehrere Zeilen einfügen')!)
+      await typeInto(pasteText(), '1 Zwiebel\n2 Möhren')
+
+      await syncBrings(fromLaptop)
+
+      expect(pasteText().value).toBe('1 Zwiebel\n2 Möhren')
+      expect(stepText().value).toBe('Zwiebel schneiden.')
+
+      dialog()!.close()
+      await flushPromises()
+
+      expect(dialog()).toBeNull()
+      expect(stepText().value).toBe('Zwiebel würfeln.')
+      expect(status()).toBe('Fassung von 18:42 geladen')
+      expect(stored()?.baseSeq).toBe(4)
+    })
+
+    it('keeps the sheet to delete the recipe open, with the focus in it', async () => {
+      await editing()
+      await click(byText('Rezept löschen')!)
+      const sheet = dialog()!
+      const confirm = sheet.querySelector<HTMLButtonElement>('.confirm')!
+      confirm.focus()
+
+      await syncBrings(fromLaptop)
+
+      expect(dialog()).toBe(sheet)
+      expect(document.activeElement).toBe(confirm)
+      expect(textOf(document.querySelector('.end h2'))).toBe('Linsencurry')
+    })
+
+    it('does not follow when it closes on a change', async () => {
+      await editing()
+      const startEdit = vi.spyOn(fake.stores.recipes, 'startEdit')
+      await atStep(1)
+      await click(byText('Mehrere Zeilen einfügen')!)
+      await syncBrings(fromLaptop)
+      await typeInto(stepText(), 'Zwiebel fein schneiden.')
+
+      dialog()!.close()
+      await flushPromises()
+
+      expect(stepText().value).toBe('Zwiebel fein schneiden.')
+      expect(startEdit).not.toHaveBeenCalled()
+    })
+
+    it('does not follow on closing a sheet opened after the version came', async () => {
+      await editing()
+      await atStep(1)
+      await typeInto(stepText(), 'Zwiebel fein schneiden.')
+      await syncBrings(fromLaptop)
+      await typeInto(stepText(), 'Zwiebel schneiden.')
+      const startEdit = vi.spyOn(fake.stores.recipes, 'startEdit')
+
+      await click(byText('Mehrere Zeilen einfügen')!)
+      dialog()!.close()
+      await flushPromises()
+
+      expect(stepText().value).toBe('Zwiebel schneiden.')
+      expect(startEdit).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('another tab stored a newer change of it', () => {
+    it('stays, and the change stays on the device', async () => {
+      await editing()
+      const startEdit = vi.spyOn(fake.stores.recipes, 'startEdit')
+      fake.storage.readRecipeDrafts.mockResolvedValue([fromTab])
+
+      await syncBrings(fromLaptop)
+
+      expect(fake.storage.removeRecipeDraft).not.toHaveBeenCalled()
+      expect(startEdit).not.toHaveBeenCalled()
+      expect(textOf(document.querySelector('.end h2'))).toBe('Linsencurry')
+      expect(document.querySelector('header.bar')!.closest('[inert]')).toBeNull()
+    })
+
+    it('leaves without a question and keeps that change on the device', async () => {
+      const { router } = await editing()
+      fake.storage.readRecipeDrafts.mockResolvedValue([fromTab])
+
+      await close()
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipe'))
+      await flushPromises()
+
+      expect(dialog()).toBeNull()
+      expect(fake.storage.removeRecipeDraft).not.toHaveBeenCalled()
     })
   })
 
@@ -280,6 +413,18 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
       vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
       expect(stored()?.content.steps?.[0]).toBe('Zwiebel fein schneiden.')
       expect(stored()?.baseSeq).toBe(3)
+    })
+
+    it('stays with a line typed into the ingredient field', async () => {
+      await editing()
+      await atStep(1)
+      await typeInto(lineField(), '2 Zwiebel')
+
+      await syncBrings(fromLaptop)
+
+      expect(lineField().value).toBe('2 Zwiebel')
+      expect(stepText().value).toBe('Zwiebel schneiden.')
+      expect(status()).toBe('Änderungen noch nicht gespeichert')
     })
 
     it('stays while a correction runs in the ingredient field', async () => {
