@@ -761,7 +761,6 @@
   },
   "recipes": {
     "title": "Recipes",
-    "home": "To the start page",
     "list": {
       "offline": "You can write new recipes; saving needs a connection.",
       "untitled": "Untitled",
@@ -828,7 +827,7 @@
       "private": "Private",
       "households": "Households",
       "public": "Public",
-      "copiedFrom": "after {name}"
+      "copiedFrom": "based on {name}"
     },
     "read": {
       "back": "Back to recipes",

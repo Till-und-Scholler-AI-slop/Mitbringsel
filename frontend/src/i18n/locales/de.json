@@ -761,7 +761,6 @@
   },
   "recipes": {
     "title": "Rezepte",
-    "home": "Zur Startseite",
     "list": {
       "offline": "Neue Rezepte schreiben geht, speichern erst mit Verbindung.",
       "untitled": "Ohne Namen",

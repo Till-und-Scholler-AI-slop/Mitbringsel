@@ -93,7 +93,6 @@ const to = computed<RouteLocationRaw>(() => ({
   line-height: 1.3125rem;
   letter-spacing: -0.01em;
   overflow-wrap: break-word;
-  hyphens: auto;
 }
 
 .title--untitled {
