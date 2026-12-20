@@ -20,7 +20,8 @@ const SHOPS: { key: string; icon: IconName }[] = [
   <!-- Phone: a slim bar with logo and icon stack (design iteration 2).
        Desktop: the left half of the card with slogan and labelled chips. -->
   <div class="brand">
-    <BrandLogo class="logo" />
+    <BrandLogo class="logo--phone" />
+    <BrandLogo class="logo--desktop" large />
 
     <span class="stack" aria-hidden="true">
       <span v-for="shop in SHOPS" :key="shop.key" :class="['stack-item', `shop--${shop.key}`]">
@@ -93,7 +94,9 @@ const SHOPS: { key: string; icon: IconName }[] = [
   transform: rotate(-4deg);
 }
 
-/* Desktop-only parts. */
+/* Desktop-only parts. With .brand in front, this wins over the display of
+   BrandLogo's own root class. */
+.brand .logo--desktop,
 .tagline,
 .chips {
   display: none;
@@ -109,13 +112,13 @@ const SHOPS: { key: string; icon: IconName }[] = [
     border-radius: 0;
   }
 
-  /* With .brand in front, this wins over BrandLogo's own root class. */
-  .brand .logo {
-    font-size: 2.5rem;
-  }
-
+  .brand .logo--phone,
   .stack {
     display: none;
+  }
+
+  .brand .logo--desktop {
+    display: inline-block;
   }
 
   .tagline {
