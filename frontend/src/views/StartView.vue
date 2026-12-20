@@ -213,8 +213,13 @@ watch(online, (isOnline) => {
   min-height: 100dvh;
 }
 
+/* A size container: with a large font the logo gets smaller (below). If
+   the logo and the avatar still do not fit side by side, the avatar wraps
+   below the logo, on the right, instead of sticking out of the screen. */
 .bar {
+  container-type: inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
@@ -226,9 +231,20 @@ watch(online, (isOnline) => {
 }
 
 .bar-actions {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* The logo (about 9rem wide) and the avatar (3rem) do not fit side by side
+   in a narrow bar, as with a large font on the phone: the logo takes the
+   small size there, so both stay in one line. With .bar in front, this wins
+   over BrandLogo's own root class. */
+@container (width < 13rem) {
+  .bar .logo {
+    font-size: var(--font-size-lg);
+  }
 }
 
 .content {

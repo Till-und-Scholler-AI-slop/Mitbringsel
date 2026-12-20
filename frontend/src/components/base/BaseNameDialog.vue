@@ -178,6 +178,9 @@ async function submit() {
 
 .actions {
   display: flex;
+  /* One below the other once both do not fit (large fonts), as in
+     ConfirmDialog; with a basis of 0 they wrap only then. */
+  flex-wrap: wrap;
   gap: var(--space-3);
 }
 

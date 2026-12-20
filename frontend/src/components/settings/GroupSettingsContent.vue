@@ -118,7 +118,8 @@ function goHome() {
                 :disabled="!online"
                 @click="renameOpen = true"
               >
-                <BaseIcon name="pencil" :size="18" /> {{ t('settings.name.rename') }}
+                <BaseIcon class="rename-icon" name="pencil" :size="18" />
+                {{ t('settings.name.rename') }}
               </button>
             </template>
             <div class="name-row">
@@ -228,6 +229,29 @@ function goHome() {
   line-height: 2rem;
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
+}
+
+/* A narrow card (SettingsCard is the container), as with a large font on
+   the phone: the house stands above the name, so the name gets the whole
+   width and wraps between words, not after a few letters. "Umbenennen"
+   (below the heading there) is never wider than the card either: at 200 %
+   its word breaks (with a hyphen where the browser can), the pencil keeps
+   its size. */
+@container (width < 15rem) {
+  .name-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .rename {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+
+  .rename-icon {
+    flex: none;
+  }
 }
 
 /* The rows bring their own inner space; the card keeps less. */
