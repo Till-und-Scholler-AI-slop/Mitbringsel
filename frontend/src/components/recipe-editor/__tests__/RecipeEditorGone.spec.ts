@@ -171,6 +171,25 @@ describe('RecipeEditor, deleted elsewhere while it is open (#409)', () => {
       expect(document.querySelector('.footer .hint--alert')).not.toBeNull()
     })
 
+    it('keeps the hint of what is missing plain, not in the alert style', async () => {
+      const untitled: RecipeDraft = {
+        id: 'r1',
+        baseSeq: 3,
+        content: { ...contentOf(curry()), title: '' },
+        editor: null,
+        createdAt: new Date(2026, 11, 9, 18, 30).toISOString(),
+        updatedAt: new Date(2026, 11, 9, 18, 30).toISOString(),
+      }
+      await editing('de', { drafts: [untitled] })
+      await click(saveButton())
+      expect(hint()).toBe('Es fehlt noch etwas, siehe oben.')
+
+      await syncDeleted()
+
+      expect(hint()).toBe('Es fehlt noch etwas, siehe oben.')
+      expect(document.querySelector('.footer .hint--alert')).toBeNull()
+    })
+
     it('closes from the card without a question and throws the draft away', async () => {
       const { router } = await editing()
       await syncDeleted()

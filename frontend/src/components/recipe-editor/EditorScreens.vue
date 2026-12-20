@@ -69,7 +69,7 @@ const { steps, currentEmpty, isLast, full, lineTaken, open, addLast } = useEdito
     titleOpen.value = false
   },
 )
-const { nameError, endHint, fix, showMissing } = useRecipeFinish({
+const { nameError, endHint, endAlert, fix, showMissing } = useRecipeFinish({
   openStep: open,
   fixTitle,
   focusMissing: () => end.value?.focusMissing(),
@@ -231,7 +231,7 @@ defineExpose<EditorLayout>({
     v-else
     ref="saveFooter"
     :hint="endHint"
-    :alert="draft.gone.value && online"
+    :alert="endAlert"
     :locked="!online"
     :saving="saving"
     @save="$emit('save')"

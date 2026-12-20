@@ -38,7 +38,7 @@ const titleCard = useTemplateRef<InstanceType<typeof TitleCard>>('titleCard')
 const missingCard = useTemplateRef<InstanceType<typeof MissingCard>>('missingCard')
 
 const { steps, isEmpty, lineTaken, open } = useEditorSteps(stepList)
-const { nameError, endHint, fix, showMissing } = useRecipeFinish({
+const { nameError, endHint, endAlert, fix, showMissing } = useRecipeFinish({
   openStep: open,
   fixTitle,
   focusMissing: () => missingCard.value?.focus(),
@@ -128,7 +128,7 @@ defineExpose<EditorLayout>({
         <FinishAside
           class="aside"
           :hint="endHint"
-          :alert="draft.gone.value && online"
+          :alert="endAlert"
           :deletable="deletable"
           @change="open"
           @delete="$emit('delete')"
