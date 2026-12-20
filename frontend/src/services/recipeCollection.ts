@@ -90,7 +90,7 @@ export interface CollectionSources {
   collection: readonly RecipeSummary[]
   /**
    * Whether a draft changes its saved recipe (`draftChanges` of
-   * useRecipeDraft); passed in, so this file does not depend on the editor.
+   * recipeEditor.ts); passed in, so tests can use a fake.
    */
   draftChanges: (draft: RecipeDraft, recipe: Recipe | null) => boolean
 }
