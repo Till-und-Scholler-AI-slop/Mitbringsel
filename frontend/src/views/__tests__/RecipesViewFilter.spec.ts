@@ -291,6 +291,19 @@ describe('RecipesView filter', () => {
       expect(document.activeElement).toBe(field(w).element)
     })
 
+    it('takes the filter back from the address when the write is aborted', async () => {
+      const w = await mountView('/recipes?diet=vegan')
+      // A guard refuses every way out of the filter.
+      router.beforeEach((to) => typeof to.query.diet === 'string')
+
+      await chips(w)[0]!.trigger('click')
+      await flushPromises()
+
+      expect(address()).toBe('/recipes?diet=vegan')
+      expect(chipTexts(w)).toEqual(['Vegan'])
+      expect(titles(w)).toEqual(['Linsencurry', 'Kürbissuppe'])
+    })
+
     it('clears all filters with "Alle löschen"', async () => {
       const w = await mountView('/recipes?q=a&diet=vegetarian&time=30')
 
