@@ -200,6 +200,16 @@ describe('RecipeEditor, steps', () => {
     expect(wrapper.find('.row--correcting').exists()).toBe(false)
   })
 
+  it('renders each ingredient as a direct child row of the list', async () => {
+    // The rows share the columns of the list by subgrid, which needs the
+    // rows to be its direct children; a wrapper in between breaks them.
+    const wrapper = await mountEditor(
+      storedDraft({ steps: [''], ingredients: [ing('Zwiebel', 1), ing('Öl', 1), ing('Salz', 1)] }),
+    )
+
+    expect(wrapper.findAll('ul.ingredients > li.row')).toHaveLength(3)
+  })
+
   it('keeps the ingredient and the text when the correction names none', async () => {
     const wrapper = await mountEditor(storedDraft({ steps: [''], ingredients: [ing('Salz', 1)] }))
 

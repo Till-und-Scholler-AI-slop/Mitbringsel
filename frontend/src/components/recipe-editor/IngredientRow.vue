@@ -9,6 +9,8 @@ import type { RecipeIngredientInput } from '@/types/api'
 
 // One ingredient of the open step: quantity, name, note, "optional" and ×.
 // A tap on the row puts its line back into the field to correct it.
+// It needs a parent that is a three-column grid and a size container at
+// once (`.ingredients` in StepEditor): the row takes its columns by subgrid.
 const props = defineProps<{ ingredient: RecipeIngredientInput; correcting: boolean }>()
 defineEmits<{ edit: []; remove: [] }>()
 
@@ -48,8 +50,11 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
 </template>
 
 <style scoped>
+/* The list (StepEditor) sets the columns: quantity, name, ×. */
 .row {
-  display: flex;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
   min-height: var(--size-touch);
   border-top: 1.5px solid var(--color-divider);
@@ -66,10 +71,10 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
 }
 
 .edit {
-  flex: 1;
+  grid-column: span 2;
   min-width: 0;
   display: grid;
-  grid-template-columns: 5.25rem minmax(0, 1fr);
+  grid-template-columns: subgrid;
   align-items: center;
   column-gap: 0.625rem;
   min-height: var(--size-touch);
@@ -87,7 +92,7 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
   font-weight: var(--font-weight-black);
   font-variant-numeric: tabular-nums;
   text-align: right;
-  white-space: nowrap;
+  overflow-wrap: break-word;
 }
 
 .no-quantity {
@@ -117,7 +122,6 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
 }
 
 .remove {
-  flex: none;
   display: grid;
   place-items: center;
   width: var(--size-touch);
@@ -128,5 +132,36 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
+}
+
+/* A narrow list, as with a large font: no columns, the quantity and then
+   the name flow as text, so a name wraps as a whole and not inside a word.
+   The × stays on the right. */
+@container (width < 18rem) {
+  .row {
+    display: flex;
+  }
+
+  .edit {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    align-content: center;
+    column-gap: 0.5rem;
+  }
+
+  /* A quantity word wider than the row wraps instead of running under the ×. */
+  .quantity {
+    min-width: 0;
+    text-align: start;
+    hyphens: auto;
+  }
+
+  .no-quantity {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
 }
 </style>

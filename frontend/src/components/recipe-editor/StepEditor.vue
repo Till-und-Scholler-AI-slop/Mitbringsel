@@ -334,9 +334,14 @@ defineExpose({
   text-transform: uppercase;
 }
 
+/* Columns for quantity, name and ×: the quantity column is as wide as the
+   widest quantity, at most half the list; the rows (IngredientRow) share
+   the columns through subgrid. The rows ask the list's width (container)
+   whether there is room for the columns at all. */
 .ingredients {
-  display: flex;
-  flex-direction: column;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr) auto;
   margin: 0;
   padding: 0;
   border-top: 1.5px solid var(--color-divider);
