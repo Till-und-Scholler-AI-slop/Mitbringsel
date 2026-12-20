@@ -93,10 +93,10 @@ describe('usePageReplace', () => {
       expect(router.currentRoute.value.name).toBe('home')
     })
 
-    // Back to the entry the window was opened from, which the start page
-    // replaced: no way back to the household.
+    // Back past the entry the window was opened from to the start page before
+    // it: no way back to the household, and the start page only once (#365).
     expect(window.history.length).toBe(lengthBefore)
     expect(window.history.state.current).toBe('/')
-    expect(window.history.state.back).toBe('/')
+    expect(window.history.state.back).toBeNull()
   })
 })

@@ -247,6 +247,117 @@ describe('overlay return navigation', () => {
       expect(window.history.state.back).toBe('/')
     })
 
+    // #365: start → list → window, the list goes and the start page is the new
+    // target. Back and replace would leave the start page twice in a row.
+    it.each(['/groups/g1/settings', '/settings/general'])(
+      'goes back past the stale entry when the new target is the page before it (%s)',
+      async (overlay) => {
+        const router = createWebTestRouter()
+        await router.push('/groups/g2/lists/l9') // the first navigation replaces
+        await router.push('/')
+        await router.push('/groups/g1/lists/l1')
+        await router.push(overlay)
+        retargetOverlayBackground(router, { name: 'home' })
+
+        const lengthBefore = window.history.length
+        await closeOverlay(router)
+        await vi.waitFor(() => {
+          expect(router.currentRoute.value.fullPath).toBe('/')
+        })
+
+        expect(window.history.length).toBe(lengthBefore)
+        expect(window.history.state.current).toBe('/')
+        expect(window.history.state.back).toBe('/groups/g2/lists/l9')
+        expect(overlayBackground(router).value).toBeNull()
+
+        // One press on Back leaves the start page.
+        window.history.back()
+        await vi.waitFor(() => {
+          expect(router.currentRoute.value.fullPath).toBe('/groups/g2/lists/l9')
+        })
+      },
+    )
+
+    it('goes back past the stale entry when the background moved to the page before it', async () => {
+      const router = createWebTestRouter()
+      await router.push('/') // the first navigation replaces
+      await router.push('/groups/g1')
+      await router.push('/groups/g1/lists/l1')
+      await router.push('/settings/general')
+      retargetOverlayBackground(router, { name: 'group', params: { groupId: 'g1' } })
+
+      const go = vi.spyOn(router, 'go')
+      await closeOverlay(router)
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.fullPath).toBe('/groups/g1')
+      })
+
+      expect(go).toHaveBeenCalledWith(-2)
+      expect(window.history.state.back).toBe('/')
+    })
+
+    it('goes back once on "Close" when the background stayed, even if the page before is the same', async () => {
+      const router = createWebTestRouter()
+      await router.push('/') // the first navigation replaces
+      await router.push('/?tab=1')
+      await router.replace('/') // an earlier duplicate entry: [/, /]
+      await router.push('/settings/general')
+
+      const back = vi.spyOn(router, 'back')
+      const go = vi.spyOn(router, 'go')
+      await closeOverlay(router)
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.name).toBe('home')
+      })
+
+      expect(back).toHaveBeenCalledTimes(1)
+      expect(go).not.toHaveBeenCalled()
+      expect(window.history.state.back).toBe('/')
+    })
+
+    it('goes back and replaces when a pushed section lies between the entry and the window', async () => {
+      const router = createWebTestRouter()
+      await router.push('/') // the first navigation replaces
+      await router.push('/groups/g1/lists/l1')
+      await router.push('/settings')
+      await router.push('/settings/account') // the phone pushes a section
+      retargetOverlayBackground(router, { name: 'home' })
+
+      const go = vi.spyOn(router, 'go')
+      await closeOverlay(router)
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.fullPath).toBe('/')
+      })
+
+      expect(go).not.toHaveBeenCalledWith(-2)
+    })
+
+    it('goes back and replaces when the window was reached by browser forward', async () => {
+      const router = createWebTestRouter()
+      await router.push('/') // the first navigation replaces
+      await router.push('/groups/g1/lists/l1')
+      await router.push('/groups/g1/settings')
+      window.history.back()
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+      })
+      window.history.forward()
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.fullPath).toBe('/groups/g1/settings')
+      })
+      retargetOverlayBackground(router, { name: 'home' })
+
+      // The entry before the list is unknown after a popstate: no guess.
+      const go = vi.spyOn(router, 'go')
+      await closeOverlay(router)
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.fullPath).toBe('/')
+      })
+
+      expect(go).not.toHaveBeenCalledWith(-2)
+      expect(window.history.state.back).toBe('/')
+    })
+
     it('sends browser back to the new target and replaces the stale entry', async () => {
       const router = createWebTestRouter()
       await router.push('/groups/g1/lists/l1')
