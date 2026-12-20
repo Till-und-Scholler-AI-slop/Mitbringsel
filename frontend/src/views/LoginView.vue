@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -11,6 +11,7 @@ import GoogleSignInButton from '@/components/login/GoogleSignInButton.vue'
 import LoginLayout from '@/components/login/LoginLayout.vue'
 import LoginNotice from '@/components/login/LoginNotice.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
+import { useGoogleSignIn } from '@/composables/useGoogleSignIn'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import {
   LOGIN_ERROR_RATE_LIMITED,
@@ -20,8 +21,6 @@ import {
   LOGIN_REASON_SESSION_EXPIRED,
   loginNext,
 } from '@/router/loginQuery'
-import { googleLoginUrl } from '@/services/googleLogin'
-import { redirectTo } from '@/services/navigation'
 import { useAuthStore } from '@/stores/auth'
 
 type Notice =
@@ -34,7 +33,7 @@ const auth = useAuthStore()
 const errorMessage = useErrorMessage(() => auth.errorCode)
 const { online } = useOnlineStatus()
 
-const redirecting = ref(false)
+const { redirecting, signIn } = useGoogleSignIn()
 // Where to continue after the sign-in (an invite page, say); null: the start page.
 const next = computed(() => loginNext(route.query))
 
@@ -52,8 +51,7 @@ const notice = computed<Notice | null>(() => {
 })
 
 function signInWithGoogle() {
-  redirecting.value = true
-  redirectTo(googleLoginUrl(next.value))
+  signIn(next.value)
 }
 
 // Asks the backend again. In development load() also logs in as the dev
@@ -64,16 +62,6 @@ async function loadAndContinue() {
     await router.push(next.value ?? { name: 'home' })
   }
 }
-
-// Coming back from Google with the back button can restore this page from
-// the browser's back/forward cache exactly as it was left: still redirecting.
-function onPageShow(event: PageTransitionEvent) {
-  if (event.persisted) {
-    redirecting.value = false
-  }
-}
-onMounted(() => window.addEventListener('pageshow', onPageShow))
-onBeforeUnmount(() => window.removeEventListener('pageshow', onPageShow))
 </script>
 
 <template>
