@@ -110,12 +110,16 @@ async function share() {
 }
 
 /* A narrow card (SettingsCard is the container), as with a large font on a
-   small phone: "Kopieren" is never wider than the card. The button keeps
-   less room at the sides, and a word that still does not fit breaks (with a
-   hyphen where the browser can). */
+   small phone: "Kopieren" and "Teilen" stand one below the other, each as
+   wide as the card (side by side they would get a few letters each). The
+   button keeps less room at the sides, and a word that still does not fit
+   breaks (with a hyphen where the browser can). */
 @container (width < 15rem) {
+  .buttons {
+    flex-direction: column;
+  }
+
   .buttons .button {
-    min-width: 0;
     max-width: 100%;
     padding-inline: var(--space-3);
     overflow-wrap: anywhere;
