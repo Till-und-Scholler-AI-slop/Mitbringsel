@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, toRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
@@ -8,16 +8,22 @@ import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeAreaBar from '@/components/recipes/RecipeAreaBar.vue'
 import RecipeAreaNotice, { type RecipeAreaState } from '@/components/recipes/RecipeAreaNotice.vue'
+import RecipeNoResults from '@/components/recipes/RecipeNoResults.vue'
+import RecipeSearchRow from '@/components/recipes/RecipeSearchRow.vue'
 import RecipeTile from '@/components/recipes/RecipeTile.vue'
 import type { RecipeArea } from '@/components/recipes/recipeAreas'
+import type { SortMenuOption } from '@/components/recipes/sortMenuOption'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { useRecipeArea } from '@/composables/useRecipeArea'
 import {
   areaCounts,
   collectionAreas,
+  otherAreasWithHits,
+  searchEntries,
   sortEntries,
   sortOptions,
-  type CollectionEntry,
+  type RecipeSort,
 } from '@/services/recipeCollection'
 import { draftChanges } from '@/services/recipeEditor'
 import { useAuthStore } from '@/stores/auth'
@@ -26,20 +32,28 @@ import { useRecipesStore } from '@/stores/recipes'
 
 // The recipes area (#285, PLAN "Rezepte-Bereich"): the areas "Meine"
 // (own recipes and drafts of this device), "Haushalte" and "Gemerkt" (the
-// collection, in memory only) as tiles, newest first, with the area bar.
-// The area is in the address (`?area=`), so reloading and coming back from
-// a recipe keep it. "Meine" shows what is stored here at once and never a
+// collection, in memory only) as tiles, with the area bar, the search and
+// the sort (useRecipeArea). Area and search are in the address (`?area=`,
+// `?q=`), so reloading and coming back from a recipe keep them; the sort is
+// remembered per area on this device. "Meine" shows what is stored here at once and never a
 // network error; the other two need the server: offline they say so, and a
 // failed sync shows the last collection known with the error, or the error
 // alone. Opening the page or another area syncs in the background (online,
 // where the server serves recipes, at most once a minute, always after a
-// failed sync). Search, sort and filter follow (PR 6–7).
+// failed sync). The filter follows (PR 7).
 //
-// The route hands the area over as a prop (recipesViewProps): behind a
-// desktop window (settings, manage household) useRoute() gives the
-// window's route. Search and filters (PR 6–7) come as props the same way.
+// The route hands area and search over as props (recipesViewProps): behind
+// a desktop window (settings, manage household) useRoute() gives the
+// window's route. The filters (PR 7) come as props the same way.
 
-const props = defineProps<{ area: RecipeArea }>()
+const props = withDefaults(
+  defineProps<{
+    area: RecipeArea
+    /** The search in the address; empty without one. */
+    q?: string
+  }>(),
+  { q: '' },
+)
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -49,6 +63,9 @@ const { online } = useOnlineStatus()
 
 const area = toRef(() => props.area)
 const loaded = ref(false)
+const sortOpen = ref(false)
+const { sort, search, searchTerm, commitSearch, clearSearch, areaWithSearch, barQuery } =
+  useRecipeArea({ area: () => props.area, q: () => props.q })
 
 // Never throws, and joins a sync that runs already (e.g. the one after
 // the socket's `ready`). Elsewhere the recipe routes answer 404.
@@ -73,8 +90,30 @@ const areas = computed(() =>
   collectionAreas({ mine: recipes.mine, collection: recipes.collection, draftChanges }),
 )
 const counts = computed(() => areaCounts(areas.value))
-const tiles = computed<CollectionEntry[]>(() =>
-  sortEntries(areas.value[area.value], sortOptions(area.value)[0]!, locale.value),
+// The area's entries before the search: they decide its notices.
+const entries = computed(() => areas.value[area.value])
+// Sorted only when the sort or the entries change; the search keeps the order.
+const sorted = computed(() => sortEntries(entries.value, sort.value, locale.value))
+const results = computed(() => searchEntries(sorted.value, searchTerm.value))
+const searching = computed(() => searchTerm.value !== '')
+
+// The texts of the sort menu; "lastSaved" reads "Zuletzt gemerkt".
+const SORT_TEXTS: Record<RecipeSort, string> = {
+  newest: 'newest',
+  lastSaved: 'recentlySaved',
+  title: 'title',
+  fastest: 'fastest',
+}
+const sortMenuOptions = computed<SortMenuOption<RecipeSort>[]>(() =>
+  sortOptions(area.value).map((value) => {
+    const key = `recipes.sort.options.${SORT_TEXTS[value]}`
+    return {
+      value,
+      label: t(`${key}.label`),
+      short: t(`${key}.short`),
+      description: t(`${key}.description`),
+    }
+  }),
 )
 
 // The collection was answered at least once: it is held in memory only, so
@@ -102,7 +141,7 @@ const barCounts = computed(() => {
 // is nothing to show. "No recipes at all" only once the collection is
 // known; "none of your own" is true before.
 function mineNotice(): RecipeAreaState | null {
-  if (tiles.value.length > 0) return null
+  if (entries.value.length > 0) return null
   if (!loaded.value || recipes.status === 'loading') return 'loading'
   const { households, saved } = counts.value
   return recipes.collectionStatus === 'ready' && households + saved === 0 ? 'emptyAll' : 'emptyMine'
@@ -113,7 +152,7 @@ function mineNotice(): RecipeAreaState | null {
 // not known yet, empty once it is. A failure is `failed`, not a notice.
 function otherNotice(other: 'households' | 'saved'): RecipeAreaState | null {
   if (!online.value) return 'unreachable'
-  if (tiles.value.length > 0 || recipes.collectionStatus === 'error') return null
+  if (entries.value.length > 0 || recipes.collectionStatus === 'error') return null
   if (!collectionKnown.value) return counts.value.mine > 0 ? 'loadingOthers' : 'loading'
   if (other === 'saved') return 'emptySaved'
   const noHousehold = groups.status === 'ready' && groups.groups.length === 0
@@ -133,6 +172,42 @@ const failedText = useErrorMessage(() => recipes.errorCode)
 function retry() {
   void recipes.sync()
 }
+
+const areaName = computed(() => t(`recipes.area.${area.value}`))
+
+// "14 Rezepte" without a search, "3 Treffer in „Meine“" with one.
+const totalText = computed(() => {
+  const count = results.value.length
+  return searching.value
+    ? t('recipes.search.hits', { count, area: areaName.value }, count)
+    : t('recipes.area.count', { count }, count)
+})
+
+// No hits here: the other areas with hits for the same search, only those
+// that can be opened now (offline only "Meine").
+const otherHits = computed(() =>
+  searching.value && results.value.length === 0
+    ? otherAreasWithHits(areas.value, area.value, searchTerm.value).filter(
+        (hits) => !unreachable.value.includes(hits.area),
+      )
+    : [],
+)
+
+// The number of hits for screen readers, 1 s after the last change, so
+// typing a word is not read out letter by letter. Only while searching
+// among tiles; without a search the region is empty.
+const ANNOUNCE_DELAY_MS = 1000
+const announced = ref('')
+let announceTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => (searching.value && notice.value === null ? totalText.value : ''),
+  (text) => {
+    clearTimeout(announceTimer)
+    if (text === '') announced.value = ''
+    else announceTimer = setTimeout(() => (announced.value = text), ANNOUNCE_DELAY_MS)
+  },
+)
+onUnmounted(() => clearTimeout(announceTimer))
 </script>
 
 <template>
@@ -164,8 +239,29 @@ function retry() {
 
       <!-- Phone: fixed at the bottom of the screen; desktop: above the grid. -->
       <div class="bar-row">
-        <RecipeAreaBar :current="area" :unreachable="unreachable" :counts="barCounts" />
+        <RecipeAreaBar
+          :current="area"
+          :query="barQuery"
+          :unreachable="unreachable"
+          :counts="barCounts"
+        />
       </div>
+
+      <!-- Sticks below the header while the tiles scroll (not on low windows). -->
+      <!-- Phone: the page dims behind the open sort menu, the row stays light. -->
+      <div v-if="sortOpen" class="dim" aria-hidden="true" />
+      <div class="search" :class="{ 'search--menu': sortOpen }">
+        <RecipeSearchRow
+          v-model="search"
+          v-model:sort="sort"
+          v-model:sort-open="sortOpen"
+          :area="area"
+          :sort-options="sortMenuOptions"
+          @commit="commitSearch"
+          @clear="clearSearch"
+        />
+      </div>
+      <p class="sr-only" role="status">{{ announced }}</p>
 
       <main class="content">
         <RecipeAreaNotice v-if="notice" :state="notice" :area="area" />
@@ -177,14 +273,21 @@ function retry() {
             :message="failedText"
             @retry="retry"
           />
-          <template v-if="tiles.length > 0">
-            <p class="total">{{ t('recipes.area.count', { count: tiles.length }) }}</p>
-            <ul class="grid">
-              <li v-for="entry in tiles" :key="entry.id">
-                <RecipeTile :entry="entry" />
+          <template v-if="entries.length > 0">
+            <p class="total">{{ totalText }}</p>
+            <ul v-if="results.length > 0" class="grid">
+              <li v-for="result in results" :key="result.entry.id">
+                <RecipeTile :entry="result.entry" :hit="result.hit" :query="searchTerm" />
               </li>
             </ul>
-            <p class="note">
+            <RecipeNoResults
+              v-else
+              :query="searchTerm"
+              :area="area"
+              :others="otherHits"
+              :location-of="areaWithSearch"
+            />
+            <p v-if="!searching" class="note">
               <BaseIcon class="note-icon" name="infoCircle" :size="16" />
               <span>{{ t(`recipes.area.note.${area}`) }}</span>
             </p>
@@ -204,6 +307,9 @@ function retry() {
 }
 
 .head {
+  /* Above the search row's cover of the safe area (.search::before). */
+  position: relative;
+  z-index: 3;
   padding: calc(10px + env(safe-area-inset-top)) var(--space-3) var(--space-4);
   border-radius: 0 0 var(--radius-xl) var(--radius-xl);
   background: var(--color-brand);
@@ -284,6 +390,52 @@ function retry() {
   display: none;
 }
 
+/* The search row, on the page's color so the tiles scroll away behind it. */
+.search {
+  z-index: 2;
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  background: var(--color-bg);
+}
+
+/* Sticky only where the window is high enough (not a phone on its side):
+   below the safe area (notch), which ::before covers once the header has
+   scrolled away; before that the header lies over it. */
+@media (min-height: 32rem) {
+  .search {
+    position: sticky;
+    top: env(safe-area-inset-top);
+  }
+
+  .search::before {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    right: 0;
+    height: env(safe-area-inset-top);
+    background: var(--color-bg);
+  }
+
+  /* Above the header while the menu is open: the cover would lie on it. */
+  .search--menu::before {
+    display: none;
+  }
+}
+
+/* Behind the open sort menu (board "rezepte-bereich3-sortieren"): over the
+   header, the tiles and the area bar (5), below the search row. A press on
+   it only closes the menu (RecipeSortMenu). */
+.dim {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  background: var(--color-menu-dim);
+}
+
+.search--menu {
+  z-index: 7;
+}
+
 .content {
   /* The grid of the tiles; RecipeAreaNotice draws its skeleton with it. */
   --recipe-tile-min: 9.5rem;
@@ -346,6 +498,11 @@ function retry() {
 }
 
 @media (min-width: 48rem) {
+  /* The desktop board keeps the page light behind the menu. */
+  .dim {
+    display: none;
+  }
+
   /* The page top on the desktop: no green, no way back. */
   .head {
     width: 100%;
@@ -408,6 +565,14 @@ function retry() {
     box-sizing: border-box;
     margin: 0 auto;
     padding: var(--space-5) var(--space-8) 0;
+  }
+
+  .search {
+    width: 100%;
+    max-width: 70rem;
+    box-sizing: border-box;
+    margin: 0 auto;
+    padding: 18px var(--space-8) var(--space-1);
   }
 
   .content {
