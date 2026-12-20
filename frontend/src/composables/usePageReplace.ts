@@ -14,8 +14,9 @@ import { useInBackground } from './useBackgroundScope'
  *   new target.
  * - While the page is the overlay route itself (the manage window, or its page
  *   on the phone) it closes onto the new target: back to the entry it was
- *   opened from, which the target replaces. So the history ends on the target
- *   and holds no page of what went away.
+ *   opened from, which the target replaces, or, when the target is the page
+ *   before that entry, back past it (`closeOverlay`). So the history ends on
+ *   the target and holds no page of what went away.
  */
 export function usePageReplace() {
   const router = useRouter()

@@ -632,7 +632,7 @@ describe('GroupSettingsView as a window on desktop', () => {
       service.removeMember.mockResolvedValue(undefined)
       service.remove.mockResolvedValue(undefined)
       const router = createWebOverlayRouter()
-      const wrapper = await openOverlay(router, ['/', '/groups/g1/lists/l1'])
+      const wrapper = await openOverlay(router, ['/groups/g2/lists/l9', '/', '/groups/g1/lists/l1'])
       const lengthBefore = window.history.length
 
       await wrapper.get('.danger button.open').trigger('click')
@@ -643,10 +643,20 @@ describe('GroupSettingsView as a window on desktop', () => {
 
       expect(wrapper.find('dialog').exists()).toBe(false)
       expect(useToastsStore().toasts).toEqual([])
-      // The list of the household was replaced by the start page.
+      // Back past the list to the start page it was opened from (#365): the
+      // start page once, not twice, and Back leaves it.
       expect(window.history.length).toBe(lengthBefore)
       expect(window.history.state.current).toBe('/')
-      expect(window.history.state.back).toBe('/')
+      expect(window.history.state.back).toBe('/groups/g2/lists/l9')
+
+      window.history.back()
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.fullPath).toBe('/groups/g2/lists/l9')
+      })
+      window.history.forward()
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.fullPath).toBe('/')
+      })
     },
   )
 
@@ -660,7 +670,8 @@ describe('GroupSettingsView as a window on desktop', () => {
     service.removeMember.mockResolvedValue(undefined)
     const router = createWebOverlayRouter()
     const wrapper = await openOverlay(router, ['/', '/groups/g1/lists/l1'])
-    const back = vi.spyOn(router, 'back').mockImplementation(() => {})
+    // Back past the list to the start page (#365); held so the window is checked before.
+    const go = vi.spyOn(router, 'go').mockImplementation(() => {})
 
     if (how === 'leave') {
       await wrapper.get('.danger button.open').trigger('click')
@@ -672,7 +683,7 @@ describe('GroupSettingsView as a window on desktop', () => {
     }
     await flushPromises()
 
-    expect(back).toHaveBeenCalledTimes(1)
+    expect(go).toHaveBeenCalledExactlyOnceWith(-2)
     expect(router.currentRoute.value.name).toBe('group-settings')
     expect(wrapper.find('dialog.window').exists()).toBe(false)
     expect(wrapper.find('.settings').exists()).toBe(false)
