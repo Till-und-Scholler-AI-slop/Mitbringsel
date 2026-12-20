@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseInlineError from '@/components/base/BaseInlineError.vue'
 
 // How long "Copied" stays on the button.
 const COPIED_MS = 2500
@@ -64,9 +65,7 @@ async function share() {
         <BaseIcon name="share" :size="20" /> {{ t('settings.invites.link.share') }}
       </BaseButton>
     </div>
-    <p v-if="copyFailed" class="problem" role="alert">
-      <BaseIcon name="alert" /> {{ t('settings.invites.link.copyFailed') }}
-    </p>
+    <BaseInlineError v-if="copyFailed" :text="t('settings.invites.link.copyFailed')" />
     <p class="only-now"><BaseIcon name="clock" /> {{ t('settings.invites.link.onlyNow') }}</p>
   </div>
 </template>
@@ -100,15 +99,6 @@ async function share() {
 
 .button {
   flex: 1;
-}
-
-.problem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--color-danger-text);
-  font-weight: var(--font-weight-bold);
 }
 
 .only-now {

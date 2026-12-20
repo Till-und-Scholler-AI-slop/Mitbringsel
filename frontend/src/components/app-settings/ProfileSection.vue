@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseAvatar from '@/components/base/BaseAvatar.vue'
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseInlineError from '@/components/base/BaseInlineError.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import DisplayNameDialog from '@/components/app-settings/DisplayNameDialog.vue'
 import SettingsSection from '@/components/app-settings/SettingsSection.vue'
@@ -76,9 +77,11 @@ async function useGoogleName() {
       >
         <BaseIcon name="history" /> {{ t('appSettings.account.profile.useGoogleName') }}
       </BaseButton>
-      <p v-if="reset.errorCode.value" class="problem" role="alert">
-        <BaseIcon name="alert" /> {{ reset.errorMessage.value }}
-      </p>
+      <BaseInlineError
+        v-if="reset.errorCode.value"
+        class="problem"
+        :text="reset.errorMessage.value"
+      />
     </div>
 
     <BaseOfflineNotice
@@ -159,13 +162,7 @@ async function useGoogleName() {
 }
 
 .problem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--color-danger-text);
   font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
 }
 
 .hint {

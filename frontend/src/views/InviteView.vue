@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseInlineError from '@/components/base/BaseInlineError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -164,9 +165,7 @@ async function retry() {
       <template v-else-if="state === 'ready' && invites.preview">
         <InviteCard :preview="invites.preview" />
         <BaseOfflineNotice v-if="!online" :text="t('invite.offline')" />
-        <p v-if="joinProblem" class="problem" role="alert">
-          <BaseIcon name="alert" /> {{ errorMessage }}
-        </p>
+        <BaseInlineError v-if="joinProblem" class="problem" :text="errorMessage" />
         <div class="spacer" />
         <template v-if="anonymous">
           <p class="sign-in-note">{{ t('invite.signInNote') }}</p>
@@ -292,13 +291,7 @@ async function retry() {
 }
 
 .problem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
   align-self: stretch;
-  margin: 0;
-  color: var(--color-danger-text);
-  font-weight: var(--font-weight-bold);
 }
 
 .wait {

@@ -6,6 +6,7 @@ import BaseAvatar from '@/components/base/BaseAvatar.vue'
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseDialog from '@/components/base/BaseDialog.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseInlineError from '@/components/base/BaseInlineError.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import type { IconName } from '@/components/base/icons'
 import MemberRoleChip from '@/components/settings/MemberRoleChip.vue'
@@ -73,9 +74,7 @@ async function run(action: MemberAction) {
 
       <BaseOfflineNotice v-if="!online" variant="inline" :text="t('offline.actionHint')" />
 
-      <p v-if="errorCode" class="problem" role="alert">
-        <BaseIcon name="alert" /> {{ errorMessage }}
-      </p>
+      <BaseInlineError v-if="errorCode" :text="errorMessage" />
 
       <template v-if="!confirmingRemove">
         <button
@@ -148,15 +147,6 @@ async function run(action: MemberAction) {
   font-weight: var(--font-weight-semibold);
   line-height: 1.25rem;
   overflow-wrap: anywhere;
-}
-
-.problem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--color-danger-text);
-  font-weight: var(--font-weight-bold);
 }
 
 /* One card per action: icon on a round badge, title, what it does. */

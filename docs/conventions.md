@@ -65,6 +65,7 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | `BaseEmptyState` | Leere Listen und Gruppen |
 | `BaseLoadingState` | Ladezeile mit Spinner und Text (`role="status"`), solange eine Seite oder ein Abschnitt Daten lädt |
 | `BaseLoadError` | Rote Box, wenn das Laden scheitert: Titel, Fehlertext und „Nochmal versuchen“ (Event `retry`, `role="alert"`) |
+| `BaseInlineError` | Rote Fehlerzeile mit Warn-Icon, wenn eine Aktion scheitert (`role="alert"`); `boxed` rahmt sie als rote Box. Schriftgröße und Platz im Layout setzt der Aufrufer per Klasse |
 | `BaseSyncButton` | Sync-Wolke: online, offline, ausstehende Änderungen, mit Erklär-Pop-up |
 | `BaseOfflineNotice` | Offline-Hinweis als gestrichelte Karte mit Badge (`card`) oder kompakte Zeile (`inline`, z.B. in Menüs und Dialogen) |
 

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseInlineError from '@/components/base/BaseInlineError.vue'
 import BaseSpinner from '@/components/base/BaseSpinner.vue'
 import { timeAgo, timeLeft } from '@/services/relativeTime'
 import type { Invite } from '@/types/api'
@@ -69,7 +70,7 @@ const revokeLabel = computed(() =>
       <BaseSpinner v-if="busy" :size="16" />
       {{ t('settings.invites.open.revoke') }}
     </button>
-    <p v-if="error" class="problem" role="alert"><BaseIcon name="alert" /> {{ error }}</p>
+    <BaseInlineError v-if="error" class="problem" :text="error" />
   </li>
 </template>
 
@@ -133,13 +134,7 @@ const revokeLabel = computed(() =>
 }
 
 .problem {
-  display: flex;
   flex-basis: 100%;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--color-danger-text);
   font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
 }
 </style>
