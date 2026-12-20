@@ -806,6 +806,28 @@
       }
     },
     "filter": {
+      "button": "Filter",
+      "buttonActive": "Filter, {count} aktiv",
+      "title": "Filter",
+      "reset": "Zurücksetzen",
+      "close": "Filter schließen ohne Übernehmen",
+      "apply": "{count} Rezept anzeigen | {count} Rezepte anzeigen",
+      "applyNone": "Anwenden · keine Treffer",
+      "hint": {
+        "diets": "Alle gewählten müssen passen",
+        "course": "Eins davon reicht",
+        "time": "Gesamtzeit laut Rezept",
+        "seasons": "Rezepte ohne Saison passen immer",
+        "ingredients": "Sucht am Wortanfang in den Zutaten"
+      },
+      "time": "Zubereitungszeit",
+      "ingredients": "Zutaten",
+      "ingredient": "Zutat",
+      "ingredientPlaceholder": "z. B. Pilze",
+      "include": "Muss rein",
+      "exclude": "Darf nicht rein",
+      "removeTerm": "{chip} entfernen",
+      "termsMax": "Höchstens {max} Zutaten. Nimm eine heraus, um eine neue hinzuzufügen.",
       "timeStep": "Bis {minutes}\u00a0Min.",
       "with": "Mit {term}",
       "without": "Ohne {term}",

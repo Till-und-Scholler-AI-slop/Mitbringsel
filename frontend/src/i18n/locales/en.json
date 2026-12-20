@@ -806,6 +806,28 @@
       }
     },
     "filter": {
+      "button": "Filter",
+      "buttonActive": "Filter, {count} active",
+      "title": "Filter",
+      "reset": "Reset",
+      "close": "Close filter without applying",
+      "apply": "Show {count} recipe | Show {count} recipes",
+      "applyNone": "Apply · no hits",
+      "hint": {
+        "diets": "All chosen must match",
+        "course": "One of them is enough",
+        "time": "Total time of the recipe",
+        "seasons": "Recipes without a season always match",
+        "ingredients": "Looks at the start of words in the ingredients"
+      },
+      "time": "Time",
+      "ingredients": "Ingredients",
+      "ingredient": "Ingredient",
+      "ingredientPlaceholder": "e.g. mushrooms",
+      "include": "Must be in",
+      "exclude": "Must not be in",
+      "removeTerm": "Remove {chip}",
+      "termsMax": "At most {max} ingredients. Take one out to add a new one.",
       "timeStep": "Up to {minutes}\u00a0min",
       "with": "With {term}",
       "without": "Without {term}",

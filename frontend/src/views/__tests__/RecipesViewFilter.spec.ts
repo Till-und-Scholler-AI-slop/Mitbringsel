@@ -194,6 +194,7 @@ function fakeTimers() {
 }
 
 const field = (w: VueWrapper) => w.get<HTMLInputElement>('input[type="search"]')
+const filterButton = (w: VueWrapper) => w.get('.search-row button.filter')
 const titles = (w: VueWrapper) => w.findAll('.grid > li').map((li) => li.get('h2').text())
 const chips = (w: VueWrapper) => w.findAll('.filter-chips .chip')
 const chipTexts = (w: VueWrapper) => chips(w).map((c) => c.text())
@@ -267,28 +268,28 @@ describe('RecipesView filter', () => {
       expect(titles(w)).toEqual(['Shakshuka', 'Pfannkuchen'])
       expect(document.activeElement).toBe(chips(w)[0]!.element)
 
-      // The last one: the row goes, the focus into the search field.
+      // The last one: the row goes, the focus to the filter button.
       await chips(w)[0]!.trigger('click')
       await flushPromises()
 
       expect(address()).toBe('/recipes')
       expect(w.find('.filter-chips').exists()).toBe(false)
       expect(w.get('.total').text()).toBe('5 Rezepte')
-      expect(document.activeElement).toBe(field(w).element)
+      expect(document.activeElement).toBe(filterButton(w).element)
 
       router.back()
       await flushPromises()
       expect(address()).toBe('/')
     })
 
-    it('focuses the search field when no chip takes the place of the one removed', async () => {
+    it('focuses the filter button when no chip takes the place of the one removed', async () => {
       const w = await mountView('/recipes?diet=vegetarian&time=30')
 
       await chips(w)[1]!.trigger('click')
       await flushPromises()
 
       expect(chipTexts(w)).toEqual(['Vegetarisch'])
-      expect(document.activeElement).toBe(field(w).element)
+      expect(document.activeElement).toBe(filterButton(w).element)
     })
 
     it('takes the filter back from the address when the write is aborted', async () => {
@@ -313,7 +314,7 @@ describe('RecipesView filter', () => {
       // The search stays.
       expect(address()).toBe('/recipes?q=a')
       expect(w.find('.filter-chips').exists()).toBe(false)
-      expect(document.activeElement).toBe(field(w).element)
+      expect(document.activeElement).toBe(filterButton(w).element)
     })
   })
 
@@ -430,7 +431,7 @@ describe('RecipesView filter', () => {
       expect(w.get('.no-results .reset').text()).toBe('Alle Filter zurücksetzen')
     })
 
-    it('drops the suggested filter and puts the focus on the search field', async () => {
+    it('drops the suggested filter and puts the focus on the filter button', async () => {
       const w = await mountView('/recipes?diet=vegan&course=breakfast')
 
       await w.findAll('.others button')[0]!.trigger('click')
@@ -438,7 +439,7 @@ describe('RecipesView filter', () => {
 
       expect(address()).toBe('/recipes?diet=vegan')
       expect(titles(w)).toEqual(['Linsencurry', 'Kürbissuppe'])
-      expect(document.activeElement).toBe(field(w).element)
+      expect(document.activeElement).toBe(filterButton(w).element)
     })
 
     it('keeps the filter on the way to another area', async () => {
@@ -460,7 +461,7 @@ describe('RecipesView filter', () => {
 
       expect(address()).toBe('/recipes')
       expect(titles(w)).toHaveLength(5)
-      expect(document.activeElement).toBe(field(w).element)
+      expect(document.activeElement).toBe(filterButton(w).element)
     })
 
     it('counts other areas with the same search and filter', async () => {

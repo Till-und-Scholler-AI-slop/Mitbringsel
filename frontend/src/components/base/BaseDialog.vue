@@ -18,9 +18,11 @@ import BaseIconButton from './BaseIconButton.vue'
 // only when even that is not enough, and then keeps its bottom padding
 // below the last part, because nothing in between is shorter than what it
 // holds.
+// closeLabel: the name of the × where "Close" says too little (the filter
+// sheet: closing drops what was chosen).
 const props = withDefaults(
-  defineProps<{ title: string; locked?: boolean; innerScroll?: boolean }>(),
-  { locked: false, innerScroll: false },
+  defineProps<{ title: string; locked?: boolean; innerScroll?: boolean; closeLabel?: string }>(),
+  { locked: false, innerScroll: false, closeLabel: undefined },
 )
 
 // The parent decides when it is open; every way of closing (close button,
@@ -93,10 +95,12 @@ function onClose() {
           <!-- e.g. the role chip under a member's name -->
           <slot name="subtitle" />
         </div>
+        <!-- e.g. "Zurücksetzen" of the filter sheet, next to the × -->
+        <slot name="actions" />
         <BaseIconButton
           class="close"
           icon="close"
-          :label="t('common.close')"
+          :label="closeLabel ?? t('common.close')"
           :disabled="locked"
           @click="dialog?.close()"
         />
