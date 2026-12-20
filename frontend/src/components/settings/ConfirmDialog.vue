@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseDialog from '@/components/base/BaseDialog.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseInlineError from '@/components/base/BaseInlineError.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 
@@ -48,7 +49,7 @@ const blockedOffline = computed(() => props.requireOnline && !online.value)
         variant="inline"
         :text="offlineHint ?? t('offline.actionHint')"
       />
-      <p v-if="error" class="problem" role="alert"><BaseIcon name="alert" /> {{ error }}</p>
+      <BaseInlineError v-if="error" :text="error" />
       <div class="buttons">
         <BaseButton
           variant="secondary"
@@ -112,15 +113,6 @@ const blockedOffline = computed(() => props.requireOnline && !online.value)
   font-weight: var(--font-weight-semibold);
   line-height: 1.3125rem;
   overflow-wrap: anywhere;
-}
-
-.problem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--color-danger-text);
-  font-weight: var(--font-weight-bold);
 }
 
 .buttons {

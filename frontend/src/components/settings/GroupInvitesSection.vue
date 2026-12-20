@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseInlineError from '@/components/base/BaseInlineError.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import OpenInvitesList from '@/components/settings/OpenInvitesList.vue'
 import InviteLinkBox from '@/components/settings/InviteLinkBox.vue'
@@ -65,10 +66,12 @@ async function create() {
       <BaseOfflineNotice v-if="!online" variant="inline" :text="t('offline.actionHint')" />
     </template>
 
-    <p v-if="errorCode" class="problem" role="alert">
-      <BaseIcon name="alert" />
-      {{ errorCode === ERROR_TOO_MANY_INVITES ? t('settings.invites.limit') : errorMessage }}
-    </p>
+    <BaseInlineError
+      v-if="errorCode"
+      class="problem"
+      boxed
+      :text="errorCode === ERROR_TOO_MANY_INVITES ? t('settings.invites.limit') : errorMessage"
+    />
 
     <OpenInvitesList :group-id="group.id" @revoked="errorCode = null" />
   </SettingsCard>
@@ -89,21 +92,7 @@ async function create() {
 }
 
 .problem {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.625rem;
-  margin: 0;
-  padding: var(--space-3);
-  border: var(--border-width-md) solid var(--color-danger);
-  border-radius: var(--radius-md);
-  background: var(--color-danger-surface);
-  color: var(--color-danger-text);
   font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
   line-height: 1.3125rem;
-}
-
-.problem :deep(svg) {
-  flex: none;
 }
 </style>

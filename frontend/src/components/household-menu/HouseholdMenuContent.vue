@@ -5,6 +5,7 @@ import { RouterLink } from 'vue-router'
 
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseInlineError from '@/components/base/BaseInlineError.vue'
 import HouseholdMembersGrid from '@/components/household-menu/HouseholdMembersGrid.vue'
 import HouseholdMenuHouse from '@/components/household-menu/HouseholdMenuHouse.vue'
 import { useViewerLine } from '@/components/household-menu/useViewerLine'
@@ -146,10 +147,14 @@ async function done() {
             {{ t('householdMenu.invite') }}
           </BaseButton>
           <p :id="hintId" class="hint">{{ t('householdMenu.inviteHint') }}</p>
-          <p v-if="errorCode" class="problem" role="alert">
-            <BaseIcon name="alert" />
-            {{ errorCode === ERROR_TOO_MANY_INVITES ? t('settings.invites.limit') : errorMessage }}
-          </p>
+          <BaseInlineError
+            v-if="errorCode"
+            class="problem"
+            boxed
+            :text="
+              errorCode === ERROR_TOO_MANY_INVITES ? t('settings.invites.limit') : errorMessage
+            "
+          />
         </div>
 
         <div class="actions">
@@ -274,22 +279,9 @@ async function done() {
 }
 
 .problem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: var(--space-1) 0 0;
-  padding: 0.625rem var(--space-3);
-  border: var(--border-width-md) solid var(--color-danger);
-  border-radius: var(--radius-md);
-  background: var(--color-danger-surface);
-  color: var(--color-danger-text);
+  margin-top: var(--space-1);
   font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-bold);
   line-height: 1.25rem;
-}
-
-.problem :deep(svg) {
-  flex: none;
 }
 
 .actions {

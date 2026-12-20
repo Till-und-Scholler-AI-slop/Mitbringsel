@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed } from 'vue'
 
-import BaseIcon from './BaseIcon.vue'
+import BaseField from './BaseField.vue'
 
 // Not the native maxlength: the user may type past the limit and then sees
 // the error and the red counter, instead of the field silently refusing
@@ -25,23 +25,17 @@ const model = defineModel<string>({ required: true })
 // belongs on the <input>, not on the wrapper.
 defineOptions({ inheritAttrs: false })
 
-const id = useId()
-const messageId = `${id}-message`
-
 // Counted in characters, not UTF-16 units, so an emoji counts once (like on
 // the server).
 const length = computed(() =>
   props.count ? props.count(model.value) : Array.from(model.value).length,
 )
 const overLimit = computed(() => props.maxLength !== undefined && length.value > props.maxLength)
-const describedBy = computed(() => (props.error || props.hint ? messageId : undefined))
 </script>
 
 <template>
-  <div class="field">
-    <div class="label-row">
-      <label :for="id" class="label">{{ label }}</label>
-      <span v-if="aside" class="aside">{{ aside }}</span>
+  <BaseField :label="label" :error="error" :hint="hint" :aside="aside">
+    <template #label-end>
       <span
         v-if="maxLength !== undefined"
         :class="['counter', { 'counter--over': overLimit }]"
@@ -49,54 +43,26 @@ const describedBy = computed(() => (props.error || props.hint ? messageId : unde
       >
         {{ length }}/{{ maxLength }}
       </span>
-    </div>
-    <div class="control">
-      <input
-        :id="id"
-        v-model="model"
-        v-bind="$attrs"
-        class="input"
-        type="text"
-        :aria-invalid="Boolean(error) || undefined"
-        :aria-describedby="describedBy"
-      />
-      <!-- e.g. a paste button next to the field -->
-      <slot name="suffix" />
-    </div>
-    <p v-if="error" :id="messageId" class="message message--error" role="alert">
-      <BaseIcon name="alert" :size="18" />
-      <span>{{ error }}</span>
-    </p>
-    <p v-else-if="hint" :id="messageId" class="message">{{ hint }}</p>
-  </div>
+    </template>
+    <template #default="{ id, invalid, describedBy }">
+      <div class="control">
+        <input
+          :id="id"
+          v-model="model"
+          v-bind="$attrs"
+          class="input"
+          type="text"
+          :aria-invalid="invalid"
+          :aria-describedby="describedBy"
+        />
+        <!-- e.g. a paste button next to the field -->
+        <slot name="suffix" />
+      </div>
+    </template>
+  </BaseField>
 </template>
 
 <style scoped>
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1-5);
-}
-
-.label-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.label {
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-heavy);
-}
-
-.aside {
-  margin-left: auto;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-}
-
 .counter {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
@@ -131,20 +97,5 @@ const describedBy = computed(() => (props.error || props.hint ? messageId : unde
 .input[aria-invalid='true'] {
   border-color: var(--color-danger);
   background: var(--color-danger-surface);
-}
-
-.message {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  overflow-wrap: break-word;
-}
-
-.message--error {
-  color: var(--color-danger-text);
-  font-weight: var(--font-weight-bold);
 }
 </style>

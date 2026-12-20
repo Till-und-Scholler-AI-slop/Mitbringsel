@@ -54,7 +54,8 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | --- | --- |
 | `BaseButton` | Varianten primary, secondary, ghost, danger, danger-solid (endgültiges „Ja“ in Bestätigungsdialogen); Größen; Lade- und Disabled-Zustand |
 | `BaseIconButton` | Button nur mit Icon und verpflichtendem `aria-label` |
-| `BaseInput` / `BaseTextarea` | Label, Fehlermeldung, `v-model` |
+| `BaseField` | Rahmen eines Formularfelds: Label (mit Zusatz wie „optional“), Hinweis oder Fehler darunter; gibt dem Control im Slot `id`, `aria-invalid` und `aria-describedby` |
+| `BaseInput` / `BaseTextarea` | Label, Fehlermeldung, `v-model`; beide in `BaseField` |
 | `BaseSelect` | Auswahl, z.B. für Einheiten |
 | `BaseStepper` | −, Wert, + für eine ganze Zahl zwischen zwei Grenzen (Portionen eines Rezepts); Wert als Live-Region, an der Grenze per `aria-disabled` gesperrt und fokussierbar |
 | `BaseCheckbox` | Abhaken von Artikeln |
@@ -65,6 +66,7 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | `BaseEmptyState` | Leere Listen und Gruppen |
 | `BaseLoadingState` | Ladezeile mit Spinner und Text (`role="status"`), solange eine Seite oder ein Abschnitt Daten lädt |
 | `BaseLoadError` | Rote Box, wenn das Laden scheitert: Titel, Fehlertext und „Nochmal versuchen“ (Event `retry`, `role="alert"`) |
+| `BaseInlineError` | Rote Fehlerzeile mit Warn-Icon, wenn eine Aktion scheitert (`role="alert"`); `boxed` rahmt sie als rote Box. Schriftgröße und Platz im Layout setzt der Aufrufer per Klasse |
 | `BaseSyncButton` | Sync-Wolke: online, offline, ausstehende Änderungen, mit Erklär-Pop-up |
 | `BaseOfflineNotice` | Offline-Hinweis als gestrichelte Karte mit Badge (`card`) oder kompakte Zeile (`inline`, z.B. in Menüs und Dialogen) |
 

@@ -9,6 +9,7 @@ import SuccessorPicker from '@/components/account-deletion/SuccessorPicker.vue'
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseDialog from '@/components/base/BaseDialog.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseInlineError from '@/components/base/BaseInlineError.vue'
 import BaseInput from '@/components/base/BaseInput.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import BaseSpinner from '@/components/base/BaseSpinner.vue'
@@ -30,7 +31,7 @@ watch(open, (isOpen) => {
 
 const transfersId = useId()
 const changedBox = useTemplateRef<HTMLElement>('changedBox')
-const problem = useTemplateRef<HTMLElement>('problem')
+const problem = useTemplateRef<InstanceType<typeof BaseInlineError>>('problem')
 
 // Sending turns every control off and the focus is lost. When the answer is
 // back, the focus goes to what explains it: the error or the notice of changes.
@@ -174,9 +175,13 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
         variant="inline"
         :text="t('accountDeletion.offline')"
       />
-      <p v-if="d.sendError.value" ref="problem" class="problem" role="alert" tabindex="-1">
-        <BaseIcon name="alert" /> {{ d.sendError.value }}
-      </p>
+      <BaseInlineError
+        v-if="d.sendError.value"
+        ref="problem"
+        class="problem"
+        :text="d.sendError.value"
+        tabindex="-1"
+      />
 
       <div class="buttons">
         <BaseButton
@@ -359,15 +364,6 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
 
 .confirm--ok :deep(.message) {
   color: var(--color-success);
-  font-weight: var(--font-weight-bold);
-}
-
-.problem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--color-danger-text);
   font-weight: var(--font-weight-bold);
 }
 

@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseDialog from '@/components/base/BaseDialog.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import BaseInlineError from '@/components/base/BaseInlineError.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import type { IconName } from '@/components/base/icons'
 import { useAsyncAction } from '@/composables/useAsyncAction'
@@ -74,9 +75,7 @@ async function run(action: ListAction) {
 
       <BaseOfflineNotice v-if="!online" variant="inline" :text="t('offline.listHint')" />
 
-      <p v-if="errorCode" class="problem" role="alert">
-        <BaseIcon name="alert" /> {{ errorMessage }}
-      </p>
+      <BaseInlineError v-if="errorCode" :text="errorMessage" />
 
       <template v-if="!confirmingDelete">
         <button
@@ -134,15 +133,6 @@ async function run(action: ListAction) {
   margin: 0;
   font-weight: var(--font-weight-bold);
   overflow-wrap: anywhere;
-}
-
-.problem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--color-danger-text);
-  font-weight: var(--font-weight-bold);
 }
 
 .action {
