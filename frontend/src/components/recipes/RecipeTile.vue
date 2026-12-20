@@ -4,7 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 
 import { useDurationText } from '@/composables/useDurationText'
-import type { CollectionEntry } from '@/services/recipeCollection'
+import { hitRange, type CollectionEntry, type SearchHit } from '@/services/recipeCollection'
+import { splitHighlight, type HighlightParts } from '@/services/suggestions'
 
 import RecipeCover from './RecipeCover.vue'
 import RecipeMarks from './RecipeMarks.vue'
@@ -14,7 +15,21 @@ import RecipeMarks from './RecipeMarks.vue'
 // title, "35 Min. · 4 Portionen" and the marks. One link per tile: the
 // title is the link, so a screen reader hears only the title; its ::after
 // covers the whole tile, so the tile is clickable everywhere.
-const props = defineProps<{ entry: CollectionEntry }>()
+//
+// A search hit (board "rezepte-bereich3-suche") is highlighted where it is:
+// in the title, or else in the line "Zutat: …" with the first ingredient
+// that matches. The range is mapped back onto the original text here, only
+// for the tiles that are rendered (hitRange).
+const props = withDefaults(
+  defineProps<{
+    entry: CollectionEntry
+    /** Where the search found the entry (searchEntries); null without a search. */
+    hit?: SearchHit | null
+    /** The search that found `hit`, as typed. */
+    query?: string
+  }>(),
+  { hit: null, query: '' },
+)
 
 const { t } = useI18n()
 const durationText = useDurationText()
@@ -26,6 +41,25 @@ const details = computed(() => {
   const parts = durationMinutes === null ? [] : [durationText(durationMinutes)]
   parts.push(t('recipes.tile.servings', { count: servings }))
   return parts.join(' · ')
+})
+
+// The parts of the title or ingredient around the hit; null where the range
+// cannot be mapped back (the text then shows without a highlight).
+const highlight = computed<HighlightParts | null>(() => {
+  const { entry, hit, query } = props
+  if (!hit) return null
+  const text = hit.field === 'title' ? entry.title : entry.ingredientNames[hit.index]
+  return text === undefined ? null : splitHighlight(text, hitRange(entry, hit, query))
+})
+
+const titleHighlight = computed(() => (props.hit?.field === 'title' ? highlight.value : null))
+
+// The ingredient that matched, as the line "Zutat: …" shows it.
+const ingredientHit = computed(() => {
+  const hit = props.hit
+  if (hit?.field !== 'ingredient') return null
+  const name = props.entry.ingredientNames[hit.index]
+  return name === undefined ? null : { name, parts: highlight.value }
 })
 
 // A draft never saved opens the editor; a saved recipe its read page,
@@ -43,9 +77,21 @@ const to = computed<RouteLocationRaw>(() => ({
     </div>
     <div class="text">
       <h2 class="title" :class="{ 'title--untitled': !entry.title }">
-        <RouterLink class="link" :to="to">{{ title }}</RouterLink>
+        <RouterLink class="link" :to="to"
+          ><template v-if="titleHighlight"
+            >{{ titleHighlight.before }}<mark class="hit">{{ titleHighlight.hit }}</mark
+            >{{ titleHighlight.after }}</template
+          ><template v-else>{{ title }}</template></RouterLink
+        >
       </h2>
       <p class="details">{{ details }}</p>
+      <p v-if="ingredientHit" class="ingredient">
+        {{ t('recipes.tile.ingredient') }}
+        <template v-if="ingredientHit.parts"
+          >{{ ingredientHit.parts.before }}<mark class="hit">{{ ingredientHit.parts.hit }}</mark
+          >{{ ingredientHit.parts.after }}</template
+        ><template v-else>{{ ingredientHit.name }}</template>
+      </p>
       <RecipeMarks :entry="entry" />
     </div>
   </article>
@@ -123,12 +169,25 @@ const to = computed<RouteLocationRaw>(() => ({
   text-underline-offset: 3px;
 }
 
-.details {
+.details,
+.ingredient {
   margin: 0;
   color: var(--color-text-muted);
   font-size: 0.8125rem;
   font-weight: var(--font-weight-semibold);
   line-height: 1.0625rem;
   overflow-wrap: break-word;
+}
+.ingredient {
+  color: var(--color-text);
+  line-height: 1.125rem;
+}
+
+/* The part the search found; the same colors in both themes, like a marker. */
+.hit {
+  padding: 0 1px;
+  border-radius: 4px;
+  background: var(--color-accent-sun);
+  color: var(--color-on-accent);
 }
 </style>

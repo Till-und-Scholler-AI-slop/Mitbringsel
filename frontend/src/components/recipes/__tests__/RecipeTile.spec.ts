@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 
 import { createAppI18n, type Locale } from '@/i18n'
-import { fold, type CollectionEntry } from '@/services/recipeCollection'
+import { fold, searchEntries, type CollectionEntry } from '@/services/recipeCollection'
 import { createTestRouter } from '@/test/helpers'
 
 import RecipeTile from '../RecipeTile.vue'
@@ -41,11 +41,13 @@ afterEach(() => {
   wrapper = undefined
 })
 
-async function mountTile(e: CollectionEntry, locale: Locale = 'en') {
+async function mountTile(e: CollectionEntry, locale: Locale = 'en', query = '') {
   const router = createTestRouter()
   await router.push('/recipes')
+  // The hit as the area finds it for `query`.
+  const hit = query ? (searchEntries([e], query)[0]?.hit ?? null) : null
   wrapper = mount(RecipeTile, {
-    props: { entry: e },
+    props: { entry: e, hit, query },
     global: { plugins: [createAppI18n([locale], null), router] },
     attachTo: document.body,
   })
@@ -188,5 +190,55 @@ describe('RecipeTile', () => {
     const w = await mountTile(entry({ mine: false }))
 
     expect(w.find('.bookmark').exists()).toBe(false)
+  })
+
+  describe('search hit', () => {
+    const withIngredients = (title: string, names: string[]) =>
+      entry({
+        title,
+        ingredientNames: names,
+        folded: { title: fold(title), ingredients: names.map(fold) },
+      })
+
+    it('highlights the hit in the title, the link keeps its name', async () => {
+      const w = await mountTile(entry({ title: 'Straßenpizza' }), 'de', 'strasse')
+
+      expect(w.get('h2 mark').text()).toBe('Straße')
+      expect(w.get('a').text()).toBe('Straßenpizza')
+      expect(w.find('.ingredient').exists()).toBe(false)
+    })
+
+    it('else names the first matching ingredient with the hit highlighted', async () => {
+      const w = await mountTile(
+        withIngredients('Kürbissuppe', ['Kürbis', 'Rote Linsen', 'Linsen']),
+        'de',
+        'lins',
+      )
+
+      expect(w.get('h2').find('mark').exists()).toBe(false)
+      expect(w.get('.ingredient').text()).toBe('Zutat: Rote Linsen')
+      expect(w.get('.ingredient mark').text()).toBe('Lins')
+    })
+
+    it('speaks English', async () => {
+      const w = await mountTile(withIngredients('Soup', ['Red lentils']), 'en', 'lent')
+
+      expect(w.get('.ingredient').text()).toBe('Ingredient: Red lentils')
+    })
+
+    it('shows the text without a highlight where the hit cannot be mapped back', async () => {
+      // "Σ" at the end of a word folds to "ς" in the title, to "σ" alone.
+      const w = await mountTile(withIngredients('Suppe', ['ΟΔΟΣ']), 'de', 'οδο')
+
+      expect(w.get('.ingredient').text()).toBe('Zutat: ΟΔΟΣ')
+      expect(w.find('mark').exists()).toBe(false)
+    })
+
+    it('shows no ingredient line without a search', async () => {
+      const w = await mountTile(withIngredients('Kürbissuppe', ['Rote Linsen']))
+
+      expect(w.find('.ingredient').exists()).toBe(false)
+      expect(w.find('mark').exists()).toBe(false)
+    })
   })
 })
