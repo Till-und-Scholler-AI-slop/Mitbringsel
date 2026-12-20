@@ -11,8 +11,9 @@ import type { RecipeDraftControl } from './useRecipeDraft'
  * The status line of the recipe editor, under its title: offline, how the
  * draft of a new recipe is kept ("Entwurf gesichert · 18:46"), and for a
  * change whether there is anything to save and when the recipe was saved
- * ("Zuletzt gespeichert heute, 18:20"; after a reload the version of the
- * other device, "Fassung von 18:42 geladen", when `reloaded`).
+ * ("Zuletzt gespeichert heute, 18:20"; after a reload, or once it followed
+ * the version saved elsewhere, that version, "Fassung von 18:42 geladen",
+ * when `reloaded`).
  *
  * Called by the editor's root component, below provideRecipeDraft.
  */
@@ -22,7 +23,8 @@ export function useEditorStatus(draft: RecipeDraftControl, reloaded: () => boole
   const { online } = useOnlineStatus()
 
   const editStatus = computed(() => {
-    const recipe = recipes.get(draft.id)
+    // Deleted elsewhere, an unchanged draft still says what its base says (#401).
+    const recipe = recipes.get(draft.id) ?? draft.base
     if (!recipe || !draft.unchanged.value) return t('recipes.editor.status.changed')
     const at = new Date(recipe.updatedAt)
     if (reloaded()) {

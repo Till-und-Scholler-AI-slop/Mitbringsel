@@ -56,12 +56,13 @@ onMounted(async () => {
 })
 
 // The editor goes on with another draft: the reloaded version after a
-// conflict (same ID), or a new recipe after `gone` (new ID, which the
-// address takes over without a history entry).
-function replace(next: RecipeDraft, how: DraftSwap) {
+// conflict or the version saved elsewhere it follows (same ID), or a new
+// recipe after `gone` (new ID, which the address takes over without a
+// history entry). The new editor takes the focus if the old one had it.
+function replace(next: RecipeDraft, how: DraftSwap, takeFocus: boolean) {
   draft.value = next
   swap.value = how
-  swapped.value = true
+  swapped.value = takeFocus
   generation.value++
   if (next.id !== props.id) replacePage({ name: 'recipe-edit', params: { id: next.id } })
 }
@@ -74,7 +75,7 @@ function replace(next: RecipeDraft, how: DraftSwap) {
       :key="`${draft.id}-${generation}`"
       :draft="draft"
       :save-at-start="swap === 'saveAsNew'"
-      :reloaded="swap === 'reloaded'"
+      :reloaded="swap === 'reloaded' || swap === 'followed'"
       :take-focus="swapped"
       @replace="replace"
     />

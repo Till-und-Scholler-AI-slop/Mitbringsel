@@ -4,13 +4,13 @@ import { onBeforeRouteLeave, useRouter, type RouteLocationNormalized } from 'vue
 import { isOverlayRoute } from '@/router/overlayReturn'
 import { useRecipesStore } from '@/stores/recipes'
 
-import { draftChanges, type RecipeDraftControl } from './useRecipeDraft'
+import type { RecipeDraftControl } from './useRecipeDraft'
 
 /**
  * Asks before the editor is left (X, the browser's back, the sidebar):
  * every way out runs through the route's leave guard. The draft is stored
  * first. If leaving loses nothing (`draft.unchanged`: a new recipe without
- * input, a change that still says what the saved recipe says) the draft is
+ * input, a change that still says what its version says) the draft is
  * thrown away and the editor closes without a question; otherwise `asking`
  * opens the sheet ("Noch nicht gespeichert", for a change "Änderungen
  * nicht gespeichert"), and keep() or discard() go on to where the user
@@ -55,7 +55,7 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<bool
   function discardIfUnchanged() {
     const stored = recipes.draft(draft.id)
     if (!stored) return
-    if (draft.edit && draftChanges(stored, recipes.get(draft.id))) return
+    if (draft.edit && draft.storedChanges(stored)) return
     recipes.discardDraft(draft.id)
   }
 

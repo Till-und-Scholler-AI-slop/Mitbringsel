@@ -13,6 +13,7 @@ import {
 
 import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
 import {
+  draftChanges,
   editorStateOf,
   forEditing,
   missingForSave,
@@ -21,7 +22,7 @@ import {
   type SaveProblem,
 } from '@/services/recipeEditor'
 import { useRecipesStore } from '@/stores/recipes'
-import type { RecipeContent, RecipeIngredientInput } from '@/types/api'
+import type { Recipe, RecipeContent, RecipeIngredientInput } from '@/types/api'
 
 // They live below the store, which needs draftChanges too (sync()); the
 // views and the editor go on taking them from here.
@@ -44,6 +45,13 @@ export interface RecipeDraftControl {
   id: string
   /** Whether this is a change to a saved recipe (baseSeq), not a new one. */
   edit: boolean
+  /**
+   * The version the draft is based on, as the store held it when the editor
+   * opened: kept while the editor is here, also once the store holds a
+   * newer version or none (saved or deleted elsewhere, #401). null for a new
+   * recipe, and for a draft based on a version this device no longer holds.
+   */
+  base: Recipe | null
   /** The recipe as the editor shows it; change it only through change(). */
   content: ShallowRef<RecipeContent>
   editor: ShallowRef<EditorState>
@@ -63,10 +71,17 @@ export interface RecipeDraftControl {
   correcting: Ref<boolean>
   /**
    * Whether leaving loses nothing: a new recipe without input, a change
-   * that still says what the saved recipe says (unchangedFrom), and no
-   * correction running in the ingredient field.
+   * that still says what `base` or the version the store holds now says
+   * (unchangedFrom), and no correction running in the ingredient field.
    */
   unchanged: ComputedRef<boolean>
+  /**
+   * Whether a draft of this recipe as stored on the device changes anything
+   * (draftChanges): neither against `base`, if it is based on it, nor
+   * against the version the store holds. The leave guard asks it before
+   * throwing the stored draft away.
+   */
+  storedChanges(stored: RecipeDraft): boolean
   /** What is still missing before saving (missingForSave), as the content is now. */
   missing: ComputedRef<SaveProblem[]>
   /**
@@ -114,6 +129,10 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   // While the editor is here, sync() does not throw the draft away.
   const release = recipes.holdDraft(draft.id)
   const edit = draft.baseSeq !== null
+  // Only in memory: once the store replaces this version, nothing else
+  // tells whether the draft changes anything.
+  const opened = recipes.get(draft.id)
+  const base = edit && opened?.serverSeq === draft.baseSeq ? opened : null
   const content = shallowRef(forEditing(draft.content))
   // A saved recipe opens at the end, as the overview of what it says.
   const editor = shallowRef(
@@ -178,11 +197,16 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const unchanged = computed(() => {
     if (closed.value || correcting.value) return false
     if (!edit) return !hasInput.value
+    if (trimSpace(editor.value.line) !== '') return false
+    // Its base, or the version saved now: e.g. by this editor itself.
     const saved = recipes.get(draft.id)
-    return (
-      saved !== null && trimSpace(editor.value.line) === '' && unchangedFrom(saved, content.value)
-    )
+    return [base, saved].some((r) => r !== null && unchangedFrom(r, content.value))
   })
+
+  function storedChanges(stored: RecipeDraft): boolean {
+    if (base && stored.baseSeq === base.serverSeq && !draftChanges(stored, base)) return false
+    return draftChanges(stored, recipes.get(draft.id))
+  }
 
   const missing = computed(() => missingForSave(content.value))
 
@@ -201,12 +225,14 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const control: RecipeDraftControl = {
     id: draft.id,
     edit,
+    base,
     content,
     editor,
     hasInput,
     correction,
     correcting,
     unchanged,
+    storedChanges,
     missing,
     tried,
     rejected,

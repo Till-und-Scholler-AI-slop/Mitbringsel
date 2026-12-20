@@ -43,11 +43,12 @@ const props = withDefaults(
   }>(),
   { saveAtStart: false, takeFocus: false, reloaded: false },
 )
-// Another draft in place of this one (after a conflict or `gone`); the page
-// swaps the editor, `saveAtStart` asks the new one to save at once,
-// `reloaded` says it is the version of another device, and `takeFocus`
-// lets it take the focus the old one had in its sheet.
-const emit = defineEmits<{ replace: [draft: RecipeDraft, how: DraftSwap] }>()
+// Another draft in place of this one (after a conflict or `gone`, or the
+// version saved elsewhere it follows); the page swaps the editor,
+// `saveAtStart` asks the new one to save at once, `reloaded` says it is the
+// version of another device, and `takeFocus` lets it take the focus the old
+// one had.
+const emit = defineEmits<{ replace: [draft: RecipeDraft, how: DraftSwap, takeFocus: boolean] }>()
 
 const { locale } = useI18n()
 const router = useRouter()
@@ -60,7 +61,8 @@ const root = useTemplateRef<HTMLElement>('root')
 const saver = useRecipeSave(draft, {
   showMissing: () => void layout.value?.showMissing(),
   showTitle: () => void layout.value?.showTitle(),
-  replaceDraft: (next, how) => emit('replace', next, how),
+  holdsFocus: () => !!root.value?.contains(document.activeElement),
+  replaceDraft: (next, how, takeFocus) => emit('replace', next, how, takeFocus),
 })
 const { saving } = saver
 const leave = useLeaveRecipeEditor(draft, saving)
