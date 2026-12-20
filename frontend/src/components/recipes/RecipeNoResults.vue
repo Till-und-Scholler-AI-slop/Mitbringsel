@@ -183,9 +183,11 @@ const showReset = computed(() => filtered.value && !props.elsewhereOnly)
   gap: 10px;
   min-height: var(--space-14);
   box-sizing: border-box;
-  padding: var(--space-2) var(--space-4) var(--space-2) 14px;
+  padding: var(--space-2) var(--space-4);
   border: var(--border-width-md) solid var(--color-on-accent);
-  border-radius: var(--radius-full);
+  /* A pill on one line; on several lines (large text, narrow phone) the
+     corners stay this round instead of cutting into the text. */
+  border-radius: calc(var(--space-14) / 2);
   background: var(--color-accent-sun);
   color: var(--color-on-accent);
   box-shadow: var(--shadow-sticker);
@@ -200,7 +202,7 @@ const showReset = computed(() => filtered.value && !props.elsewhereOnly)
 .other-text {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .other svg {
@@ -214,9 +216,10 @@ const showReset = computed(() => filtered.value && !props.elsewhereOnly)
   gap: var(--space-2);
   min-height: 3.25rem;
   box-sizing: border-box;
-  padding: var(--space-2) 18px;
+  padding: var(--space-2) var(--space-5);
   border: var(--border-width-md) solid var(--color-border);
-  border-radius: var(--radius-full);
+  /* As with .other: a pill on one line, round corners on more. */
+  border-radius: calc(3.25rem / 2);
   background: var(--color-surface);
   color: var(--color-text);
   box-shadow: var(--shadow-sticker);
@@ -232,7 +235,11 @@ const showReset = computed(() => filtered.value && !props.elsewhereOnly)
 
 .reset-text {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  /* At 200 % on a narrow phone "zurücksetzen" alone is wider than the
+     line: split it at a syllable, but leave short words whole. */
+  hyphens: auto;
+  hyphenate-limit-chars: 10 4 4;
 }
 
 @media (min-width: 48rem) {
