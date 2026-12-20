@@ -204,8 +204,9 @@ function toList() {
                 <h3 v-if="group.step !== null">{{ t('recipes.read.step', { n: group.step }) }}</h3>
                 <ul class="ingredients">
                   <li v-for="(row, i) in group.rows" :key="i">
-                    <span class="quantity">{{ quantityText(row, format) }}</span>
-                    <span>
+                    <span class="quantity">{{ quantityText(row, format) }}</span
+                    >{{ ' '
+                    }}<span>
                       {{ row.name }}
                       <span v-if="extraOf(row)" class="extra">{{ extraOf(row) }}</span>
                     </span>
@@ -460,9 +461,12 @@ function toList() {
     display: block;
   }
 
+  /* "500 g" stays together; quantities are short. The space after it (in
+     the template) and the margin keep the gap of the columns. */
   .quantity {
-    margin-right: var(--space-2);
+    margin-right: var(--space-1);
     text-align: left;
+    white-space: nowrap;
   }
 }
 
