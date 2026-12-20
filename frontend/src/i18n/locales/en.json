@@ -805,6 +805,27 @@
         }
       }
     },
+    "filter": {
+      "timeStep": "Up to {minutes}\u00a0min",
+      "with": "With {term}",
+      "without": "Without {term}",
+      "active": "Active filters",
+      "remove": "Remove filter {chip}",
+      "clearAll": "Clear all",
+      "hits": "{count} hit in “{area}”, filtered | {count} hits in “{area}”, filtered",
+      "nothing": "No recipes with these filters",
+      "nothingHint": {
+        "one": "No recipe in “{area}” matches this filter.",
+        "two": "No recipe in “{area}” matches both filters.",
+        "many": "No recipe in “{area}” matches all {count} filters.",
+        "oneSearch": "No recipe in “{area}” matches this filter and the search.",
+        "twoSearch": "No recipe in “{area}” matches both filters and the search.",
+        "manySearch": "No recipe in “{area}” matches all {count} filters and the search."
+      },
+      "suggestions": "This way there are hits",
+      "suggestion": "Without filter “{chip}”: {count} hit | Without filter “{chip}”: {count} hits",
+      "resetAll": "Reset all filters"
+    },
     "area": {
       "label": "Recipe areas",
       "mine": "Mine",
