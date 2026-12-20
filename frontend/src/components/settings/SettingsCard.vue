@@ -3,7 +3,9 @@ import { useId } from 'vue'
 
 // One section of the settings page: a card with a small heading, an
 // optional element next to it (a button, a count) and the content below.
-// danger: the card for leaving or deleting, with a red border.
+// danger: the card for leaving or deleting, with a red border. The card is
+// a size container: below 15rem (a large font on the phone) the element next
+// to the heading moves below it, and the content can ask the same width.
 withDefaults(defineProps<{ title: string; danger?: boolean }>(), { danger: false })
 
 const titleId = useId()
@@ -21,6 +23,7 @@ const titleId = useId()
 
 <style scoped>
 .card {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 0.625rem;
@@ -52,6 +55,16 @@ const titleId = useId()
   line-height: 1.125rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+/* A narrow card, as with a large font on the phone: the heading and the
+   element next to it (e.g. "Umbenennen") do not fit side by side, so the
+   element wraps below the heading instead of sticking out of the card. A
+   320 px phone at 100 % (about 15.5rem) keeps them side by side. */
+@container (width < 15rem) {
+  .head {
+    flex-wrap: wrap;
+  }
 }
 
 .card--danger .title {
