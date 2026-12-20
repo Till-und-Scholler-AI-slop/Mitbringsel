@@ -15,7 +15,12 @@ const { t } = useI18n()
 </template>
 
 <style scoped>
+/* Never wider than its row: at a large font on a small phone the word breaks
+   instead of sticking out. */
 .role {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   padding: 1px 0.625rem;
   border: var(--border-width-sm) solid var(--color-on-accent);
   border-radius: var(--radius-full);
