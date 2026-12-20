@@ -18,6 +18,11 @@ const { t } = useI18n()
 const format = useLineFormat()
 const quantity = computed(() => quantityText(props.ingredient, format.value))
 const line = computed(() => ingredientLine(props.ingredient, format.value))
+// "heiß, optional" after the name, joined as on the reading page.
+const extra = computed(() => {
+  const optional = props.ingredient.optional ? t('recipes.editor.ingredient.optional') : null
+  return [props.ingredient.note, optional].filter(Boolean).join(', ')
+})
 </script>
 
 <template>
@@ -32,10 +37,7 @@ const line = computed(() => ingredientLine(props.ingredient, format.value))
       <span v-else class="no-quantity">{{ t('recipes.editor.ingredient.noQuantity') }}</span>
       <span class="name">
         {{ ingredient.name }}
-        <span v-if="ingredient.note" class="extra">{{ ingredient.note }}</span>
-        <span v-if="ingredient.optional" class="extra">
-          {{ t('recipes.editor.ingredient.optional') }}
-        </span>
+        <span v-if="extra" class="extra">{{ extra }}</span>
       </span>
     </button>
     <button

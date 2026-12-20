@@ -86,6 +86,18 @@ describe('IngredientSlip', () => {
     ])
   })
 
+  it('joins the note and "optional" as the reading page does (#400)', () => {
+    const wrapper = mountSlip({
+      steps: ['A', 'B'],
+      ingredients: [
+        ing('Brühe', 1, { note: 'heiß', optional: true }),
+        ing('Brühe', 2, { note: 'heiß', optional: true }),
+      ],
+    })
+
+    expect(rows(wrapper)).toEqual([['', 'Brühe heiß, optional · auch Schritt 2']])
+  })
+
   it.each([
     { locale: 'de' as const, want: ['0,3 l', '1,2 kg'] },
     { locale: 'en' as const, want: ['0.3 l', '1.2 kg'] },
