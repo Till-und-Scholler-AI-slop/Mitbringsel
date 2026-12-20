@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseDialog from '@/components/base/BaseDialog.vue'
@@ -32,11 +32,6 @@ const { t } = useI18n()
 
 const draft = shallowRef<RecipeFilter>(props.filter)
 
-// Each opening starts again from the filter in force.
-watch(open, (isOpen) => {
-  if (isOpen) draft.value = props.filter
-})
-
 const count = computed(() => props.countOf(draft.value))
 const applyText = computed(() =>
   count.value === 0
@@ -45,8 +40,30 @@ const applyText = computed(() =>
 )
 const draftEmpty = computed(() => activeChips(draft.value).length === 0)
 
+// The button's text for screen readers, 1 s after the last change in the
+// sheet, so a tap on "Vegan" also tells whether anything still passes.
+// Emptied first, so the same text after another change is said again.
+const ANNOUNCE_DELAY_MS = 1000
+const announced = ref('')
+let announceTimer: ReturnType<typeof setTimeout> | undefined
+onUnmounted(() => clearTimeout(announceTimer))
+
+// Each opening starts again from the filter in force.
+watch(open, (isOpen) => {
+  if (isOpen) draft.value = props.filter
+  clearTimeout(announceTimer)
+  announced.value = ''
+})
+
+function change(next: RecipeFilter) {
+  draft.value = next
+  clearTimeout(announceTimer)
+  announced.value = ''
+  announceTimer = setTimeout(() => (announced.value = applyText.value), ANNOUNCE_DELAY_MS)
+}
+
 function reset() {
-  draft.value = emptyFilter()
+  change(emptyFilter())
 }
 
 function apply() {
@@ -70,12 +87,13 @@ function apply() {
     </template>
     <template v-if="open">
       <div class="body">
-        <RecipeFilterGroups v-model="draft" />
+        <RecipeFilterGroups :model-value="draft" @update:model-value="change" />
       </div>
       <div class="footer">
         <button type="button" class="apply press-sticker" @click="apply">
           {{ applyText }}
         </button>
+        <p class="count-status sr-only" role="status">{{ announced }}</p>
       </div>
     </template>
   </BaseDialog>

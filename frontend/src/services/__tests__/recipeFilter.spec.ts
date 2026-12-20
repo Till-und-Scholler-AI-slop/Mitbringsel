@@ -10,6 +10,7 @@ import {
   filterKey,
   filterSuggestions,
   filterToQuery,
+  hasIngredientTerm,
   INGREDIENT_TERM_MAX_LENGTH,
   INGREDIENT_TERMS_MAX,
   matcherFor,
@@ -307,6 +308,15 @@ describe('addIngredientTerm', () => {
     const moved = addIngredientTerm(f, 'include', 't1')
     expect(moved.include).toEqual(['t0', 't2', 't4', 't6', 't8', 't1'])
     expect(moved.exclude).toEqual(['t3', 't5', 't7', 't9'])
+  })
+})
+
+describe('hasIngredientTerm', () => {
+  it('finds a term in its own list only, trimmed and folded', () => {
+    const f = filter({ include: ['Käse'], exclude: ['Eier'] })
+    expect(hasIngredientTerm(f, 'include', ' KASE ')).toBe(true)
+    expect(hasIngredientTerm(f, 'exclude', 'käse')).toBe(false)
+    expect(hasIngredientTerm(f, 'include', '   ')).toBe(false)
   })
 })
 

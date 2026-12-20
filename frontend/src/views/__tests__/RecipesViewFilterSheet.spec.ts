@@ -214,6 +214,8 @@ const term = (w: VueWrapper) => w.get<HTMLInputElement>('.filter-sheet .ingredie
 const terms = (w: VueWrapper) => w.findAll('.filter-sheet .term')
 const addButton = (w: VueWrapper, list: 'include' | 'exclude') =>
   w.get(`.filter-sheet .add--${list}`)
+const countStatus = (w: VueWrapper) => w.get('.filter-sheet p.count-status[role="status"]')
+const termStatus = (w: VueWrapper) => w.get('.filter-sheet .ingredients p[role="status"]')
 
 async function openSheet(w: VueWrapper) {
   await filterButton(w).trigger('click')
@@ -310,6 +312,47 @@ describe('RecipesView filter sheet', () => {
     await option(w, 'Frühstück').trigger('click')
     await option(w, 'Suppe').trigger('click')
     expect(applyButton(w).text()).toBe('1 Rezept anzeigen')
+  })
+
+  it('reads the button out 1 s after the last change in the sheet', async () => {
+    const w = await mountView('/recipes?diet=vegetarian')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await openSheet(w)
+    // Opening says nothing; the dialog itself is announced.
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(countStatus(w).text()).toBe('')
+
+    await option(w, 'Vegan').trigger('click')
+    vi.advanceTimersByTime(600)
+    await option(w, 'Frühstück').trigger('click')
+    vi.advanceTimersByTime(999)
+    await flushPromises()
+    expect(countStatus(w).text()).toBe('')
+    vi.advanceTimersByTime(1)
+    await flushPromises()
+    expect(countStatus(w).text()).toBe('Anwenden · keine Treffer')
+
+    // The same text after another change is said again: emptied first.
+    await option(w, 'Glutenfrei').trigger('click')
+    expect(countStatus(w).text()).toBe('')
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(countStatus(w).text()).toBe('Anwenden · keine Treffer')
+
+    await sheet(w).get('.reset').trigger('click')
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(countStatus(w).text()).toBe('5 Rezepte anzeigen')
+
+    // Closing drops what is pending.
+    await option(w, 'Vegan').trigger('click')
+    await sheet(w).get('button[aria-label="Filter schließen ohne Übernehmen"]').trigger('click')
+    await flushPromises()
+    await openSheet(w)
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(countStatus(w).text()).toBe('')
   })
 
   it('counts within the search', async () => {
@@ -426,6 +469,11 @@ describe('RecipesView filter sheet', () => {
       await addTerm(w, '   ', 'exclude')
       expect(terms(w)).toHaveLength(2)
 
+      // One the list has already: it is in, so the field empties.
+      await addTerm(w, 'LINSEN', 'include')
+      expect(terms(w)).toHaveLength(2)
+      expect(term(w).element.value).toBe('')
+
       await applyButton(w).trigger('click')
       await flushPromises()
       expect(address()).toBe('/recipes?incl=Linsen&incl=eier')
@@ -458,10 +506,49 @@ describe('RecipesView filter sheet', () => {
       )
       expect(term(w).attributes('aria-describedby')).toBe(limit.attributes('id'))
 
+      // The buttons name the limit too, and a refused add says it.
+      for (const list of ['include', 'exclude'] as const) {
+        expect(addButton(w, list).attributes('aria-describedby')).toBe(limit.attributes('id'))
+      }
+      expect(termStatus(w).text()).toBe('')
+
       await addTerm(w, 'Pilze', 'include')
+      await flushPromises()
 
       expect(terms(w)).toHaveLength(10)
       expect(term(w).element.value).toBe('Pilze')
+      expect(termStatus(w).text()).toBe(limit.text())
+
+      // Again: emptied first, so it is said once more.
+      const said: string[] = []
+      const status = termStatus(w).element
+      new MutationObserver(() => said.push(status.textContent ?? '')).observe(status, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      })
+      await addButton(w, 'exclude').trigger('click')
+      await flushPromises()
+      expect(said).toEqual(['', limit.text()])
+
+      // A term that moves to the other list is no refusal.
+      await addTerm(w, 't1', 'exclude')
+      await flushPromises()
+      expect(termStatus(w).text()).toBe('')
+      expect(terms(w).at(-1)!.text()).toBe('Ohne t1')
+    })
+
+    it('leaves Enter to an IME that is still composing', async () => {
+      const w = await mountView()
+      await openSheet(w)
+
+      await term(w).setValue('きのこ')
+      await term(w).trigger('keydown', { key: 'Enter', isComposing: true })
+      expect(terms(w)).toHaveLength(0)
+      expect(term(w).element.value).toBe('きのこ')
+
+      await term(w).trigger('keydown', { key: 'Enter' })
+      expect(terms(w).map((t) => t.text())).toEqual(['Mit きのこ'])
     })
   })
 

@@ -11,6 +11,7 @@ import {
   TIME_STEPS,
   activeChips,
   addIngredientTerm,
+  hasIngredientTerm,
   toggleFilterTime,
   toggleFilterValue,
   withoutChip,
@@ -95,13 +96,34 @@ const full = computed(
   () => filter.value.include.length + filter.value.exclude.length >= INGREDIENT_TERMS_MAX,
 )
 
-// The field empties once the term is in; a refused one (blank, the list
-// is full) stays, so nothing typed is lost.
-function add(list: IngredientList) {
+// Said once when an add is refused because the lists are full: the hint
+// at the field and the buttons is only read when they take the focus.
+const refused = ref('')
+
+// The field empties once the term is in, also when its list has it
+// already. A refused one (blank, the lists are full) stays, so nothing
+// typed is lost.
+async function add(list: IngredientList) {
+  // Empty first, so a second refusal is said again.
+  refused.value = ''
   const next = addIngredientTerm(filter.value, list, term.value)
-  if (next === filter.value) return
-  filter.value = next
-  term.value = ''
+  if (next !== filter.value) {
+    filter.value = next
+    term.value = ''
+  } else if (hasIngredientTerm(filter.value, list, term.value)) {
+    term.value = ''
+  } else if (full.value && term.value.trim() !== '') {
+    await nextTick()
+    refused.value = t('recipes.filter.termsMax', { max: INGREDIENT_TERMS_MAX })
+  }
+}
+
+// Enter adds to "Muss rein", but not while an IME still composes the
+// characters: there Enter confirms them.
+function onEnter(event: KeyboardEvent) {
+  if (event.isComposing) return
+  event.preventDefault()
+  void add('include')
 }
 
 // The focus goes to the term that takes its place, else back to the field.
@@ -154,15 +176,25 @@ async function remove(chip: FilterChip, index: number) {
             :aria-label="t('recipes.filter.ingredient')"
             :aria-describedby="full ? termsId : undefined"
             :placeholder="t('recipes.filter.ingredientPlaceholder')"
-            @keydown.enter.prevent="add('include')"
+            @keydown.enter="onEnter"
           />
         </label>
         <div class="term-buttons">
-          <button type="button" class="add add--include" @click="add('include')">
+          <button
+            type="button"
+            class="add add--include"
+            :aria-describedby="full ? termsId : undefined"
+            @click="add('include')"
+          >
             <BaseIcon name="plus" :size="16" :stroke-width="2.75" />
             {{ t('recipes.filter.include') }}
           </button>
-          <button type="button" class="add add--exclude" @click="add('exclude')">
+          <button
+            type="button"
+            class="add add--exclude"
+            :aria-describedby="full ? termsId : undefined"
+            @click="add('exclude')"
+          >
             <BaseIcon name="minus" :size="16" :stroke-width="2.75" />
             {{ t('recipes.filter.exclude') }}
           </button>
@@ -170,6 +202,7 @@ async function remove(chip: FilterChip, index: number) {
         <p v-if="full" :id="termsId" class="limit">
           {{ t('recipes.filter.termsMax', { max: INGREDIENT_TERMS_MAX }) }}
         </p>
+        <p class="sr-only" role="status">{{ refused }}</p>
         <ul v-if="terms.length > 0" ref="termList" class="terms">
           <li v-for="(chip, index) in terms" :key="filterChipKey(chip)">
             <button
