@@ -54,7 +54,8 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | --- | --- |
 | `BaseButton` | Varianten primary, secondary, ghost, danger, danger-solid (endgültiges „Ja“ in Bestätigungsdialogen); Größen; Lade- und Disabled-Zustand |
 | `BaseIconButton` | Button nur mit Icon und verpflichtendem `aria-label` |
-| `BaseInput` / `BaseTextarea` | Label, Fehlermeldung, `v-model` |
+| `BaseField` | Rahmen eines Formularfelds: Label (mit Zusatz wie „optional“), Hinweis oder Fehler darunter; gibt dem Control im Slot `id`, `aria-invalid` und `aria-describedby` |
+| `BaseInput` / `BaseTextarea` | Label, Fehlermeldung, `v-model`; beide in `BaseField` |
 | `BaseSelect` | Auswahl, z.B. für Einheiten |
 | `BaseStepper` | −, Wert, + für eine ganze Zahl zwischen zwei Grenzen (Portionen eines Rezepts); Wert als Live-Region, an der Grenze per `aria-disabled` gesperrt und fokussierbar |
 | `BaseCheckbox` | Abhaken von Artikeln |
