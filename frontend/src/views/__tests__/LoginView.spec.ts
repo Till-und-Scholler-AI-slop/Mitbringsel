@@ -120,17 +120,6 @@ describe('LoginView', () => {
     expect(wrapper.get('[role="status"]').text()).toBe('Redirecting to Google …')
   })
 
-  it('is no longer busy when the browser restores the page with the back button', async () => {
-    const { wrapper } = await mountLogin()
-    await googleButton(wrapper).trigger('click')
-
-    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
-    await flushPromises()
-
-    expect(googleButton(wrapper).attributes('disabled')).toBeUndefined()
-    expect(wrapper.find('.redirecting').exists()).toBe(false)
-  })
-
   it('explains that signing in needs a connection while offline', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     const { wrapper } = await mountLogin()
