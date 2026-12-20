@@ -762,7 +762,6 @@
   "recipes": {
     "title": "Rezepte",
     "list": {
-      "offline": "Neue Rezepte schreiben geht, speichern erst mit Verbindung.",
       "untitled": "Ohne Namen",
       "servings": "für {count} Portion | für {count} Portionen",
       "ingredients": "keine Zutaten | {count} Zutat | {count} Zutaten"
@@ -808,17 +807,42 @@
       "start": "Start",
       "newShort": "Neu",
       "heading": {
-        "mine": "Meine Rezepte"
+        "all": "Rezepte",
+        "mine": "Meine Rezepte",
+        "households": "Aus deinen Haushalten",
+        "saved": "Gemerkt"
       },
       "loading": "Rezepte laden …",
       "note": {
-        "mine": "Deine eigenen Rezepte liegen auch offline auf diesem Gerät."
+        "mine": "Deine eigenen Rezepte liegen auch offline auf diesem Gerät.",
+        "households": "Von allen, mit denen du gerade in einem Haushalt bist.",
+        "saved": "Gemerktes folgt dem Original. Ändert der Autor es, ändert es sich auch hier."
       },
       "empty": {
         "all": "Noch keine Rezepte",
         "allAction": "Erstes Rezept anlegen",
         "mine": "Noch kein eigenes Rezept",
-        "mineAction": "Rezept anlegen"
+        "mineAction": "Rezept anlegen",
+        "noHousehold": "Du bist noch in keinem Haushalt",
+        "noHouseholdAction": "Zur Startseite",
+        "households": "Noch keine Rezepte aus deinen Haushalten",
+        "householdsText": "Teilt jemand aus deinen Haushalten ein Rezept, steht es hier.",
+        "saved": "Noch nichts gemerkt",
+        "savedText": "Merken kommt mit der Rezeptansicht."
+      },
+      "loadingOthers": {
+        "households": "Eigene da · Haushalte laden …",
+        "saved": "Eigene da · Gemerktes laden …"
+      },
+      "unreachable": {
+        "households": "Haushalts-Rezepte brauchen Netz",
+        "saved": "Gemerktes braucht Netz",
+        "text": "Ohne Verbindung liegen nur deine eigenen Rezepte auf diesem Gerät. Alles andere ist wieder da, sobald du online bist.",
+        "toMine": "Zu meinen Rezepten"
+      },
+      "loadFailed": {
+        "households": "Die Rezepte aus deinen Haushalten konnten nicht geladen werden.",
+        "saved": "Die gemerkten Rezepte konnten nicht geladen werden."
       }
     },
     "tile": {
@@ -827,7 +851,8 @@
       "private": "Privat",
       "households": "Haushalte",
       "public": "Öffentlich",
-      "copiedFrom": "nach {name}"
+      "copiedFrom": "nach {name}",
+      "saved": "gemerkt"
     },
     "read": {
       "back": "Zurück zu den Rezepten",

@@ -1,36 +1,109 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 
 import BaseEmptyState from '@/components/base/BaseEmptyState.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import type { IconName } from '@/components/base/icons'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 
-// What an area of the recipes shows instead of tiles (PLAN "Zustände"):
-// loading (skeleton tiles under "Rezepte laden …"), or empty, with the way
-// to a first recipe. "emptyAll": no recipe anywhere; "emptyMine": none of
-// the user's own, but some in other areas. The other areas' states (no
-// household, nothing saved, offline, error) come with the areas (PR 5).
-export type RecipeAreaState = 'loading' | 'emptyAll' | 'emptyMine'
+import { recipeAreaLocation, type RecipeArea } from './recipeAreas'
 
-const props = defineProps<{ state: RecipeAreaState }>()
+// What an area of the recipes shows instead of tiles (PLAN "Zustände"):
+// - loading: skeleton tiles under "Rezepte laden …"; loadingOthers: the
+//   same, but the own recipes are there and the collection still loads
+//   ("Eigene da · Haushalte laden …", households and saved only);
+// - empty, with the way on: emptyAll (no recipe anywhere), emptyMine (none
+//   of the user's own), noHousehold, emptyHouseholds, emptySaved;
+// - unreachable: households and saved while offline, with the way to the
+//   own recipes, which are on the device (board "rezepte-bereich2-a-offline").
+// A failed load is the view's BaseLoadError: it needs the retry.
+export type RecipeAreaState =
+  | 'loading'
+  | 'loadingOthers'
+  | 'emptyAll'
+  | 'emptyMine'
+  | 'noHousehold'
+  | 'emptyHouseholds'
+  | 'emptySaved'
+  | 'unreachable'
+
+const props = defineProps<{
+  state: RecipeAreaState
+  /** The area that shows the state; names what loads or needs a connection. */
+  area: RecipeArea
+}>()
 
 // As many as fill two rows on a phone; the grid wraps them on wider screens.
 const SKELETON_TILES = 4
 
 const { t } = useI18n()
 
-const empty = computed(() =>
-  props.state === 'emptyAll'
-    ? { title: t('recipes.area.empty.all'), action: t('recipes.area.empty.allAction') }
-    : { title: t('recipes.area.empty.mine'), action: t('recipes.area.empty.mineAction') },
+// The other areas than "mine"; only they load from the server.
+const otherArea = computed(() => (props.area === 'mine' ? 'households' : props.area))
+
+const loadingText = computed(() =>
+  props.state === 'loadingOthers'
+    ? t(`recipes.area.loadingOthers.${otherArea.value}`)
+    : t('recipes.area.loading'),
 )
+
+interface Empty {
+  title: string
+  description?: string
+  icon: IconName
+  /** The way on; none where there is nothing to do yet. A plus for a new recipe. */
+  action?: { text: string; to: RouteLocationRaw; plus: boolean }
+}
+
+const NEW_RECIPE: RouteLocationRaw = { name: 'recipe-new' }
+
+const empty = computed<Empty | null>(() => {
+  switch (props.state) {
+    case 'emptyAll':
+      return {
+        title: t('recipes.area.empty.all'),
+        icon: 'chefHat',
+        action: { text: t('recipes.area.empty.allAction'), to: NEW_RECIPE, plus: true },
+      }
+    case 'emptyMine':
+      return {
+        title: t('recipes.area.empty.mine'),
+        icon: 'chefHat',
+        action: { text: t('recipes.area.empty.mineAction'), to: NEW_RECIPE, plus: true },
+      }
+    case 'noHousehold':
+      return {
+        title: t('recipes.area.empty.noHousehold'),
+        icon: 'home',
+        action: {
+          text: t('recipes.area.empty.noHouseholdAction'),
+          to: { name: 'home' },
+          plus: false,
+        },
+      }
+    case 'emptyHouseholds':
+      return {
+        title: t('recipes.area.empty.households'),
+        description: t('recipes.area.empty.householdsText'),
+        icon: 'home',
+      }
+    case 'emptySaved':
+      return {
+        title: t('recipes.area.empty.saved'),
+        description: t('recipes.area.empty.savedText'),
+        icon: 'bookmark',
+      }
+    default:
+      return null
+  }
+})
 </script>
 
 <template>
-  <div v-if="state === 'loading'" class="loading-area">
-    <BaseLoadingState :text="t('recipes.area.loading')" />
+  <div v-if="state === 'loading' || state === 'loadingOthers'" class="loading-area">
+    <BaseLoadingState :text="loadingText" />
     <ul class="skeleton" aria-hidden="true">
       <li v-for="n in SKELETON_TILES" :key="n" class="skeleton-tile">
         <span class="skeleton-cover" />
@@ -40,11 +113,24 @@ const empty = computed(() =>
     </ul>
   </div>
 
-  <BaseEmptyState v-else :title="empty.title">
-    <template #icon><BaseIcon name="chefHat" :size="24" /></template>
-    <RouterLink class="action press-sticker" :to="{ name: 'recipe-new' }">
-      <BaseIcon name="plus" :size="20" :stroke-width="2.75" />
-      {{ empty.action }}
+  <!-- The card is the area's content and is read with it. role="status"
+       is a hint only: a live region inserted already filled is often not
+       announced (VoiceOver, NVDA). -->
+  <div v-else-if="state === 'unreachable'" class="unreachable" role="status">
+    <span class="badge"><BaseIcon name="cloudOff" :size="16" /> {{ t('offline.badge') }}</span>
+    <p class="unreachable-title">{{ t(`recipes.area.unreachable.${otherArea}`) }}</p>
+    <p class="unreachable-text">{{ t('recipes.area.unreachable.text') }}</p>
+    <RouterLink class="to-mine press-sticker" :to="recipeAreaLocation('mine')" replace>
+      {{ t('recipes.area.unreachable.toMine') }}
+      <BaseIcon name="chevronRight" :size="18" :stroke-width="2.75" />
+    </RouterLink>
+  </div>
+
+  <BaseEmptyState v-else-if="empty" :title="empty.title" :description="empty.description">
+    <template #icon><BaseIcon :name="empty.icon" :size="24" /></template>
+    <RouterLink v-if="empty.action" class="action press-sticker" :to="empty.action.to">
+      <BaseIcon v-if="empty.action.plus" name="plus" :size="20" :stroke-width="2.75" />
+      {{ empty.action.text }}
     </RouterLink>
   </BaseEmptyState>
 </template>
@@ -105,6 +191,72 @@ const empty = computed(() =>
   .skeleton-line {
     animation: none;
   }
+}
+
+/* Board "rezepte-bereich2-a-offline": a dashed card with the dark badge
+   (as BaseOfflineNotice), a title, the sentence and the way to "Meine". */
+.unreachable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: var(--space-4);
+  border: var(--border-width-md) dashed var(--color-text-muted);
+  border-radius: 20px;
+  background: var(--color-surface);
+  overflow-wrap: break-word;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--color-offline-bg);
+  color: var(--color-offline-text);
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-heavy);
+}
+
+.unreachable p {
+  margin: 0;
+  max-width: 100%;
+}
+
+.unreachable-title {
+  font-size: 1.1875rem;
+  font-weight: var(--font-weight-black);
+  line-height: 1.5rem;
+}
+
+.unreachable-text {
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.3125rem;
+}
+
+.to-mine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  max-width: 100%;
+  margin-top: 2px;
+  box-sizing: border-box;
+  padding: 0 18px;
+  border: var(--border-width-md) solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-sticker);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-heavy);
+  text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
 .action {

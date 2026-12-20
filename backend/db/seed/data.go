@@ -170,6 +170,10 @@ var grillpartyItems = []itemSpec{
 // recipeShakshuka is Chloé's household recipe that Anna saved.
 var recipeShakshuka = uuid.MustParse("0194a3c0-0000-7000-8000-00000000c001")
 
+// recipeKartoffelsalat is Ben's household recipe that Anna saved after
+// Shakshuka.
+var recipeKartoffelsalat = uuid.MustParse("0194a3c0-0000-7000-8000-00000000b001")
+
 // recipeSpec describes one recipe. The ID is fixed, so Run can find the
 // recipe of an earlier run and replace it; the collection that could list a
 // user's recipes only comes with a later step of #285.
@@ -251,7 +255,7 @@ var recipeSpecs = []recipeSpec{
 		},
 	},
 	{
-		ID:     uuid.MustParse("0194a3c0-0000-7000-8000-00000000b001"),
+		ID:     recipeKartoffelsalat,
 		Author: emailBen,
 		Content: recipe.Content{
 			// 100 characters: exactly recipe.MaxTitleLength, with umlauts,
@@ -339,8 +343,11 @@ type saveSpec struct {
 	Recipe uuid.UUID
 }
 
-// saveSpecs give the area "Gemerkt" (#285) a recipe: Anna and Chloé share
-// "Familie Müller-Lüdenscheidt", so Anna reads Chloé's household recipe.
+// saveSpecs give the area "Gemerkt" (#285) two recipes, so its sort "last
+// saved" has something to order: all three share "Familie
+// Müller-Lüdenscheidt", so Anna reads Chloé's and Ben's household recipes.
+// Saved in this order, so Kartoffelsalat is the last saved.
 var saveSpecs = []saveSpec{
 	{User: emailAnna, Recipe: recipeShakshuka},
+	{User: emailAnna, Recipe: recipeKartoffelsalat},
 }

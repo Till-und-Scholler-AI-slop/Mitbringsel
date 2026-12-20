@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type RouterHistory } from 'vue-router'
 
 import { DESKTOP_SETTINGS_QUERY } from '@/components/app-settings/sections'
 import SettingsSectionList from '@/components/app-settings/SettingsSectionList.vue'
+import { recipesViewProps } from '@/components/recipes/recipeAreas'
 import { useAuthStore, type AuthStatus } from '@/stores/auth'
 import { useRecipesStore } from '@/stores/recipes'
 
@@ -23,6 +24,7 @@ import {
   START_BEHIND,
   type OverlayFallback,
 } from './overlayReturn'
+import { scrollBehavior } from './scroll'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -66,6 +68,7 @@ export function createAppRouter(
 ) {
   const router = createRouter({
     history,
+    scrollBehavior,
     routes: [
       { path: '/', name: 'home', component: StartView, meta: { requiresAuth: true } },
       {
@@ -113,6 +116,9 @@ export function createAppRouter(
         path: '/recipes',
         name: 'recipes',
         component: RecipesView,
+        // The area (later search and filters) as props, not useRoute():
+        // the view stays behind the desktop windows.
+        props: recipesViewProps,
         meta: { requiresAuth: true, requiresRecipes: true },
       },
       {

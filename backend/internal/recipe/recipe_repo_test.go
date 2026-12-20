@@ -750,6 +750,10 @@ func TestPostgresRepository_collection(t *testing.T) {
 		for _, s := range all {
 			byID[s.ID] = s
 		}
+		// The join with the saves must not double a recipe someone else saved too.
+		if len(byID) != len(all) {
+			t.Errorf("Collection() has %d entries for %d recipes", len(all), len(byID))
+		}
 		if got := byID[matesSaved].SavedAt; got == nil || !got.Equal(savedAt) {
 			t.Errorf("matesSaved: SavedAt = %v, want %v", got, savedAt)
 		}

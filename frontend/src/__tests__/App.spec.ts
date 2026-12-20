@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import BaseDialog from '@/components/base/BaseDialog.vue'
 import SettingsSectionList from '@/components/app-settings/SettingsSectionList.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
+import { recipesViewProps } from '@/components/recipes/recipeAreas'
 import { createAppI18n } from '@/i18n'
 import {
   HOUSEHOLD_BEHIND,
@@ -22,6 +23,7 @@ import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { ServerMessage } from '@/types/api'
 import GroupSettingsView from '@/views/GroupSettingsView.vue'
 import ListView from '@/views/ListView.vue'
+import RecipesView from '@/views/RecipesView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 
 import App from '../App.vue'
@@ -569,6 +571,50 @@ describe('App settings overlay over a framed page', () => {
     const wrapper = await openSettingsOver('/recipes')
 
     expect(currentEntries(wrapper)).toEqual(['Recipes'])
+  })
+})
+
+describe('App settings overlay over the recipes area', () => {
+  // The real RecipesView behind the desktop window, wired as in the app: it
+  // gets the area from its route, not from the window's route.
+  it('keeps the area of the address behind the window', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    fake = createFakeStores({ userId: 'u1' })
+    fake.services.auth.getMe.mockResolvedValue(
+      makeUser({ id: 'u1', locale: 'en', features: { recipes: true } }),
+    )
+    fake.services.groups.list.mockResolvedValue([])
+    fake.services.recipes.collection.mockResolvedValue([])
+    fake.services.recipes.getMany.mockResolvedValue([])
+    await useAuthStore().load()
+    stubMatchMedia(true)
+
+    const router = createTestRouter([
+      { path: '/recipes', name: 'recipes', component: RecipesView, props: recipesViewProps },
+      ...createTestRouter().options.routes.filter((r) => r.name !== 'recipes'),
+    ])
+    installOverlayReturn(router)
+    await router.push('/recipes?area=saved')
+    const wrapper = mount(App, {
+      global: {
+        plugins: [fake.pinia, createAppI18n(['en'], null), router],
+        stubs: { CreateGroupDialog: true },
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const shownArea = () => wrapper.get('h1 .title-area').text()
+    const current = () => wrapper.get('nav.area-bar a[aria-current="page"]').text()
+    expect(shownArea()).toBe('Saved')
+
+    await router.push('/settings/general')
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('settings-general')
+    expect(overlayBackground(router).value?.fullPath).toBe('/recipes?area=saved')
+    expect(shownArea()).toBe('Saved')
+    expect(current()).toContain('Saved')
+    wrapper.unmount()
   })
 })
 

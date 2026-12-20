@@ -163,6 +163,23 @@ describe('recipe routes', () => {
     expect(router.currentRoute.value.name).toBe('recipes')
   })
 
+  it.each([
+    { path: '/recipes?area=saved', area: 'saved' },
+    { path: '/recipes?area=households', area: 'households' },
+    { path: '/recipes', area: 'mine' },
+    { path: '/recipes?area=discover', area: 'mine' },
+  ])('hands the recipes view the area of $path as a prop', async ({ path, area }) => {
+    const router = createAppRouter(
+      () => fakeAuth('authenticated', false, true),
+      createMemoryHistory(),
+    )
+    await router.push(path)
+    const route = router.currentRoute.value
+    const props = route.matched[0]!.props.default
+
+    expect(typeof props === 'function' && props(route)).toEqual({ area })
+  })
+
   it('sends anonymous visitors to the login first, with the recipes as next page', async () => {
     const router = createAppRouter(() => fakeAuth('anonymous'), createMemoryHistory())
 
