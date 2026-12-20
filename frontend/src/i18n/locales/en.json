@@ -822,7 +822,7 @@
         "twoSearch": "No recipe in “{area}” matches both filters and the search.",
         "manySearch": "No recipe in “{area}” matches all {count} filters and the search."
       },
-      "suggestions": "This way there are hits",
+      "suggestions": "Ways to get hits",
       "suggestion": "Without filter “{chip}”: {count} hit | Without filter “{chip}”: {count} hits",
       "resetAll": "Reset all filters"
     },

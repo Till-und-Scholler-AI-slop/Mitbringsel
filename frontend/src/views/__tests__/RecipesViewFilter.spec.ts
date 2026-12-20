@@ -499,7 +499,7 @@ describe('RecipesView filter', () => {
       expect(w.get('.total').text()).toBe('0 hits in “Mine”, filtered')
       expect(w.get('.no-results h2').text()).toBe('No recipes with these filters')
       expect(w.get('.no-results .hint').text()).toBe('No recipe in “Mine” matches both filters.')
-      expect(w.get('.others h3').text()).toBe('This way there are hits')
+      expect(w.get('.others h3').text()).toBe('Ways to get hits')
       expect(w.findAll('.others li').map((li) => li.text())).toEqual([
         'Without filter “Breakfast”: 2 hits',
         'Without filter “Vegan”: 1 hit',
