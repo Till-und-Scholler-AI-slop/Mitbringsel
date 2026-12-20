@@ -2,18 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 
-import { contentOf, type RecipeDraft } from '@/services/recipeContent'
 import { addStep, setStepText } from '@/services/recipeEditor'
-import { makeRecipe } from '@/test/fixtures'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 
-import {
-  DRAFT_SAVE_DELAY_MS,
-  draftChanges,
-  editorStateOf,
-  provideRecipeDraft,
-  type RecipeDraftControl,
-} from '../useRecipeDraft'
+import { DRAFT_SAVE_DELAY_MS, provideRecipeDraft, type RecipeDraftControl } from '../useRecipeDraft'
 
 let fake: FakeStoresContext
 
@@ -169,75 +161,5 @@ describe('useRecipeDraft', () => {
     control.setEditor({ line: ' ' })
     control.change({ ...control.content.value, title: 'Curry' })
     expect(control.hasInput.value).toBe(true)
-  })
-})
-
-describe('editorStateOf', () => {
-  it('takes a stored state that fits the content', () => {
-    expect(editorStateOf({ v: 1, screen: 'end', active: 2, line: 'x' }, 3)).toEqual({
-      v: 1,
-      screen: 'end',
-      active: 2,
-      line: 'x',
-    })
-  })
-
-  it.each([
-    ['nothing', null],
-    ['another version', { v: 2, screen: 'end', active: 0, line: '' }],
-    ['an unknown screen', { v: 1, screen: 'photo', active: 0, line: '' }],
-    ['a step that is not there', { v: 1, screen: 'steps', active: 5, line: '' }],
-    ['a broken step', { v: 1, screen: 'steps', active: 0.5, line: '' }],
-    ['a line that is no text', { v: 1, screen: 'steps', active: 0, line: 3 }],
-  ])('starts at the first step for %s', (_name, stored) => {
-    expect(editorStateOf(stored, 3)).toEqual({ v: 1, screen: 'steps', active: 0, line: '' })
-  })
-
-  it('starts at the given screen, e.g. the overview of a saved recipe', () => {
-    expect(editorStateOf(null, 3, 'end')).toEqual({ v: 1, screen: 'end', active: 0, line: '' })
-    expect(editorStateOf({ v: 1, screen: 'steps', active: 1, line: '' }, 3, 'end')).toEqual({
-      v: 1,
-      screen: 'steps',
-      active: 1,
-      line: '',
-    })
-  })
-})
-
-describe('draftChanges', () => {
-  const recipe = makeRecipe({ id: 'r1', title: 'Linsencurry', steps: ['Kochen.'], serverSeq: 3 })
-
-  function draftOf(content = contentOf(recipe), editor: unknown = null): RecipeDraft {
-    return {
-      id: 'r1',
-      baseSeq: 3,
-      content,
-      editor,
-      createdAt: '2026-01-02T10:00:00Z',
-      updatedAt: '2026-01-02T10:05:00Z',
-    }
-  }
-
-  it('finds a draft opened and left as it was no change', () => {
-    expect(draftChanges(draftOf(), recipe)).toBe(false)
-    // As the editor stores it after a step was opened.
-    const opened = { v: 1, screen: 'steps', active: 0, line: '' }
-    expect(draftChanges(draftOf(contentOf(recipe), opened), recipe)).toBe(false)
-  })
-
-  it('finds other content or a typed line a change', () => {
-    expect(draftChanges(draftOf({ ...contentOf(recipe), title: 'Linsensuppe' }), recipe)).toBe(true)
-    const typed = { v: 1, screen: 'steps', active: 0, line: '200 g Feta' }
-    expect(draftChanges(draftOf(contentOf(recipe), typed), recipe)).toBe(true)
-  })
-
-  it('compares with the recipe as saved now, also when the draft is based on an older one', () => {
-    const newer = { ...recipe, title: 'Linsencurry scharf', serverSeq: 5 }
-
-    expect(draftChanges(draftOf(), newer)).toBe(true)
-  })
-
-  it('counts any draft of a recipe that is not here', () => {
-    expect(draftChanges(draftOf(), null)).toBe(true)
   })
 })

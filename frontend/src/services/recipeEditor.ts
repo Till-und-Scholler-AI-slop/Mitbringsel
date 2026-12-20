@@ -19,7 +19,7 @@ import type { Recipe, RecipeContent, RecipeIngredientInput } from '@/types/api'
 
 import type { IngredientLineFields } from './ingredientLine'
 import { QUANTITY_DECIMALS } from './itemForm'
-import { contentOf, normalizeRecipeContent, trimSpace } from './recipeContent'
+import { contentOf, normalizeRecipeContent, trimSpace, type RecipeDraft } from './recipeContent'
 
 /** Longest recipe title the server takes (characters after trimming). */
 export const TITLE_MAX = 100
@@ -373,4 +373,58 @@ function sameAfterCleanUp(a: RecipeContent, b: RecipeContent): boolean {
 export function unchangedFrom(recipe: Recipe, content: RecipeContent): boolean {
   const saved = contentOf(recipe)
   return sameAfterCleanUp(saved, forSaving(content)) || sameAfterCleanUp(forEditing(saved), content)
+}
+
+/** The version of EditorState; a later one may add fields. */
+const EDITOR_STATE_VERSION = 1
+
+/**
+ * Where the editor was, kept in the draft (`draft.editor`), so it opens
+ * there again: the screen, the open step (0-based) and the line typed into
+ * the ingredient field.
+ */
+export interface EditorState {
+  v: typeof EDITOR_STATE_VERSION
+  screen: 'steps' | 'end'
+  active: number
+  line: string
+}
+
+/**
+ * The editor state stored in a draft if it fits `stepCount` steps, else the
+ * start: the first step, or the end as the overview of a saved recipe.
+ */
+export function editorStateOf(
+  stored: unknown,
+  stepCount: number,
+  screen: EditorState['screen'] = 'steps',
+): EditorState {
+  const start: EditorState = { v: EDITOR_STATE_VERSION, screen, active: 0, line: '' }
+  if (typeof stored !== 'object' || stored === null) return start
+  const s = stored as Partial<Record<keyof EditorState, unknown>>
+  const fits =
+    s.v === EDITOR_STATE_VERSION &&
+    (s.screen === 'steps' || s.screen === 'end') &&
+    Number.isInteger(s.active) &&
+    (s.active as number) >= 0 &&
+    (s.active as number) < stepCount &&
+    typeof s.line === 'string'
+  return fits
+    ? ({ ...start, screen: s.screen, active: s.active, line: s.line } as EditorState)
+    : start
+}
+
+/**
+ * Whether a draft stored on this device changes the saved `recipe`: its
+ * content says something else (unchangedFrom), or a line is typed into its
+ * ingredient field. A draft of a recipe that is not here (never saved, or
+ * gone) always counts. A change opened and left as it was is none, e.g. one
+ * stored when the editor showed a step and then closed without its leave
+ * guard (the app was closed).
+ */
+export function draftChanges(draft: RecipeDraft, recipe: Recipe | null): boolean {
+  if (!recipe) return true
+  const content = forEditing(draft.content)
+  const { line } = editorStateOf(draft.editor, content.steps?.length ?? 0)
+  return trimSpace(line) !== '' || !unchangedFrom(recipe, content)
 }
