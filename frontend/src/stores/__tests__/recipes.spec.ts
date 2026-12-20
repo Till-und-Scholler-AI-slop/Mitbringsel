@@ -1053,6 +1053,223 @@ describe('recipes store', () => {
     })
   })
 
+  describe('a recipe saved elsewhere (#401)', () => {
+    const v1 = recipe({ title: 'Pfannkuchen', steps: ['Backen.'], serverSeq: 1 })
+    const v2 = recipe({
+      title: 'Crêpes',
+      steps: ['Dünn backen.'],
+      serverSeq: 2,
+      updatedAt: '2026-01-03T10:00:00Z',
+    })
+    const v3 = recipe({
+      title: 'Galettes',
+      steps: ['Mit Buchweizen backen.'],
+      serverSeq: 3,
+      updatedAt: '2026-01-04T10:00:00Z',
+    })
+    // Opened and only moved to the end: no change of the recipe.
+    const unchanged = storedDraft({
+      baseSeq: 1,
+      content: contentOf(v1),
+      editor: { v: 1, screen: 'end', active: 0, line: '' },
+    })
+    const changed = storedDraft({ baseSeq: 1, content: { ...contentOf(v1), title: 'Waffeln' } })
+
+    // The device holds `held` and `drafts`; sync() brings `next`.
+    async function syncTo(next: Recipe, drafts: RecipeDraft[], held: Recipe = v1) {
+      const context = setup()
+      context.storage.readRecipes.mockResolvedValueOnce([held])
+      context.storage.readRecipeDrafts.mockResolvedValue(drafts)
+      context.services.recipes.collection.mockResolvedValueOnce([summary(next)])
+      context.services.recipes.getMany.mockResolvedValueOnce([next])
+      await context.stores.recipes.sync()
+      await flushPromises()
+      return context
+    }
+
+    it('throws away a draft that changes nothing, here and on the device', async () => {
+      const { stores, storage } = await syncTo(v2, [unchanged])
+
+      expect(stores.recipes.get(R1)).toEqual(v2)
+      expect(stores.recipes.draft(R1)).toBeNull()
+      expect(stores.recipes.mine).toEqual([{ id: R1, recipe: v2, draft: null }])
+      expect(storage.removeRecipeDraft).toHaveBeenCalledWith(ME, R1)
+    })
+
+    it.each([
+      ['other content', changed],
+      [
+        'a typed line',
+        storedDraft({
+          baseSeq: 1,
+          content: contentOf(v1),
+          editor: { v: 1, screen: 'steps', active: 0, line: '2 Eier' },
+        }),
+      ],
+    ])('keeps a draft with %s, on its base', async (_, draft) => {
+      const { stores, storage } = await syncTo(v2, [draft])
+
+      expect(stores.recipes.get(R1)).toEqual(v2)
+      expect(stores.recipes.draft(R1)).toEqual(draft)
+      expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+      expect(storage.writeRecipeDraft).not.toHaveBeenCalled()
+    })
+
+    it('keeps a draft that an editor shows, and after it is released', async () => {
+      const { stores, services, storage } = setup()
+      storage.readRecipes.mockResolvedValueOnce([v1])
+      storage.readRecipeDrafts.mockResolvedValue([unchanged])
+      await stores.recipes.loadLocal()
+      const release = stores.recipes.holdDraft(R1)
+      services.recipes.collection.mockResolvedValueOnce([summary(v2)])
+      services.recipes.getMany.mockResolvedValueOnce([v2])
+
+      await stores.recipes.sync()
+      expect(stores.recipes.get(R1)).toEqual(v2)
+      expect(stores.recipes.draft(R1)).toEqual(unchanged)
+
+      // Its base is gone now: nothing tells any more that it changes nothing.
+      release()
+      services.recipes.collection.mockResolvedValueOnce([summary(v2)])
+      await stores.recipes.sync()
+      await flushPromises()
+
+      expect(stores.recipes.draft(R1)).toEqual(unchanged)
+      expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+    })
+
+    it('keeps an unchanged draft if another tab stored a newer change', async () => {
+      const { stores, services, storage } = setup()
+      const newer = { ...changed, updatedAt: '2026-01-02T11:00:00Z' }
+      storage.readRecipes.mockResolvedValueOnce([v1])
+      storage.readRecipeDrafts.mockResolvedValueOnce([unchanged]).mockResolvedValue([newer])
+      services.recipes.collection.mockResolvedValueOnce([summary(v2)])
+      services.recipes.getMany.mockResolvedValueOnce([v2])
+
+      await stores.recipes.sync()
+      await flushPromises()
+
+      expect(stores.recipes.draft(R1)).not.toBeNull()
+      expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+    })
+
+    it('throws away a change here if another tab stored it newer and unchanged', async () => {
+      const { stores, services, storage } = setup()
+      const newer = { ...unchanged, updatedAt: '2026-01-02T11:00:00Z' }
+      storage.readRecipes.mockResolvedValueOnce([v1])
+      storage.readRecipeDrafts.mockResolvedValueOnce([changed]).mockResolvedValue([newer])
+      services.recipes.collection.mockResolvedValueOnce([summary(v2)])
+      services.recipes.getMany.mockResolvedValueOnce([v2])
+
+      await stores.recipes.sync()
+      await flushPromises()
+
+      expect(stores.recipes.draft(R1)).toBeNull()
+      expect(storage.removeRecipeDraft).toHaveBeenCalledWith(ME, R1)
+    })
+
+    describe('when the device no longer holds its base', () => {
+      it('keeps a draft that says something else than the new version', async () => {
+        const { stores, storage } = await syncTo(v3, [unchanged], v2)
+
+        expect(stores.recipes.get(R1)).toEqual(v3)
+        expect(stores.recipes.draft(R1)).toEqual(unchanged)
+        expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+      })
+
+      it('throws away a draft that says what the new version says', async () => {
+        const sameAsV3 = storedDraft({ baseSeq: 1, content: contentOf(v3) })
+        const { stores, storage } = await syncTo(v3, [sameAsV3], v2)
+
+        expect(stores.recipes.draft(R1)).toBeNull()
+        expect(storage.removeRecipeDraft).toHaveBeenCalledWith(ME, R1)
+      })
+    })
+
+    it('keeps a draft never saved, even if it says what the new version says', async () => {
+      const fresh = storedDraft({ baseSeq: null, content: contentOf(v2) })
+      const { stores, storage } = await syncTo(v2, [fresh])
+
+      expect(stores.recipes.draft(R1)).toEqual(fresh)
+      expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+    })
+
+    it('keeps an unchanged draft while the version stays', async () => {
+      const { stores, storage } = await syncTo(v1, [unchanged])
+
+      expect(stores.recipes.draft(R1)).toEqual(unchanged)
+      expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+    })
+
+    describe('fetch', () => {
+      async function withDraft(draft: RecipeDraft) {
+        const context = setup()
+        context.storage.readRecipes.mockResolvedValueOnce([v1])
+        context.storage.readRecipeDrafts.mockResolvedValue([draft])
+        await context.stores.recipes.loadLocal()
+        return context
+      }
+
+      it('throws away a draft that changes nothing', async () => {
+        const { stores, services, storage } = await withDraft(unchanged)
+        services.recipes.get.mockResolvedValueOnce(v2)
+
+        await expect(stores.recipes.fetch(R1)).resolves.toEqual(v2)
+        await flushPromises()
+
+        expect(stores.recipes.get(R1)).toEqual(v2)
+        expect(stores.recipes.draft(R1)).toBeNull()
+        expect(storage.removeRecipeDraft).toHaveBeenCalledWith(ME, R1)
+      })
+
+      it('keeps a draft with a change', async () => {
+        const { stores, services } = await withDraft(changed)
+        services.recipes.get.mockResolvedValueOnce(v2)
+
+        await stores.recipes.fetch(R1)
+
+        expect(stores.recipes.get(R1)).toEqual(v2)
+        expect(stores.recipes.draft(R1)).toEqual(changed)
+      })
+
+      it('changes nothing for a recipe of someone else', async () => {
+        const { stores, services, storage } = await withDraft(unchanged)
+        const other = { ...v2, author: { id: 'u2', displayName: 'Ben', avatarUrl: null } }
+        services.recipes.get.mockResolvedValueOnce(other)
+
+        await expect(stores.recipes.fetch(R1)).resolves.toEqual(other)
+        await flushPromises()
+
+        expect(stores.recipes.get(R1)).toEqual(v1)
+        expect(stores.recipes.draft(R1)).toEqual(unchanged)
+        expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+      })
+
+      it('changes nothing if the user changed while the stored draft was read', async () => {
+        const userId = ref<string | null>(ME)
+        const { stores, services, storage } = setup(() => userId.value)
+        storage.readRecipes.mockResolvedValueOnce([v1])
+        storage.readRecipeDrafts.mockResolvedValueOnce([unchanged])
+        await stores.recipes.loadLocal()
+        const read = deferred<RecipeDraft[] | null>()
+        storage.readRecipeDrafts.mockReturnValueOnce(read.promise)
+        services.recipes.get.mockResolvedValueOnce(v2)
+        const fetching = stores.recipes.fetch(R1)
+        await flushPromises()
+
+        userId.value = 'u2'
+        await flushPromises()
+        read.resolve([unchanged])
+        await fetching
+        await flushPromises()
+
+        expect(stores.recipes.mine).toEqual([])
+        expect(storage.removeRecipeDraft).not.toHaveBeenCalled()
+        expect(storage.writeRecipes).not.toHaveBeenCalled()
+      })
+    })
+  })
+
   describe('collection', () => {
     const BEN = { id: 'u2', displayName: 'Ben', avatarUrl: null }
     const H1 = '0190a8c4-0000-7000-8000-0000000000f1'

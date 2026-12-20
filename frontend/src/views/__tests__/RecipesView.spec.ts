@@ -489,6 +489,29 @@ describe('RecipesView', () => {
       expect(tiles(w)).toHaveLength(0)
     })
 
+    it('drops an unchanged draft of a recipe saved elsewhere, and shows the new version', async () => {
+      await signIn()
+      const before = recipe({ id: 'r1', title: 'Linsencurry', steps: ['Kochen.'] })
+      const after = { ...before, title: 'Linsencurry mit Reis', serverSeq: 2 }
+      fake.storage.readRecipes.mockResolvedValueOnce([before])
+      fake.storage.readRecipeDrafts.mockResolvedValueOnce([
+        draft({ id: 'r1', baseSeq: before.serverSeq, content: contentOf(before) }),
+      ])
+      const collection = deferred<RecipeSummary[]>()
+      fake.services.recipes.collection.mockReturnValueOnce(collection.promise)
+      fake.services.recipes.getMany.mockResolvedValueOnce([after])
+
+      const w = await mountView()
+
+      expect(tileTexts(w)).toEqual([['Linsencurry', 'Private']])
+
+      collection.resolve([summary(after)])
+      await flushPromises()
+
+      expect(tileTexts(w)).toEqual([['Linsencurry mit Reis', 'Private']])
+      expect(tiles(w)[0]!.get('a').attributes('href')).toBe('/recipes/r1')
+    })
+
     it('drops a recipe deleted elsewhere, but keeps a changed draft of it', async () => {
       await signIn()
       const kept = recipe({ id: 'r1', title: 'Linsencurry', createdAt: '2026-01-01T10:00:00Z' })
