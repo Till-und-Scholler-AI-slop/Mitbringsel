@@ -286,6 +286,82 @@ describe('RecipesView search', () => {
     expect(field(w).element.value).toBe('')
   })
 
+  const barEntry = (w: VueWrapper, label: string) =>
+    w.findAll('nav.area-bar a').find((a) => a.text().includes(label))!
+
+  it('clears a search the bar switches away from before it reached the address', async () => {
+    fakeTimers()
+    const w = await mountView()
+
+    // A tap on a link does not always blur the field (iPad with a keyboard).
+    await type(w, 'lins')
+    await barEntry(w, 'Haushalte').trigger('click')
+    await flushPromises()
+    vi.advanceTimersByTime(SEARCH_ADDRESS_DELAY_MS)
+    await flushPromises()
+
+    expect(address()).toBe('/recipes?area=households')
+    expect(field(w).element.value).toBe('')
+  })
+
+  describe('a tap that overtakes the search on its way into the address', () => {
+    // Holds the write of the search until land() runs; other navigations pass.
+    let land: () => void
+    function holdSearchWrite() {
+      land = () => {}
+      router.beforeEach((to) =>
+        typeof to.query.q === 'string'
+          ? new Promise<void>((resolve) => (land = resolve))
+          : undefined,
+      )
+    }
+
+    it('on another area: the search goes, as with the bar', async () => {
+      const w = await mountView()
+      holdSearchWrite()
+
+      await type(w, 'lins')
+      await field(w).trigger('blur')
+      await barEntry(w, 'Haushalte').trigger('click')
+      land()
+      await flushPromises()
+
+      expect(address()).toBe('/recipes?area=households')
+      expect(field(w).element.value).toBe('')
+    })
+
+    it('on the same area: field and address agree', async () => {
+      const w = await mountView()
+      holdSearchWrite()
+
+      await type(w, 'lins')
+      await field(w).trigger('blur')
+      await barEntry(w, 'Meine').trigger('click')
+      land()
+      await flushPromises()
+
+      expect(address()).toBe('/recipes')
+      expect(field(w).element.value).toBe('')
+      expect(titles(w)).toHaveLength(4)
+    })
+  })
+
+  it('writes nothing once the page is on its way out', async () => {
+    fakeTimers()
+    const w = await mountView()
+    await type(w, 'lins')
+
+    // The field lets go of the search after the route moved on to the
+    // recipe, before the page is gone.
+    const input = field(w).element
+    router.afterEach(() => void input.dispatchEvent(new Event('blur')))
+    await router.push('/recipes/r1')
+    vi.advanceTimersByTime(SEARCH_ADDRESS_DELAY_MS)
+    await flushPromises()
+
+    expect(address()).toBe('/recipes/r1')
+  })
+
   describe('no hits', () => {
     beforeEach(() => {
       collection(
