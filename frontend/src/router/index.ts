@@ -23,6 +23,7 @@ import {
   START_BEHIND,
   type OverlayFallback,
 } from './overlayReturn'
+import { scrollBehavior } from './scroll'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -66,6 +67,7 @@ export function createAppRouter(
 ) {
   const router = createRouter({
     history,
+    scrollBehavior,
     routes: [
       { path: '/', name: 'home', component: StartView, meta: { requiresAuth: true } },
       {
