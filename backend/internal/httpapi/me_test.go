@@ -167,7 +167,7 @@ func TestMeHandler(t *testing.T) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, mePath, nil)
 			rec := httptest.NewRecorder()
 
-			meHandler(tt.users, config.EnvDevelopment).ServeHTTP(rec, req)
+			meHandler(tt.users).ServeHTTP(rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
@@ -186,7 +186,7 @@ func TestNewMeResponse_enumsMatchContract(t *testing.T) {
 	for _, locale := range []user.Locale{user.LocaleDE, user.LocaleEN} {
 		u := testUser()
 		u.Locale = locale
-		if got := newMeResponse(u, config.EnvDevelopment).Locale; !got.Valid() {
+		if got := newMeResponse(u).Locale; !got.Valid() {
 			t.Errorf("locale %q is not in the API contract", got)
 		}
 	}
@@ -198,7 +198,7 @@ func TestNewMeResponse_enumsMatchContract(t *testing.T) {
 	for _, theme := range []user.Theme{user.ThemeLight, user.ThemeDark, user.ThemeSystem} {
 		u := testUser()
 		u.Theme = theme
-		if got := newMeResponse(u, config.EnvDevelopment).Theme; !got.Valid() {
+		if got := newMeResponse(u).Theme; !got.Valid() {
 			t.Errorf("theme %q is not in the API contract", got)
 		}
 	}
@@ -213,7 +213,7 @@ func TestMeHandler_withoutRequireUser(t *testing.T) {
 	users := fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}}
 	rec := httptest.NewRecorder()
 
-	meHandler(users, config.EnvDevelopment).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, mePath, nil))
+	meHandler(users).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, mePath, nil))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
@@ -221,9 +221,9 @@ func TestMeHandler_withoutRequireUser(t *testing.T) {
 }
 
 // TestMe_recipesFeature goes through the real router of each environment:
-// every route that answers with the profile says whether recipes are on,
-// and the flag matches whether the recipe routes exist. Both come from
-// recipesEnabled, so the client never shows an entry to a 404.
+// every route that answers with the profile reports recipes as on, and the
+// recipe routes exist, so the client never shows an entry to a 404. Recipes
+// are released (#285); the flag stays in the contract for older clients.
 func TestMe_recipesFeature(t *testing.T) {
 	meRoutes := []struct{ method, path, body string }{
 		{http.MethodGet, mePath, ""},
@@ -232,19 +232,12 @@ func TestMe_recipesFeature(t *testing.T) {
 		{http.MethodDelete, displayNamePath, ""},
 	}
 
-	for _, tt := range []struct {
-		env  config.Env
-		want bool
-	}{
-		{config.EnvDevelopment, true},
-		{config.EnvStaging, true},
-		{config.EnvProduction, false},
-	} {
-		t.Run(string(tt.env), func(t *testing.T) {
-			router := NewRouter(recipeDeps(tt.env, &fakeRecipes{recipe: testRecipe()}))
+	for _, env := range []config.Env{config.EnvDevelopment, config.EnvStaging, config.EnvProduction} {
+		t.Run(string(env), func(t *testing.T) {
+			router := NewRouter(recipeDeps(env, &fakeRecipes{recipe: testRecipe()}))
 
 			for _, route := range meRoutes {
-				rec := sendRecipeRequest(router, tt.env, route.method, route.path, route.body)
+				rec := sendRecipeRequest(router, env, route.method, route.path, route.body)
 				if rec.Code != http.StatusOK {
 					t.Fatalf("%s %s: status = %d, want 200", route.method, route.path, rec.Code)
 				}
@@ -252,14 +245,14 @@ func TestMe_recipesFeature(t *testing.T) {
 				if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
 					t.Fatalf("%s %s: decode: %v", route.method, route.path, err)
 				}
-				if me.Features.Recipes != tt.want {
-					t.Errorf("%s %s: features.recipes = %v, want %v", route.method, route.path, me.Features.Recipes, tt.want)
+				if !me.Features.Recipes {
+					t.Errorf("%s %s: features.recipes = false, want true", route.method, route.path)
 				}
 			}
 
-			rec := sendRecipeRequest(router, tt.env, http.MethodGet, recipePathFor(), "")
-			if routed := rec.Code == http.StatusOK; routed != tt.want {
-				t.Errorf("GET recipe: status = %d, routed = %v, want %v like features.recipes", rec.Code, routed, tt.want)
+			rec := sendRecipeRequest(router, env, http.MethodGet, recipePathFor(), "")
+			if rec.Code != http.StatusOK {
+				t.Errorf("GET recipe: status = %d, want 200 like features.recipes", rec.Code)
 			}
 		})
 	}
@@ -353,7 +346,7 @@ func TestUpdateMeHandler(t *testing.T) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodPatch, mePath, strings.NewReader(tt.body))
 			rec := httptest.NewRecorder()
 
-			updateMeHandler(users, config.EnvDevelopment).ServeHTTP(rec, req)
+			updateMeHandler(users).ServeHTTP(rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
@@ -403,7 +396,7 @@ func TestUpdateMeHandler_withoutRequireUser(t *testing.T) {
 	users := &fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}}
 	rec := httptest.NewRecorder()
 
-	updateMeHandler(users, config.EnvDevelopment).ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, mePath, strings.NewReader(`{"theme":"dark"}`)))
+	updateMeHandler(users).ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, mePath, strings.NewReader(`{"theme":"dark"}`)))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)

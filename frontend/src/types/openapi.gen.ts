@@ -905,9 +905,9 @@ export interface components {
             preferencesSet: boolean;
             features: components["schemas"]["Features"];
         };
-        /** @description Parts of the app that are not released everywhere yet. The client shows them only if the flag is true; a stored profile without the field counts as false. */
+        /** @description Parts of the app the client shows only if their flag is true; a stored profile without the field counts as false. */
         Features: {
-            /** @description true where the server routes the recipe endpoints (development and staging until recipes are released, #285). */
+            /** @description Always true since recipes are released (#285). It stays because clients from before the release show recipes only when it is true. */
             recipes: boolean;
         };
         SetDisplayNameRequest: {

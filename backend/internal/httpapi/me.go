@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"tuolino/internal/config"
 	"tuolino/internal/httpapi/apigen"
 	"tuolino/internal/user"
 )
@@ -17,10 +16,9 @@ const mePath = "/api/v1/me"
 // newMeResponse translates the domain user into the Me schema of the API
 // contract. The response type comes from api/openapi.yaml instead of
 // user.User with JSON tags, so a new field in the domain does not show up
-// in responses unnoticed. env decides the features: every answer with the
-// profile carries them, because the client replaces its stored profile
-// with each one.
-func newMeResponse(u user.User, env config.Env) apigen.Me {
+// in responses unnoticed. Every answer with the profile carries the
+// features, because the client replaces its stored profile with each one.
+func newMeResponse(u user.User) apigen.Me {
 	resp := apigen.Me{
 		ID:             u.ID,
 		Email:          u.Email,
@@ -29,7 +27,10 @@ func newMeResponse(u user.User, env config.Env) apigen.Me {
 		Locale:         apigen.Locale(u.Locale),
 		Theme:          apigen.Theme(u.Theme),
 		PreferencesSet: u.PreferencesSet,
-		Features:       apigen.Features{Recipes: recipesEnabled(env)},
+		// Recipes are released everywhere (#285). The flag stays in the
+		// contract because clients from before the release only show
+		// recipes when it is true.
+		Features: apigen.Features{Recipes: true},
 	}
 	// A nil pointer is written as null, which the contract uses for "no
 	// avatar".
@@ -40,7 +41,7 @@ func newMeResponse(u user.User, env config.Env) apigen.Me {
 }
 
 // meHandler returns the logged-in user. It must run behind requireUser.
-func meHandler(users UserGetter, env config.Env) http.HandlerFunc {
+func meHandler(users UserGetter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := meUserID(w, r)
 		if !ok {
@@ -61,13 +62,13 @@ func meHandler(users UserGetter, env config.Env) http.HandlerFunc {
 			return
 		}
 
-		writeJSON(w, http.StatusOK, newMeResponse(u, env))
+		writeJSON(w, http.StatusOK, newMeResponse(u))
 	}
 }
 
 // updateMeHandler saves the logged-in user's preferences. It must run behind
 // requireUser.
-func updateMeHandler(users UserPreferencesUpdater, env config.Env) http.HandlerFunc {
+func updateMeHandler(users UserPreferencesUpdater) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := meUserID(w, r)
 		if !ok {
@@ -103,7 +104,7 @@ func updateMeHandler(users UserPreferencesUpdater, env config.Env) http.HandlerF
 			return
 		}
 
-		writeJSON(w, http.StatusOK, newMeResponse(u, env))
+		writeJSON(w, http.StatusOK, newMeResponse(u))
 	}
 }
 

@@ -1694,16 +1694,16 @@ components:
     Features:
       type: object
       description: >-
-        Parts of the app that are not released everywhere yet. The client
-        shows them only if the flag is true; a stored profile without the
-        field counts as false.
+        Parts of the app the client shows only if their flag is true; a
+        stored profile without the field counts as false.
       required: [recipes]
       properties:
         recipes:
           type: boolean
           description: >-
-            true where the server routes the recipe endpoints (development
-            and staging until recipes are released, #285).
+            Always true since recipes are released (#285). It stays because
+            clients from before the release show recipes only when it is
+            true.
 
     SetDisplayNameRequest:
       type: object
