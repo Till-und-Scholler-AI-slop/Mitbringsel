@@ -1,4 +1,13 @@
-import { computed, onScopeDispose, ref, watch, type CSSProperties, type Ref } from 'vue'
+import {
+  computed,
+  onScopeDispose,
+  ref,
+  toValue,
+  watch,
+  type CSSProperties,
+  type MaybeRefOrGetter,
+  type Ref,
+} from 'vue'
 
 import { openAnchoredPopovers } from '@/composables/useTopLayerOrder'
 
@@ -61,16 +70,18 @@ export interface OwnSize {
   width: number
   /** Full content height, so the popover flips when it does not fit below. */
   height: number
+  /** Which edge of the anchor it shares: the right one (end, default) or the left one. */
+  align?: 'start' | 'end'
 }
 
 /**
  * Where a `position: fixed` popover goes next to its anchor: left edge and
  * width of `horizontal`, below or above `vertical` (usually the same
  * element), in layout-viewport coordinates. With `own` the popover keeps its
- * own width instead: its right edge sits at the right edge of `horizontal`,
- * moved just far enough to stay 8px inside the visible area, and it flips
- * when its own height does not fit below. Pure, so it can be tested without
- * layout.
+ * own width instead: its right edge sits at the right edge of `horizontal`
+ * (or left at left, `own.align`), moved just far enough to stay 8px inside
+ * the visible area, and it flips when its own height does not fit below.
+ * Pure, so it can be tested without layout.
  */
 export function anchoredPosition(
   horizontal: Rect,
@@ -94,7 +105,7 @@ export function anchoredPosition(
     horizontal.left >= area.right
 
   const style: CSSProperties = {
-    left: `${own ? endAlignedLeft(horizontal, area, own.width) : horizontal.left}px`,
+    left: `${own ? ownLeft(horizontal, area, own) : horizontal.left}px`,
     width: own ? undefined : `${horizontal.width}px`,
     maxHeight: `${Math.max(0, flip ? spaceAbove : spaceBelow)}px`,
     visibility: outside ? 'hidden' : undefined,
@@ -109,11 +120,12 @@ export function anchoredPosition(
   return { placement: flip ? 'above' : 'below', style }
 }
 
-function endAlignedLeft(horizontal: Rect, area: VisibleArea, width: number): number {
+function ownLeft(horizontal: Rect, area: VisibleArea, { width, align }: OwnSize): number {
+  const wanted = align === 'start' ? horizontal.left : horizontal.right - width
   const rightmost = area.right - POPOVER_GAP - width
   const leftmost = area.left + POPOVER_GAP
   // Wider than the visible area (large font sizes): the start of the text wins.
-  return Math.max(leftmost, Math.min(horizontal.right - width, rightmost))
+  return Math.max(leftmost, Math.min(wanted, rightmost))
 }
 
 /** Whether this browser has the Popover API (top layer); jsdom and old browsers do not. */
@@ -127,10 +139,10 @@ export interface AnchoredPopoverOptions {
   vertical?: Ref<HTMLElement | null | undefined>
   /**
    * stretch (default): left edge and width of the anchor (suggestions under a
-   * field). end: the popover keeps its own CSS width and ends at the anchor's
-   * right edge (a menu under a button).
+   * field). end and start: the popover keeps its own CSS width and sits at
+   * the anchor's right or left edge (a menu under a button).
    */
-  align?: 'stretch' | 'end'
+  align?: MaybeRefOrGetter<'stretch' | 'start' | 'end'>
 }
 
 /**
@@ -159,17 +171,19 @@ export function useAnchoredPopover(
       return
     }
     const element = popover.value
+    const align = toValue(options.align) ?? 'stretch'
     position.value = anchoredPosition(
       horizontalElement.getBoundingClientRect(),
       verticalElement.getBoundingClientRect(),
       visibleArea(),
       options.compact(),
-      options.align === 'end'
+      align !== 'stretch'
         ? {
             width: element.offsetWidth,
             // scrollHeight is the full content without the border; offset −
             // client adds the border back, also while max-height cuts it off.
             height: element.scrollHeight + element.offsetHeight - element.clientHeight,
+            align,
           }
         : undefined,
     )
@@ -209,10 +223,23 @@ export function useAnchoredPopover(
     { flush: 'post' },
   )
 
+  // Moving an element in the document (a Teleport to another place) takes it
+  // out of the top layer: the caller says so, and it is shown again.
+  function moved() {
+    if (shown?.isConnected) {
+      try {
+        shown.showPopover()
+      } catch {
+        // Still shown.
+      }
+    }
+    update()
+  }
+
   onScopeDispose(hide)
 
   const style = computed<CSSProperties>(() => (active.value ? (position.value?.style ?? {}) : {}))
   const placement = computed<PopoverPlacement>(() => position.value?.placement ?? 'below')
 
-  return { style, placement, fallback, update }
+  return { style, placement, fallback, update, moved }
 }

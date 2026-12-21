@@ -329,4 +329,15 @@ const groups = computed(() =>
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+
+/* In line with the picture, on the desktop. */
+@media (min-width: 48rem) {
+  .slip {
+    margin: 0;
+  }
+
+  .paper {
+    padding-inline: 1.375rem;
+  }
+}
 </style>

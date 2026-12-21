@@ -6,6 +6,7 @@ import {
   watch,
   type ComponentPublicInstance,
   type EffectScope,
+  type MaybeRefOrGetter,
   type Ref,
 } from 'vue'
 
@@ -28,8 +29,10 @@ export interface MenuButtonOptions {
   choose: (index: number) => void
   /** The entry that gets the focus when the menu opens; the first by default. */
   initial?: () => number
-  /** Element whose right edge the menu ends at; the button by default. */
+  /** Element whose edge the menu shares; the button by default. */
   alignTo?: () => HTMLElement | null
+  /** The right edge (end, default) or the left one, for a button on the left of a page. */
+  align?: MaybeRefOrGetter<'start' | 'end'>
 }
 
 /**
@@ -46,7 +49,7 @@ export function useMenuButton(options: MenuButtonOptions) {
   const anchored = useAnchoredPopover(
     computed(() => options.alignTo?.() ?? button.value),
     popover,
-    { compact: () => false, vertical: button, align: 'end' },
+    { compact: () => false, vertical: button, align: options.align ?? 'end' },
   )
 
   function setItem(element: Element | ComponentPublicInstance | null, index: number) {
@@ -201,6 +204,8 @@ export function useMenuButton(options: MenuButtonOptions) {
     style: anchored.style,
     /** Without the Popover API: the popover needs `position: fixed` and a z-index. */
     fallback: anchored.fallback,
+    /** Call after the button and its menu moved in the document (a Teleport). */
+    moved: anchored.moved,
     setItem,
     openMenu,
     close,

@@ -8,6 +8,14 @@ import { useMenuButton } from '@/composables/useMenuButton'
 // "⋯" on the recipe view (board "rezepte-ansicht-d-gescrollt-menue-hell"):
 // what one rarely does with a recipe. For now only "Rezept löschen" of an
 // own recipe; "Kopieren und anpassen" joins it with A11 (#411).
+const props = defineProps<{
+  /**
+   * The button stands on the page beside a button with a word, not round on
+   * the picture: in the colors of the page and larger, and the menu starts
+   * at its left edge, away from the sidebar.
+   */
+  onPage?: boolean
+}>()
 const emit = defineEmits<{ delete: [] }>()
 
 const { t } = useI18n()
@@ -25,6 +33,12 @@ const menu = useMenuButton({
   open,
   count: () => 1,
   choose: () => emit('delete'),
+  align: () => (props.onPage ? 'start' : 'end'),
+})
+
+defineExpose({
+  /** Keeps an open menu open after the button moved in the document. */
+  moved: menu.moved,
 })
 </script>
 
@@ -33,7 +47,7 @@ const menu = useMenuButton({
     <button
       ref="button"
       type="button"
-      class="toggle press-sticker"
+      :class="['toggle', 'press-sticker', { 'toggle--page': onPage }]"
       aria-haspopup="menu"
       :aria-expanded="open"
       :aria-controls="open ? menuId : undefined"
@@ -88,6 +102,14 @@ const menu = useMenuButton({
   background: var(--color-accent-white);
   color: var(--color-on-accent);
   box-shadow: var(--shadow-sticker);
+}
+
+.toggle--page {
+  width: var(--size-button-lg);
+  height: var(--size-button-lg);
+  border: var(--border-width-md) solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
 }
 
 .popover {

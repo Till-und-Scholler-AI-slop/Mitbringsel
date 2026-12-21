@@ -83,6 +83,20 @@ describe('anchoredPosition', () => {
     expect(result.style.width).toBeUndefined()
   })
 
+  it('shares the left edge of the anchor instead with align start, inside the visible area', () => {
+    const own = { width: 268, height: 220, align: 'start' } as const
+    const button = rect(100, 154, 200, 100)
+    expect(anchoredPosition(button, button, AREA, false, own).style).toMatchObject({
+      left: '200px',
+    })
+
+    // 1280 − 268 − 8
+    const nearRight = rect(100, 154, 1100, 100)
+    expect(anchoredPosition(nearRight, nearRight, AREA, false, own).style).toMatchObject({
+      left: '1004px',
+    })
+  })
+
   it('moves an own-size popover inside the visible area when the anchor is near an edge', () => {
     const phone = { top: 0, bottom: 844, left: 0, right: 390 }
     // Too far left: 150 − 268 < 8.
@@ -225,6 +239,32 @@ describe('useAnchoredPopover', () => {
     await nextTick()
 
     expect(anchored.placement.value).toBe('above')
+    scope.stop()
+  })
+
+  it('shows the popover again after it moved in the document, but not a closed one', async () => {
+    const showPopover = vi.fn()
+    Object.assign(HTMLElement.prototype, { showPopover, hidePopover: vi.fn() })
+    let anchorRect = rect(100, 160)
+    const { anchor, popover } = elements()
+    anchor.getBoundingClientRect = () => anchorRect as DOMRect
+
+    const popoverRef = ref<HTMLElement | null>(null)
+    const scope = effectScope()
+    const anchored = scope.run(() =>
+      useAnchoredPopover(ref(anchor), popoverRef, { compact: () => false }),
+    )!
+    anchored.moved()
+    expect(showPopover).not.toHaveBeenCalled()
+
+    popoverRef.value = popover
+    await nextTick()
+    anchorRect = rect(300, 360)
+    anchored.moved()
+
+    expect(showPopover).toHaveBeenCalledTimes(2)
+    expect(anchored.style.value).toMatchObject({ top: '368px' })
+    expect(openAnchoredPopovers.value).toBe(1)
     scope.stop()
   })
 

@@ -59,4 +59,22 @@ describe('RecipeTopBar', () => {
     await flushPromises()
     expect(shown()).toBe(false)
   })
+
+  it.each([
+    ['de', 'Rezepte', 'Zurück zu den Rezepten'],
+    ['en', 'Recipes', 'Back to recipes'],
+  ] as const)(
+    'leads back to the recipes, with a word for the desktop (%s)',
+    (locale, word, name) => {
+      const wrapper = mount(RecipeTopBar, {
+        props: { title: 'Lasagne', titleElement: null },
+        global: { plugins: [createAppI18n([locale], null), createTestRouter()] },
+      })
+
+      const back = wrapper.get('a')
+      expect(back.attributes('href')).toBe('/recipes')
+      expect(back.text()).toBe(word)
+      expect(back.attributes('aria-label')).toBe(name)
+    },
+  )
 })
