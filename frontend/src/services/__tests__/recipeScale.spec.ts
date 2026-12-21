@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { createAppI18n } from '@/i18n'
 import type { IngredientUnit } from '@/types/api'
 
-import type { LineFormat } from '../ingredientLine'
-import { scaledQuantityText, scaleQuantity } from '../recipeScale'
+import { type LineFormat, parseIngredientLine } from '../ingredientLine'
+import { scaledAmount, scaledQuantityText, scaleQuantity } from '../recipeScale'
 
 // The line format of a language as useLineFormat builds it from vue-i18n.
 function formatFor(locale: 'de' | 'en'): LineFormat {
@@ -207,5 +207,101 @@ describe('scaledQuantityText', () => {
         }
       }
     }
+  })
+})
+
+describe('scaledAmount', () => {
+  it.each<{
+    name: string
+    format?: LineFormat
+    quantity: number | null
+    unit?: IngredientUnit | null
+    note: string | null
+    from?: number
+    to?: number
+    want: [text: string, note: string | null]
+  }>([
+    { name: 'no range', quantity: 2, unit: 'tbsp', note: 'heiß', want: ['4 EL', 'heiß'] },
+    { name: 'no note', quantity: 2, note: null, want: ['4', null] },
+    { name: 'an empty note', quantity: 2, note: '', want: ['4', null] },
+    { name: 'no quantity', quantity: null, note: '2–3', want: ['', '2–3'] },
+
+    { name: 'a range', quantity: 2, note: '2–3', want: ['4–6', null] },
+    { name: 'a range as entered', quantity: 2, note: '2–3', from: 4, to: 4, want: ['2–3', null] },
+    { name: 'a range with a note', quantity: 2, note: '2–3, geschält', want: ['4–6', 'geschält'] },
+    { name: 'a hyphen', quantity: 2, note: '2 - 3,mild', want: ['4–6', 'mild'] },
+    { name: 'with a unit', quantity: 2, unit: 'tbsp', note: '2–3', want: ['4–6 EL', null] },
+    {
+      name: 'plural by the end',
+      quantity: 0.5,
+      unit: 'can',
+      note: '½–1',
+      want: ['1–2 Dosen', null],
+    },
+    {
+      name: 'singular by the end',
+      quantity: 1,
+      unit: 'can',
+      note: '1–2',
+      from: 4,
+      to: 2,
+      want: ['½–1 Dose', null],
+    },
+    { name: 'thirds', quantity: 1, note: '1–2', from: 3, to: 4, want: ['1⅓–2⅔', null] },
+    { name: 'a fraction', quantity: 1.5, note: '1 1/2–2', want: ['3–4', null] },
+    {
+      name: 'g across 10',
+      quantity: 15,
+      unit: 'g',
+      note: '15–25',
+      from: 4,
+      to: 2,
+      want: ['7½–13 g', null],
+    },
+    {
+      name: 'both round to one',
+      quantity: 100,
+      unit: 'g',
+      note: '100–101',
+      from: 9,
+      to: 1,
+      want: ['11 g', null],
+    },
+    { name: 'decimals', quantity: 2.5, unit: 'kg', note: '2,5–3', want: ['5–6 kg', null] },
+    {
+      name: 'decimals of the other language',
+      format: en,
+      quantity: 1.2,
+      unit: 'kg',
+      note: '1,2–1,4',
+      want: ['2.4–2.8 kg', null],
+    },
+    {
+      name: 'thousands of the other language',
+      format: en,
+      quantity: 1000,
+      unit: 'g',
+      note: '1.000–1.500',
+      want: ['2000–3000 g', null],
+    },
+
+    { name: 'another first value', quantity: 2, note: '3–4', want: ['4', '3–4'] },
+    { name: 'a size', quantity: 2, note: '2–3 cm dick', want: ['4', '2–3 cm dick'] },
+    { name: 'a range later on', quantity: 2, note: 'etwa 2–3', want: ['4', 'etwa 2–3'] },
+    { name: 'an end of 0', quantity: 2, note: '2–0', want: ['4', '2–0'] },
+  ])(
+    '$name: $quantity, "$note"',
+    ({ format, quantity, unit = 'piece', note, from = 2, to = 4, want }) => {
+      const { text, note: rest } = scaledAmount({ quantity, unit, note }, from, to, format ?? de)
+      expect([text, rest]).toEqual(want)
+    },
+  )
+
+  it.each([
+    ['2-3 Äpfel, geschält', '4–6', 'geschält'],
+    ['1/2 - 1 Dose Mais', '1–2 Dosen', null],
+    ['1.000-1.500 g Mehl', '2000–3000 g', null],
+  ])('reads the range of the line "%s"', (line, text, note) => {
+    expect(scaledAmount(parseIngredientLine(line, ',')!, 2, 4, de)).toEqual({ text, note })
   })
 })

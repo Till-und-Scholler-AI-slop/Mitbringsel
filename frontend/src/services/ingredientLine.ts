@@ -73,12 +73,15 @@ const GLYPH_OF = new Map<number, string>([
 
 // A plain number: digits, optionally with one decimal or thousands sign.
 const PLAIN = String.raw`\d+(?:[.,]\d+)?`
-// A leading quantity: "1 1/2", "1/2", "2,5", "1½", "1 ½" or "½", then
-// optionally a range "- 3". Group 1 is the quantity, group 2 the end of the
-// range.
-const QUANTITY = new RegExp(
-  String.raw`^(\d+\s+\d+/\d+|\d+/\d+|${PLAIN}(?:\s*[½¼¾])?|[½¼¾])(?:\s*[-–]\s*(${PLAIN}))?`,
-)
+// A quantity: "1 1/2", "1/2", "2,5", "1½", "1 ½" or "½".
+const AMOUNT = String.raw`\d+\s+\d+/\d+|\d+/\d+|${PLAIN}(?:\s*[½¼¾])?|[½¼¾]`
+// A leading quantity, then optionally a range "- 3". Group 1 is the
+// quantity, group 2 the end of the range.
+const QUANTITY = new RegExp(String.raw`^(${AMOUNT})(?:\s*[-–]\s*(${PLAIN}))?`)
+// A note that starts with a range, as parseIngredientLine writes it: "2–3"
+// alone or "2–3, geschält". Not "2–3 cm dick", which says something else.
+// Group 3 is the note after the range.
+const RANGE_NOTE = new RegExp(String.raw`^(${AMOUNT})\s*[-–]\s*(${PLAIN})\s*(?:,(.*))?$`, 's')
 // A unit word right after the quantity, with an optional dot ("Pck.").
 const UNIT = /^(\p{L}+)\.?(?=\s|$)/u
 // "optional" as a word, also in brackets.
@@ -213,6 +216,36 @@ function plainValue(text: string, sep: DecimalSeparator): number | null {
   if (sep === ',') t = t.replace(',', '.')
   const value = Number(t)
   return Number.isNaN(value) ? null : value
+}
+
+/** The range a note starts with, see noteRange. */
+export interface NoteRange {
+  /** The end of the range; its start is the quantity. */
+  end: number
+  /** The note without the range, or null if it says nothing else. */
+  rest: string | null
+}
+
+/**
+ * The range "2–3" that parseIngredientLine put in front of the note, or
+ * null if the note does not start with one or its start is not the
+ * quantity (then it says something else). Also reads a range written with
+ * the decimal sign of the other language, as a recipe may come from someone
+ * who writes in that one.
+ */
+export function noteRange(
+  note: string | null | undefined,
+  quantity: number,
+  decimalSeparator: DecimalSeparator,
+): NoteRange | null {
+  const m = RANGE_NOTE.exec(note ?? '')
+  if (!m) return null
+  const other = decimalSeparator === ',' ? '.' : ','
+  for (const sep of [decimalSeparator, other] as const) {
+    const end = valueOf(m[2]!, sep)
+    if (valueOf(m[1]!, sep) === quantity && end) return { end, rest: trimSpace(m[3] ?? '') || null }
+  }
+  return null
 }
 
 /**
