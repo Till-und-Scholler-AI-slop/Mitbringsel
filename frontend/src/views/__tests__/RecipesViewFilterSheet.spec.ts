@@ -292,6 +292,18 @@ describe('RecipesView filter sheet', () => {
     expect(applyButton(w).text()).toBe('5 Rezepte anzeigen')
   })
 
+  // The browser focuses the first [autofocus] in a dialog on showModal();
+  // without one it would be "Zurücksetzen", which comes before the ×.
+  it('puts the first focus on the ×, not on "Zurücksetzen" (owner decision)', async () => {
+    const w = await mountView()
+    await openSheet(w)
+
+    const focusable = sheet(w).findAll('[autofocus]')
+    expect(focusable).toHaveLength(1)
+    expect(focusable[0]!.attributes('aria-label')).toBe('Filter schließen ohne Übernehmen')
+    expect(sheet(w).get('.reset').attributes('autofocus')).toBeUndefined()
+  })
+
   it('starts from the filter in force and counts the copy as one taps, without applying it', async () => {
     const w = await mountView('/recipes?diet=vegetarian')
     await openSheet(w)

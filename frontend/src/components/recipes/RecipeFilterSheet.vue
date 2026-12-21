@@ -12,7 +12,8 @@ import RecipeFilterGroups from './RecipeFilterGroups.vue'
 // grid). It works on a copy: the button counts along as one taps ("2
 // Rezepte anzeigen", in the area and the search) and only it applies the
 // copy. ×, Escape and a tap beside the sheet drop it; "Zurücksetzen"
-// empties the copy.
+// empties the copy. The first focus is on the × (owner decision on
+// #428), not on "Zurücksetzen" before it.
 
 const props = defineProps<{
   /** The filter in force; the sheet starts from a copy of it. */
@@ -78,6 +79,7 @@ function apply() {
     class="filter-sheet"
     :title="t('recipes.filter.title')"
     :close-label="t('recipes.filter.close')"
+    autofocus-close
     inner-scroll
   >
     <template #actions>

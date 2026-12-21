@@ -20,9 +20,18 @@ import BaseIconButton from './BaseIconButton.vue'
 // holds.
 // closeLabel: the name of the × where "Close" says too little (the filter
 // sheet: closing drops what was chosen).
+// autofocusClose: the × takes the first focus, as it does in every dialog
+// where it is the first control; for a dialog whose `actions` come before
+// it (the filter sheet), so an Enter right after opening changes nothing.
 const props = withDefaults(
-  defineProps<{ title: string; locked?: boolean; innerScroll?: boolean; closeLabel?: string }>(),
-  { locked: false, innerScroll: false, closeLabel: undefined },
+  defineProps<{
+    title: string
+    locked?: boolean
+    innerScroll?: boolean
+    closeLabel?: string
+    autofocusClose?: boolean
+  }>(),
+  { locked: false, innerScroll: false, closeLabel: undefined, autofocusClose: false },
 )
 
 // The parent decides when it is open; every way of closing (close button,
@@ -102,6 +111,7 @@ function onClose() {
           icon="close"
           :label="closeLabel ?? t('common.close')"
           :disabled="locked"
+          :autofocus="autofocusClose"
           @click="dialog?.close()"
         />
       </header>

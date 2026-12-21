@@ -46,6 +46,18 @@ describe('BaseDialog', () => {
     )
   })
 
+  it('puts the first focus on the close button only with autofocusClose', () => {
+    const plain = mountDialog(true)
+    expect(plain.get('.close').attributes('autofocus')).toBeUndefined()
+
+    const wrapper = mountWithDialog(BaseDialog, {
+      props: { title: 'Filter', autofocusClose: true, 'onUpdate:open': vi.fn() },
+      slots: { actions: '<button class="reset">Reset</button>' },
+    })
+    expect(wrapper.get('.close').attributes('autofocus')).toBeDefined()
+    expect(wrapper.get('.reset').attributes('autofocus')).toBeUndefined()
+  })
+
   it('lets only a part of the content scroll with innerScroll', () => {
     const wrapper = mountWithDialog(BaseDialog, {
       props: { title: 'WG Kaiserstraße', innerScroll: true, 'onUpdate:open': vi.fn() },
