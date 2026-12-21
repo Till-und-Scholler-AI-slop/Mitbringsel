@@ -240,7 +240,19 @@ export function quantityText(
 ): string {
   const { quantity, unit } = ingredient
   if (quantity === null || quantity === undefined) return ''
-  const number = formatQuantity(quantity, format.decimalSeparator)
+  return withUnitWord(formatQuantity(quantity, format.decimalSeparator), quantity, unit, format)
+}
+
+/**
+ * A written quantity with its unit word, or alone for pieces and without a
+ * unit. `quantity` is the value of `number` and picks singular or plural.
+ */
+export function withUnitWord(
+  number: string,
+  quantity: number,
+  unit: IngredientUnit | null | undefined,
+  format: LineFormat,
+): string {
   if (unit === null || unit === undefined || unit === 'piece') return number
   // Plural only above one, as in the design: "½ Dose", "1½ Dosen".
   return `${number} ${format.unitWord(unit, quantity > 1 ? 2 : 1)}`
