@@ -971,8 +971,6 @@ func TestRecipeRoutes(t *testing.T) {
 	})
 
 	// A wrong method on a recipe path is a 405 that names the right ones.
-	// Production does not route these paths, so it answers 404 as for any
-	// unknown path, never a 405 that would give the routes away.
 	wrongMethods := []struct {
 		method    string
 		path      string
@@ -1003,44 +1001,16 @@ func TestRecipeRoutes(t *testing.T) {
 		}
 	})
 
-	t.Run("wrong method on production → 404", func(t *testing.T) {
-		for _, tt := range wrongMethods {
-			recipes := &fakeRecipes{recipe: testRecipe(), created: true}
-			router := NewRouter(recipeDeps(config.EnvProduction, recipes))
-
-			rec := sendRecipeRequest(router, config.EnvProduction, tt.method, tt.path, "")
-
-			requireErrorCode(t, rec, http.StatusNotFound, apigen.ErrorCodeNotFound)
-			if got := rec.Header().Get("Allow"); got != "" {
-				t.Errorf("%s %s: Allow = %q, want none", tt.method, tt.path, got)
-			}
-		}
-	})
-
-	// Until recipes are released (A17 of #285), production does not route
-	// them at all, like the dev login outside development.
-	for _, tt := range []struct {
-		env    config.Env
-		routed bool
-	}{
-		{config.EnvDevelopment, true},
-		{config.EnvStaging, true},
-		{config.EnvProduction, false},
-	} {
-		t.Run(string(tt.env), func(t *testing.T) {
+	// Recipes are released (#285): every environment routes them, the
+	// same image runs everywhere.
+	for _, env := range []config.Env{config.EnvDevelopment, config.EnvStaging, config.EnvProduction} {
+		t.Run(string(env), func(t *testing.T) {
 			for _, route := range routes {
 				recipes := &fakeRecipes{recipe: testRecipe(), created: true}
-				router := NewRouter(recipeDeps(tt.env, recipes))
+				router := NewRouter(recipeDeps(env, recipes))
 
-				rec := sendRecipeRequest(router, tt.env, route.method, route.path, route.body)
+				rec := sendRecipeRequest(router, env, route.method, route.path, route.body)
 
-				if !tt.routed {
-					requireErrorCode(t, rec, http.StatusNotFound, apigen.ErrorCodeNotFound)
-					if len(recipes.calls) != 0 {
-						t.Errorf("%s %s: calls = %q, want none", route.method, route.path, recipes.calls)
-					}
-					continue
-				}
 				if rec.Code/100 != 2 || len(recipes.calls) != 1 {
 					t.Errorf("%s %s: status = %d, calls = %q, want success and one call",
 						route.method, route.path, rec.Code, recipes.calls)

@@ -90,7 +90,7 @@ func TestSetDisplayNameHandler(t *testing.T) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodPut, displayNamePath, strings.NewReader(tt.body))
 			rec := httptest.NewRecorder()
 
-			setDisplayNameHandler(users, config.EnvDevelopment).ServeHTTP(rec, req)
+			setDisplayNameHandler(users).ServeHTTP(rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
@@ -147,7 +147,7 @@ func TestResetDisplayNameHandler(t *testing.T) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodDelete, displayNamePath, nil)
 			rec := httptest.NewRecorder()
 
-			resetDisplayNameHandler(users, config.EnvDevelopment).ServeHTTP(rec, req)
+			resetDisplayNameHandler(users).ServeHTTP(rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
@@ -165,8 +165,8 @@ func TestResetDisplayNameHandler(t *testing.T) {
 func TestDisplayNameHandlers_withoutRequireUser(t *testing.T) {
 	users := &fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}}
 	for name, h := range map[string]http.HandlerFunc{
-		"set":   setDisplayNameHandler(users, config.EnvDevelopment),
-		"reset": resetDisplayNameHandler(users, config.EnvDevelopment),
+		"set":   setDisplayNameHandler(users),
+		"reset": resetDisplayNameHandler(users),
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := httptest.NewRecorder()

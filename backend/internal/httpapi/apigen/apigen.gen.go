@@ -1053,9 +1053,9 @@ type ErrorBody struct {
 // ErrorCode Machine-readable error; the frontend translates it.
 type ErrorCode string
 
-// Features Parts of the app that are not released everywhere yet. The client shows them only if the flag is true; a stored profile without the field counts as false.
+// Features Parts of the app the client shows only if their flag is true; a stored profile without the field counts as false.
 type Features struct {
-	// Recipes true where the server routes the recipe endpoints (development and staging until recipes are released, #285).
+	// Recipes Always true since recipes are released (#285). It stays because clients from before the release show recipes only when it is true.
 	Recipes bool `json:"recipes"`
 }
 
@@ -1461,7 +1461,7 @@ type Me struct {
 	DisplayNameSet bool   `json:"displayNameSet"`
 	Email          string `json:"email"`
 
-	// Features Parts of the app that are not released everywhere yet. The client shows them only if the flag is true; a stored profile without the field counts as false.
+	// Features Parts of the app the client shows only if their flag is true; a stored profile without the field counts as false.
 	Features Features  `json:"features"`
 	ID       uuid.UUID `json:"id"`
 	Locale   Locale    `json:"locale"`
