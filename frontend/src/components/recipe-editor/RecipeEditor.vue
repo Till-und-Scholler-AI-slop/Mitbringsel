@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -12,7 +21,7 @@ import { provideRecipeDraft } from '@/composables/useRecipeDraft'
 import { useRecipeSave, type DraftSwap } from '@/composables/useRecipeSave'
 import { backOrReplace } from '@/router/historyNav'
 import { rememberDeletedRecipe } from '@/services/deletedRecipes'
-import type { RecipeDraft } from '@/services/recipeContent'
+import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
 import { formatWhen } from '@/services/relativeTime'
 import { useRecipesStore } from '@/stores/recipes'
 import type { Recipe } from '@/types/api'
@@ -38,6 +47,8 @@ import SaveSheets from './SaveSheets.vue'
 
 /** A draft opened again after this long says when it was and where the user was. */
 const RESUME_AFTER_MS = 10 * 60 * 1000
+/** How long the live region is in the page before it says a recipe opened deleted. */
+const ANNOUNCE_AT_OPEN_MS = 100
 
 const props = withDefaults(
   defineProps<{
@@ -57,7 +68,7 @@ const emit = defineEmits<{
   replace: [draft: RecipeDraft, how: DraftSwap, focus: FocusArea | null]
 }>()
 
-const { locale } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const recipes = useRecipesStore()
 const { online } = useOnlineStatus()
@@ -82,6 +93,10 @@ const editing = draft.edit
 const saved = computed(() => recipes.get(draft.id))
 const toDelete = shallowRef<Recipe | null>(null)
 const deleting = ref(false)
+// Said once when the editor learns that its recipe was deleted elsewhere,
+// also when it opens so (#409); the card itself is no live region.
+const announcement = ref('')
+let announceTimer: ReturnType<typeof setTimeout> | undefined
 
 // Only for a draft written a while ago and left in its steps; one left at
 // the end was at no step. Decided once, so a change of layout keeps it.
@@ -118,16 +133,44 @@ onMounted(() => {
   root.value?.addEventListener('close', saver.followIfBehind, true)
   if (props.focus) void layout.value?.restoreFocus(props.focus)
   if (props.saveAtStart) void saver.save()
+  // A moment after the first render: a screen reader takes what a live
+  // region holds in the task it comes into the page as its content and
+  // says nothing; a change after that it speaks.
+  if (draft.gone.value) announceTimer = setTimeout(announceGone, ANNOUNCE_AT_OPEN_MS)
 })
+
+onBeforeUnmount(() => clearTimeout(announceTimer))
+
+watch(draft.gone, (gone) => {
+  if (gone) announceGone()
+})
+
+// By the name it was saved with; the draft may have another one by now.
+function announceGone() {
+  const title = trimSpace(draft.base?.title ?? draft.content.value.title)
+  announcement.value = title
+    ? t('recipes.editor.gone.announce', { title })
+    : t('recipes.editor.gone.announceUntitled')
+}
 
 // "Speichern", and "Speichern und schließen" of the leave sheet: a line
 // typed into the ingredient field goes with what is saved; one that names
 // no ingredient keeps the user at the field with its message. Saved, the
 // editor goes to the read page; otherwise it stays with the sheet or toast
-// of the result.
+// of the result. A recipe known to be deleted elsewhere is saved as a new
+// one right away, without the sheet for a deleted recipe (#409).
 function save() {
+  if (draft.gone.value) return keepAsNew()
   if (layout.value && !layout.value.commitLine()) return
   void saver.save()
+}
+
+// "Als neues Rezept speichern" of the card for a recipe deleted elsewhere
+// (#409), and "Speichern" then: like "Speichern", a typed line goes with it
+// or keeps the user at the field.
+function keepAsNew() {
+  if (layout.value && !layout.value.commitLine()) return
+  saver.keepAsNew()
 }
 
 function saveAndClose() {
@@ -135,9 +178,13 @@ function saveAndClose() {
   save()
 }
 
-// A change closes to the recipe's read page, a new one to the list.
+// A change closes to the recipe's read page; a new recipe, and a change of
+// one deleted elsewhere (#409), to the list.
 function close() {
-  const to = editing ? { name: 'recipe', params: { id: draft.id } } : { name: 'recipes' }
+  const to =
+    editing && !draft.gone.value
+      ? { name: 'recipe', params: { id: draft.id } }
+      : { name: 'recipes' }
   void backOrReplace(router, to)
 }
 
@@ -166,7 +213,10 @@ function deleted() {
       @save="save"
       @close="close"
       @delete="askDelete"
+      @keep="keepAsNew"
+      @discard="saver.discard"
     />
+    <p class="sr-only" aria-live="polite">{{ announcement }}</p>
 
     <LeaveDialog
       v-model:open="leave.asking.value"

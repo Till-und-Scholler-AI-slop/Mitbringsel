@@ -12,6 +12,7 @@ import { addStep, STEPS_MAX } from '@/services/recipeEditor'
 import ColumnsHeader from './ColumnsHeader.vue'
 import type { EditorLayout, FocusArea, Resumed } from './editorLayout'
 import FinishAside from './FinishAside.vue'
+import GoneCard from './GoneCard.vue'
 import MissingCard from './MissingCard.vue'
 import OfflineCard from './OfflineCard.vue'
 import ResumeNotice from './ResumeNotice.vue'
@@ -26,7 +27,7 @@ import TitleCard from './TitleCard.vue'
 // missing stands above the name. The same draft as in EditorScreens; the
 // sheets are dialogs here.
 defineProps<{ status: string; saving: boolean; resumed: Resumed | null; deletable: boolean }>()
-defineEmits<{ save: []; close: []; delete: [] }>()
+defineEmits<{ save: []; close: []; delete: []; keep: []; discard: [] }>()
 
 const { t } = useI18n()
 const { online } = useOnlineStatus()
@@ -37,7 +38,7 @@ const titleCard = useTemplateRef<InstanceType<typeof TitleCard>>('titleCard')
 const missingCard = useTemplateRef<InstanceType<typeof MissingCard>>('missingCard')
 
 const { steps, isEmpty, lineTaken, open } = useEditorSteps(stepList)
-const { nameError, endHint, fix, showMissing } = useRecipeFinish({
+const { nameError, endHint, endAlert, fix, showMissing } = useRecipeFinish({
   openStep: open,
   fixTitle,
   focusMissing: () => missingCard.value?.focus(),
@@ -96,6 +97,14 @@ defineExpose<EditorLayout>({
          now would not be in what is sent. -->
     <main class="content" :inert="saving || undefined">
       <OfflineCard v-if="!online" />
+      <GoneCard
+        v-if="draft.gone.value"
+        :unchanged="draft.unchanged.value"
+        :locked="!online"
+        @close="$emit('close')"
+        @keep="$emit('keep')"
+        @discard="$emit('discard')"
+      />
       <div class="columns">
         <div class="main">
           <ResumeNotice v-if="resumed" :when="resumed.when" :step="resumed.step" />
@@ -119,6 +128,7 @@ defineExpose<EditorLayout>({
         <FinishAside
           class="aside"
           :hint="endHint"
+          :alert="endAlert"
           :deletable="deletable"
           @change="open"
           @delete="$emit('delete')"

@@ -2,6 +2,7 @@
 import { useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import BaseIcon from '@/components/base/BaseIcon.vue'
 import RecipeCover from '@/components/recipes/RecipeCover.vue'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 
@@ -14,8 +15,11 @@ import VisibilityPicker from './VisibilityPicker.vue'
 // The right column of the two (designs "rezepte-weg3b-d6", "d7"): what
 // "Zum Schluss" holds on the phone next to the steps. The cover, the slip,
 // which grows with the steps and whose "ändern" opens a step, what is
-// optional, the hint on saving and, for a saved recipe, "Rezept löschen".
-defineProps<{ hint: string; deletable: boolean }>()
+// optional, the hint on saving (`alert`: in red with a bin, the recipe was
+// deleted elsewhere, #409) and, for a saved recipe, "Rezept löschen".
+withDefaults(defineProps<{ hint: string; deletable: boolean; alert?: boolean }>(), {
+  alert: false,
+})
 defineEmits<{ change: [step: number]; delete: [] }>()
 
 const { t } = useI18n()
@@ -33,7 +37,10 @@ const headingId = useId()
     <DurationRow />
     <ClassifyCard />
     <VisibilityPicker />
-    <p class="hint" aria-live="polite">{{ hint }}</p>
+    <p :class="['hint', { 'hint--alert': alert }]" aria-live="polite">
+      <BaseIcon v-if="alert" class="hint-icon" name="trash" :size="16" :stroke-width="2.5" />
+      {{ hint }}
+    </p>
     <DeleteRecipeButton v-if="deletable" @delete="$emit('delete')" />
   </aside>
 </template>
@@ -51,5 +58,15 @@ const headingId = useId()
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
+}
+
+.hint--alert {
+  color: var(--color-danger-text);
+}
+
+.hint-icon {
+  display: inline-block;
+  margin-right: 0.375rem;
+  vertical-align: -3px;
 }
 </style>

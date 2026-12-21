@@ -30,7 +30,9 @@ const statusId = useId()
 
 const crumb = computed(() => {
   if (!draft.edit) return t('recipes.editor.newTitle')
-  return trimSpace(recipes.get(draft.id)?.title ?? '') || t('recipes.editor.editTitle')
+  // Deleted elsewhere, the name it was saved with (#409).
+  const saved = recipes.get(draft.id) ?? draft.base
+  return trimSpace(saved?.title ?? '') || t('recipes.editor.editTitle')
 })
 
 defineExpose({

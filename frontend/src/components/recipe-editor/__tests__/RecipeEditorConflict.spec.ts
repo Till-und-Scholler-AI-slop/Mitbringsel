@@ -17,7 +17,7 @@ import RecipeEditorView from '@/views/RecipeEditorView.vue'
 import { ing, storedDraft } from './editorHarness'
 
 // Conflict and `gone` when saving a recipe (PR 4b of the editor plan, #285):
-// the sheets "Auf einem anderen Gerät geändert" and "Rezept wurde gelöscht"
+// the sheets "Anderswo geändert" and "Rezept wurde gelöscht"
 // with their ways out, through the page (RecipeEditorView), which swaps the
 // editor for the reloaded draft or the new recipe.
 
@@ -144,9 +144,9 @@ describe('RecipeEditor, saved on another device meanwhile', () => {
 
     await click(saveButton())
 
-    expect(dialog()?.querySelector('h2')?.textContent).toBe('Auf einem anderen Gerät geändert')
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('Anderswo geändert')
     expect(textOf(dialog()!.querySelector('.text')!)).toBe(
-      'Heute um 18:42 wurde dieses Rezept auf einem anderen Gerät gespeichert, während du hier bearbeitet hast. Beide Fassungen lassen sich nicht mischen.',
+      'Heute um 18:42 wurde dieses Rezept anderswo gespeichert, während du hier bearbeitet hast. Beide Fassungen lassen sich nicht mischen.',
     )
     expect(detailOf(choice('Diese Fassung speichern'))).toBe('Ersetzt die Fassung von 18:42.')
     expect(detailOf(choice('Verwerfen und neu laden'))).toBe(
@@ -184,7 +184,7 @@ describe('RecipeEditor, saved on another device meanwhile', () => {
 
     await click(choice('Diese Fassung speichern'))
 
-    expect(dialog()?.querySelector('h2')?.textContent).toBe('Auf einem anderen Gerät geändert')
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('Anderswo geändert')
     fake.services.recipes.replace.mockReset()
     serverTakes(10)
     await click(choice('Diese Fassung speichern'))
@@ -334,7 +334,7 @@ describe('RecipeEditor, saved on another device meanwhile', () => {
 
     expect(dialog()).toBeNull()
     expect(toasts().map((t) => t.text)).toEqual([
-      'Das Rezept wurde inzwischen auf einem anderen Gerät gespeichert. Lade es neu, bevor du speicherst.',
+      'Das Rezept wurde inzwischen anderswo gespeichert. Lade es neu, bevor du speicherst.',
     ])
     expect(fake.stores.recipes.draft(draft.id)?.content.title).toBe('Linsencurry')
   })
@@ -400,7 +400,7 @@ describe('RecipeEditor, deleted on another device meanwhile', () => {
 
     expect(dialog()?.querySelector('h2')?.textContent).toBe('Rezept wurde gelöscht')
     expect(textOf(dialog()!.querySelector('.text')!)).toBe(
-      '„Linsencurry“ wurde auf einem anderen Gerät gelöscht, während du hier bearbeitet hast. Deine Fassung ist noch hier.',
+      '„Linsencurry“ wurde anderswo gelöscht, während du hier bearbeitet hast. Deine Fassung ist noch hier.',
     )
     expect(toasts()).toEqual([])
   })

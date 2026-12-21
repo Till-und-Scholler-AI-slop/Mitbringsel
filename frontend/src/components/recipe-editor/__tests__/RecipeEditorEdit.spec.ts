@@ -449,7 +449,7 @@ describe('RecipeEditor, editing a saved recipe', () => {
       await click(byText('Speichern und schließen'))
 
       expect(router.currentRoute.value.name).toBe('recipe-edit')
-      expect(textOf(dialog()?.querySelector('h2'))).toBe('Auf einem anderen Gerät geändert')
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Anderswo geändert')
     })
 
     it('stays in the editor with the sheet for a recipe deleted elsewhere', async () => {

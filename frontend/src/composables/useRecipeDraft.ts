@@ -85,6 +85,12 @@ export interface RecipeDraftControl {
   /** What is still missing before saving (missingForSave), as the content is now. */
   missing: ComputedRef<SaveProblem[]>
   /**
+   * Whether the saved recipe this draft changes was deleted elsewhere, on
+   * another device or in another tab, as far as this tab knows
+   * (recipes.wasDeletedElsewhere, #409). Always false for a new recipe.
+   */
+  gone: ComputedRef<boolean>
+  /**
    * Set by the first try to save: from then on the editor shows at the
    * fields what is missing.
    */
@@ -211,6 +217,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   }
 
   const missing = computed(() => missingForSave(content.value))
+  const gone = computed(() => edit && recipes.wasDeletedElsewhere(draft.id))
 
   function onVisibilityChange() {
     if (document.visibilityState === 'hidden') flush()
@@ -236,6 +243,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     unchanged,
     storedChanges,
     missing,
+    gone,
     tried,
     rejected,
     change,

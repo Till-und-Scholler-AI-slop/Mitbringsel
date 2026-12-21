@@ -399,7 +399,7 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
       await click(byText('Speichern und schließen')!)
 
       expect(router.currentRoute.value.name).toBe('recipe-edit')
-      expect(textOf(dialog()?.querySelector('h2'))).toBe('Auf einem anderen Gerät geändert')
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Anderswo geändert')
       expect(fake.services.recipes.replace.mock.calls[0]![1]).toBe(3)
     })
 
@@ -460,11 +460,11 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
       fake.services.recipes.get.mockResolvedValue(fromLaptop)
       answer.reject(new ApiError('RECIPE_OUTDATED'))
       await flushPromises()
-      expect(textOf(dialog()?.querySelector('h2'))).toBe('Auf einem anderen Gerät geändert')
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Anderswo geändert')
 
       await syncBrings(curry({ title: 'Linsencurry vom Tablet', serverSeq: 5 }))
 
-      expect(textOf(dialog()?.querySelector('h2'))).toBe('Auf einem anderen Gerät geändert')
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Anderswo geändert')
       expect(textOf(document.querySelector('.end h2'))).toBe('Linsencurry')
       expect(startEdit).not.toHaveBeenCalled()
       expect(toasts()).toEqual([])
@@ -484,39 +484,39 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
   })
 
   describe('deleted on the other device', () => {
-    it('stays open with the time it was saved, and leaves without a question', async () => {
+    // What it says and offers then: RecipeEditorGone.spec.ts (#409).
+    it('stays open, and leaves to the list without a question', async () => {
       const { router } = await editing()
 
       await syncDeleted()
 
       expect(fake.stores.recipes.get('r1')).toBeNull()
       expect(router.currentRoute.value.name).toBe('recipe-edit')
-      expect(status()).toBe('Zuletzt gespeichert heute, 18:20')
+      expect(status()).toBe('Anderswo gelöscht')
       expect(byText('Rezept löschen')).toBeUndefined()
       expect(stored()).not.toBeNull()
 
       await close()
-      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipe'))
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipes'))
 
       expect(dialog()).toBeNull()
       expect(stored()).toBeNull()
     })
 
-    it('says a change is not saved, and asks when leaving', async () => {
+    it('keeps a change, and asks when leaving', async () => {
       const { router } = await editing()
       await change()
 
       await syncDeleted()
 
-      expect(status()).toBe('Änderungen noch nicht gespeichert')
+      expect(status()).toBe('Anderswo gelöscht')
       await close()
       expect(router.currentRoute.value.name).toBe('recipe-edit')
       expect(textOf(dialog()?.querySelector('h2'))).toBe('Änderungen nicht gespeichert')
     })
 
-    it('leads to the sheet for a deleted recipe on saving', async () => {
+    it('leads to the sheet for a deleted recipe on saving, if it did not know yet', async () => {
       const { router } = await editing()
-      await syncDeleted()
       fake.services.recipes.replace.mockRejectedValueOnce(new ApiError('RECIPE_NOT_FOUND', 404))
 
       await click(saveButton())

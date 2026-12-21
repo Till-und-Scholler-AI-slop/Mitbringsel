@@ -37,13 +37,25 @@ export function useRecipeFinish(targets: FinishTargets) {
     return missing ? t('recipes.editor.name.missing') : null
   })
 
-  const endHint = computed(() => {
-    if (!online.value) return t('recipes.editor.end.hintOffline')
-    if (draft.tried.value && draft.missing.value.length > 0) {
-      return t('recipes.editor.end.hintMissing')
-    }
-    return draft.edit ? t('recipes.editor.end.hintEdit') : t('recipes.editor.end.hint')
+  // Which hint stands next to "Speichern"; the first that applies wins.
+  const endKind = computed(() => {
+    if (!online.value) return 'offline'
+    if (draft.tried.value && draft.missing.value.length > 0) return 'missing'
+    // "Speichern" saves it as a new recipe then (#409).
+    if (draft.gone.value) return 'gone'
+    return draft.edit ? 'edit' : 'new'
   })
+  const END_HINTS = {
+    offline: 'recipes.editor.end.hintOffline',
+    missing: 'recipes.editor.end.hintMissing',
+    gone: 'recipes.editor.end.hintGone',
+    edit: 'recipes.editor.end.hintEdit',
+    new: 'recipes.editor.end.hint',
+  } as const
+  const endHint = computed(() => t(END_HINTS[endKind.value]))
+  // In the red style of a deleted recipe only when it says so, not for a
+  // hint that wins over it.
+  const endAlert = computed(() => endKind.value === 'gone')
 
   // A row of the card of what is missing: to the field that fixes it.
   function fix(problem: SaveProblem) {
@@ -58,7 +70,7 @@ export function useRecipeFinish(targets: FinishTargets) {
     targets.focusMissing()
   }
 
-  return { nameError, endHint, fix, showMissing }
+  return { nameError, endHint, endAlert, fix, showMissing }
 }
 
 /**

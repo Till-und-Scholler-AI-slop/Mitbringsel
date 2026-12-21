@@ -15,6 +15,7 @@ import EditorFooter from './EditorFooter.vue'
 import EditorHeader from './EditorHeader.vue'
 import type { EditorLayout, FocusArea, Resumed } from './editorLayout'
 import FinishOverview from './FinishOverview.vue'
+import GoneCard from './GoneCard.vue'
 import OfflineCard from './OfflineCard.vue'
 import ResumeNotice from './ResumeNotice.vue'
 import SaveFooter from './SaveFooter.vue'
@@ -36,7 +37,7 @@ const props = defineProps<{
   resumed: Resumed | null
   deletable: boolean
 }>()
-const emit = defineEmits<{ save: []; close: []; delete: [] }>()
+const emit = defineEmits<{ save: []; close: []; delete: []; keep: []; discard: [] }>()
 
 const { t } = useI18n()
 const { online } = useOnlineStatus()
@@ -68,7 +69,7 @@ const { steps, currentEmpty, isLast, full, lineTaken, open, addLast } = useEdito
     titleOpen.value = false
   },
 )
-const { nameError, endHint, fix, showMissing } = useRecipeFinish({
+const { nameError, endHint, endAlert, fix, showMissing } = useRecipeFinish({
   openStep: open,
   fixTitle,
   focusMissing: () => end.value?.focusMissing(),
@@ -175,6 +176,7 @@ defineExpose<EditorLayout>({
     :inert="saving || undefined"
     :title="heading"
     :status="status"
+    :alert="draft.gone.value && online"
     :back="onSteps === editing"
     :button-label="headerLabel"
     @action="onHeader"
@@ -182,6 +184,14 @@ defineExpose<EditorLayout>({
 
   <main class="content" :inert="saving || undefined">
     <OfflineCard v-if="!online" />
+    <GoneCard
+      v-if="draft.gone.value"
+      :unchanged="draft.unchanged.value"
+      :locked="!online"
+      @close="$emit('close')"
+      @keep="$emit('keep')"
+      @discard="$emit('discard')"
+    />
 
     <template v-if="onSteps">
       <ResumeNotice v-if="resumed" :when="resumed.when" :step="resumed.step" />
@@ -221,6 +231,7 @@ defineExpose<EditorLayout>({
     v-else
     ref="saveFooter"
     :hint="endHint"
+    :alert="endAlert"
     :locked="!online"
     :saving="saving"
     @save="$emit('save')"

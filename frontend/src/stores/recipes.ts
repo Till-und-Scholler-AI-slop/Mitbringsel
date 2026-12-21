@@ -157,6 +157,10 @@ export function defineRecipesStore(
     let syncedAt: number | null = null
     // The sync queued after a running one by a household event.
     let resyncing: Promise<void> | null = null
+    // Own recipes this tab learned were deleted elsewhere (another device or
+    // tab), for an editor that still shows one (#409). Only in memory: after
+    // a reload, sync() finds them again by their drafts.
+    const goneElsewhere = ref(new Set<string>())
 
     const persistQueue = createPersistQueue()
     // Recipes whose stored copy has to be written or removed.
@@ -181,6 +185,7 @@ export function defineRecipesStore(
       syncing = null
       dirtyRecipes.clear()
       persistQueue.clear()
+      goneElsewhere.value.clear()
     }
 
     watch(currentUserId, reset)
@@ -219,6 +224,8 @@ export function defineRecipesStore(
 
     function setRecipe(recipe: Recipe) {
       recipes.value[recipe.id] = newerByServerSeq(recipes.value[recipe.id], recipe)
+      // The server just delivered it, so it exists: a mark was a false alarm.
+      goneElsewhere.value.delete(recipe.id)
       touchedRecipes.add(recipe.id)
       changedAtClock.set(recipe.id, ++clock)
       persistRecipes([recipe.id])
@@ -280,8 +287,12 @@ export function defineRecipesStore(
         const saysNext = next !== null && judged.baseSeq !== null && !draftChanges(judged, next)
         if (onPrevious || saysNext) dropDraft(id)
       }
-      if (next) setRecipe(next)
-      else dropRecipe(id)
+      if (next) {
+        setRecipe(next)
+      } else {
+        dropRecipe(id)
+        goneElsewhere.value.add(id)
+      }
     }
 
     /**
@@ -328,6 +339,18 @@ export function defineRecipesStore(
     /** The draft of this recipe on this device, or null. */
     function draft(id: string): RecipeDraft | null {
       return drafts.value[id] ?? null
+    }
+
+    /**
+     * Whether this tab learned that the own recipe `id` was deleted
+     * elsewhere, on another device or in another tab (#409): by sync(),
+     * fetch() or a save that found it gone. Not for a recipe deleted here
+     * (remove) nor for the old ID after keepAsNew. Forgotten as soon as the
+     * server delivers the recipe again (a false alarm, e.g. a sync that read
+     * the collection before another tab created it). Reactive.
+     */
+    function wasDeletedElsewhere(id: string): boolean {
+      return goneElsewhere.value.has(id)
     }
 
     /**
@@ -395,6 +418,13 @@ export function defineRecipesStore(
         for (const id of Object.keys(recipes.value)) {
           if (own.has(id) || (changedAtClock.get(id) ?? 0) >= startedAt) continue
           replaceOwnRecipe(id, null, storedDrafts.get(id))
+        }
+        // The draft of a saved recipe this device no longer holds (gone
+        // before this sync, e.g. before a reload) is a deleted one too. One
+        // saved while the sync ran is held here, so it is left out.
+        for (const draft of Object.values(drafts.value)) {
+          if (draft.baseSeq === null || own.has(draft.id) || recipes.value[draft.id]) continue
+          goneElsewhere.value.add(draft.id)
         }
         collection.value = summaries
         status.value = 'ready'
@@ -614,6 +644,7 @@ export function defineRecipesStore(
         updatedAt: new Date().toISOString(),
       }
       dropDraft(id)
+      goneElsewhere.value.delete(id)
       setDraft(renamed, true)
       return renamed
     }
@@ -698,7 +729,10 @@ export function defineRecipesStore(
     function failed(started: number, id: string, err: unknown): SaveResult {
       if (isOffline(err)) return { kind: 'offline' }
       if (isNotFound(err)) {
-        if (started === generation && recipes.value[id]) dropRecipe(id)
+        if (started === generation) {
+          if (recipes.value[id]) dropRecipe(id)
+          goneElsewhere.value.add(id)
+        }
         return { kind: 'gone' }
       }
       return { kind: 'rejected', code: apiErrorCode(err) }
@@ -757,6 +791,7 @@ export function defineRecipesStore(
       }
       if (started !== generation) return
       dropRecipe(id)
+      goneElsewhere.value.delete(id)
       if (drafts.value[id]) dropDraft(id)
     }
 
@@ -770,6 +805,7 @@ export function defineRecipesStore(
       mine,
       get,
       draft,
+      wasDeletedElsewhere,
       loadLocal,
       sync,
       syncIfStale,

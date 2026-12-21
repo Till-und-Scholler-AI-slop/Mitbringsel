@@ -13,7 +13,8 @@ import type { RecipeDraftControl } from './useRecipeDraft'
  * change whether there is anything to save and when the recipe was saved
  * ("Zuletzt gespeichert heute, 18:20"; after a reload, or once it followed
  * the version saved elsewhere, that version, "Fassung von 18:42 geladen",
- * when `reloaded`).
+ * when `reloaded`). A recipe deleted elsewhere says so ("Anderswo gelöscht",
+ * #409), changed or not.
  *
  * Called by the editor's root component, below provideRecipeDraft.
  */
@@ -35,6 +36,7 @@ export function useEditorStatus(draft: RecipeDraftControl, reloaded: () => boole
 
   return computed(() => {
     if (!online.value) return t('recipes.editor.status.offline')
+    if (draft.gone.value) return t('recipes.editor.status.gone')
     if (draft.edit) return editStatus.value
     const stored = recipes.draft(draft.id)
     // A new draft is stored with its first change (updatedAt moves on).

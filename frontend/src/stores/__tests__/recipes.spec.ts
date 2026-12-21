@@ -1352,6 +1352,190 @@ describe('recipes store', () => {
     })
   })
 
+  describe('deleted elsewhere (#409)', () => {
+    const v1 = recipe({ title: 'Pfannkuchen', serverSeq: 1 })
+    const changed = storedDraft({ baseSeq: 1, content: { ...contentOf(v1), title: 'Waffeln' } })
+
+    // The device holds `held` and `drafts`, an editor shows R1.
+    async function opened(drafts: RecipeDraft[] = [changed], held: Recipe[] = [v1]) {
+      const context = setup()
+      context.storage.readRecipes.mockResolvedValueOnce(held)
+      context.storage.readRecipeDrafts.mockResolvedValue(drafts)
+      await context.stores.recipes.loadLocal()
+      context.stores.recipes.holdDraft(R1)
+      return context
+    }
+
+    it('marks an own recipe the collection no longer names', async () => {
+      const { stores, services } = await opened()
+      services.recipes.collection.mockResolvedValueOnce([])
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.get(R1)).toBeNull()
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(true)
+    })
+
+    it('marks one without a draft as well', async () => {
+      const { stores, services } = await opened([])
+      services.recipes.collection.mockResolvedValueOnce([])
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(true)
+    })
+
+    it('marks one deleted between collection and batch', async () => {
+      const { stores, services } = await opened()
+      const v2 = recipe({ title: 'Crêpes', serverSeq: 2 })
+      services.recipes.collection.mockResolvedValueOnce([summary(v2)])
+      services.recipes.getMany.mockResolvedValueOnce([])
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(true)
+    })
+
+    it('marks the draft of a recipe that was gone before the sync', async () => {
+      const { stores, services } = await opened([changed], [])
+      services.recipes.collection.mockResolvedValueOnce([])
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.draft(R1)).toEqual(changed)
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(true)
+    })
+
+    it('does not mark a new recipe, nor a recipe the collection names', async () => {
+      const fresh = storedDraft({ id: R2, baseSeq: null })
+      const { stores, services } = await opened([changed, fresh])
+      services.recipes.collection.mockResolvedValueOnce([summary(v1)])
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(false)
+      expect(stores.recipes.wasDeletedElsewhere(R2)).toBe(false)
+    })
+
+    it('does not mark the draft of a recipe saved while the sync ran', async () => {
+      const { stores, services } = await opened([], [])
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('Pfannkuchen'))
+      const collection = deferred<RecipeSummary[]>()
+      services.recipes.collection.mockReturnValueOnce(collection.promise)
+      const answer = deferred<Recipe>()
+      services.recipes.create.mockReturnValueOnce(answer.promise)
+      const syncing = stores.recipes.sync()
+      const saving = stores.recipes.saveDraft(id)
+      await flushPromises()
+      // Changed while the save was on the way: the draft stays, on the saved version.
+      stores.recipes.updateDraft(id, content('Pfannkuchen mit Zucker'))
+
+      answer.resolve(stored(id, content('Pfannkuchen'), 1))
+      await saving
+      collection.resolve([])
+      await syncing
+
+      expect(stores.recipes.draft(id)?.baseSeq).toBe(1)
+      expect(stores.recipes.wasDeletedElsewhere(id)).toBe(false)
+    })
+
+    it('marks nothing when the sync fails', async () => {
+      const { stores, services } = await opened([changed], [])
+      services.recipes.collection.mockRejectedValueOnce(offline())
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(false)
+    })
+
+    it('marks an own recipe that fetch finds gone', async () => {
+      const { stores, services } = await opened()
+      services.recipes.get.mockRejectedValueOnce(apiError('RECIPE_NOT_FOUND', 404))
+
+      await expect(stores.recipes.fetch(R1)).resolves.toBeNull()
+
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(true)
+    })
+
+    it('never marks a recipe of someone else', async () => {
+      const { stores, services } = setup()
+      services.recipes.get.mockRejectedValueOnce(apiError('RECIPE_NOT_FOUND', 404))
+
+      await expect(stores.recipes.fetch(R2)).resolves.toBeNull()
+
+      expect(stores.recipes.wasDeletedElsewhere(R2)).toBe(false)
+    })
+
+    it('marks a recipe whose save finds it gone', async () => {
+      const { stores, services } = await opened()
+      services.recipes.replace.mockRejectedValueOnce(apiError('RECIPE_NOT_FOUND', 404))
+
+      await expect(stores.recipes.saveDraft(R1)).resolves.toEqual({ kind: 'gone' })
+
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(true)
+    })
+
+    it('marks a recipe that is gone when saving, also without a copy here', async () => {
+      const { stores, services } = await opened([changed], [])
+      services.recipes.replace.mockRejectedValueOnce(apiError('RECIPE_NOT_FOUND', 404))
+
+      await stores.recipes.saveDraft(R1)
+
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(true)
+    })
+
+    it('does not mark a recipe deleted here, and forgets an earlier mark', async () => {
+      const { stores, services } = await opened()
+      services.recipes.remove.mockResolvedValueOnce()
+      await stores.recipes.remove(R1)
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(false)
+
+      const again = await opened([changed], [])
+      again.services.recipes.collection.mockResolvedValueOnce([])
+      await again.stores.recipes.sync()
+      again.services.recipes.remove.mockResolvedValueOnce()
+      await again.stores.recipes.remove(R1)
+
+      expect(again.stores.recipes.wasDeletedElsewhere(R1)).toBe(false)
+    })
+
+    it('turns into a new recipe without a mark, and forgets the old one', async () => {
+      const { stores, services } = await opened()
+      services.recipes.collection.mockResolvedValueOnce([])
+      await stores.recipes.sync()
+
+      const renamed = stores.recipes.keepAsNew(R1)!
+
+      expect(stores.recipes.wasDeletedElsewhere(renamed.id)).toBe(false)
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(false)
+    })
+
+    it('forgets the mark when the server delivers the recipe again', async () => {
+      const { stores, services } = await opened()
+      services.recipes.collection.mockResolvedValueOnce([])
+      await stores.recipes.sync()
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(true)
+
+      services.recipes.collection.mockResolvedValueOnce([summary(v1)])
+      services.recipes.getMany.mockResolvedValueOnce([v1])
+      await stores.recipes.sync()
+
+      expect(stores.recipes.get(R1)).toEqual(v1)
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(false)
+    })
+
+    it('forgets every mark on a reset', async () => {
+      const { stores, services } = await opened()
+      services.recipes.collection.mockResolvedValueOnce([])
+      await stores.recipes.sync()
+
+      stores.recipes.reset()
+
+      expect(stores.recipes.wasDeletedElsewhere(R1)).toBe(false)
+    })
+  })
+
   describe('collection', () => {
     const BEN = { id: 'u2', displayName: 'Ben', avatarUrl: null }
     const H1 = '0190a8c4-0000-7000-8000-0000000000f1'
