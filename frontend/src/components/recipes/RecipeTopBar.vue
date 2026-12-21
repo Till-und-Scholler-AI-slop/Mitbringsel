@@ -1,0 +1,159 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
+
+import BaseIcon from '@/components/base/BaseIcon.vue'
+import { useViewportChange } from '@/composables/useViewportChange'
+
+// The top of the recipe view (boards "rezepte-ansicht-d-*"): the way back
+// and, in the slot, what one can do with the recipe, as round buttons that
+// stay while the page scrolls. Once the title is gone behind them, a green
+// bar with the title appears. It repeats the h1 of the page, so screen
+// readers skip it.
+const props = defineProps<{
+  title: string
+  /** The element that shows the title on the page; null without one: no bar. */
+  titleElement: HTMLElement | null
+}>()
+
+const { t } = useI18n()
+const top = ref<HTMLElement | null>(null)
+const titleGone = ref(false)
+
+function update() {
+  titleGone.value =
+    props.titleElement !== null &&
+    top.value !== null &&
+    props.titleElement.getBoundingClientRect().bottom < top.value.getBoundingClientRect().bottom
+}
+
+watch(() => props.titleElement, update, { flush: 'post' })
+useViewportChange(update, () => [props.titleElement])
+</script>
+
+<template>
+  <header ref="top" :class="['top', { 'top--bar': titleGone }]">
+    <RouterLink
+      class="round press-sticker"
+      :to="{ name: 'recipes' }"
+      :aria-label="t('recipes.read.back')"
+    >
+      <BaseIcon name="arrowLeft" :size="20" :stroke-width="2.75" />
+    </RouterLink>
+    <span class="title" aria-hidden="true">{{ title }}</span>
+    <div class="actions"><slot /></div>
+  </header>
+</template>
+
+<style scoped>
+/* Only its buttons take a press: beside them one sees and taps the page. */
+.top {
+  /* The buttons grow with the font, but three of them always fit beside
+     each other (320px at 200 %); never below 44px there. */
+  --size-button-sm: min(2.75rem, 17vw);
+
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: calc(0.625rem + env(safe-area-inset-top)) var(--space-3) var(--space-3);
+  pointer-events: none;
+}
+
+/* The green bar, behind the buttons and the title. */
+.top::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 2px;
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  background: var(--color-brand);
+}
+
+.top::before,
+.title {
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity var(--duration-lift),
+    transform var(--duration-lift);
+}
+
+.top--bar::before,
+.top--bar .title {
+  opacity: 1;
+  transform: none;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-on-brand);
+  font-size: 1.1875rem;
+  font-weight: var(--font-weight-display);
+  line-height: 1.5rem;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.round,
+.actions {
+  pointer-events: auto;
+}
+
+/* White with an ink edge in both themes, as they also stand on the picture. */
+.round,
+:slotted(.round) {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--size-button-sm);
+  height: var(--size-button-sm);
+  box-sizing: border-box;
+  border: var(--border-width-sm) solid var(--color-on-accent);
+  border-radius: var(--radius-full);
+  background: var(--color-accent-white);
+  color: var(--color-on-accent);
+  box-shadow: var(--shadow-sticker);
+}
+
+/* On the green bar the blue ring would hardly show. */
+.top--bar :deep(:is(a, button):focus-visible) {
+  outline-color: var(--color-on-brand);
+}
+
+/* A window low for its font size (large fonts, a phone held sideways): the
+   top scrolls with the page, as in the recipe editor. */
+@media (max-height: 32rem) {
+  .top {
+    position: static;
+  }
+
+  .top::before {
+    display: none;
+  }
+
+  .title {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .top::before,
+  .title {
+    transform: none;
+    transition: none;
+  }
+}
+</style>

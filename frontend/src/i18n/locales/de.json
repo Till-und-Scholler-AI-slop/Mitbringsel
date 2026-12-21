@@ -919,10 +919,15 @@
       "draft": "Ungespeicherte Änderungen auf diesem Gerät",
       "resume": "Weiterschreiben",
       "edit": "Bearbeiten",
-      "delete": "Löschen",
+      "more": "Weitere Aktionen",
+      "delete": "Rezept löschen",
+      "duration": "Dauer:",
+      "tags": "Einordnung",
       "ingredients": "Zutaten",
       "steps": "Zubereitung",
-      "step": "Schritt {n}"
+      "step": "Schritt {n}",
+      "scaledServings": "für {count} statt {from} Portion | für {count} statt {from} Portionen",
+      "total": "Summe"
     },
     "delete": {
       "title": "„{title}“ löschen?",
@@ -1131,6 +1136,8 @@
         "summary": "{count} · für {servings}",
         "empty": "Noch leer. Was du an einem Schritt einträgst, landet hier von selbst.",
         "step": "Schritt {n}",
+        "scaledServings": "für {count} statt {from} Portion | für {count} statt {from} Portionen",
+        "total": "Summe",
         "change": "ändern",
         "changeLabel": "Zutaten von Schritt {n} ändern",
         "also": "auch Schritt {steps} | auch Schritte {steps}",

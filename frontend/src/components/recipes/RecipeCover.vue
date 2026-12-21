@@ -8,27 +8,36 @@ import { coverColor, coverLetters } from '@/services/recipeCover'
 // and two letters of the title. The color comes from the ID, so it stays
 // while the title is typed. Only decoration: the title stands next to it.
 // Later the picture of a recipe takes its place. As a tile (the recipe
-// collection) it fills the frame its parent draws, with smaller letters.
-const props = defineProps<{ recipeId: string; title: string; tile?: boolean }>()
+// collection) and as the head of the recipe view it fills the frame its
+// parent draws; the head keeps its lower edge free for the title.
+const props = defineProps<{
+  recipeId: string
+  title: string
+  size?: 'tile' | 'head'
+}>()
+
+// The cut of the drawing. In the head the card on it is less tall and
+// everything sits higher (board "rezepte-ansicht-d-eigen-ohnebild").
+const VIEW_BOX = '0 0 390 232'
+const VIEW_BOX_HEAD = '12 40 366 184'
+const CARD = { x: 55, y: 30, width: 281, height: 172 }
+const CARD_HEAD = { x: 63, y: 48, width: 264, height: 136 }
 
 const letters = computed(() => coverLetters(props.title))
 const color = computed(() => coverColor(props.recipeId))
 </script>
 
 <template>
-  <div :class="['cover', `cover--${color}`, { 'cover--tile': tile }]" aria-hidden="true">
+  <div :class="['cover', `cover--${color}`, size && `cover--${size}`]" aria-hidden="true">
     <svg
       class="art"
-      viewBox="0 0 390 232"
+      :viewBox="size === 'head' ? VIEW_BOX_HEAD : VIEW_BOX"
       preserveAspectRatio="xMidYMid slice"
       xmlns="http://www.w3.org/2000/svg"
     >
       <rect
         class="shape"
-        x="55"
-        y="30"
-        width="281"
-        height="172"
+        v-bind="size === 'head' ? CARD_HEAD : CARD"
         rx="30"
         transform="rotate(-5 195 116)"
       />
@@ -148,8 +157,9 @@ const color = computed(() => coverColor(props.recipeId))
   transform: rotate(-2deg);
 }
 
-/* The parent's frame sets the size (4:3) and the rounded corners. */
-.cover--tile {
+/* The parent's frame sets the size and the rounded corners. */
+.cover--tile,
+.cover--head {
   height: 100%;
   border-radius: 0;
 }
@@ -161,5 +171,18 @@ const color = computed(() => coverColor(props.recipeId))
   border-radius: 16px;
   box-shadow: 0 3px 0 var(--color-on-accent);
   font-size: 22px;
+}
+
+/* In the middle of the card, which sits above the middle of the head. */
+.cover--head .letters {
+  position: absolute;
+  top: 41%;
+  left: 50%;
+  min-width: 88px;
+  height: 88px;
+  border-radius: 26px;
+  box-shadow: 0 5px 0 var(--color-on-accent);
+  font-size: 38px;
+  transform: translate(-50%, -50%) rotate(-2deg);
 }
 </style>

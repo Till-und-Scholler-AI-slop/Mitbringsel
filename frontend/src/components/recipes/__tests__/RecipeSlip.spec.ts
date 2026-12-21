@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
+
+import { createAppI18n, type Locale } from '@/i18n'
+import { makeRecipe } from '@/test/fixtures'
+import type { Recipe, RecipeIngredient } from '@/types/api'
+
+import RecipeSlip from '../RecipeSlip.vue'
+
+function ing(name: string, more: Partial<RecipeIngredient> = {}): RecipeIngredient {
+  return {
+    name,
+    quantity: null,
+    unit: null,
+    note: null,
+    optional: false,
+    section: null,
+    step: null,
+    ...more,
+  }
+}
+
+function mountSlip(recipe: Partial<Recipe>, locale: Locale = 'de') {
+  return mount(RecipeSlip, {
+    props: { recipe: makeRecipe(recipe) },
+    global: { plugins: [createAppI18n([locale], null)] },
+  })
+}
+
+const spoken = (w: VueWrapper) => w.findAll('.spoken').map((s) => s.text())
+const amounts = (w: VueWrapper) => w.findAll('.quantity').map((s) => s.text())
+const press = (w: VueWrapper, label: string) => w.get(`[aria-label="${label}"]`).trigger('click')
+
+describe('RecipeSlip', () => {
+  it('lists the ingredients under their steps, those of no step first, with their number', () => {
+    const wrapper = mountSlip({
+      steps: ['Schneiden.', 'Rühren.', 'Backen.'],
+      ingredients: [
+        ing('Mehl', { step: 3, quantity: 500, unit: 'g' }),
+        ing('Salz'),
+        ing('Eier', { step: 1, quantity: 2 }),
+      ],
+    })
+
+    expect(wrapper.get('section').attributes('aria-labelledby')).toBe(
+      wrapper.get('h2').attributes('id'),
+    )
+    // Step 2 needs nothing and has no heading.
+    expect(wrapper.findAll('h3').map((h) => h.text())).toEqual(['Schritt 1', 'Schritt 3'])
+    expect(spoken(wrapper)).toEqual(['Salz', 'Eier, 2', 'Mehl, 500 g'])
+    expect(wrapper.get('.total').text()).toMatch(/^Summe\s+3 Zutaten$/)
+  })
+
+  it('reads name, notes and amount in one go, the parts and the dots are only for the eye', () => {
+    const wrapper = mountSlip({
+      ingredients: [
+        ing('Basilikum', { quantity: 1, unit: 'bunch', note: 'frisch', optional: true }),
+      ],
+    })
+
+    const row = wrapper.get('.row')
+    expect(row.get('.spoken').text()).toBe('Basilikum, frisch, optional, 1 Bund')
+    const shown = row.findAll(':scope > :not(.spoken)')
+    expect(shown.map((s) => s.attributes('aria-hidden'))).toEqual(['true', 'true'])
+    expect(row.get('.dots').text()).toBe('')
+    expect(wrapper.get('.tape').attributes('aria-hidden')).toBe('true')
+  })
+
+  it('has no dots without an amount', () => {
+    const wrapper = mountSlip({ ingredients: [ing('Salz und Pfeffer')] })
+
+    expect(spoken(wrapper)).toEqual(['Salz und Pfeffer'])
+    expect(wrapper.find('.dots').exists()).toBe(false)
+  })
+
+  it('scales the amounts and announces only the number', async () => {
+    const wrapper = mountSlip({
+      servings: 4,
+      ingredients: [
+        ing('Salz'),
+        ing('Linsen', { quantity: 250, unit: 'g' }),
+        ing('Zwiebel', { quantity: 1 }),
+      ],
+    })
+    expect(wrapper.get('.servings').text()).toBe('für 4 Portionen')
+
+    await press(wrapper, 'Eine Portion weniger')
+    expect(amounts(wrapper)).toEqual(['188 g', '¾'])
+    expect(wrapper.get('.servings').text()).toBe('für 3 statt 4 Portionen')
+
+    const live = wrapper.findAll('[aria-live], [role="status"]')
+    expect(live.map((l) => l.text())).toEqual(['3'])
+
+    await press(wrapper, 'Eine Portion mehr')
+    expect(amounts(wrapper)).toEqual(['250 g', '1'])
+    expect(wrapper.get('.servings').text()).toBe('für 4 Portionen')
+  })
+
+  it('stays between 1 and 100 servings', async () => {
+    const wrapper = mountSlip({ servings: 1, ingredients: [ing('Ei', { quantity: 1 })] })
+
+    await press(wrapper, 'Eine Portion weniger')
+    expect(wrapper.get('.servings').text()).toBe('für 1 Portion')
+
+    await wrapper.setProps({ recipe: makeRecipe({ servings: 100, ingredients: [ing('Ei')] }) })
+    await press(wrapper, 'Eine Portion mehr')
+    expect(wrapper.get('.servings').text()).toBe('für 100 Portionen')
+  })
+
+  it('shows a range as the amount and scales both ends', async () => {
+    const wrapper = mountSlip({
+      servings: 2,
+      ingredients: [ing('Äpfel', { quantity: 2, unit: 'piece', note: '2–3, geschält' })],
+    })
+    expect(spoken(wrapper)).toEqual(['Äpfel, geschält, 2–3'])
+
+    await press(wrapper, 'Eine Portion mehr')
+    await press(wrapper, 'Eine Portion mehr')
+
+    expect(amounts(wrapper)).toEqual(['4–6'])
+    expect(wrapper.get('.note').text()).toBe('geschält')
+  })
+
+  it('has nothing to count without ingredients', () => {
+    const wrapper = mountSlip({ servings: 2 })
+
+    expect(wrapper.get('.servings').text()).toBe('für 2 Portionen')
+    expect(wrapper.find('[role="group"]').exists()).toBe(false)
+    expect(wrapper.get('.total').text()).toMatch(/^Summe\s+keine Zutaten$/)
+  })
+
+  it('speaks English', async () => {
+    const wrapper = mountSlip(
+      {
+        servings: 2,
+        steps: ['Mix.'],
+        ingredients: [ing('Milk', { quantity: 1.2, unit: 'l', step: 1 })],
+      },
+      'en',
+    )
+    await press(wrapper, 'One serving more')
+
+    expect(wrapper.get('h2').text()).toBe('Ingredients')
+    expect(wrapper.get('h3').text()).toBe('Step 1')
+    expect(wrapper.get('.servings').text()).toBe('serves 3 instead of 2')
+    expect(spoken(wrapper)).toEqual(['Milk, 1.8 l'])
+    expect(wrapper.get('.total').text()).toMatch(/^Total\s+1 ingredient$/)
+  })
+})

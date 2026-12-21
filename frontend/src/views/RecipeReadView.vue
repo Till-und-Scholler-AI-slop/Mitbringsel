@@ -7,26 +7,29 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
+import RecipeCover from '@/components/recipes/RecipeCover.vue'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
-import { useDurationText } from '@/composables/useDurationText'
+import RecipeFacts from '@/components/recipes/RecipeFacts.vue'
+import RecipeMoreMenu from '@/components/recipes/RecipeMoreMenu.vue'
+import RecipeSlip from '@/components/recipes/RecipeSlip.vue'
+import RecipeSteps from '@/components/recipes/RecipeSteps.vue'
+import RecipeTitleTag from '@/components/recipes/RecipeTitleTag.vue'
+import RecipeTopBar from '@/components/recipes/RecipeTopBar.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useLeaveDeletedRecipe } from '@/composables/useLeaveDeletedRecipe'
-import { useLineFormat } from '@/composables/useLineFormat'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { usePageReplace } from '@/composables/usePageReplace'
 import { draftChanges } from '@/composables/useRecipeDraft'
 import { backOrReplace } from '@/router/historyNav'
 import { apiErrorCode, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { rememberDeletedRecipe, wasDeletedHere } from '@/services/deletedRecipes'
-import { quantityText } from '@/services/ingredientLine'
-import { classificationsOf } from '@/services/recipeClassify'
-import { contentOf } from '@/services/recipeContent'
 import { useRecipesStore } from '@/stores/recipes'
-import type { Recipe, RecipeIngredient } from '@/types/api'
+import type { Recipe } from '@/types/api'
 
-// /recipes/:id, a plain read page of a saved recipe, until the recipe view
-// (A7 of #285) replaces it: what the recipe says, "Bearbeiten" and
-// "Löschen", and a hint when this device holds unsaved changes. It loads the
+// /recipes/:id, the view of a saved recipe (A7 of #285, boards
+// "rezepte-ansicht-d-*"): picture and title, the slip with the ingredients
+// for a chosen number of servings and the steps; changing and deleting an
+// own one, and a hint when this device holds unsaved changes. It loads the
 // recipe fresh and shows the copy on this device meanwhile and offline. A
 // draft that was never saved has no page: it opens in the editor. The ID
 // comes as a prop, not from useRoute(), as the page may stay behind a
@@ -41,8 +44,6 @@ const router = useRouter()
 const recipes = useRecipesStore()
 const replacePage = usePageReplace()
 const leaveDeleted = useLeaveDeletedRecipe()
-const format = useLineFormat()
-const durationText = useDurationText()
 const { online } = useOnlineStatus()
 
 const fetched = shallowRef<Recipe | null>(null)
@@ -58,6 +59,8 @@ const leaving = ref(wasDeletedHere(props.id))
 // The recipe the delete sheet opened with: once deleted, the store no
 // longer has it, and the sheet must stay to say so.
 const toDelete = shallowRef<Recipe | null>(null)
+// Picture and title: once they are scrolled away the bar shows the title.
+const head = ref<HTMLElement | null>(null)
 
 onMounted(open)
 watch(() => props.id, open)
@@ -122,34 +125,6 @@ const draft = computed(() => {
   return held && draftChanges(held, recipes.get(props.id)) ? held : null
 })
 
-const summary = computed(() => {
-  const r = recipe.value!
-  const parts = [t('recipes.list.servings', { count: r.servings })]
-  if (r.durationMinutes !== null) parts.push(durationText(r.durationMinutes))
-  return parts.join(' · ')
-})
-
-const tags = computed(() => {
-  const r = recipe.value!
-  const chosen = classificationsOf(contentOf(r)).map((c) => t(`recipes.tags.${c.key}.${c.value}`))
-  return [...chosen, t(`recipes.editor.visibility.${r.visibility}`)].join(' · ')
-})
-
-// The ingredients under the step that needs them; those of no step first.
-const groups = computed(() => {
-  const r = recipe.value!
-  const steps = [null, ...r.steps.map((_, i) => i + 1)]
-  return steps
-    .map((step) => ({ step, rows: r.ingredients.filter((i) => (i.step ?? null) === step) }))
-    .filter((g) => g.rows.length > 0)
-})
-
-// "gewaschen, optional" after the name.
-function extraOf(row: RecipeIngredient): string {
-  const optional = row.optional ? t('recipes.editor.ingredient.optional') : null
-  return [row.note, optional].filter(Boolean).join(', ')
-}
-
 function askDelete() {
   toDelete.value = recipe.value
   deleting.value = true
@@ -164,17 +139,33 @@ function toList() {
 <template>
   <AppFrame section="recipes">
     <div class="read">
-      <header class="bar">
-        <RouterLink class="back" :to="{ name: 'recipes' }" :aria-label="t('recipes.read.back')">
-          <span class="back-circle" aria-hidden="true">
-            <BaseIcon name="arrowLeft" :size="18" :stroke-width="2.75" />
-          </span>
-        </RouterLink>
-        <h1 class="title">{{ recipe?.title ?? t('recipes.title') }}</h1>
-      </header>
+      <RecipeTopBar :title="recipe?.title ?? ''" :title-element="head">
+        <template v-if="own && !leaving">
+          <RouterLink
+            class="round edit press-sticker"
+            :to="{ name: 'recipe-edit', params: { id } }"
+            :aria-label="t('recipes.read.edit')"
+          >
+            <BaseIcon name="pencil" :size="20" />
+          </RouterLink>
+          <RecipeMoreMenu @delete="askDelete" />
+        </template>
+      </RecipeTopBar>
 
       <main class="content">
         <template v-if="!leaving">
+          <template v-if="recipe">
+            <div ref="head" class="head">
+              <div class="picture">
+                <RecipeCover :recipe-id="recipe.id" :title="recipe.title" size="head" />
+              </div>
+              <RecipeTitleTag :title="recipe.title" :lang="recipe.locale" />
+            </div>
+            <RecipeFacts :recipe="recipe" :own="own" />
+          </template>
+          <!-- Every other state speaks for itself; the page keeps its h1. -->
+          <h1 v-else class="sr-only">{{ t('recipes.title') }}</h1>
+
           <div v-if="draft" class="draft">
             <span>{{ t('recipes.read.draft') }}</span>
             <RouterLink class="resume" :to="{ name: 'recipe-edit', params: { id } }">
@@ -183,44 +174,12 @@ function toList() {
           </div>
 
           <template v-if="recipe">
-            <div class="facts">
-              <p class="summary">{{ summary }}</p>
-              <p class="tags">{{ tags }}</p>
-            </div>
-            <div v-if="own" class="actions">
-              <RouterLink class="edit press-sticker" :to="{ name: 'recipe-edit', params: { id } }">
-                <BaseIcon class="action-icon" name="pencil" :size="18" :stroke-width="2.75" />
-                {{ t('recipes.read.edit') }}
-              </RouterLink>
-              <button type="button" class="delete" @click="askDelete">
-                <BaseIcon class="action-icon" name="trash" :size="18" :stroke-width="2.5" />
-                {{ t('recipes.read.delete') }}
-              </button>
-            </div>
-
-            <section class="card">
-              <h2>{{ t('recipes.read.ingredients') }}</h2>
-              <template v-for="group in groups" :key="group.step ?? 'none'">
-                <h3 v-if="group.step !== null">{{ t('recipes.read.step', { n: group.step }) }}</h3>
-                <ul class="ingredients">
-                  <li v-for="(row, i) in group.rows" :key="i">
-                    <span class="quantity">{{ quantityText(row, format) }}</span
-                    >{{ ' '
-                    }}<span>
-                      {{ row.name }}
-                      <span v-if="extraOf(row)" class="extra">{{ extraOf(row) }}</span>
-                    </span>
-                  </li>
-                </ul>
-              </template>
-            </section>
-
-            <section v-if="recipe.steps.length > 0" class="card">
-              <h2>{{ t('recipes.read.steps') }}</h2>
-              <ol class="steps">
-                <li v-for="(text, i) in recipe.steps" :key="i">{{ text }}</li>
-              </ol>
-            </section>
+            <RecipeSlip :recipe="recipe" />
+            <RecipeSteps
+              v-if="recipe.steps.length > 0"
+              :steps="recipe.steps"
+              :lang="recipe.locale"
+            />
           </template>
 
           <BaseLoadingState v-else-if="!done" :text="t('recipes.read.loading')" />
@@ -252,61 +211,42 @@ function toList() {
 .read {
   display: flex;
   flex-direction: column;
+  max-width: 40rem;
   min-height: 100vh;
   min-height: 100dvh;
+  margin: 0 auto;
 }
 
-.bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: calc(var(--space-2) + env(safe-area-inset-top)) var(--space-4) var(--space-4) 0.875rem;
-  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
-  background: var(--color-brand);
-  color: var(--color-on-brand);
-}
-
-.back {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: var(--radius-full);
-  color: inherit;
-}
-
-.back-circle {
-  display: grid;
-  place-items: center;
-  width: 2.375rem;
-  height: 2.375rem;
-  box-sizing: border-box;
-  border: var(--border-width-sm) solid currentColor;
-  border-radius: var(--radius-full);
-}
-
-.title {
-  margin: 0;
-  min-width: 0;
-  font-size: 1.75rem;
-  font-weight: var(--font-weight-black);
-  line-height: 2.0625rem;
-  letter-spacing: -0.03em;
-  overflow-wrap: break-word;
-  hyphens: auto;
-}
-
+/* One column, also on wide screens. */
 .content {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  width: 100%;
-  max-width: 40rem;
+  gap: 1.125rem;
   box-sizing: border-box;
-  margin: 0 auto;
-  padding: var(--space-5) var(--space-4) var(--space-8);
+  padding: 0 var(--space-3) max(var(--space-8), env(safe-area-inset-bottom));
+}
+
+/* What gets the focus stays clear of the bar at the top. */
+.content :deep(:is(a, button)) {
+  scroll-margin-top: calc(5rem + env(safe-area-inset-top));
+}
+
+.head {
+  margin-bottom: var(--space-1);
+}
+
+/* As high as on the board at 390px, then it grows with the page. The width
+   is set, or the least height would widen it on a smaller phone. */
+.picture {
+  width: 100%;
+  aspect-ratio: 366 / 184;
+  min-height: 184px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: var(--border-width-lg) solid var(--color-on-accent);
+  border-radius: 28px;
+  box-shadow: 0 5px 0 var(--color-shadow);
 }
 
 .draft {
@@ -339,150 +279,11 @@ function toList() {
   color: var(--color-text);
   font-weight: var(--font-weight-black);
   text-decoration: none;
-}
-
-/* "Weiterschreiben", "Bearbeiten" and "Löschen" are never wider than the
-   page: at a large font on a small phone the word breaks (with a hyphen
-   where the browser can) instead of widening the page. */
-.resume,
-.edit,
-.delete {
+  /* Never wider than the page: at a large font on a small phone the word
+     breaks (with a hyphen where the browser can). */
   max-width: 100%;
   overflow-wrap: anywhere;
   hyphens: auto;
-}
-
-.action-icon {
-  flex: none;
-}
-
-.facts p {
-  margin: 0;
-  font-weight: var(--font-weight-bold);
-}
-
-.tags {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.edit,
-.delete {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--size-touch);
-  box-sizing: border-box;
-  padding: 0 var(--space-5) 0 var(--space-4);
-  border-radius: var(--radius-full);
-  font: inherit;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-black);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.edit {
-  border: var(--border-width-md) solid var(--color-primary-contrast);
-  background: var(--color-primary);
-  color: var(--color-primary-contrast);
-  box-shadow: var(--shadow-sticker);
-}
-
-.delete {
-  border: var(--border-width-sm) solid var(--color-danger-text);
-  background: transparent;
-  color: var(--color-danger-text);
-}
-
-.card {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-}
-
-.card h2 {
-  margin: 0;
-  font-size: 1.375rem;
-  font-weight: var(--font-weight-black);
-  overflow-wrap: break-word;
-  hyphens: auto;
-}
-
-.card h3 {
-  margin: var(--space-2) 0 0;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-heavy);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.ingredients {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ingredients li {
-  display: grid;
-  grid-template-columns: minmax(4.5rem, auto) 1fr;
-  gap: var(--space-3);
-  padding: var(--space-1-5) 0;
-  border-top: 1px solid var(--color-divider);
-  overflow-wrap: anywhere;
-}
-
-.quantity {
-  font-weight: var(--font-weight-black);
-  text-align: right;
-}
-
-.extra {
-  color: var(--color-text-muted);
-}
-
-/* A narrow card (a size container), as with a large font on the phone: the
-   quantity column would leave the name a few letters, so quantity and name
-   flow as text, as in the editor. A 320 px phone at 100 % (about 16rem)
-   keeps the columns. */
-@container (width < 15rem) {
-  .ingredients li {
-    display: block;
-  }
-
-  /* "500 g" stays together; quantities are short. The space after it (in
-     the template) and the margin keep the gap of the columns. */
-  .quantity {
-    margin-right: var(--space-1);
-    text-align: left;
-    white-space: nowrap;
-  }
-}
-
-.steps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin: 0;
-  padding-left: var(--space-6);
-  line-height: 1.5;
-  white-space: pre-line;
-  overflow-wrap: break-word;
-}
-
-.steps li::marker {
-  font-weight: var(--font-weight-black);
 }
 
 .missing {
@@ -503,28 +304,5 @@ function toList() {
   min-height: var(--size-touch);
   color: var(--color-success);
   font-weight: var(--font-weight-black);
-}
-
-@media (min-width: 48rem) {
-  /* The page top on the desktop: no green, no way back (the sidebar has it). */
-  .bar {
-    width: 100%;
-    max-width: 40rem;
-    box-sizing: border-box;
-    margin: 0 auto;
-    padding: 2.25rem var(--space-4) 0;
-    border-radius: 0;
-    background: none;
-    color: var(--color-text);
-  }
-
-  .back {
-    display: none;
-  }
-
-  .title {
-    font-size: 2.75rem;
-    line-height: 3.125rem;
-  }
 }
 </style>

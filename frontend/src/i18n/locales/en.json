@@ -919,10 +919,15 @@
       "draft": "Unsaved changes on this device",
       "resume": "Keep writing",
       "edit": "Edit",
-      "delete": "Delete",
+      "more": "More actions",
+      "delete": "Delete recipe",
+      "duration": "Time:",
+      "tags": "Categories",
       "ingredients": "Ingredients",
       "steps": "Method",
-      "step": "Step {n}"
+      "step": "Step {n}",
+      "scaledServings": "serves {count} instead of {from}",
+      "total": "Total"
     },
     "delete": {
       "title": "Delete “{title}”?",
@@ -1131,6 +1136,8 @@
         "summary": "{count} · serves {servings}",
         "empty": "Still empty. What you add to a step shows up here by itself.",
         "step": "Step {n}",
+        "scaledServings": "serves {count} instead of {from}",
+        "total": "Total",
         "change": "change",
         "changeLabel": "Change the ingredients of step {n}",
         "also": "also step {steps} | also steps {steps}",
