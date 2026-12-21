@@ -140,7 +140,13 @@ function closeWindow() {
   font-weight: var(--font-weight-black);
   line-height: 2.125rem;
   letter-spacing: -0.03em;
+  /* At most as wide as the bar: "verwalten" at a large font on a small
+     phone breaks (with a hyphen where the browser can) instead of widening
+     the page. */
+  max-width: 100%;
+  box-sizing: border-box;
   overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .content {

@@ -58,11 +58,12 @@ async function share() {
     <p class="link" :aria-label="t('settings.invites.link.label')">{{ shown }}</p>
     <div class="buttons">
       <BaseButton size="lg" class="button" @click="copy">
-        <BaseIcon :name="copied ? 'check' : 'copy'" :size="20" />
+        <BaseIcon class="button-icon" :name="copied ? 'check' : 'copy'" :size="20" />
         {{ copied ? t('settings.invites.link.copied') : t('settings.invites.link.copy') }}
       </BaseButton>
       <BaseButton v-if="canShare" variant="secondary" size="lg" class="button" @click="share">
-        <BaseIcon name="share" :size="20" /> {{ t('settings.invites.link.share') }}
+        <BaseIcon class="button-icon" name="share" :size="20" />
+        {{ t('settings.invites.link.share') }}
       </BaseButton>
     </div>
     <BaseInlineError v-if="copyFailed" :text="t('settings.invites.link.copyFailed')" />
@@ -94,11 +95,36 @@ async function share() {
 
 .buttons {
   display: flex;
+  /* One below the other once both do not fit (large fonts); with a basis
+     of 0 they wrap only then. */
+  flex-wrap: wrap;
   gap: 0.625rem;
 }
 
 .button {
   flex: 1;
+}
+
+.button-icon {
+  flex: none;
+}
+
+/* A narrow card (SettingsCard is the container), as with a large font on a
+   small phone: "Kopieren" and "Teilen" stand one below the other, each as
+   wide as the card (side by side they would get a few letters each). The
+   button keeps less room at the sides, and a word that still does not fit
+   breaks (with a hyphen where the browser can). */
+@container (width < 15rem) {
+  .buttons {
+    flex-direction: column;
+  }
+
+  .buttons .button {
+    max-width: 100%;
+    padding-inline: var(--space-3);
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
 }
 
 .only-now {

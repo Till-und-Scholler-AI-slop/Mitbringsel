@@ -209,6 +209,21 @@ const noteShown = computed(() => Boolean(props.item.note) && !props.done)
   }
 }
 
+/* A narrow row (ItemRow wraps its line there): the name and the note take
+   the whole width below the box, the quantity and the avatar. */
+@container item-row (width < 15rem) {
+  .text {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  /* "2 Packungen" may wrap so the chip stays in its column. */
+  .quantity--below {
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+
 .body--done .quantity {
   padding: 0;
   border: 0;

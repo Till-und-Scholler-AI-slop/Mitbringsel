@@ -84,6 +84,25 @@ const { t } = useI18n()
   font-weight: var(--font-weight-semibold);
 }
 
+/* A narrow card (SettingsCard is the container), as with a large font on
+   the phone: the avatar and the button keep the first line, the name and
+   the role get the whole width below them, so the name wraps between words,
+   not after every letter. */
+@container (width < 15rem) {
+  .member {
+    flex-wrap: wrap;
+  }
+
+  .text {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .act {
+    margin-left: auto;
+  }
+}
+
 .act {
   flex: none;
   display: grid;

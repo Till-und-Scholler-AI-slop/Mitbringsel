@@ -151,6 +151,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 }
 
 .panel {
+  container-type: inline-size;
   position: absolute;
   top: calc(100% + var(--space-2));
   right: 0;
@@ -291,12 +292,37 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   background: var(--color-bg);
 }
 
+/* "Einstellungen" at a large font is wider than the panel: it breaks (with a
+   hyphen where the browser can) instead of running out of the panel and
+   widening the page. */
 .menu-label {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .menu-chevron {
   flex: none;
+}
+
+/* A very narrow panel (a small phone at 200 %): the icon and the chevron keep
+   the first line, the label gets the whole width below them, so it does not
+   break after every few letters. */
+@container (width < 9rem) {
+  .menu-row {
+    flex-wrap: wrap;
+    border-radius: var(--radius-lg);
+  }
+
+  .menu-label {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .menu-chevron {
+    margin-left: auto;
+  }
 }
 
 .offline-hint {

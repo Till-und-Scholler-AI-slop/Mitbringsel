@@ -51,7 +51,8 @@ async function useGoogleName() {
         :disabled="!online"
         @click="nameOpen = true"
       >
-        <BaseIcon name="pencil" :size="18" /> {{ t('appSettings.account.profile.edit') }}
+        <BaseIcon class="edit-icon" name="pencil" :size="18" />
+        {{ t('appSettings.account.profile.edit') }}
       </button>
     </template>
     <div class="profile-row">
@@ -181,6 +182,39 @@ async function useGoogleName() {
 .hint-icon {
   flex: none;
   margin-top: 1px;
+}
+
+/* A narrow section (SettingsSection is the container), as with a large font
+   on the phone: the avatar stands above the name and the info icon above the
+   hint, so the text gets the whole width and wraps between words, not after
+   a few letters. "Ändern" (below
+   the heading there) is never wider than the card either: a word that does
+   not fit breaks (with a hyphen where the browser can), the pencil keeps its
+   size. */
+@container (width < 15rem) {
+  .profile-row,
+  .hint {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  /* Running text: only a word wider than the box breaks, no hyphens. */
+  .hint > span {
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
+  /* Less room at the sides, as in InviteLinkBox: "Ändern" fits whole. */
+  .edit {
+    max-width: 100%;
+    padding-inline: var(--space-2);
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+
+  .edit-icon {
+    flex: none;
+  }
 }
 
 /* Matches DESKTOP_SETTINGS_QUERY in components/app-settings/sections.ts. */

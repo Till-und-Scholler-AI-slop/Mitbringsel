@@ -59,11 +59,18 @@ const titleId = useId()
 
 /* A narrow card, as with a large font on the phone: the heading and the
    element next to it (e.g. "Umbenennen") do not fit side by side, so the
-   element wraps below the heading instead of sticking out of the card. A
+   element wraps below the heading instead of sticking out of the card, and
+   a word of the heading wider than the card ("EINLADUNGSLINK") breaks. A
    320 px phone at 100 % (about 15.5rem) keeps them side by side. */
 @container (width < 15rem) {
   .head {
     flex-wrap: wrap;
+  }
+
+  .title {
+    min-width: 0;
+    overflow-wrap: break-word;
+    hyphens: auto;
   }
 }
 

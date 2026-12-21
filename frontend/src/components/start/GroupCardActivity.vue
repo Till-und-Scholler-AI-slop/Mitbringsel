@@ -74,6 +74,24 @@ const fresh = computed(() => isFreshActivity(props.entry, props.now, auth.user?.
   overflow-wrap: anywhere;
 }
 
+/* A narrow card (GroupCard is the container), as with a large font on the
+   phone: the avatar and the time keep the first line, the sentence gets the
+   whole width below them. */
+@container (width < 15rem) {
+  .activity {
+    flex-wrap: wrap;
+  }
+
+  .sentence {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .time {
+    margin-left: auto;
+  }
+}
+
 .sentence :deep(strong) {
   font-weight: var(--font-weight-black);
 }
