@@ -94,7 +94,7 @@ Jede Phase endet mit einem lauffähigen, getesteten Stand. Offene Schritte haben
     - **A14** Sheet „Auf die Liste“ (Entscheidung „Auf die Liste“)
     - **A15** Zusammenführen mit vorhandenen Artikeln (Rechenfunktion: nichts; Hinweise im Sheet: wie A14)
     - **A16** „Aus Rezept“ am Artikel und in der Aktivität (Entscheidung zu „Aus Rezept“, danach das Design)
-    - **A17** Prüfung auf Staging, Release des Kerns (Test und OK des Owners)
+    - **A17** Prüfung auf Staging, Release des Kerns (Test und OK des Owners). Erledigt: Der Owner hat am 21.12.2026 entschieden, Rezepte mit v0.7.0 freizugeben, noch vor A5 (Konto löschen, [#434](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/434)) und „Auf die Liste“ (A12 bis A16); das Backend bedient sie auf allen Umgebungen ([#435](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/435))
     - **A18** Suchen, Sortieren, Filter (Rechenfunktionen: Wertelisten bestätigen; Oberfläche: Entscheidung Bereich). Erledigt ([#384](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/384), [#387](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/387), [#417](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/417), [#427](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/427), [#428](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/428)); das Filter-Panel neben dem Raster ist [#381](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/381)
     - **A19** Bilder im Backend (ADR 0018 freigeben: Speicherort, Größe, Vorschaubild)
     - **A20** Bilder im Editor und in der Anzeige (Erstellung und Ansicht; Bild offline wählen? Ausschnitt genug?)
