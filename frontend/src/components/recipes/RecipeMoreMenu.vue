@@ -1,0 +1,151 @@
+<script setup lang="ts">
+import { ref, useId } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import BaseIcon from '@/components/base/BaseIcon.vue'
+import { useMenuButton } from '@/composables/useMenuButton'
+
+// "⋯" on the recipe view (board "rezepte-ansicht-d-gescrollt-menue-hell"):
+// what one rarely does with a recipe. For now only "Rezept löschen" of an
+// own recipe; "Kopieren und anpassen" joins it with A11 (#411).
+const emit = defineEmits<{ delete: [] }>()
+
+const { t } = useI18n()
+const menuId = useId()
+
+const root = ref<HTMLElement | null>(null)
+const button = ref<HTMLButtonElement | null>(null)
+const popover = ref<HTMLElement | null>(null)
+const open = ref(false)
+
+const menu = useMenuButton({
+  root,
+  button,
+  popover,
+  open,
+  count: () => 1,
+  choose: () => emit('delete'),
+})
+</script>
+
+<template>
+  <div ref="root" @keydown.esc="menu.onEscape">
+    <button
+      ref="button"
+      type="button"
+      class="toggle press-sticker"
+      aria-haspopup="menu"
+      :aria-expanded="open"
+      :aria-controls="open ? menuId : undefined"
+      :aria-label="t('recipes.read.more')"
+      @click="menu.toggle"
+      @keydown.down.prevent="menu.openMenu('initial')"
+      @keydown.up.prevent="menu.openMenu('last')"
+    >
+      <BaseIcon name="ellipsis" :size="22" />
+    </button>
+
+    <div
+      v-if="open"
+      ref="popover"
+      :popover="menu.fallback ? undefined : 'manual'"
+      :class="['popover', { 'popover--fixed': menu.fallback }]"
+      :style="menu.style.value"
+    >
+      <div
+        :id="menuId"
+        role="menu"
+        :aria-label="t('recipes.read.more')"
+        @keydown="menu.onMenuKeydown"
+      >
+        <div
+          :ref="(element) => menu.setItem(element, 0)"
+          role="menuitem"
+          tabindex="-1"
+          class="item item--danger press-inset"
+          @click="menu.choose(0)"
+        >
+          <BaseIcon name="trash" :size="20" />
+          <span class="label">{{ t('recipes.read.delete') }}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* White with an ink edge in both themes, like the other round buttons of
+   the page (RecipeTopBar): it also stands on the picture. */
+.toggle {
+  display: grid;
+  place-items: center;
+  width: var(--size-button-sm);
+  height: var(--size-button-sm);
+  box-sizing: border-box;
+  padding: 0;
+  border: var(--border-width-sm) solid var(--color-on-accent);
+  border-radius: var(--radius-full);
+  background: var(--color-accent-white);
+  color: var(--color-on-accent);
+  box-shadow: var(--shadow-sticker);
+}
+
+.popover {
+  /* Reset the browser's popover styles; top, left and max-height come
+     inline from useMenuButton. */
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: 19.75rem;
+  /* 8px from both window edges, also at 200 % font size. */
+  max-width: calc(100vw - 2 * var(--space-2));
+  box-sizing: border-box;
+  padding: var(--space-2);
+  overflow-y: auto;
+  border: var(--border-width-md) solid var(--color-border);
+  border-radius: var(--radius-menu);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-menu);
+}
+
+/* Without the Popover API: fixed above menus (11), below toasts (20), as
+   RecipeSortMenu. */
+.popover--fixed {
+  z-index: 15;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3.25rem;
+  box-sizing: border-box;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-menu-item);
+  font-weight: var(--font-weight-heavy);
+  cursor: pointer;
+}
+
+.item:hover {
+  background: var(--color-bg);
+}
+
+.item--danger {
+  color: var(--color-danger);
+}
+
+.item--danger:hover {
+  background: var(--color-danger-surface);
+}
+
+.item svg {
+  flex: none;
+}
+
+.label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+</style>

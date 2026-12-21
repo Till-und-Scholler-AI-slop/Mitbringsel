@@ -919,10 +919,15 @@
       "draft": "Unsaved changes on this device",
       "resume": "Keep writing",
       "edit": "Edit",
-      "delete": "Delete",
+      "more": "More actions",
+      "delete": "Delete recipe",
+      "duration": "Time:",
+      "tags": "Categories",
       "ingredients": "Ingredients",
       "steps": "Method",
-      "step": "Step {n}"
+      "step": "Step {n}",
+      "scaledServings": "serves {chosen} instead of {count}",
+      "total": "Total"
     },
     "delete": {
       "title": "Delete “{title}”?",

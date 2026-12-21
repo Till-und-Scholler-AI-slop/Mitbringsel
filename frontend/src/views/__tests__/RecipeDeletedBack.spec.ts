@@ -191,7 +191,8 @@ describe('back after deleting a recipe here', () => {
     const router = createRecipeRouter()
     await open(router, '/recipes', '/recipes/r1')
 
-    await click(document.querySelector<HTMLButtonElement>('button.delete')!)
+    await click(document.querySelector<HTMLElement>('[aria-haspopup="menu"]')!)
+    await click(document.querySelector<HTMLElement>('[role="menuitem"]')!)
     await click(dialog()!.querySelector<HTMLButtonElement>('.confirm')!)
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/recipes'))
     const position = window.history.state.position

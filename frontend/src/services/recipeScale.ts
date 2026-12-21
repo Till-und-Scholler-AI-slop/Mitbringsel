@@ -7,7 +7,7 @@
 
 import type { IngredientUnit, RecipeIngredientInput } from '@/types/api'
 
-import { type LineFormat, quantityText, withUnitWord } from './ingredientLine'
+import { formatQuantity, type LineFormat, noteRange, withUnitWord } from './ingredientLine'
 import { QUANTITY_DECIMALS } from './itemForm'
 
 // Decimals of a scaled quantity.
@@ -16,6 +16,17 @@ const SCALED_DECIMALS = 2
 // scale shows 333.33 g.
 const WHOLE_FROM = 10
 const WHOLE_UNITS: ReadonlySet<IngredientUnit> = new Set<IngredientUnit>(['g', 'ml'])
+// What one counts: a scaled range of these has whole numbers ("3–5 Äpfel",
+// not "3⅓–5"). Without a unit it is counted too.
+const COUNTED_UNITS: ReadonlySet<IngredientUnit> = new Set<IngredientUnit>([
+  'piece',
+  'clove',
+  'slice',
+  'can',
+  'pack',
+  'bunch',
+  'pinch',
+])
 // "1/3" is stored as 0.333, so this close to a third is a third.
 const THIRD_TOLERANCE = 0.5 / 10 ** QUANTITY_DECIMALS
 // Digits that count before rounding. Fewer than a double has, which drops
@@ -54,31 +65,83 @@ export function scaledQuantityText(
 ): string {
   const { quantity, unit } = ingredient
   if (quantity === null || quantity === undefined) return ''
+  const { number, value } = scaledNumber(quantity, unit, from, to, format)
+  return withUnitWord(number, value, unit, format)
+}
+
+/** What an ingredient reads for a number of servings. */
+export interface ScaledAmount {
+  /** "4 EL", for a range "4–6 EL", or "" without a quantity. */
+  text: string
+  /** The note without the range that `text` says, or null. */
+  note: string | null
+}
+
+/**
+ * The amount and the note of an ingredient for `to` servings. The editor
+ * stores "2-3 Äpfel" as the quantity 2 with the note "2–3": here the range
+ * takes the place of the quantity ("2–3", for twice the servings "4–6") and
+ * leaves the note, so the two never contradict each other. A range is only
+ * a rough amount, so its scaled ends are whole numbers for what one counts,
+ * from 1 on: "3–5" and not "3⅓–5". A single amount keeps its thirds.
+ */
+export function scaledAmount(
+  ingredient: Pick<RecipeIngredientInput, 'quantity' | 'unit' | 'note'>,
+  from: number,
+  to: number,
+  format: LineFormat,
+): ScaledAmount {
+  const { quantity, unit } = ingredient
+  const note = ingredient.note || null
+  if (quantity === null || quantity === undefined) return { text: '', note }
+  const range = noteRange(note, quantity, format.decimalSeparator)
+  if (!range) return { text: scaledQuantityText(ingredient, from, to, format), note }
+
+  const start = scaledNumber(quantity, unit, from, to, format, isWholeInRange)
+  const end = scaledNumber(range.end, unit, from, to, format, isWholeInRange)
+  // Both may round to the same: "4", not "4–4".
+  const number = start.number === end.number ? end.number : `${start.number}–${end.number}`
+  return { text: withUnitWord(number, end.value, unit, format), note: range.rest }
+}
+
+interface ScaledNumber {
+  /** As written, without the unit: "1⅓". */
+  number: string
+  /** What `number` says; it picks singular or plural of the unit. */
+  value: number
+}
+
+function scaledNumber(
+  quantity: number,
+  unit: IngredientUnit | null | undefined,
+  from: number,
+  to: number,
+  format: LineFormat,
+  roundsToWhole = isWhole,
+): ScaledNumber {
   if (from === to) {
     // Rounded to what is shown first: the API takes more decimals, and
     // 0.0001 must not read "0" nor 0.3338 (shown as 0.334) "⅓".
     const entered = roundAboveZero(quantity, QUANTITY_DECIMALS)
-    const thirds = countThirds(entered)
-    if (thirds !== null) return thirdsText(thirds, unit, format)
-    return quantityText({ quantity: entered, unit }, format)
+    return written(entered, countThirds(entered), format)
   }
-
   // Looked for before rounding: 0.33 is no third, 1 / 3 is one.
   const exact = scaleExactly(quantity, from, to)
-  const thirds = isWhole(exact, unit) ? null : countThirds(exact)
-  if (thirds !== null) return thirdsText(thirds, unit, format)
-  return quantityText({ quantity: scaleQuantity(quantity, unit, from, to), unit }, format)
+  const whole = roundsToWhole(exact, unit)
+  return written(
+    roundAboveZero(exact, whole ? 0 : SCALED_DECIMALS),
+    whole ? null : countThirds(exact),
+    format,
+  )
 }
 
-// A number of thirds that is not whole, with its unit word: 4 is "1⅓ Dosen".
-function thirdsText(
-  thirds: number,
-  unit: IngredientUnit | null | undefined,
-  format: LineFormat,
-): string {
+// `thirds` is a number of thirds that is not whole (4 reads "1⅓"), or null
+// for a value written with ½ ¼ ¾ or decimals.
+function written(value: number, thirds: number | null, format: LineFormat): ScaledNumber {
+  if (thirds === null) return { number: formatQuantity(value, format.decimalSeparator), value }
   const whole = Math.floor(thirds / 3)
   const glyph = thirds % 3 === 1 ? '⅓' : '⅔'
-  return withUnitWord(`${whole === 0 ? '' : whole}${glyph}`, thirds / 3, unit, format)
+  return { number: `${whole === 0 ? '' : whole}${glyph}`, value: thirds / 3 }
 }
 
 // The scaled quantity before rounding. A stored 0.333 counts as the third
@@ -98,6 +161,11 @@ function countThirds(value: number): number | null {
 
 function isWhole(quantity: number, unit: IngredientUnit | null | undefined): boolean {
   return !!unit && WHOLE_UNITS.has(unit) && quantity >= WHOLE_FROM
+}
+
+// The same for an end of a range.
+function isWholeInRange(quantity: number, unit: IngredientUnit | null | undefined): boolean {
+  return isWhole(quantity, unit) || ((!unit || COUNTED_UNITS.has(unit)) && quantity >= 1)
 }
 
 // Rounds a quantity above 0; what would become 0 is the smallest step

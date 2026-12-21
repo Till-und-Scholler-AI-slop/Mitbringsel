@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
@@ -12,7 +12,8 @@ import type { Recipe, RecipeIngredient } from '@/types/api'
 
 import RecipeReadView from '../RecipeReadView.vue'
 
-// The provisional read page /recipes/:id (PR 5 of the editor plan, #285).
+// The recipe view /recipes/:id (#285, A7). What the slip, the menu and the
+// other parts do by themselves is in the specs of components/recipes/.
 
 const ME = 'u1'
 
@@ -94,6 +95,14 @@ async function mountView(id = 'r1') {
   return { wrapper, router }
 }
 
+// "Rezept löschen" in the menu "⋯".
+async function askDelete(wrapper: VueWrapper) {
+  await wrapper.get('[aria-haspopup="menu"]').trigger('click')
+  await flushPromises()
+  await wrapper.get('[role="menuitem"]').trigger('click')
+  await flushPromises()
+}
+
 async function goOffline() {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
   window.dispatchEvent(new Event('offline'))
@@ -108,23 +117,22 @@ describe('RecipeReadView', () => {
 
     expect(fake.services.recipes.get).toHaveBeenCalledWith('r1')
     expect(wrapper.get('h1').text()).toBe('Linsencurry')
-    expect(wrapper.get('.summary').text()).toBe('für 4 Portionen · 35\u00a0Min.')
-    expect(wrapper.get('.tags').text()).toBe('Vegetarisch · Vegan · Hauptgericht · Meine Haushalte')
+    expect(wrapper.get('.servings').text()).toBe('für 4 Portionen')
+    expect(textOf(wrapper.get('.duration').element)).toBe('Dauer: 35 Min.')
+    expect(wrapper.get('.visibility').text()).toBe('Meine Haushalte')
+    expect(wrapper.findAll('.tags li').map((li) => li.text())).toEqual(['Vegan', 'Hauptgericht'])
     // Ingredients by step, those of no step first; steps numbered.
-    expect(wrapper.findAll('.card h3').map((h) => h.text())).toEqual(['Schritt 1', 'Schritt 2'])
-    expect(
-      wrapper
-        .findAll('.ingredients li')
-        .map((li) => li.findAll('li > span').map((s) => textOf(s.element))),
-    ).toEqual([
-      ['', 'Salz'],
-      ['1', 'Zwiebel'],
-      ['250 g', 'Rote Linsen gewaschen, optional'],
+    expect(wrapper.findAll('.slip h3').map((h) => h.text())).toEqual(['Schritt 1', 'Schritt 2'])
+    expect(wrapper.findAll('.slip li .spoken').map((s) => s.text())).toEqual([
+      'Salz',
+      'Zwiebel, 1',
+      'Rote Linsen, gewaschen, optional, 250 g',
     ])
-    expect(wrapper.findAll('.steps li').map((li) => li.text())).toEqual([
-      'Zwiebel schneiden.',
-      'Köcheln lassen.',
+    expect(wrapper.findAll('.steps li').map((li) => li.findAll('*').map((x) => x.text()))).toEqual([
+      ['1', 'Zwiebel schneiden.'],
+      ['2', 'Köcheln lassen.'],
     ])
+    expect(wrapper.findAll('h1')).toHaveLength(1)
     expect(wrapper.get('a.edit').attributes('href')).toBe('/recipes/r1/edit')
     expect(wrapper.find('.draft').exists()).toBe(false)
   })
@@ -318,7 +326,68 @@ describe('RecipeReadView', () => {
 
     expect(wrapper.get('h1').text()).toBe('Linsencurry')
     expect(wrapper.find('a.edit').exists()).toBe(false)
-    expect(wrapper.find('button.delete').exists()).toBe(false)
+    expect(wrapper.find('[aria-haspopup="menu"]').exists()).toBe(false)
+    // Its author instead of who sees it; the way back stays.
+    expect(wrapper.get('.author').text()).toContain('Tom')
+    expect(wrapper.find('.visibility').exists()).toBe(false)
+    expect(wrapper.get('header a').attributes('href')).toBe('/recipes')
+    expect(wrapper.get('header a').attributes('aria-label')).toBe('Zurück zu den Rezepten')
+  })
+
+  it('keeps an h1 without a recipe', async () => {
+    fake.services.recipes.get.mockRejectedValue(new ApiError('RECIPE_NOT_FOUND', 404))
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.findAll('h1').map((h) => h.text())).toEqual(['Rezepte'])
+  })
+
+  describe('servings', () => {
+    const more = (wrapper: VueWrapper) =>
+      wrapper.get('[aria-label="Eine Portion mehr"]').trigger('click')
+    const spoken = (wrapper: VueWrapper) => wrapper.findAll('.slip li .spoken').map((s) => s.text())
+
+    it('scales the amounts and keeps the choice when the fresh recipe comes', async () => {
+      fake.storage.readRecipes.mockResolvedValue([curry()])
+      const answer = deferred<Recipe>()
+      fake.services.recipes.get.mockReturnValue(answer.promise)
+      const { wrapper } = await mountView()
+
+      await more(wrapper)
+      await more(wrapper)
+      expect(wrapper.get('.servings').text()).toBe('für 6 statt 4 Portionen')
+      expect(spoken(wrapper)[1]).toBe('Zwiebel, 1½')
+
+      answer.resolve(curry({ serverSeq: 2 }))
+      await flushPromises()
+      expect(wrapper.get('.servings').text()).toBe('für 6 statt 4 Portionen')
+    })
+
+    it('starts over when the fresh recipe is for other servings', async () => {
+      fake.storage.readRecipes.mockResolvedValue([curry()])
+      const answer = deferred<Recipe>()
+      fake.services.recipes.get.mockReturnValue(answer.promise)
+      const { wrapper } = await mountView()
+      await more(wrapper)
+
+      answer.resolve(curry({ serverSeq: 2, servings: 2 }))
+      await flushPromises()
+
+      expect(wrapper.get('.servings').text()).toBe('für 2 Portionen')
+      expect(spoken(wrapper)[1]).toBe('Zwiebel, 1')
+    })
+
+    it('starts over with another recipe', async () => {
+      fake.storage.readRecipes.mockResolvedValue([curry(), curry({ id: 'r2', title: 'Dal' })])
+      fake.services.recipes.get.mockImplementation(async (id) => curry({ id }))
+      const { wrapper } = await mountView()
+      await more(wrapper)
+
+      await wrapper.setProps({ id: 'r2' })
+      await flushPromises()
+
+      expect(wrapper.get('.servings').text()).toBe('für 4 Portionen')
+    })
   })
 
   describe('deleting', () => {
@@ -330,8 +399,7 @@ describe('RecipeReadView', () => {
       fake.services.recipes.remove.mockResolvedValue(undefined)
       const { wrapper, router } = await mountView()
 
-      await wrapper.get('button.delete').trigger('click')
-      await flushPromises()
+      await askDelete(wrapper)
 
       expect(textOf(dialog()?.querySelector('h2'))).toBe('„Linsencurry“ löschen?')
       expect(textOf(dialog()?.querySelector('.message-text'))).toBe(
@@ -355,8 +423,7 @@ describe('RecipeReadView', () => {
       fake.services.recipes.remove.mockResolvedValue(undefined)
       const { wrapper, router } = await mountView()
 
-      await wrapper.get('button.delete').trigger('click')
-      await flushPromises()
+      await askDelete(wrapper)
       dialog()!.querySelector<HTMLButtonElement>('.confirm')!.click()
       await flushPromises()
 
@@ -368,8 +435,7 @@ describe('RecipeReadView', () => {
       fake.services.recipes.get.mockResolvedValue(curry({ visibility: 'private' }))
       const { wrapper } = await mountView()
 
-      await wrapper.get('button.delete').trigger('click')
-      await flushPromises()
+      await askDelete(wrapper)
 
       expect(textOf(dialog()?.querySelector('.message-text'))).toBe(
         'Das lässt sich nicht rückgängig machen.',
@@ -379,8 +445,7 @@ describe('RecipeReadView', () => {
     it('keeps the recipe on "Behalten"', async () => {
       const { wrapper, router } = await mountView()
 
-      await wrapper.get('button.delete').trigger('click')
-      await flushPromises()
+      await askDelete(wrapper)
       dialog()!.querySelector<HTMLButtonElement>('.cancel')!.click()
       await flushPromises()
 
@@ -393,8 +458,7 @@ describe('RecipeReadView', () => {
       const { wrapper } = await mountView()
       await goOffline()
 
-      await wrapper.get('button.delete').trigger('click')
-      await flushPromises()
+      await askDelete(wrapper)
 
       const confirm = dialog()!.querySelector<HTMLButtonElement>('.confirm')!
       expect(confirm.disabled).toBe(true)
@@ -405,8 +469,7 @@ describe('RecipeReadView', () => {
       fake.services.recipes.remove.mockRejectedValue(new ApiError('INTERNAL', 500))
       const { wrapper, router } = await mountView()
 
-      await wrapper.get('button.delete').trigger('click')
-      await flushPromises()
+      await askDelete(wrapper)
       dialog()!.querySelector<HTMLButtonElement>('.confirm')!.click()
       await flushPromises()
 

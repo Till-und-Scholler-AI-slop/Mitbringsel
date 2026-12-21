@@ -919,10 +919,15 @@
       "draft": "Ungespeicherte Änderungen auf diesem Gerät",
       "resume": "Weiterschreiben",
       "edit": "Bearbeiten",
-      "delete": "Löschen",
+      "more": "Weitere Aktionen",
+      "delete": "Rezept löschen",
+      "duration": "Dauer:",
+      "tags": "Einordnung",
       "ingredients": "Zutaten",
       "steps": "Zubereitung",
-      "step": "Schritt {n}"
+      "step": "Schritt {n}",
+      "scaledServings": "für {chosen} statt {count} Portion | für {chosen} statt {count} Portionen",
+      "total": "Summe"
     },
     "delete": {
       "title": "„{title}“ löschen?",

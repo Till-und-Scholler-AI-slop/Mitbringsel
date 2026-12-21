@@ -73,7 +73,7 @@ const to = computed<RouteLocationRaw>(() => ({
 <template>
   <article class="tile">
     <div class="frame">
-      <RecipeCover :recipe-id="entry.id" :title="entry.title" tile />
+      <RecipeCover :recipe-id="entry.id" :title="entry.title" size="tile" />
     </div>
     <div class="text">
       <h2 class="title" :class="{ 'title--untitled': !entry.title }">

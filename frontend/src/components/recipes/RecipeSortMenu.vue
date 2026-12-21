@@ -1,27 +1,15 @@
 <script setup lang="ts" generic="T extends string">
-import {
-  computed,
-  effectScope,
-  nextTick,
-  onScopeDispose,
-  ref,
-  useId,
-  watch,
-  type ComponentPublicInstance,
-  type EffectScope,
-} from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import { useAnchoredPopover } from '@/composables/useAnchoredPopover'
-import { useViewportChange } from '@/composables/useViewportChange'
+import { useMenuButton } from '@/composables/useMenuButton'
 
 import type { SortMenuOption } from './sortMenuOption'
 
 // Menu button (WAI-ARIA menu button with menuitemradio): the button shows the
 // current choice, the menu lists the options with one line of explanation.
-// The menu lives in the top layer next to the button (useAnchoredPopover),
-// so a sticky row or a scrolling column does not clip it.
+// Keys, focus and place of the menu are in useMenuButton.
 const props = withDefaults(
   defineProps<{
     /** At least one option; with none the button has no text and the menu no entries. */
@@ -52,7 +40,6 @@ const menuId = useId()
 const root = ref<HTMLElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
 const popover = ref<HTMLElement | null>(null)
-const itemElements: (HTMLElement | null)[] = []
 
 const current = computed(
   () => props.options.find((option) => option.value === model.value) ?? props.options[0],
@@ -60,158 +47,18 @@ const current = computed(
 // The button and the menu both go by `current`, so they always agree.
 const checkedIndex = computed(() => (current.value ? props.options.indexOf(current.value) : 0))
 
-const anchored = useAnchoredPopover(
-  computed(() => props.alignTo ?? button.value),
+const menu = useMenuButton({
+  root,
+  button,
   popover,
-  { compact: () => false, vertical: button, align: 'end' },
-)
-
-function setItem(element: Element | ComponentPublicInstance | null, index: number) {
-  itemElements[index] = element instanceof HTMLElement ? element : null
-}
-
-function focusItem(index: number) {
-  const count = props.options.length
-  if (count === 0) return
-  itemElements[(index + count) % count]?.focus()
-}
-
-function focusedIndex(): number {
-  return itemElements.findIndex((element) => element === document.activeElement)
-}
-
-async function openMenu(focus: 'checked' | 'last') {
-  open.value = true
-  await nextTick()
-  focusItem(focus === 'last' ? props.options.length - 1 : checkedIndex.value)
-}
-
-function close(returnFocus: boolean) {
-  open.value = false
-  if (returnFocus) button.value?.focus()
-}
-
-function toggle() {
-  if (open.value) close(true)
-  else void openMenu('checked')
-}
-
-function choose(option: SortMenuOption<T>) {
-  if (option.value !== model.value) model.value = option.value
-  close(true)
-}
-
-function onMenuKeydown(event: KeyboardEvent) {
-  const index = focusedIndex()
-  switch (event.key) {
-    case 'ArrowDown':
-      focusItem(index + 1)
-      break
-    case 'ArrowUp':
-      focusItem(index - 1)
-      break
-    case 'Home':
-      focusItem(0)
-      break
-    case 'End':
-      focusItem(props.options.length - 1)
-      break
-    case 'Enter':
-    case ' ': {
-      const option = props.options[index]
-      if (option) choose(option)
-      break
-    }
-    case 'Tab':
-      // Not prevented: the focus goes from the button to the next element.
-      close(true)
-      return
-    default:
-      return
-  }
-  event.preventDefault()
-}
-
-// Also prevented, so a dialog around the menu does not close with it.
-function onEscape(event: KeyboardEvent) {
-  if (!open.value) return
-  event.preventDefault()
-  event.stopPropagation()
-  close(true)
-}
-
-// A press outside only closes, as on the boards: the click that belongs to
-// it is swallowed, so it neither opens a tile nor switches the area. A field
-// still takes the focus, because that happens on mousedown, not on click.
-// The focus was in the menu; it goes back to the button unless the press put
-// it somewhere else (a field, a link). On touch, pointerdown comes when the
-// finger lands, mousedown and the focus change only after it lifts: the
-// button holds the focus in between, which is not visible (:focus-visible
-// does not apply after a press). preventScroll, because the press may start
-// a scroll.
-function onPointerDown(event: PointerEvent | Event) {
-  if (!(event.target instanceof Node) || root.value?.contains(event.target)) return
-  close(false)
-  swallowClickOfPress()
-  setTimeout(() => {
-    if (!document.activeElement || document.activeElement === document.body) {
-      button.value?.focus({ preventScroll: true })
-    }
-  })
-}
-
-// Swallows the next click on the page until the next press or key, or until
-// half a second after the press ended (pointerup, or pointercancel when it
-// became a scroll and no click comes). Timed from the end of the press, so a
-// long press does not get its click through.
-const CLICK_AFTER_PRESS_MS = 500
-let stopSwallowing: (() => void) | undefined
-
-function swallowClickOfPress() {
-  stopSwallowing?.()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const swallow = (event: Event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    stop()
-  }
-  const pressEnded = () => {
-    clearTimeout(timer)
-    timer = setTimeout(stop, CLICK_AFTER_PRESS_MS)
-  }
-  const listeners: [string, EventListener][] = [
-    ['click', swallow],
-    ['pointerup', pressEnded],
-    ['pointercancel', pressEnded],
-    ['pointerdown', stop],
-    ['keydown', stop],
-  ]
-  function stop() {
-    clearTimeout(timer)
-    for (const [type, listener] of listeners) document.removeEventListener(type, listener, true)
-    stopSwallowing = undefined
-  }
-  // Capture on document: before any handler of the target (RouterLink, tile).
-  for (const [type, listener] of listeners) document.addEventListener(type, listener, true)
-  stopSwallowing = stop
-}
-
-// Listeners only while the menu is open; the button stays on the page.
-let openScope: EffectScope | undefined
-watch(open, (isOpen) => {
-  openScope?.stop()
-  openScope = undefined
-  if (!isOpen) return
-  openScope = effectScope(true)
-  openScope.run(() => {
-    useViewportChange(anchored.update, () => [button.value, props.alignTo, popover.value])
-    document.addEventListener('pointerdown', onPointerDown)
-    onScopeDispose(() => document.removeEventListener('pointerdown', onPointerDown))
-  })
-})
-onScopeDispose(() => {
-  openScope?.stop()
-  stopSwallowing?.()
+  open,
+  count: () => props.options.length,
+  initial: () => checkedIndex.value,
+  alignTo: () => props.alignTo,
+  choose(index) {
+    const option = props.options[index]
+    if (option && option.value !== model.value) model.value = option.value
+  },
 })
 
 // The focused option may go away with the old options; Escape and the arrow
@@ -219,13 +66,13 @@ onScopeDispose(() => {
 watch(
   () => props.options,
   () => {
-    if (open.value) close(true)
+    if (open.value) menu.close(true)
   },
 )
 </script>
 
 <template>
-  <div ref="root" class="sort" @keydown.esc="onEscape">
+  <div ref="root" class="sort" @keydown.esc="menu.onEscape">
     <button
       ref="button"
       type="button"
@@ -234,9 +81,9 @@ watch(
       :aria-expanded="open"
       :aria-controls="open ? menuId : undefined"
       :aria-label="t('recipes.sort.label', { option: current?.label ?? '' })"
-      @click="toggle"
-      @keydown.down.prevent="openMenu('checked')"
-      @keydown.up.prevent="openMenu('last')"
+      @click="menu.toggle"
+      @keydown.down.prevent="menu.openMenu('initial')"
+      @keydown.up.prevent="menu.openMenu('last')"
     >
       <BaseIcon name="arrowDownUp" />
       <span class="short">{{ current?.short }}</span>
@@ -247,9 +94,9 @@ watch(
     <div
       v-if="open"
       ref="popover"
-      :popover="anchored.fallback ? undefined : 'manual'"
-      :class="['popover', { 'popover--fixed': anchored.fallback }]"
-      :style="anchored.style.value"
+      :popover="menu.fallback ? undefined : 'manual'"
+      :class="['popover', { 'popover--fixed': menu.fallback }]"
+      :style="menu.style.value"
     >
       <!-- The menu has its own name; the heading is only what the eye sees. -->
       <span class="heading" aria-hidden="true">{{ t('recipes.sort.heading') }}</span>
@@ -258,17 +105,17 @@ watch(
         role="menu"
         :aria-label="t('recipes.sort.menu')"
         class="menu"
-        @keydown="onMenuKeydown"
+        @keydown="menu.onMenuKeydown"
       >
         <div
           v-for="(option, index) in options"
           :key="option.value"
-          :ref="(element) => setItem(element, index)"
+          :ref="(element) => menu.setItem(element, index)"
           role="menuitemradio"
           :aria-checked="option === current"
           tabindex="-1"
           :class="['item', 'press-inset', { 'item--checked': option === current }]"
-          @click="choose(option)"
+          @click="menu.choose(index)"
         >
           <span class="dot" aria-hidden="true">
             <BaseIcon v-if="option === current" name="check" :size="13" :stroke-width="3.5" />

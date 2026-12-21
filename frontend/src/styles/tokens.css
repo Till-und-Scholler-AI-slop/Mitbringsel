@@ -131,6 +131,9 @@
   --color-cover-berry: #e1492e;
   --color-cover-seed: #f7c25b;
 
+  /* The strip of tape on the receipt of the recipe view. */
+  --color-slip-tape: rgb(255 210 63 / 0.92);
+
   /* Popup menus lift off the page; the same in both themes. */
   --shadow-menu: 0 6px 0 rgb(0 0 0 / 0.25);
 
@@ -208,6 +211,11 @@
   --color-paper: #fffdf6;
   --color-paper-line: #e6dfc9;
   --color-tape: rgb(255 210 63 / 0.75);
+  /* The recipe view: the tags, the dotted and dashed lines (only
+     decoration) and the shadow of the receipt. */
+  --color-tag-bg: #d3e7f7;
+  --color-dotted-line: #9aa5b5;
+  --color-slip-shadow: rgb(22 24 29 / 0.22);
   --color-house-bg: #1f7a3a;
   --color-house-text: #ffffff;
   --color-offline-bg: #16181d;
@@ -306,6 +314,9 @@
     --color-paper: #1b2438;
     --color-paper-line: #2a3550;
     --color-tape: rgb(255 210 63 / 0.55);
+    --color-tag-bg: #22304d;
+    --color-dotted-line: #5b6880;
+    --color-slip-shadow: rgb(0 0 0 / 0.6);
     --color-house-bg: #6bcb86;
     --color-house-text: #16181d;
     --color-offline-bg: #0f1626;
@@ -392,6 +403,9 @@
   --color-paper: #1b2438;
   --color-paper-line: #2a3550;
   --color-tape: rgb(255 210 63 / 0.55);
+  --color-tag-bg: #22304d;
+  --color-dotted-line: #5b6880;
+  --color-slip-shadow: rgb(0 0 0 / 0.6);
   --color-house-bg: #6bcb86;
   --color-house-text: #16181d;
   --color-offline-bg: #0f1626;
