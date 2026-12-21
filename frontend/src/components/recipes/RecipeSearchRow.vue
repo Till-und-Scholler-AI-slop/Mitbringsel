@@ -113,7 +113,11 @@ defineExpose({
 <style scoped>
 /* With large text the field takes the whole row and the buttons go below,
    instead of squeezing the field down to its icon. Sort and filter stay
-   together. */
+   together while they fit; where even the two are wider than the row
+   (320 px at 200 %), the filter goes below the sort. The field's basis
+   keeps the row on one line from 360 px on at 100 %, with the longest
+   sort label ("Schnellste": 120 + 138 + 54 + 2 × 8 ≤ 336); at 320 px
+   sort and filter go below the field. */
 .search-row {
   display: flex;
   flex-wrap: wrap;
@@ -122,14 +126,16 @@ defineExpose({
 }
 
 .buttons {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
 
 .field {
-  flex: 1 1 10rem;
+  flex: 1 1 7.5rem;
   min-width: 0;
   display: flex;
   align-items: center;
