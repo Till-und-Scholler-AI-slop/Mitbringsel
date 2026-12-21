@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest'
+
+import { createAppI18n } from '@/i18n'
+import type { IngredientUnit } from '@/types/api'
+
+import type { LineFormat } from '../ingredientLine'
+import { scaledQuantityText, scaleQuantity } from '../recipeScale'
+
+// The line format of a language as useLineFormat builds it from vue-i18n.
+function formatFor(locale: 'de' | 'en'): LineFormat {
+  const { t } = createAppI18n([locale], locale).global
+  return {
+    decimalSeparator: locale === 'de' ? ',' : '.',
+    unitWord: (unit, count) => t(`ingredientUnits.${unit}`, count),
+  }
+}
+const de = formatFor('de')
+const en = formatFor('en')
+
+describe('scaleQuantity', () => {
+  it.each<{
+    name: string
+    quantity: number | null
+    unit: IngredientUnit | null
+    from: number
+    to: number
+    want: number | null
+  }>([
+    { name: 'no quantity', quantity: null, unit: null, from: 4, to: 3, want: null },
+    { name: 'doubles', quantity: 2, unit: 'tbsp', from: 2, to: 4, want: 4 },
+    { name: 'a half', quantity: 2, unit: 'clove', from: 4, to: 3, want: 1.5 },
+    { name: 'a quarter', quantity: 1, unit: 'can', from: 4, to: 1, want: 0.25 },
+    { name: 'a third has 2 decimals', quantity: 1, unit: 'piece', from: 3, to: 4, want: 1.33 },
+    { name: 'without a unit', quantity: 5, unit: null, from: 7, to: 3, want: 2.14 },
+    { name: 'a stored third times 3', quantity: 0.333, unit: 'l', from: 1, to: 3, want: 1 },
+    { name: 'a stored third times 100', quantity: 0.333, unit: 'l', from: 1, to: 100, want: 33.33 },
+    { name: 'stored two thirds times 3', quantity: 0.667, unit: 'l', from: 1, to: 3, want: 2 },
+
+    { name: 'g above 10', quantity: 500, unit: 'g', from: 4, to: 3, want: 375 },
+    { name: 'g above 10 rounded', quantity: 100, unit: 'g', from: 3, to: 1, want: 33 },
+    { name: 'g rounded up', quantity: 25, unit: 'g', from: 2, to: 1, want: 13 },
+    { name: 'ml above 10 rounded', quantity: 250, unit: 'ml', from: 6, to: 1, want: 42 },
+    { name: 'g of exactly 10', quantity: 20, unit: 'g', from: 2, to: 1, want: 10 },
+    { name: 'g just below 10', quantity: 19, unit: 'g', from: 2, to: 1, want: 9.5 },
+    { name: 'g rounded up to 10', quantity: 19.995, unit: 'g', from: 2, to: 1, want: 10 },
+    { name: 'ml below 10', quantity: 10, unit: 'ml', from: 8, to: 1, want: 1.25 },
+    { name: 'kg above 10 keeps decimals', quantity: 25, unit: 'kg', from: 2, to: 1, want: 12.5 },
+    { name: 'l above 10 keeps decimals', quantity: 25, unit: 'l', from: 2, to: 1, want: 12.5 },
+
+    { name: 'no floating point noise', quantity: 0.1, unit: 'kg', from: 1, to: 3, want: 0.3 },
+    { name: 'a tie rounds up', quantity: 0.201, unit: 'kg', from: 1, to: 5, want: 1.01 },
+    { name: 'tiny', quantity: 0.001, unit: 'kg', from: 100, to: 1, want: 0.01 },
+    { name: 'tiny g', quantity: 0.01, unit: 'g', from: 100, to: 1, want: 0.01 },
+    { name: 'huge', quantity: 100_000, unit: 'g', from: 1, to: 100, want: 10_000_000 },
+    { name: '100 servings to 1', quantity: 100_000, unit: 'g', from: 100, to: 1, want: 1000 },
+  ])('$name: $quantity $unit from $from to $to', ({ quantity, unit, from, to, want }) => {
+    expect(scaleQuantity(quantity, unit, from, to)).toBe(want)
+  })
+
+  it.each([1, 4, 100])('gives the quantity as entered for the same %i servings', (servings) => {
+    for (const quantity of [0.0001, 0.333, 1.005, 12.345, 100_000]) {
+      expect(scaleQuantity(quantity, 'g', servings, servings)).toBe(quantity)
+    }
+  })
+})
+
+describe('scaledQuantityText', () => {
+  it.each<{
+    name: string
+    format?: LineFormat
+    quantity: number | null
+    unit: IngredientUnit | null
+    from: number
+    to: number
+    want: string
+  }>([
+    { name: 'no quantity', quantity: null, unit: null, from: 4, to: 3, want: '' },
+    { name: 'no quantity, same servings', quantity: null, unit: null, from: 4, to: 4, want: '' },
+
+    { name: 'one third', quantity: 1, unit: 'can', from: 3, to: 1, want: '⅓ Dose' },
+    { name: 'two thirds', quantity: 1, unit: 'can', from: 3, to: 2, want: '⅔ Dose' },
+    { name: 'one and a third', quantity: 1, unit: 'can', from: 3, to: 4, want: '1⅓ Dosen' },
+    { name: 'pieces with a third', quantity: 1, unit: 'piece', from: 3, to: 4, want: '1⅓' },
+    { name: 'a third without a unit', quantity: 1, unit: null, from: 3, to: 5, want: '1⅔' },
+    { name: 'a stored third', quantity: 0.333, unit: 'tsp', from: 1, to: 4, want: '1⅓ TL' },
+    { name: 'a stored third halved', quantity: 0.667, unit: 'tsp', from: 2, to: 1, want: '⅓ TL' },
+    { name: '0.33 is no third', quantity: 0.11, unit: 'kg', from: 1, to: 3, want: '0,33 kg' },
+    { name: 'sixths stay decimal', quantity: 1, unit: 'can', from: 6, to: 1, want: '0,17 Dose' },
+    { name: 'g below 10', quantity: 10, unit: 'g', from: 3, to: 1, want: '3⅓ g' },
+    { name: 'g from 10 on', quantity: 100, unit: 'g', from: 3, to: 1, want: '33 g' },
+    { name: 'ml from 10 on', quantity: 200, unit: 'ml', from: 3, to: 1, want: '67 ml' },
+    { name: 'huge thirds', quantity: 100_000, unit: 'kg', from: 3, to: 100, want: '3333333⅓ kg' },
+
+    { name: 'a quarter', quantity: 1, unit: 'can', from: 4, to: 1, want: '¼ Dose' },
+    { name: 'three quarters', quantity: 1, unit: 'can', from: 4, to: 3, want: '¾ Dose' },
+    { name: 'one and a half', quantity: 2, unit: 'clove', from: 4, to: 3, want: '1½ Zehen' },
+
+    { name: 'singular to plural', quantity: 1, unit: 'can', from: 4, to: 8, want: '2 Dosen' },
+    { name: 'plural to singular', quantity: 2, unit: 'can', from: 4, to: 2, want: '1 Dose' },
+    { name: 'three thirds', quantity: 0.333, unit: 'can', from: 1, to: 3, want: '1 Dose' },
+    // 1.0033 reads "1", so the word is the singular.
+    { name: 'shown as 1', quantity: 3.01, unit: 'can', from: 3, to: 1, want: '1 Dose' },
+
+    { name: 'German decimal', quantity: 1, unit: 'kg', from: 5, to: 6, want: '1,2 kg' },
+    {
+      name: 'English decimal',
+      format: en,
+      quantity: 1,
+      unit: 'kg',
+      from: 5,
+      to: 6,
+      want: '1.2 kg',
+    },
+    {
+      name: 'English plural with a third',
+      format: en,
+      quantity: 1,
+      unit: 'clove',
+      from: 3,
+      to: 4,
+      want: '1⅓ cloves',
+    },
+
+    { name: 'tiny', quantity: 0.001, unit: 'kg', from: 100, to: 1, want: '0,01 kg' },
+    { name: 'huge', quantity: 100_000, unit: 'g', from: 1, to: 100, want: '10000000 g' },
+
+    { name: 'same servings', quantity: 1.5, unit: 'can', from: 4, to: 4, want: '1½ Dosen' },
+    { name: 'same, 3 decimals', quantity: 12.345, unit: 'g', from: 4, to: 4, want: '12,345 g' },
+    { name: 'same, third as entered', quantity: 0.333, unit: 'l', from: 3, to: 3, want: '0,333 l' },
+    { name: 'same, tiny', quantity: 0.0001, unit: 'kg', from: 4, to: 4, want: '0,001 kg' },
+    { name: 'same, shown as 1', quantity: 1.0001, unit: 'can', from: 4, to: 4, want: '1 Dose' },
+  ])(
+    '$name: $quantity $unit from $from to $to is "$want"',
+    ({ format, quantity, unit, from, to, want }) => {
+      expect(scaledQuantityText({ quantity, unit }, from, to, format ?? de)).toBe(want)
+    },
+  )
+
+  const WORDS: Record<IngredientUnit, { one: string; more: string }> = {
+    piece: { one: '⅓', more: '1⅓' },
+    g: { one: '⅓ g', more: '1⅓ g' },
+    kg: { one: '⅓ kg', more: '1⅓ kg' },
+    ml: { one: '⅓ ml', more: '1⅓ ml' },
+    l: { one: '⅓ l', more: '1⅓ l' },
+    pack: { one: '⅓ Packung', more: '1⅓ Packungen' },
+    tsp: { one: '⅓ TL', more: '1⅓ TL' },
+    tbsp: { one: '⅓ EL', more: '1⅓ EL' },
+    pinch: { one: '⅓ Prise', more: '1⅓ Prisen' },
+    bunch: { one: '⅓ Bund', more: '1⅓ Bund' },
+    can: { one: '⅓ Dose', more: '1⅓ Dosen' },
+    clove: { one: '⅓ Zehe', more: '1⅓ Zehen' },
+    slice: { one: '⅓ Scheibe', more: '1⅓ Scheiben' },
+  }
+  it.each(Object.keys(WORDS) as IngredientUnit[])('writes thirds of %s', (unit) => {
+    expect(scaledQuantityText({ quantity: 1, unit }, 3, 1, de)).toBe(WORDS[unit].one)
+    expect(scaledQuantityText({ quantity: 1, unit }, 3, 4, de)).toBe(WORDS[unit].more)
+  })
+
+  it('never reads as 0 and never shows more than 2 decimals', () => {
+    for (const unit of Object.keys(WORDS) as IngredientUnit[]) {
+      for (const quantity of [0.001, 0.05, 0.333, 1, 7, 9.999, 1234.567]) {
+        for (const [from, to] of [
+          [1, 100],
+          [100, 1],
+          [7, 3],
+          [3, 7],
+        ] as const) {
+          const text = scaledQuantityText({ quantity, unit }, from, to, de)
+          expect(text, `${quantity} ${unit} ${from}→${to}`).toMatch(
+            /^(?!0( |$))(\d+(,\d{1,2})?|\d*[½¼¾⅓⅔])( \p{L}+)?$/u,
+          )
+        }
+      }
+    }
+  })
+})
