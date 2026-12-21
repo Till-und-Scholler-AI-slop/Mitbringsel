@@ -3,20 +3,20 @@ import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 
-import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
+import RecipeActions from '@/components/recipes/RecipeActions.vue'
 import RecipeCover from '@/components/recipes/RecipeCover.vue'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
 import RecipeFacts from '@/components/recipes/RecipeFacts.vue'
-import RecipeMoreMenu from '@/components/recipes/RecipeMoreMenu.vue'
 import RecipeSlip from '@/components/recipes/RecipeSlip.vue'
 import RecipeSteps from '@/components/recipes/RecipeSteps.vue'
 import RecipeTitleTag from '@/components/recipes/RecipeTitleTag.vue'
 import RecipeTopBar from '@/components/recipes/RecipeTopBar.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useLeaveDeletedRecipe } from '@/composables/useLeaveDeletedRecipe'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { usePageReplace } from '@/composables/usePageReplace'
 import { draftChanges } from '@/composables/useRecipeDraft'
@@ -29,7 +29,10 @@ import type { Recipe } from '@/types/api'
 // /recipes/:id, the view of a saved recipe (A7 of #285, boards
 // "rezepte-ansicht-d-*"): picture and title, the slip with the ingredients
 // for a chosen number of servings and the steps; changing and deleting an
-// own one, and a hint when this device holds unsaved changes. It loads the
+// own one, and a hint when this device holds unsaved changes. One column on
+// the phone and beside the sidebar; from 68.75rem (1100px) on the slip
+// stands right of the rest. Every part exists once in all of them, so the
+// chosen servings survive a change of the window's width. It loads the
 // recipe fresh and shows the copy on this device meanwhile and offline. A
 // draft that was never saved has no page: it opens in the editor. The ID
 // comes as a prop, not from useRoute(), as the page may stay behind a
@@ -61,6 +64,10 @@ const leaving = ref(wasDeletedHere(props.id))
 const toDelete = shallowRef<Recipe | null>(null)
 // Picture and title: once they are scrolled away the bar shows the title.
 const head = ref<HTMLElement | null>(null)
+// With the sidebar (AppFrame) the actions stand below the title instead of
+// in the bar at the top, which does not stay while the page scrolls.
+const desktop = useMediaQuery('(min-width: 48rem)')
+const actionsPlace = ref<HTMLElement | null>(null)
 
 onMounted(open)
 watch(() => props.id, open)
@@ -139,44 +146,46 @@ function toList() {
 <template>
   <AppFrame section="recipes">
     <div class="read">
-      <RecipeTopBar :title="recipe?.title ?? ''" :title-element="head">
-        <template v-if="own && !leaving">
-          <RouterLink
-            class="round edit press-sticker"
-            :to="{ name: 'recipe-edit', params: { id } }"
-            :aria-label="t('recipes.read.edit')"
-          >
-            <BaseIcon name="pencil" :size="20" />
-          </RouterLink>
-          <RecipeMoreMenu @delete="askDelete" />
-        </template>
+      <RecipeTopBar :title="recipe?.title ?? ''" :title-element="desktop ? null : head">
+        <RecipeActions
+          v-if="own && !leaving"
+          :recipe-id="id"
+          :place="desktop ? actionsPlace : null"
+          @delete="askDelete"
+        />
       </RecipeTopBar>
 
-      <main class="content">
+      <main :class="['content', { 'content--recipe': recipe }]">
         <template v-if="!leaving">
-          <template v-if="recipe">
-            <div ref="head" class="head">
-              <div class="picture">
-                <RecipeCover :recipe-id="recipe.id" :title="recipe.title" size="head" />
-              </div>
-              <RecipeTitleTag :title="recipe.title" :lang="recipe.locale" />
-            </div>
-            <RecipeFacts :recipe="recipe" :own="own" />
-          </template>
           <!-- Every other state speaks for itself; the page keeps its h1. -->
-          <h1 v-else class="sr-only">{{ t('recipes.title') }}</h1>
+          <h1 v-if="!recipe" class="sr-only">{{ t('recipes.title') }}</h1>
 
-          <div v-if="draft" class="draft">
-            <span>{{ t('recipes.read.draft') }}</span>
-            <RouterLink class="resume" :to="{ name: 'recipe-edit', params: { id } }">
-              {{ t('recipes.read.resume') }}
-            </RouterLink>
+          <div v-if="recipe || draft" class="intro">
+            <template v-if="recipe">
+              <div ref="head" class="head">
+                <div class="picture">
+                  <RecipeCover :recipe-id="recipe.id" :title="recipe.title" size="head" />
+                </div>
+                <RecipeTitleTag :title="recipe.title" :lang="recipe.locale" />
+              </div>
+              <RecipeFacts :recipe="recipe" :own="own" />
+              <!-- Where RecipeActions stands on the desktop. -->
+              <div v-if="own" ref="actionsPlace" class="actions-place" />
+            </template>
+
+            <div v-if="draft" class="draft">
+              <span>{{ t('recipes.read.draft') }}</span>
+              <RouterLink class="resume" :to="{ name: 'recipe-edit', params: { id } }">
+                {{ t('recipes.read.resume') }}
+              </RouterLink>
+            </div>
           </div>
 
           <template v-if="recipe">
-            <RecipeSlip :recipe="recipe" />
+            <RecipeSlip class="slip-area" :recipe="recipe" />
             <RecipeSteps
               v-if="recipe.steps.length > 0"
+              class="steps-area"
               :steps="recipe.steps"
               :lang="recipe.locale"
             />
@@ -217,7 +226,6 @@ function toList() {
   margin: 0 auto;
 }
 
-/* One column, also on wide screens. */
 .content {
   flex: 1;
   display: flex;
@@ -225,6 +233,17 @@ function toList() {
   gap: 1.125rem;
   box-sizing: border-box;
   padding: 0 var(--space-3) max(var(--space-8), env(safe-area-inset-bottom));
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+  min-width: 0;
+}
+
+.actions-place {
+  display: none;
 }
 
 /* What gets the focus stays clear of the bar at the top. */
@@ -304,5 +323,73 @@ function toList() {
   min-height: var(--size-touch);
   color: var(--color-success);
   font-weight: var(--font-weight-black);
+}
+
+/* Beside the sidebar (AppFrame), in the frame of the recipes area. */
+@media (min-width: 48rem) {
+  .read {
+    /* 40rem and the space at both sides. */
+    max-width: 44rem;
+  }
+
+  .content {
+    gap: 2.125rem;
+    padding-inline: var(--space-8);
+    padding-bottom: max(3.5rem, env(safe-area-inset-bottom));
+  }
+
+  /* Nothing stays at the top that could hide it. */
+  .content :deep(:is(a, button)) {
+    scroll-margin-top: var(--space-4);
+  }
+
+  .intro {
+    gap: 1.375rem;
+  }
+
+  .head {
+    margin-bottom: 0;
+    /* The title is sized by the width of the picture (RecipeTitleTag). */
+    container-type: inline-size;
+  }
+
+  .picture {
+    border-radius: 34px;
+  }
+
+  .actions-place {
+    display: block;
+  }
+}
+
+/* From about 1100px on there is room for the slip beside the rest. */
+@media (min-width: 68.75rem) {
+  .read {
+    max-width: 70rem;
+  }
+
+  /* A long slip beside few steps must not push them down: the second row
+     takes what it is higher. */
+  .content--recipe {
+    display: grid;
+    grid-template:
+      'intro slip' auto
+      'steps slip' 1fr
+      / minmax(0, 8fr) minmax(20.5rem, 5fr);
+    column-gap: var(--space-10);
+    align-items: start;
+  }
+
+  .intro {
+    grid-area: intro;
+  }
+
+  .slip-area {
+    grid-area: slip;
+  }
+
+  .steps-area {
+    grid-area: steps;
+  }
 }
 </style>

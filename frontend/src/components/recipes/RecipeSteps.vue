@@ -85,4 +85,11 @@ const headingId = useId()
   white-space: pre-line;
   overflow-wrap: break-word;
 }
+
+@media (min-width: 48rem) {
+  .text {
+    font-size: var(--font-size-lg);
+    line-height: 1.6875rem;
+  }
+}
 </style>

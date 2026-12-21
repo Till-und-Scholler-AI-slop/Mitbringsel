@@ -6,7 +6,7 @@ import { ApiError } from '@/services/api/client'
 import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { useToastsStore } from '@/stores/toasts'
 import { makeGroup, makeRecipe, makeUser } from '@/test/fixtures'
-import { createTestRouter, deferred } from '@/test/helpers'
+import { createTestRouter, deferred, stubMatchMedia } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { Recipe, RecipeIngredient } from '@/types/api'
 
@@ -75,6 +75,10 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  // Remove the stubbed Popover API again.
+  delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover
+  delete (HTMLElement.prototype as Partial<HTMLElement>).hidePopover
   document.body.innerHTML = ''
 })
 
@@ -387,6 +391,180 @@ describe('RecipeReadView', () => {
       await flushPromises()
 
       expect(wrapper.get('.servings').text()).toBe('für 4 Portionen')
+    })
+  })
+
+  describe('on the desktop', () => {
+    const SOMEONE = { id: 'u2', displayName: 'Tom', avatarUrl: null }
+    /** Whether `first` comes before `second` in the document. */
+    const before = (first: Element, second: Element) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+    /** Puts an element, which has no place in jsdom, at this height of the window. */
+    const placeAt = (element: Element, top: () => number) => {
+      element.getBoundingClientRect = () => new DOMRect(300, top(), 44, 44)
+    }
+
+    it('has the actions of an own recipe with a word below its facts', async () => {
+      stubMatchMedia(true)
+      fake.storage.readRecipes.mockResolvedValue([curry()])
+      fake.storage.readRecipeDrafts.mockResolvedValue([draftOf('r1', 1)])
+      fake.services.recipes.get.mockResolvedValue(curry())
+
+      const { wrapper } = await mountView()
+
+      const edit = wrapper.get('a.edit')
+      expect(edit.text()).toBe('Bearbeiten')
+      expect(edit.attributes('aria-label')).toBeUndefined()
+      expect(edit.attributes('href')).toBe('/recipes/r1/edit')
+      expect(wrapper.find('header a.edit').exists()).toBe(false)
+      expect(wrapper.findAll('[aria-haspopup="menu"]')).toHaveLength(1)
+      // Read in the order one sees it in.
+      const order = ['header a', 'h1', '.facts', 'a.edit', '.draft', '.slip', '.steps'].map(
+        (selector) => wrapper.get(selector).element,
+      )
+      for (const [i, element] of order.slice(1).entries()) {
+        expect(before(order[i]!, element)).toBe(true)
+      }
+    })
+
+    it('leaves the row of actions out for a recipe of someone else', async () => {
+      stubMatchMedia(true)
+      fake.services.recipes.get.mockResolvedValue(curry({ author: SOMEONE }))
+
+      const { wrapper } = await mountView()
+
+      expect(wrapper.find('a.edit').exists()).toBe(false)
+      expect(wrapper.find('.actions-place').exists()).toBe(false)
+    })
+
+    it('asks before it deletes', async () => {
+      stubMatchMedia(true)
+      fake.services.recipes.get.mockResolvedValue(curry())
+      const { wrapper } = await mountView()
+
+      await askDelete(wrapper)
+
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('„Linsencurry“ löschen?')
+    })
+
+    it('drops the actions with a recipe that is gone, and with another one', async () => {
+      stubMatchMedia(true)
+      fake.storage.readRecipes.mockResolvedValue([curry()])
+      const answer = deferred<Recipe>()
+      fake.services.recipes.get.mockImplementation((id) =>
+        id === 'r1' ? answer.promise : Promise.resolve(curry({ id, author: SOMEONE })),
+      )
+      const { wrapper } = await mountView()
+      expect(wrapper.find('a.edit').exists()).toBe(true)
+
+      await wrapper.setProps({ id: 'r2' })
+      await flushPromises()
+      expect(wrapper.find('a.edit').exists()).toBe(false)
+
+      await wrapper.setProps({ id: 'r1' })
+      await flushPromises()
+      expect(wrapper.findAll('main a.edit')).toHaveLength(1)
+      answer.reject(new ApiError('RECIPE_NOT_FOUND', 404))
+      await flushPromises()
+      expect(wrapper.find('a.edit').exists()).toBe(false)
+      expect(wrapper.get('.missing p').text()).toBe('Dieses Rezept gibt es nicht mehr')
+    })
+
+    it('keeps servings, open menu and focus when the width of the window changes', async () => {
+      const media = stubMatchMedia(false)
+      // jsdom hides a popover, and what is hidden takes no focus.
+      const showPopover = vi.fn(function (this: HTMLElement) {
+        this.style.display = 'block'
+      })
+      Object.assign(HTMLElement.prototype, { showPopover, hidePopover: vi.fn() })
+      fake.services.recipes.get.mockResolvedValue(curry())
+      const { wrapper } = await mountView()
+      await wrapper.get('[aria-label="Eine Portion mehr"]').trigger('click')
+      const toggle = wrapper.get('[aria-haspopup="menu"]')
+      placeAt(toggle.element, () => 100)
+      await toggle.trigger('click')
+      await flushPromises()
+      const item = wrapper.get('[role="menuitem"]').element
+      expect(document.activeElement).toBe(item)
+      expect(showPopover).toHaveBeenCalledTimes(1)
+
+      for (const [desktop, place] of [
+        [true, 'main'],
+        [false, 'header'],
+      ] as const) {
+        showPopover.mockClear()
+        media.change(desktop)
+        await flushPromises()
+
+        // The move took the menu out of the top layer.
+        expect(showPopover).toHaveBeenCalledTimes(1)
+        expect(toggle.attributes('aria-expanded')).toBe('true')
+        expect(wrapper.find(`${place} a.edit`).exists()).toBe(true)
+        expect(wrapper.findAll('a.edit')).toHaveLength(1)
+        expect(wrapper.get('[role="menuitem"]').element).toBe(item)
+        expect(document.activeElement).toBe(item)
+        expect(wrapper.findAll('.slip')).toHaveLength(1)
+        expect(wrapper.findAll('h1')).toHaveLength(1)
+        expect(wrapper.get('.servings').text()).toBe('für 5 statt 4 Portionen')
+      }
+    })
+
+    it('closes the menu when its button is out of sight after the change', async () => {
+      const media = stubMatchMedia(false)
+      fake.services.recipes.get.mockResolvedValue(curry())
+      const { wrapper } = await mountView()
+      const toggle = wrapper.get<HTMLButtonElement>('[aria-haspopup="menu"]')
+      // Scrolled down: in the bar that stays, then below the facts above.
+      let top = 10
+      placeAt(toggle.element, () => top)
+      await toggle.trigger('click')
+      await flushPromises()
+      expect(document.activeElement).toBe(wrapper.get('[role="menuitem"]').element)
+      const focus = vi.spyOn(toggle.element, 'focus')
+
+      top = -600
+      media.change(true)
+      await flushPromises()
+
+      expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(toggle.element)
+      // The page must not jump up to the button.
+      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
+      // The next press counts, it does not only close the menu.
+      const more = wrapper.get('[aria-label="Eine Portion mehr"]')
+      await more.trigger('pointerdown')
+      await more.trigger('click')
+      expect(wrapper.get('.servings').text()).toBe('für 5 statt 4 Portionen')
+    })
+
+    it('has no green bar when the title has scrolled away, unlike the phone', async () => {
+      const media = stubMatchMedia(false)
+      fake.services.recipes.get.mockResolvedValue(curry())
+      const { wrapper } = await mountView()
+      const header = wrapper.get('header')
+      placeAt(header.element, () => 0)
+      placeAt(wrapper.get('.head').element, () => -300)
+      document.dispatchEvent(new Event('scroll'))
+      await vi.waitFor(() => expect(header.classes()).toContain('top--bar'))
+
+      media.change(true)
+      await flushPromises()
+
+      expect(header.classes()).not.toContain('top--bar')
+    })
+
+    it('leaves the focus alone where it is not on the actions', async () => {
+      const media = stubMatchMedia(false)
+      fake.services.recipes.get.mockResolvedValue(curry())
+      const { wrapper } = await mountView()
+      const more = wrapper.get<HTMLButtonElement>('[aria-label="Eine Portion mehr"]').element
+      more.focus()
+
+      media.change(true)
+      await flushPromises()
+
+      expect(document.activeElement).toBe(more)
     })
   })
 

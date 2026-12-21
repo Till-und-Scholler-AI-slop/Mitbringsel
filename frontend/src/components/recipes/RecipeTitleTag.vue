@@ -83,4 +83,33 @@ const length = computed(() => {
   font-size: min(1.25rem, 6.5vw);
   line-height: 1.2;
 }
+
+/* On the desktop as large as on its board, as long as the picture is wide
+   enough: the parent makes it the container the sizes are a share of. */
+@media (min-width: 48rem) {
+  .tag {
+    gap: 16px;
+    margin-top: -46px;
+    padding: 12px 30px 14px 20px;
+    border-radius: 14px 34px 34px 14px;
+    transform: rotate(-2deg);
+  }
+
+  .hole {
+    width: 20px;
+    height: 20px;
+  }
+
+  .title {
+    font-size: min(3.125rem, 8cqi);
+  }
+
+  .title--long {
+    font-size: min(2.375rem, 6.5cqi);
+  }
+
+  .title--very-long {
+    font-size: min(1.875rem, 5.5cqi);
+  }
+}
 </style>

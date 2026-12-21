@@ -10,7 +10,8 @@ import { useViewportChange } from '@/composables/useViewportChange'
 // and, in the slot, what one can do with the recipe, as round buttons that
 // stay while the page scrolls. Once the title is gone behind them, a green
 // bar with the title appears. It repeats the h1 of the page, so screen
-// readers skip it.
+// readers skip it. On the desktop only the way back is here, with its word,
+// and it scrolls with the page; the page passes no title element then.
 const props = defineProps<{
   title: string
   /** The element that shows the title on the page; null without one: no bar. */
@@ -35,11 +36,12 @@ useViewportChange(update, () => [props.titleElement])
 <template>
   <header ref="top" :class="['top', { 'top--bar': titleGone }]">
     <RouterLink
-      class="round press-sticker"
+      class="back press-sticker"
       :to="{ name: 'recipes' }"
       :aria-label="t('recipes.read.back')"
     >
       <BaseIcon name="arrowLeft" :size="20" :stroke-width="2.75" />
+      <span class="word">{{ t('recipes.title') }}</span>
     </RouterLink>
     <span class="title" aria-hidden="true">{{ title }}</span>
     <div class="actions"><slot /></div>
@@ -110,17 +112,15 @@ useViewportChange(update, () => [props.titleElement])
 .actions {
   flex: none;
   display: flex;
-  gap: var(--space-2);
 }
 
-.round,
+.back,
 .actions {
   pointer-events: auto;
 }
 
 /* White with an ink edge in both themes, as they also stand on the picture. */
-.round,
-:slotted(.round) {
+.back {
   flex: none;
   display: grid;
   place-items: center;
@@ -132,6 +132,10 @@ useViewportChange(update, () => [props.titleElement])
   background: var(--color-accent-white);
   color: var(--color-on-accent);
   box-shadow: var(--shadow-sticker);
+}
+
+.word {
+  display: none;
 }
 
 /* On the green bar the blue ring would hardly show. */
@@ -152,6 +156,41 @@ useViewportChange(update, () => [props.titleElement])
 
   .title {
     visibility: hidden;
+  }
+}
+
+/* Next to the sidebar: "← Rezepte" as plain text above the picture (board
+   "rezepte-ansicht-d-desktop"). */
+@media (min-width: 48rem) {
+  .top {
+    position: static;
+    padding: calc(var(--space-7) + env(safe-area-inset-top)) var(--space-8) 0.875rem;
+  }
+
+  .top::before,
+  .title {
+    display: none;
+  }
+
+  .back {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: auto;
+    height: auto;
+    min-height: var(--size-button-sm);
+    /* The press moves it, but there is no shadow to sink onto. */
+    padding: 0 var(--space-1) 0 0;
+    border: 0;
+    background: none;
+    color: var(--color-text);
+    box-shadow: none;
+    font-weight: var(--font-weight-heavy);
+    text-decoration: none;
+  }
+
+  .word {
+    display: inline;
   }
 }
 

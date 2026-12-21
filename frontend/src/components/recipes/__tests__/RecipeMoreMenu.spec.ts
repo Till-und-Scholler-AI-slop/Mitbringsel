@@ -1,19 +1,21 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import { createAppI18n, type Locale } from '@/i18n'
 
 import RecipeMoreMenu from '../RecipeMoreMenu.vue'
 
-// The press outside, the arrow keys over several entries and the place of
+// The press outside, the arrow keys over several entries and the height of
 // the menu are in RecipeSortMenu.spec.ts: both use useMenuButton.
 
 afterEach(() => {
+  vi.restoreAllMocks()
   document.body.innerHTML = ''
 })
 
-function mountMenu(locale: Locale = 'de') {
+function mountMenu(locale: Locale = 'de', onPage = false) {
   const wrapper = mount(RecipeMoreMenu, {
+    props: { onPage },
     global: { plugins: [createAppI18n([locale], null)] },
     attachTo: document.body,
   })
@@ -71,6 +73,22 @@ describe('RecipeMoreMenu', () => {
     expect(isOpen()).toBe(false)
     expect(wrapper.emitted('delete')).toBeUndefined()
     expect(document.activeElement).toBe(toggle.element)
+  })
+
+  // The right edges are the same in the top bar of the phone (456 − 316); on
+  // the page the left ones are, or the menu would lie over the sidebar.
+  it.each([
+    ['in the top bar', false, '140px'],
+    ['on the page', true, '400px'],
+  ])('shares the fitting edge with its button %s', async (_, onPage, left) => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(316)
+    const { wrapper, toggle } = mountMenu('de', onPage)
+    toggle.element.getBoundingClientRect = () => new DOMRect(400, 100, 56, 56)
+
+    await toggle.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get<HTMLElement>('.popover').element.style.left).toBe(left)
   })
 
   it('speaks English', async () => {

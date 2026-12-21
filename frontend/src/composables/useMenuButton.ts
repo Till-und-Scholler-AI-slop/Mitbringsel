@@ -6,6 +6,7 @@ import {
   watch,
   type ComponentPublicInstance,
   type EffectScope,
+  type MaybeRefOrGetter,
   type Ref,
 } from 'vue'
 
@@ -28,8 +29,10 @@ export interface MenuButtonOptions {
   choose: (index: number) => void
   /** The entry that gets the focus when the menu opens; the first by default. */
   initial?: () => number
-  /** Element whose right edge the menu ends at; the button by default. */
+  /** Element whose edge the menu shares; the button by default. */
   alignTo?: () => HTMLElement | null
+  /** The right edge (end, default) or the left one, for a button on the left of a page. */
+  align?: MaybeRefOrGetter<'start' | 'end'>
 }
 
 /**
@@ -46,7 +49,7 @@ export function useMenuButton(options: MenuButtonOptions) {
   const anchored = useAnchoredPopover(
     computed(() => options.alignTo?.() ?? button.value),
     popover,
-    { compact: () => false, vertical: button, align: 'end' },
+    { compact: () => false, vertical: button, align: options.align ?? 'end' },
   )
 
   function setItem(element: Element | ComponentPublicInstance | null, index: number) {
@@ -178,6 +181,16 @@ export function useMenuButton(options: MenuButtonOptions) {
     stopSwallowing = stop
   }
 
+  // The button may have moved out of sight. The menu would stay open there
+  // without being seen, and take the next press on the page: it closes.
+  // preventScroll, because the page must not jump to the button.
+  function moved() {
+    anchored.moved()
+    if (!anchored.hidden.value) return
+    close(false)
+    button.value?.focus({ preventScroll: true })
+  }
+
   // Listeners only while the menu is open; the button stays on the page.
   let openScope: EffectScope | undefined
   watch(open, (isOpen) => {
@@ -201,6 +214,11 @@ export function useMenuButton(options: MenuButtonOptions) {
     style: anchored.style,
     /** Without the Popover API: the popover needs `position: fixed` and a z-index. */
     fallback: anchored.fallback,
+    /**
+     * Call after the button and its menu moved in the document (a Teleport):
+     * keeps an open menu open, or closes it when the button is out of sight.
+     */
+    moved,
     setItem,
     openMenu,
     close,
