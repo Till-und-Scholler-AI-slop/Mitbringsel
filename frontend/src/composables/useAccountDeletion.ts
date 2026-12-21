@@ -15,11 +15,16 @@ import {
   type PreviewChange,
   type SuccessorSelection,
 } from '@/services/accountDeletion'
-import { localData } from '@/services/storage/localData'
+import { draftChanges } from '@/services/recipeEditor'
+import { localData, type LocalData } from '@/services/storage/localData'
 import { useAuthStore } from '@/stores/auth'
 import type { AccountDeletionPreview } from '@/types/api'
 
-import type { OutboxReader } from './useLogout'
+/**
+ * The parts of local data the dialog reads to warn about what only this
+ * device holds: unsent changes (outbox) and unsaved recipe drafts.
+ */
+export type UnsentReader = Pick<LocalData, 'readOutbox' | 'readRecipes' | 'readRecipeDrafts'>
 
 /** The status code and error code the server answers when the groups changed. */
 const HTTP_STATUS_CONFLICT = 409
@@ -40,10 +45,14 @@ export type AccountDeletionPhase = 'loading' | 'loadError' | 'ready' | 'sending'
  *
  * Deleting needs a connection: offline, the preview is not loaded (it
  * loads by itself once the browser is back online) and deleting is blocked.
+ *
+ * What would be lost on this device is read from local data, so other tabs
+ * count too: unsent changes (`pendingCount`) and recipe drafts that change
+ * something (`unsavedDrafts`).
  */
 export function useAccountDeletion(
   service: AccountDeletionService = accountDeletionService,
-  storage: OutboxReader = localData,
+  storage: UnsentReader = localData,
 ) {
   const { t } = useI18n()
   const auth = useAuthStore()
@@ -60,6 +69,7 @@ export function useAccountDeletion(
   const outdated = ref(false)
   const changedGroupIds = ref<ReadonlySet<string>>(new Set())
   const pendingCount = ref(0)
+  const unsavedDrafts = ref(0)
   const sendFailed = ref(false)
   const isOpen = ref(false)
 
@@ -90,6 +100,27 @@ export function useAccountDeletion(
     }
   }
 
+  // Drafts that change something, as the recipe collection counts them
+  // (draftChanges): a new recipe never saved, or a saved one with edits.
+  // A draft opened and left as it was is none.
+  async function readUnsavedDrafts(): Promise<number> {
+    const userId = auth.user?.id
+    if (!userId) return 0
+    try {
+      const [drafts, recipes] = await Promise.all([
+        storage.readRecipeDrafts(userId),
+        storage.readRecipes(userId),
+      ])
+      const saved = new Map((recipes ?? []).map((recipe) => [recipe.id, recipe]))
+      return (drafts ?? []).filter((draft) => draftChanges(draft, saved.get(draft.id) ?? null))
+        .length
+    } catch (err) {
+      // Unreadable drafts must never block deleting either.
+      console.warn('account deletion: could not read recipe drafts', err)
+      return 0
+    }
+  }
+
   /** Loads the preview (again). Resolves with whether it worked. */
   async function load(): Promise<boolean> {
     const run = ++loadRun
@@ -99,7 +130,11 @@ export function useAccountDeletion(
       return false
     }
     try {
-      const [fresh, pending] = await Promise.all([service.getPreview(), readPending()])
+      const [fresh, pending, drafts] = await Promise.all([
+        service.getPreview(),
+        readPending(),
+        readUnsavedDrafts(),
+      ])
       if (run !== loadRun) return false
       if (stale) {
         changes.value = diffPreview(stale.preview, fresh, stale.selection)
@@ -113,6 +148,7 @@ export function useAccountDeletion(
       Object.assign(selection, merged)
       preview.value = fresh
       pendingCount.value = pending
+      unsavedDrafts.value = drafts
       phase.value = 'ready'
       return true
     } catch (err) {
@@ -133,6 +169,7 @@ export function useAccountDeletion(
     outdated.value = false
     changedGroupIds.value = new Set()
     pendingCount.value = 0
+    unsavedDrafts.value = 0
     sendFailed.value = false
     stale = null
     phase.value = 'loading'
@@ -201,6 +238,7 @@ export function useAccountDeletion(
     outdated,
     changedGroupIds,
     pendingCount,
+    unsavedDrafts,
     online,
     sendError,
     open,

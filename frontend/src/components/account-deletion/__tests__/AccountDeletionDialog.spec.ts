@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 
 import { ApiError } from '@/services/api/client'
+import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { useAuthStore } from '@/stores/auth'
 import { makeMember, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred, mountDialog } from '@/test/helpers'
@@ -12,12 +13,18 @@ import AccountDeletionDialog from '../AccountDeletionDialog.vue'
 
 const getPreview = vi.fn<() => Promise<AccountDeletionPreview>>()
 const readOutbox = vi.fn()
+const readRecipes = vi.fn()
+const readRecipeDrafts = vi.fn()
 
 vi.mock('@/services/api/accountDeletion', () => ({
   accountDeletionService: { getPreview: () => getPreview() },
 }))
 vi.mock('@/services/storage/localData', () => ({
-  localData: { readOutbox: (userId: string) => readOutbox(userId) },
+  localData: {
+    readOutbox: (userId: string) => readOutbox(userId),
+    readRecipes: (userId: string) => readRecipes(userId),
+    readRecipeDrafts: (userId: string) => readRecipeDrafts(userId),
+  },
 }))
 
 let authService: FakeServices['auth']
@@ -45,6 +52,18 @@ const WITHOUT_JONAS = {
 }
 
 const EMPTY: AccountDeletionPreview = { transfers: [], deletions: [], leaves: [] }
+
+// A recipe never saved: its draft always changes something.
+function newDraft(id: string): RecipeDraft {
+  return {
+    id,
+    baseSeq: null,
+    content: { ...emptyRecipeContent(), title: 'Linsensuppe' },
+    editor: null,
+    createdAt: '2026-01-02T10:00:00Z',
+    updatedAt: '2026-01-02T10:00:00Z',
+  }
+}
 
 function setOnline(value: boolean) {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)
@@ -74,6 +93,8 @@ beforeEach(() => {
   authService.deleteMe.mockResolvedValue()
   getPreview.mockResolvedValue(SHARED)
   readOutbox.mockResolvedValue([])
+  readRecipes.mockResolvedValue([])
+  readRecipeDrafts.mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -120,6 +141,19 @@ describe('AccountDeletionDialog', () => {
     expect(confirmButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
+  it('says that the recipes go too, with and without a household', async () => {
+    const recipesLine = 'Your recipes are deleted, also for everyone else'
+
+    const { wrapper } = await openDialog()
+    expect(wrapper.text()).toContain(recipesLine)
+    expect(wrapper.text()).toContain('activity in the lists stay visible')
+    wrapper.unmount()
+
+    getPreview.mockResolvedValue(EMPTY)
+    const solo = await openDialog()
+    expect(solo.wrapper.text()).toContain(recipesLine)
+  })
+
   it('has a short text without any household', async () => {
     getPreview.mockResolvedValue(EMPTY)
 
@@ -136,6 +170,29 @@ describe('AccountDeletionDialog', () => {
     const { wrapper } = await openDialog()
 
     expect(wrapper.get('.outbox').text()).toContain('3 changes have not been sent yet')
+  })
+
+  it('warns about unsaved recipe drafts without the hint to wait', async () => {
+    readRecipeDrafts.mockResolvedValue([newDraft('r9')])
+
+    const { wrapper } = await openDialog()
+
+    const box = wrapper.get('.outbox').text()
+    expect(box).toContain('1 recipe draft on this device has not been saved and will be lost.')
+    expect(box).not.toContain('not been sent')
+    expect(box).not.toContain('All synced')
+  })
+
+  it('names unsent changes and unsaved drafts together', async () => {
+    readOutbox.mockResolvedValue([{ seq: 1 }])
+    readRecipeDrafts.mockResolvedValue([newDraft('r8'), newDraft('r9')])
+
+    const { wrapper } = await openDialog()
+
+    const box = wrapper.get('.outbox').text()
+    expect(box).toContain('1 change has not been sent yet')
+    expect(box).toContain('All synced')
+    expect(box).toContain('2 recipe drafts on this device have not been saved')
   })
 
   it('has no outbox warning when everything is sent', async () => {

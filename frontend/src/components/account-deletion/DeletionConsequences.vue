@@ -5,7 +5,8 @@ import { useI18n } from 'vue-i18n'
 import IconBadge from './IconBadge.vue'
 
 // What deleting does, in a red box. Without any household the list is
-// shorter: there is nobody else the deletion touches.
+// shorter: there is nobody else the deletion touches. The recipes line is
+// always there: others may have saved a recipe even without a household now.
 defineProps<{ hasHouseholds: boolean }>()
 
 const { t } = useI18n()
@@ -23,6 +24,7 @@ const titleId = useId()
           <li>{{ t('accountDeletion.consequences.activity') }}</li>
         </template>
         <li v-else>{{ t('accountDeletion.consequences.accountOnly') }}</li>
+        <li>{{ t('accountDeletion.consequences.recipes') }}</li>
         <li>{{ t('accountDeletion.consequences.irreversible') }}</li>
       </ul>
     </div>

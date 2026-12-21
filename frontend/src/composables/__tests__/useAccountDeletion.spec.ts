@@ -5,14 +5,14 @@ import { defineComponent } from 'vue'
 import { createAppI18n } from '@/i18n'
 import type { AccountDeletionService } from '@/services/api/accountDeletion'
 import { ApiError } from '@/services/api/client'
+import { contentOf, type RecipeDraft } from '@/services/recipeContent'
 import { useAuthStore } from '@/stores/auth'
-import { makeMember, makeUser } from '@/test/fixtures'
+import { makeMember, makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred } from '@/test/helpers'
 import { createFakeStores, type FakeServices } from '@/test/stores'
-import type { AccountDeletionPreview } from '@/types/api'
+import type { AccountDeletionPreview, Recipe } from '@/types/api'
 
-import { useAccountDeletion } from '../useAccountDeletion'
-import type { OutboxReader } from '../useLogout'
+import { useAccountDeletion, type UnsentReader } from '../useAccountDeletion'
 
 let authService: FakeServices['auth']
 
@@ -46,21 +46,42 @@ const SOPHIE_ONLY: AccountDeletionPreview = {
   ],
 }
 
+const SAVED = makeRecipe({ id: 'r1', title: 'Pfannkuchen' })
+
+function draftOf(recipe: Recipe, title = recipe.title): RecipeDraft {
+  return {
+    id: recipe.id,
+    baseSeq: recipe.serverSeq,
+    content: { ...contentOf(recipe), title },
+    editor: null,
+    createdAt: '2026-01-02T10:00:00Z',
+    updatedAt: '2026-01-02T10:00:00Z',
+  }
+}
+
 function setOnline(value: boolean) {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)
 }
 
-async function setup(previews: AccountDeletionPreview[] = [WITH_GROUPS], pending = 0) {
+async function setup(
+  previews: AccountDeletionPreview[] = [WITH_GROUPS],
+  pending = 0,
+  local: { recipes?: Recipe[]; drafts?: RecipeDraft[] } = {},
+) {
   const queue = [...previews]
   const service = {
     getPreview: vi.fn<AccountDeletionService['getPreview']>(() =>
       Promise.resolve(queue.length > 1 ? queue.shift()! : queue[0]!),
     ),
   }
-  const storage: OutboxReader = {
+  const storage: UnsentReader = {
     readOutbox: vi
-      .fn<OutboxReader['readOutbox']>()
+      .fn<UnsentReader['readOutbox']>()
       .mockResolvedValue(Array.from({ length: pending }, (_, seq) => ({ seq }) as never)),
+    readRecipes: vi.fn<UnsentReader['readRecipes']>().mockResolvedValue(local.recipes ?? null),
+    readRecipeDrafts: vi
+      .fn<UnsentReader['readRecipeDrafts']>()
+      .mockResolvedValue(local.drafts ?? null),
   }
   const router = createTestRouter()
   await router.push('/settings/account')
@@ -122,6 +143,44 @@ describe('useAccountDeletion', () => {
 
     expect(d.phase.value).toBe('ready')
     expect(d.pendingCount.value).toBe(0)
+    expect(warn).toHaveBeenCalled()
+  })
+
+  it('counts the recipe drafts that change something', async () => {
+    const other = makeRecipe({ id: 'r2', title: 'Linsensuppe' })
+    const neverSaved = { ...draftOf(makeRecipe({ id: 'r3' })), baseSeq: null }
+    const { d, storage } = await setup([WITH_GROUPS], 0, {
+      recipes: [SAVED, other],
+      // Edited, opened and left as it was, never saved, and of a recipe
+      // deleted elsewhere (not stored any more).
+      drafts: [
+        draftOf(SAVED, 'Pfannkuchen mit Apfel'),
+        draftOf(other),
+        neverSaved,
+        draftOf(makeRecipe({ id: 'r4' })),
+      ],
+    })
+
+    d.open()
+    await flushPromises()
+
+    expect(storage.readRecipeDrafts).toHaveBeenCalledWith('u1')
+    expect(storage.readRecipes).toHaveBeenCalledWith('u1')
+    expect(d.unsavedDrafts.value).toBe(3)
+    expect(d.pendingCount.value).toBe(0)
+  })
+
+  it('treats unreadable recipe drafts as none', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { d, storage } = await setup([WITH_GROUPS], 2)
+    vi.mocked(storage.readRecipeDrafts).mockRejectedValue(new Error('idb'))
+
+    d.open()
+    await flushPromises()
+
+    expect(d.phase.value).toBe('ready')
+    expect(d.unsavedDrafts.value).toBe(0)
+    expect(d.pendingCount.value).toBe(2)
     expect(warn).toHaveBeenCalled()
   })
 
