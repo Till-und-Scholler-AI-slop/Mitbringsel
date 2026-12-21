@@ -11,7 +11,7 @@ import { filterChipKey, useFilterChipText } from './useFilterChipText'
 // in the order of the sheet, in one row that scrolls sideways: × takes one
 // away, "Alle löschen" (from two on) all of them. The focus goes to the
 // chip that takes the place of the one removed; with none left there, the
-// page decides where it goes (`leave`).
+// page puts it on the filter button (`leave`).
 
 defineProps<{
   /** activeChips of the filter; the row is not there without any. */

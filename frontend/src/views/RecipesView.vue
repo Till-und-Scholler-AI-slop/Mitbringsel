@@ -9,6 +9,7 @@ import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeAreaBar from '@/components/recipes/RecipeAreaBar.vue'
 import RecipeAreaNotice, { type RecipeAreaState } from '@/components/recipes/RecipeAreaNotice.vue'
 import RecipeFilterChips from '@/components/recipes/RecipeFilterChips.vue'
+import RecipeFilterSheet from '@/components/recipes/RecipeFilterSheet.vue'
 import RecipeNoResults from '@/components/recipes/RecipeNoResults.vue'
 import RecipeSearchRow from '@/components/recipes/RecipeSearchRow.vue'
 import RecipeTile from '@/components/recipes/RecipeTile.vue'
@@ -76,7 +77,8 @@ const { online } = useOnlineStatus()
 const area = toRef(() => props.area)
 const loaded = ref(false)
 const sortOpen = ref(false)
-const searchRow = ref<{ focusField: () => void } | null>(null)
+const filterOpen = ref(false)
+const searchRow = ref<{ focusFilter: () => void } | null>(null)
 const {
   sort,
   search,
@@ -116,8 +118,8 @@ const counts = computed(() => areaCounts(areas.value))
 const entries = computed(() => areas.value[area.value])
 // Sorted only when the sort or the entries change; the search keeps the order.
 const sorted = computed(() => sortEntries(entries.value, sort.value, locale.value))
-// The search, then the filter: the suggestions drop one filter from the
-// hits of the search.
+// The search, then the filter: the sheet counts its copy among the hits of
+// the search, and the suggestions drop one filter from them.
 const searched = computed(() => searchEntries(sorted.value, searchTerm.value))
 const matches = computed(() => matcherFor(filter.value))
 const results = computed(() => searched.value.filter((r) => matches.value(r.entry)))
@@ -127,10 +129,16 @@ const filtering = computed(() => chips.value.length > 0)
 /** A search or a filter narrows the area: hits instead of the whole area. */
 const narrowed = computed(() => searching.value || filtering.value)
 
-// The focus goes to the search field where its place is gone (the last
+// The sheet counts its copy among the hits of the search.
+function countOf(next: RecipeFilter): number {
+  const keep = matcherFor(next)
+  return searched.value.filter((r) => keep(r.entry)).length
+}
+
+// The focus goes to the filter button where its place is gone (the last
 // chip, a suggestion, "reset all").
 function focusFilter() {
-  void nextTick(() => searchRow.value?.focusField())
+  void nextTick(() => searchRow.value?.focusFilter())
 }
 
 function removeChip(chip: FilterChip) {
@@ -333,8 +341,11 @@ onUnmounted(() => clearTimeout(announceTimer))
           v-model:sort-open="sortOpen"
           :area="area"
           :sort-options="sortMenuOptions"
+          :filter-count="chips.length"
+          :filter-open="filterOpen"
           @commit="commitSearch"
           @clear="clearSearch"
+          @filter="filterOpen = true"
         />
         <!-- Below the row and sticking with it (board "filter-aktiv"). -->
         <RecipeFilterChips
@@ -344,6 +355,12 @@ onUnmounted(() => clearTimeout(announceTimer))
           @leave="focusFilter"
         />
       </div>
+      <RecipeFilterSheet
+        v-model:open="filterOpen"
+        :filter="filter"
+        :count-of="countOf"
+        @apply="setFilter"
+      />
       <p class="sr-only" role="status">{{ announced }}</p>
 
       <main class="content">

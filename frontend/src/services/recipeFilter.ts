@@ -106,6 +106,16 @@ export function toggleFilterValue<K extends ClassifyKey>(
 
 const otherList: Record<IngredientList, IngredientList> = { include: 'exclude', exclude: 'include' }
 
+/** Whether `list` holds `term` already, compared as addIngredientTerm does. */
+export function hasIngredientTerm(
+  filter: RecipeFilter,
+  list: IngredientList,
+  term: string,
+): boolean {
+  const key = fold(trimSpace(term))
+  return key !== '' && filter[list].some((t) => fold(t) === key)
+}
+
 /**
  * Adds `term` (trimmed) to `list`. A term lives in only one list: if the
  * other one has it (folded, so "Käse" is "kase"), it moves. Returns the
@@ -121,7 +131,7 @@ export function addIngredientTerm(
   const trimmed = trimSpace(term)
   const key = fold(trimmed)
   if (key === '' || trimmed.length > INGREDIENT_TERM_MAX_LENGTH) return filter
-  if (filter[list].some((t) => fold(t) === key)) return filter
+  if (hasIngredientTerm(filter, list, trimmed)) return filter
   const other = otherList[list]
   const rest = filter[other].filter((t) => fold(t) !== key)
   const moves = rest.length < filter[other].length

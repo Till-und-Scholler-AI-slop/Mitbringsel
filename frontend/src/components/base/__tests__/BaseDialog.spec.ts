@@ -35,6 +35,29 @@ describe('BaseDialog', () => {
     expect(wrapper.get('.header').classes()).toContain('header--leading')
   })
 
+  it('shows the actions slot in front of the close button, which may have its own name', () => {
+    const wrapper = mountWithDialog(BaseDialog, {
+      props: { title: 'Filter', closeLabel: 'Close without applying', 'onUpdate:open': vi.fn() },
+      slots: { actions: '<button class="reset">Reset</button>' },
+    })
+
+    expect(wrapper.get('.header > .reset + .close').attributes('aria-label')).toBe(
+      'Close without applying',
+    )
+  })
+
+  it('puts the first focus on the close button only with autofocusClose', () => {
+    const plain = mountDialog(true)
+    expect(plain.get('.close').attributes('autofocus')).toBeUndefined()
+
+    const wrapper = mountWithDialog(BaseDialog, {
+      props: { title: 'Filter', autofocusClose: true, 'onUpdate:open': vi.fn() },
+      slots: { actions: '<button class="reset">Reset</button>' },
+    })
+    expect(wrapper.get('.close').attributes('autofocus')).toBeDefined()
+    expect(wrapper.get('.reset').attributes('autofocus')).toBeUndefined()
+  })
+
   it('lets only a part of the content scroll with innerScroll', () => {
     const wrapper = mountWithDialog(BaseDialog, {
       props: { title: 'WG Kaiserstraße', innerScroll: true, 'onUpdate:open': vi.fn() },
