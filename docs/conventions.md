@@ -60,6 +60,7 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | `BaseStepper` | −, Wert, + für eine ganze Zahl zwischen zwei Grenzen (Portionen eines Rezepts); Wert als Live-Region, an der Grenze per `aria-disabled` gesperrt und fokussierbar |
 | `BaseCheckbox` | Abhaken von Artikeln |
 | `BaseModal` / `BaseBottomSheet` | Dialoge; Bottom Sheet auf dem Smartphone. `BaseDialog` hat die Prop `locked`: Während eine Anfrage läuft (Konto löschen) schließen weder Escape (auch nicht ein zweites) noch Klick auf den Hintergrund, und der Schließen-Button ist gesperrt. Mit Icon (Slot `leading`) stapelt der Kopf unter `18rem` Breite: Icon und × stehen in der ersten Zeile, der Titel in voller Breite darunter. Am 320-px-Handy greift das schon bei normaler Schrift, am 390-px-Handy ab etwa 120 %. Ohne Icon stapelt er erst unter `14rem` (× oben, Titel darunter), am Handy also erst bei großer Schrift (320 px: ab etwa 125 %, 390 px: ab etwa 155 %) |
+| `BaseDialog`: `actions`, `closeLabel`, `autofocusClose` | Slot `actions` für Knöpfe im Kopf neben dem × (das Filter-Blatt: „Zurücksetzen“). `closeLabel` nennt das ×, wo „Schließen“ zu wenig sagt („Filter schließen ohne Übernehmen“). `autofocusClose` gibt dem × den ersten Fokus, wenn `actions` davor stehen |
 | `BaseToast` | Hinweise, z.B. bei abgelehnten Änderungen; gezeigt über `useToastsStore`, gestapelt in `AppToasts` |
 | `BaseAvatar` | Profilbild mit Initialen-Fallback |
 | `BaseSticker` | Listen-Icon als ausgeschnittener Sticker (Daten in `stickers.ts`), immer `aria-hidden` |
