@@ -79,9 +79,10 @@ const AMOUNT = String.raw`\d+\s+\d+/\d+|\d+/\d+|${PLAIN}(?:\s*[½¼¾])?|[½¼¾
 // quantity, group 2 the end of the range.
 const QUANTITY = new RegExp(String.raw`^(${AMOUNT})(?:\s*[-–]\s*(${PLAIN}))?`)
 // A note that starts with a range, as parseIngredientLine writes it: "2–3"
-// alone or "2–3, geschält". Not "2–3 cm dick", which says something else.
-// Group 3 is the note after the range.
-const RANGE_NOTE = new RegExp(String.raw`^(${AMOUNT})\s*[-–]\s*(${PLAIN})\s*(?:,(.*))?$`, 's')
+// alone or "2–3, geschält". Not "2–3 cm dick", which says something else,
+// nor "2–3,5 cm dick": its comma belongs to the number. Group 3 is the note
+// after the range.
+const RANGE_NOTE = new RegExp(String.raw`^(${AMOUNT})\s*[-–]\s*(${PLAIN})\s*(?:,(?!\d)(.*))?$`, 's')
 // A unit word right after the quantity, with an optional dot ("Pck.").
 const UNIT = /^(\p{L}+)\.?(?=\s|$)/u
 // "optional" as a word, also in brackets.

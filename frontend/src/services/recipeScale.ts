@@ -16,6 +16,17 @@ const SCALED_DECIMALS = 2
 // scale shows 333.33 g.
 const WHOLE_FROM = 10
 const WHOLE_UNITS: ReadonlySet<IngredientUnit> = new Set<IngredientUnit>(['g', 'ml'])
+// What one counts: a scaled range of these has whole numbers ("3–5 Äpfel",
+// not "3⅓–5"). Without a unit it is counted too.
+const COUNTED_UNITS: ReadonlySet<IngredientUnit> = new Set<IngredientUnit>([
+  'piece',
+  'clove',
+  'slice',
+  'can',
+  'pack',
+  'bunch',
+  'pinch',
+])
 // "1/3" is stored as 0.333, so this close to a third is a third.
 const THIRD_TOLERANCE = 0.5 / 10 ** QUANTITY_DECIMALS
 // Digits that count before rounding. Fewer than a double has, which drops
@@ -70,7 +81,9 @@ export interface ScaledAmount {
  * The amount and the note of an ingredient for `to` servings. The editor
  * stores "2-3 Äpfel" as the quantity 2 with the note "2–3": here the range
  * takes the place of the quantity ("2–3", for twice the servings "4–6") and
- * leaves the note, so the two never contradict each other.
+ * leaves the note, so the two never contradict each other. A range is only
+ * a rough amount, so its scaled ends are whole numbers for what one counts,
+ * from 1 on: "3–5" and not "3⅓–5". A single amount keeps its thirds.
  */
 export function scaledAmount(
   ingredient: Pick<RecipeIngredientInput, 'quantity' | 'unit' | 'note'>,
@@ -84,8 +97,8 @@ export function scaledAmount(
   const range = noteRange(note, quantity, format.decimalSeparator)
   if (!range) return { text: scaledQuantityText(ingredient, from, to, format), note }
 
-  const start = scaledNumber(quantity, unit, from, to, format)
-  const end = scaledNumber(range.end, unit, from, to, format)
+  const start = scaledNumber(quantity, unit, from, to, format, isWholeInRange)
+  const end = scaledNumber(range.end, unit, from, to, format, isWholeInRange)
   // Both may round to the same: "4", not "4–4".
   const number = start.number === end.number ? end.number : `${start.number}–${end.number}`
   return { text: withUnitWord(number, end.value, unit, format), note: range.rest }
@@ -104,6 +117,7 @@ function scaledNumber(
   from: number,
   to: number,
   format: LineFormat,
+  roundsToWhole = isWhole,
 ): ScaledNumber {
   if (from === to) {
     // Rounded to what is shown first: the API takes more decimals, and
@@ -113,7 +127,7 @@ function scaledNumber(
   }
   // Looked for before rounding: 0.33 is no third, 1 / 3 is one.
   const exact = scaleExactly(quantity, from, to)
-  const whole = isWhole(exact, unit)
+  const whole = roundsToWhole(exact, unit)
   return written(
     roundAboveZero(exact, whole ? 0 : SCALED_DECIMALS),
     whole ? null : countThirds(exact),
@@ -147,6 +161,11 @@ function countThirds(value: number): number | null {
 
 function isWhole(quantity: number, unit: IngredientUnit | null | undefined): boolean {
   return !!unit && WHOLE_UNITS.has(unit) && quantity >= WHOLE_FROM
+}
+
+// The same for an end of a range.
+function isWholeInRange(quantity: number, unit: IngredientUnit | null | undefined): boolean {
+  return isWhole(quantity, unit) || ((!unit || COUNTED_UNITS.has(unit)) && quantity >= 1)
 }
 
 // Rounds a quantity above 0; what would become 0 is the smallest step

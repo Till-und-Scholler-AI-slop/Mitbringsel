@@ -47,7 +47,8 @@ useViewportChange(update, () => [props.titleElement])
 </template>
 
 <style scoped>
-/* Only its buttons take a press: beside them one sees and taps the page. */
+/* Without the green bar only its buttons take a press: beside them one sees
+   and taps the page. */
 .top {
   /* The buttons grow with the font, but three of them always fit beside
      each other (320px at 200 %); never below 44px there. */
@@ -61,6 +62,11 @@ useViewportChange(update, () => [props.titleElement])
   gap: 0.625rem;
   padding: calc(0.625rem + env(safe-area-inset-top)) var(--space-3) var(--space-3);
   pointer-events: none;
+}
+
+/* The green bar hides the page, so no press goes through to it. */
+.top--bar {
+  pointer-events: auto;
 }
 
 /* The green bar, behind the buttons and the title. */

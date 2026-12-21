@@ -64,7 +64,9 @@ const length = computed(() => {
 .title {
   margin: 0;
   min-width: 0;
-  font-size: 1.875rem;
+  /* All three sizes stop growing at a share of the window, so that a word
+     fits with a large font on a small phone too. */
+  font-size: min(1.875rem, 10vw);
   font-weight: var(--font-weight-black);
   line-height: 1.1;
   letter-spacing: -0.03em;
@@ -73,12 +75,12 @@ const length = computed(() => {
 }
 
 .title--long {
-  font-size: 1.5rem;
+  font-size: min(1.5rem, 8vw);
   line-height: 1.15;
 }
 
 .title--very-long {
-  font-size: 1.25rem;
+  font-size: min(1.25rem, 6.5vw);
   line-height: 1.2;
 }
 </style>

@@ -926,7 +926,7 @@
       "ingredients": "Ingredients",
       "steps": "Method",
       "step": "Step {n}",
-      "scaledServings": "serves {count} instead of {from}",
+      "scaledServings": "serves {chosen} instead of {count}",
       "total": "Total"
     },
     "delete": {
@@ -1136,8 +1136,6 @@
         "summary": "{count} · serves {servings}",
         "empty": "Still empty. What you add to a step shows up here by itself.",
         "step": "Step {n}",
-        "scaledServings": "serves {count} instead of {from}",
-        "total": "Total",
         "change": "change",
         "changeLabel": "Change the ingredients of step {n}",
         "also": "also step {steps} | also steps {steps}",

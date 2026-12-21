@@ -25,10 +25,11 @@ watch([() => props.recipe.id, () => props.recipe.servings], () => {
 
 const servingsText = computed(() => {
   const from = props.recipe.servings
-  const count = servings.value
-  return count === from
-    ? t('recipes.list.servings', { count })
-    : t('recipes.read.scaledServings', { count, from })
+  const chosen = servings.value
+  // `count` picks singular or plural: it is the number in front of the word.
+  return chosen === from
+    ? t('recipes.list.servings', { count: from })
+    : t('recipes.read.scaledServings', { chosen, count: from })
 })
 
 const rows = computed(() =>
@@ -46,8 +47,13 @@ const rows = computed(() =>
       note,
       optional,
       amount: text,
-      // Name, notes and amount in one go; the look splits them up.
-      spoken: [ingredient.name, note, optional, text].filter(Boolean).join(', '),
+      // Name, notes and amount in one go; the look splits them up. The first
+      // part is in the language of the recipe, the second in that of the app.
+      spokenName: [ingredient.name, note].filter(Boolean).join(', '),
+      spokenRest: [optional, text]
+        .filter(Boolean)
+        .map((part) => `, ${part}`)
+        .join(''),
     }
   }),
 )
@@ -89,7 +95,10 @@ const groups = computed(() =>
         <!-- role: Safari drops the list without its bullets otherwise. -->
         <ul class="rows" role="list">
           <li v-for="(row, i) in group.rows" :key="i" class="row">
-            <span class="sr-only spoken">{{ row.spoken }}</span>
+            <span class="sr-only spoken"
+              ><span :lang="recipe.locale">{{ row.spokenName }}</span
+              >{{ row.spokenRest }}</span
+            >
             <span class="what" aria-hidden="true">
               <span class="name" :lang="recipe.locale">{{ row.name }}</span>
               <span v-if="row.note" class="note" :lang="recipe.locale">{{ row.note }}</span>

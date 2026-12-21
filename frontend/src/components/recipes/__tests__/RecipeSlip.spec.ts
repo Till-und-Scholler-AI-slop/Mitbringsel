@@ -59,11 +59,27 @@ describe('RecipeSlip', () => {
     })
 
     const row = wrapper.get('.row')
-    expect(row.get('.spoken').text()).toBe('Basilikum, frisch, optional, 1 Bund')
+    expect(row.get('.spoken').element.textContent).toBe('Basilikum, frisch, optional, 1 Bund')
     const shown = row.findAll(':scope > :not(.spoken)')
     expect(shown.map((s) => s.attributes('aria-hidden'))).toEqual(['true', 'true'])
     expect(row.get('.dots').text()).toBe('')
     expect(wrapper.get('.tape').attributes('aria-hidden')).toBe('true')
+  })
+
+  it('reads name and note in the language of the recipe, the rest in that of the app', () => {
+    const wrapper = mountSlip({
+      locale: 'en',
+      ingredients: [
+        ing('Basil', { quantity: 1, unit: 'bunch', note: 'fresh', optional: true }),
+        ing('Salt'),
+      ],
+    })
+
+    expect(wrapper.findAll('.spoken [lang="en"]').map((s) => s.text())).toEqual([
+      'Basil, fresh',
+      'Salt',
+    ])
+    expect(spoken(wrapper)).toEqual(['Basil, fresh, optional, 1 Bund', 'Salt'])
   })
 
   it('has no dots without an amount', () => {
@@ -95,6 +111,19 @@ describe('RecipeSlip', () => {
     expect(amounts(wrapper)).toEqual(['250 g', '1'])
     expect(wrapper.get('.servings').text()).toBe('für 4 Portionen')
   })
+
+  it.each([
+    [4, 'Eine Portion weniger', 3, 'für 1 statt 4 Portionen'],
+    [1, 'Eine Portion mehr', 3, 'für 4 statt 1 Portion'],
+  ])(
+    'names the servings of a recipe for %i in the right number',
+    async (from, label, times, text) => {
+      const wrapper = mountSlip({ servings: from, ingredients: [ing('Ei', { quantity: 1 })] })
+
+      for (let i = 0; i < times; i++) await press(wrapper, label)
+      expect(wrapper.get('.servings').text()).toBe(text)
+    },
+  )
 
   it('stays between 1 and 100 servings', async () => {
     const wrapper = mountSlip({ servings: 1, ingredients: [ing('Ei', { quantity: 1 })] })

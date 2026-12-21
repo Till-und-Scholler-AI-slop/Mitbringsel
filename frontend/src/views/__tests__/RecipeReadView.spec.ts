@@ -120,11 +120,7 @@ describe('RecipeReadView', () => {
     expect(wrapper.get('.servings').text()).toBe('für 4 Portionen')
     expect(textOf(wrapper.get('.duration').element)).toBe('Dauer: 35 Min.')
     expect(wrapper.get('.visibility').text()).toBe('Meine Haushalte')
-    expect(wrapper.findAll('.tags li').map((li) => li.text())).toEqual([
-      'Vegetarisch',
-      'Vegan',
-      'Hauptgericht',
-    ])
+    expect(wrapper.findAll('.tags li').map((li) => li.text())).toEqual(['Vegan', 'Hauptgericht'])
     // Ingredients by step, those of no step first; steps numbered.
     expect(wrapper.findAll('.slip h3').map((h) => h.text())).toEqual(['Schritt 1', 'Schritt 2'])
     expect(wrapper.findAll('.slip li .spoken').map((s) => s.text())).toEqual([

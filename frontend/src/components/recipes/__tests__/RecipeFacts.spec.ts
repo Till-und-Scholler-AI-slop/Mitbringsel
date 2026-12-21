@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 
 import { createAppI18n, type Locale } from '@/i18n'
 import { makeRecipe } from '@/test/fixtures'
-import type { Recipe } from '@/types/api'
+import type { Recipe, RecipeDiet } from '@/types/api'
 
 import RecipeFacts from '../RecipeFacts.vue'
 
@@ -47,4 +47,16 @@ describe('RecipeFacts', () => {
     expect(wrapper.findAll('li').map((li) => li.text())).toEqual(['Vegan', 'Main course', 'Easy'])
     expect(wrapper.get('.visibility').text()).toBe('Private')
   })
+
+  it.each([
+    { diets: ['vegetarian', 'vegan', 'glutenFree'], want: ['Vegan', 'Glutenfrei'] },
+    { diets: ['vegetarian', 'glutenFree'], want: ['Vegetarisch', 'Glutenfrei'] },
+  ] satisfies { diets: RecipeDiet[]; want: string[] }[])(
+    'shows $diets as $want: vegan says vegetarian too',
+    ({ diets, want }) => {
+      const wrapper = mountFacts({ diets }, true)
+
+      expect(wrapper.findAll('li').map((li) => li.text())).toEqual(want)
+    },
+  )
 })

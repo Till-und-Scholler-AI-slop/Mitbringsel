@@ -247,7 +247,39 @@ describe('scaledAmount', () => {
       to: 2,
       want: ['½–1 Dose', null],
     },
-    { name: 'thirds', quantity: 1, note: '1–2', from: 3, to: 4, want: ['1⅓–2⅔', null] },
+    { name: 'whole numbers', quantity: 2, note: '2–3', from: 3, to: 5, want: ['3–5', null] },
+    { name: 'without a unit', quantity: 2, unit: null, note: '2–3', to: 3, want: ['3–5', null] },
+    { name: 'as entered', quantity: 1.5, note: '1½–2,5', from: 4, to: 4, want: ['1½–2½', null] },
+    { name: 'thirds below 1', quantity: 1, note: '1–2', from: 3, to: 2, want: ['⅔–1', null] },
+    { name: 'both below 1', quantity: 1, note: '1–2', from: 3, to: 1, want: ['⅓–⅔', null] },
+    { name: 'both become 1', quantity: 3, note: '3–4', from: 3, to: 1, want: ['1', null] },
+    {
+      name: 'one can',
+      quantity: 3,
+      unit: 'can',
+      note: '3–4, klein',
+      from: 3,
+      to: 1,
+      want: ['1 Dose', 'klein'],
+    },
+    {
+      name: 'thirds of a spoon',
+      quantity: 1,
+      unit: 'tbsp',
+      note: '1–2',
+      from: 3,
+      to: 4,
+      want: ['1⅓–2⅔ EL', null],
+    },
+    {
+      name: 'decimals of a kilo',
+      quantity: 1,
+      unit: 'kg',
+      note: '1–1,5',
+      from: 5,
+      to: 6,
+      want: ['1,2–1,8 kg', null],
+    },
     { name: 'a fraction', quantity: 1.5, note: '1 1/2–2', want: ['3–4', null] },
     {
       name: 'g across 10',
@@ -287,6 +319,8 @@ describe('scaledAmount', () => {
 
     { name: 'another first value', quantity: 2, note: '3–4', want: ['4', '3–4'] },
     { name: 'a size', quantity: 2, note: '2–3 cm dick', want: ['4', '2–3 cm dick'] },
+    { name: 'a decimal size', quantity: 2, note: '2–3,5 cm dick', want: ['4', '2–3,5 cm dick'] },
+    { name: 'a size after it', quantity: 2, note: '2–3, 5 cm dick', want: ['4–6', '5 cm dick'] },
     { name: 'a range later on', quantity: 2, note: 'etwa 2–3', want: ['4', 'etwa 2–3'] },
     { name: 'an end of 0', quantity: 2, note: '2–0', want: ['4', '2–0'] },
   ])(
@@ -297,7 +331,19 @@ describe('scaledAmount', () => {
     },
   )
 
+  it.each<IngredientUnit>(['piece', 'clove', 'slice', 'can', 'pack', 'bunch', 'pinch'])(
+    'rounds only a range of %s to whole numbers',
+    (unit) => {
+      const range = scaledAmount({ quantity: 2, unit, note: '2–3' }, 3, 5, de)
+      expect(range.text).toMatch(/^3–5( |$)/)
+      const single = scaledAmount({ quantity: 2, unit, note: null }, 3, 5, de)
+      expect(single.text).toMatch(/^3⅓( |$)/)
+    },
+  )
+
   it.each([
+    ['1 Stück Ingwer, 1-1,5 cm dick', '2', '1-1,5 cm dick'],
+    ['2 Steaks, 2–3,5 cm dick', '4', '2–3,5 cm dick'],
     ['2-3 Äpfel, geschält', '4–6', 'geschält'],
     ['1/2 - 1 Dose Mais', '1–2 Dosen', null],
     ['1.000-1.500 g Mehl', '2000–3000 g', null],

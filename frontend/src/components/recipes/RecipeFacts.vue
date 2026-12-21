@@ -6,7 +6,7 @@ import BaseAvatar from '@/components/base/BaseAvatar.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import type { IconName } from '@/components/base/icons'
 import { useDurationText } from '@/composables/useDurationText'
-import { classificationsOf } from '@/services/recipeClassify'
+import { classificationsOf, isClassified } from '@/services/recipeClassify'
 import { contentOf } from '@/services/recipeContent'
 import type { Recipe, RecipeVisibility } from '@/types/api'
 
@@ -26,7 +26,12 @@ const VISIBILITY_ICON: Record<RecipeVisibility, IconName> = {
 }
 const AVATAR_SIZE = 20
 
-const tags = computed(() => classificationsOf(contentOf(props.recipe)))
+// "Vegan" says "Vegetarisch" too, which is stored with it.
+const tags = computed(() => {
+  const content = contentOf(props.recipe)
+  const vegan = isClassified(content, 'diets', 'vegan')
+  return classificationsOf(content).filter((tag) => !(vegan && tag.value === 'vegetarian'))
+})
 </script>
 
 <template>
