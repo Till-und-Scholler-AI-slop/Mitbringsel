@@ -122,7 +122,7 @@ export function createAppRouter(
         meta: { requiresAuth: true, requiresRecipes: true },
       },
       {
-        // A plain read page until the recipe view (A7 of #285) replaces it.
+        // The recipe view (A7 of #285).
         path: '/recipes/:id',
         name: 'recipe',
         component: RecipeReadView,

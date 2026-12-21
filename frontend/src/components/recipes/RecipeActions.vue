@@ -23,14 +23,16 @@ const menu = ref<InstanceType<typeof RecipeMoreMenu> | null>(null)
 
 // An element that moves in the document loses the focus and leaves the top
 // layer. The watcher runs before the move, the rest after it: the menu
-// first, as a hidden entry takes no focus.
+// first, as a hidden entry takes no focus. It closes when "⋯" is out of
+// sight now and has the focus on "⋯" then.
 watch(
   () => props.place,
   async () => {
     const focused = document.activeElement
     await nextTick()
     menu.value?.moved()
-    if (focused instanceof HTMLElement && root.value?.contains(focused)) {
+    const lost = document.activeElement === document.body
+    if (lost && focused instanceof HTMLElement && root.value?.contains(focused)) {
       focused.focus({ preventScroll: true })
     }
   },
@@ -46,7 +48,7 @@ watch(
         :aria-label="place ? undefined : t('recipes.read.edit')"
       >
         <BaseIcon name="pencil" :size="20" />
-        <span v-if="place" class="word">{{ t('recipes.read.edit') }}</span>
+        <span v-if="place">{{ t('recipes.read.edit') }}</span>
       </RouterLink>
       <RecipeMoreMenu ref="menu" :on-page="place !== null" @delete="$emit('delete')" />
     </div>

@@ -240,6 +240,8 @@ export function useAnchoredPopover(
 
   const style = computed<CSSProperties>(() => (active.value ? (position.value?.style ?? {}) : {}))
   const placement = computed<PopoverPlacement>(() => position.value?.placement ?? 'below')
+  /** Open but not to be seen, as its anchor is out of sight. */
+  const hidden = computed(() => style.value.visibility === 'hidden')
 
-  return { style, placement, fallback, update, moved }
+  return { style, placement, hidden, fallback, update, moved }
 }

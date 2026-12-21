@@ -181,6 +181,16 @@ export function useMenuButton(options: MenuButtonOptions) {
     stopSwallowing = stop
   }
 
+  // The button may have moved out of sight. The menu would stay open there
+  // without being seen, and take the next press on the page: it closes.
+  // preventScroll, because the page must not jump to the button.
+  function moved() {
+    anchored.moved()
+    if (!anchored.hidden.value) return
+    close(false)
+    button.value?.focus({ preventScroll: true })
+  }
+
   // Listeners only while the menu is open; the button stays on the page.
   let openScope: EffectScope | undefined
   watch(open, (isOpen) => {
@@ -204,8 +214,11 @@ export function useMenuButton(options: MenuButtonOptions) {
     style: anchored.style,
     /** Without the Popover API: the popover needs `position: fixed` and a z-index. */
     fallback: anchored.fallback,
-    /** Call after the button and its menu moved in the document (a Teleport). */
-    moved: anchored.moved,
+    /**
+     * Call after the button and its menu moved in the document (a Teleport):
+     * keeps an open menu open, or closes it when the button is out of sight.
+     */
+    moved,
     setItem,
     openMenu,
     close,

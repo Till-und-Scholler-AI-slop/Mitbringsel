@@ -76,6 +76,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  // Remove the stubbed Popover API again.
+  delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover
+  delete (HTMLElement.prototype as Partial<HTMLElement>).hidePopover
   document.body.innerHTML = ''
 })
 
@@ -396,6 +399,10 @@ describe('RecipeReadView', () => {
     /** Whether `first` comes before `second` in the document. */
     const before = (first: Element, second: Element) =>
       Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+    /** Puts an element, which has no place in jsdom, at this height of the window. */
+    const placeAt = (element: Element, top: () => number) => {
+      element.getBoundingClientRect = () => new DOMRect(300, top(), 44, 44)
+    }
 
     it('has the actions of an own recipe with a word below its facts', async () => {
       stubMatchMedia(true)
@@ -465,21 +472,33 @@ describe('RecipeReadView', () => {
 
     it('keeps servings, open menu and focus when the width of the window changes', async () => {
       const media = stubMatchMedia(false)
+      // jsdom hides a popover, and what is hidden takes no focus.
+      const showPopover = vi.fn(function (this: HTMLElement) {
+        this.style.display = 'block'
+      })
+      Object.assign(HTMLElement.prototype, { showPopover, hidePopover: vi.fn() })
       fake.services.recipes.get.mockResolvedValue(curry())
       const { wrapper } = await mountView()
       await wrapper.get('[aria-label="Eine Portion mehr"]').trigger('click')
-      await wrapper.get('[aria-haspopup="menu"]').trigger('click')
+      const toggle = wrapper.get('[aria-haspopup="menu"]')
+      placeAt(toggle.element, () => 100)
+      await toggle.trigger('click')
       await flushPromises()
       const item = wrapper.get('[role="menuitem"]').element
       expect(document.activeElement).toBe(item)
+      expect(showPopover).toHaveBeenCalledTimes(1)
 
       for (const [desktop, place] of [
         [true, 'main'],
         [false, 'header'],
       ] as const) {
+        showPopover.mockClear()
         media.change(desktop)
         await flushPromises()
 
+        // The move took the menu out of the top layer.
+        expect(showPopover).toHaveBeenCalledTimes(1)
+        expect(toggle.attributes('aria-expanded')).toBe('true')
         expect(wrapper.find(`${place} a.edit`).exists()).toBe(true)
         expect(wrapper.findAll('a.edit')).toHaveLength(1)
         expect(wrapper.get('[role="menuitem"]').element).toBe(item)
@@ -488,6 +507,51 @@ describe('RecipeReadView', () => {
         expect(wrapper.findAll('h1')).toHaveLength(1)
         expect(wrapper.get('.servings').text()).toBe('für 5 statt 4 Portionen')
       }
+    })
+
+    it('closes the menu when its button is out of sight after the change', async () => {
+      const media = stubMatchMedia(false)
+      fake.services.recipes.get.mockResolvedValue(curry())
+      const { wrapper } = await mountView()
+      const toggle = wrapper.get<HTMLButtonElement>('[aria-haspopup="menu"]')
+      // Scrolled down: in the bar that stays, then below the facts above.
+      let top = 10
+      placeAt(toggle.element, () => top)
+      await toggle.trigger('click')
+      await flushPromises()
+      expect(document.activeElement).toBe(wrapper.get('[role="menuitem"]').element)
+      const focus = vi.spyOn(toggle.element, 'focus')
+
+      top = -600
+      media.change(true)
+      await flushPromises()
+
+      expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(toggle.element)
+      // The page must not jump up to the button.
+      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
+      // The next press counts, it does not only close the menu.
+      const more = wrapper.get('[aria-label="Eine Portion mehr"]')
+      await more.trigger('pointerdown')
+      await more.trigger('click')
+      expect(wrapper.get('.servings').text()).toBe('für 5 statt 4 Portionen')
+    })
+
+    it('has no green bar when the title has scrolled away, unlike the phone', async () => {
+      const media = stubMatchMedia(false)
+      fake.services.recipes.get.mockResolvedValue(curry())
+      const { wrapper } = await mountView()
+      const header = wrapper.get('header')
+      placeAt(header.element, () => 0)
+      placeAt(wrapper.get('.head').element, () => -300)
+      document.dispatchEvent(new Event('scroll'))
+      await vi.waitFor(() => expect(header.classes()).toContain('top--bar'))
+
+      media.change(true)
+      await flushPromises()
+
+      expect(header.classes()).not.toContain('top--bar')
     })
 
     it('leaves the focus alone where it is not on the actions', async () => {

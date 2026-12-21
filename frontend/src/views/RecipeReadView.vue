@@ -366,7 +366,6 @@ function toList() {
 @media (min-width: 68.75rem) {
   .read {
     max-width: 70rem;
-    width: 100%;
   }
 
   /* A long slip beside few steps must not push them down: the second row

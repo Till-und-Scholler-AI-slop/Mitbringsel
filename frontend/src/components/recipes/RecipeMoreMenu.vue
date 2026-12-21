@@ -37,7 +37,7 @@ const menu = useMenuButton({
 })
 
 defineExpose({
-  /** Keeps an open menu open after the button moved in the document. */
+  /** After the button moved in the document: an open menu stays open if one sees the button. */
   moved: menu.moved,
 })
 </script>
