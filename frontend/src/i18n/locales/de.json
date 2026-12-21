@@ -805,6 +805,27 @@
         }
       }
     },
+    "filter": {
+      "timeStep": "Bis {minutes}\u00a0Min.",
+      "with": "Mit {term}",
+      "without": "Ohne {term}",
+      "active": "Aktive Filter",
+      "remove": "Filter {chip} entfernen",
+      "clearAll": "Alle löschen",
+      "hits": "{count} Treffer in „{area}“, gefiltert",
+      "nothing": "Keine Rezepte mit diesen Filtern",
+      "nothingHint": {
+        "one": "In „{area}“ passt kein Rezept zu diesem Filter.",
+        "two": "In „{area}“ passt kein Rezept zu beiden Filtern.",
+        "many": "In „{area}“ passt kein Rezept zu allen {count} Filtern.",
+        "oneSearch": "In „{area}“ passt kein Rezept zu diesem Filter und der Suche.",
+        "twoSearch": "In „{area}“ passt kein Rezept zu beiden Filtern und der Suche.",
+        "manySearch": "In „{area}“ passt kein Rezept zu allen {count} Filtern und der Suche."
+      },
+      "suggestions": "So gibt es Treffer",
+      "suggestion": "Ohne Filter „{chip}“: {count} Treffer",
+      "resetAll": "Alle Filter zurücksetzen"
+    },
     "area": {
       "label": "Rezepte-Bereiche",
       "mine": "Meine",

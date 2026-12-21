@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, toRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
@@ -8,6 +8,7 @@ import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeAreaBar from '@/components/recipes/RecipeAreaBar.vue'
 import RecipeAreaNotice, { type RecipeAreaState } from '@/components/recipes/RecipeAreaNotice.vue'
+import RecipeFilterChips from '@/components/recipes/RecipeFilterChips.vue'
 import RecipeNoResults from '@/components/recipes/RecipeNoResults.vue'
 import RecipeSearchRow from '@/components/recipes/RecipeSearchRow.vue'
 import RecipeTile from '@/components/recipes/RecipeTile.vue'
@@ -26,6 +27,15 @@ import {
   type RecipeSort,
 } from '@/services/recipeCollection'
 import { draftChanges } from '@/services/recipeEditor'
+import {
+  activeChips,
+  emptyFilter,
+  filterSuggestions,
+  matcherFor,
+  withoutChip,
+  type FilterChip,
+  type RecipeFilter,
+} from '@/services/recipeFilter'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupsStore } from '@/stores/groups'
 import { useRecipesStore } from '@/stores/recipes'
@@ -33,26 +43,28 @@ import { useRecipesStore } from '@/stores/recipes'
 // The recipes area (#285, PLAN "Rezepte-Bereich"): the areas "Meine"
 // (own recipes and drafts of this device), "Haushalte" and "Gemerkt" (the
 // collection, in memory only) as tiles, with the area bar, the search and
-// the sort (useRecipeArea). Area and search are in the address (`?area=`,
-// `?q=`), so reloading and coming back from a recipe keep them; the sort is
-// remembered per area on this device. "Meine" shows what is stored here at once and never a
-// network error; the other two need the server: offline they say so, and a
-// failed sync shows the last collection known with the error, or the error
-// alone. Opening the page or another area syncs in the background (online,
-// where the server serves recipes, at most once a minute, always after a
-// failed sync). The filter follows (PR 7).
+// the sort and the filter (useRecipeArea). Area, search and filter are in
+// the address (`?area=`, `?q=`, `?diet=` …), so reloading and coming back
+// from a recipe keep them; the sort is remembered per area on this device.
+// "Meine" shows what is stored here at once and never a network error; the
+// other two need the server: offline they say so, and a failed sync shows
+// the last collection known with the error, or the error alone. Opening the
+// page or another area syncs in the background (online, where the server
+// serves recipes, at most once a minute, always after a failed sync).
 //
-// The route hands area and search over as props (recipesViewProps): behind
-// a desktop window (settings, manage household) useRoute() gives the
-// window's route. The filters (PR 7) come as props the same way.
+// The route hands area, search and filter over as props
+// (recipesViewProps): behind a desktop window (settings, manage household)
+// useRoute() gives the window's route.
 
 const props = withDefaults(
   defineProps<{
     area: RecipeArea
     /** The search in the address; empty without one. */
     q?: string
+    /** The filter in the address. */
+    filter?: RecipeFilter
   }>(),
-  { q: '' },
+  { q: '', filter: emptyFilter },
 )
 
 const { t, locale } = useI18n()
@@ -64,8 +76,18 @@ const { online } = useOnlineStatus()
 const area = toRef(() => props.area)
 const loaded = ref(false)
 const sortOpen = ref(false)
-const { sort, search, searchTerm, commitSearch, clearSearch, areaWithSearch, barQuery } =
-  useRecipeArea({ area: () => props.area, q: () => props.q })
+const searchRow = ref<{ focusField: () => void } | null>(null)
+const {
+  sort,
+  search,
+  searchTerm,
+  commitSearch,
+  clearSearch,
+  filter,
+  setFilter,
+  areaWithSearch,
+  barQuery,
+} = useRecipeArea({ area: () => props.area, q: () => props.q, filter: () => props.filter })
 
 // Never throws, and joins a sync that runs already (e.g. the one after
 // the socket's `ready`). Elsewhere the recipe routes answer 404.
@@ -94,8 +116,36 @@ const counts = computed(() => areaCounts(areas.value))
 const entries = computed(() => areas.value[area.value])
 // Sorted only when the sort or the entries change; the search keeps the order.
 const sorted = computed(() => sortEntries(entries.value, sort.value, locale.value))
-const results = computed(() => searchEntries(sorted.value, searchTerm.value))
+// The search, then the filter: the suggestions drop one filter from the
+// hits of the search.
+const searched = computed(() => searchEntries(sorted.value, searchTerm.value))
+const matches = computed(() => matcherFor(filter.value))
+const results = computed(() => searched.value.filter((r) => matches.value(r.entry)))
 const searching = computed(() => searchTerm.value !== '')
+const chips = computed(() => activeChips(filter.value))
+const filtering = computed(() => chips.value.length > 0)
+/** A search or a filter narrows the area: hits instead of the whole area. */
+const narrowed = computed(() => searching.value || filtering.value)
+
+// The focus goes to the search field where its place is gone (the last
+// chip, a suggestion, "reset all").
+function focusFilter() {
+  void nextTick(() => searchRow.value?.focusField())
+}
+
+function removeChip(chip: FilterChip) {
+  setFilter(withoutChip(filter.value, chip))
+}
+
+function dropFilter(chip: FilterChip) {
+  removeChip(chip)
+  focusFilter()
+}
+
+function resetFilters() {
+  setFilter(emptyFilter())
+  focusFilter()
+}
 
 // The texts of the sort menu; "lastSaved" reads "Zuletzt gemerkt".
 const SORT_TEXTS: Record<RecipeSort, string> = {
@@ -186,32 +236,46 @@ function retry() {
 
 const areaName = computed(() => t(`recipes.area.${area.value}`))
 
-// "14 Rezepte" without a search, "3 Treffer in „Meine“" with one.
+// "14 Rezepte" without a search or filter, "3 Treffer in „Meine“" with a
+// search, "2 Treffer in „Meine“, gefiltert" with filters.
 const totalText = computed(() => {
   const count = results.value.length
-  return searching.value
-    ? t('recipes.search.hits', { count, area: areaName.value }, count)
-    : t('recipes.area.count', { count }, count)
+  const named = { count, area: areaName.value }
+  if (filtering.value) return t('recipes.filter.hits', named, count)
+  if (searching.value) return t('recipes.search.hits', named, count)
+  return t('recipes.area.count', { count }, count)
 })
 
-// No hits here: the other areas with hits for the same search, only those
-// that can be opened now (offline only "Meine").
+// No hits here: the other areas with hits for the same search and filter,
+// only those that can be opened now (offline only "Meine").
 const otherHits = computed(() =>
-  searching.value && results.value.length === 0
-    ? otherAreasWithHits(areas.value, area.value, searchTerm.value).filter(
+  narrowed.value && results.value.length === 0
+    ? otherAreasWithHits(areas.value, area.value, searchTerm.value, matches.value).filter(
         (hits) => !unreachable.value.includes(hits.area),
       )
     : [],
 )
 
+// No hits with filters: up to two filters whose removal alone brings hits
+// in this area and search.
+const suggestions = computed(() =>
+  filtering.value && results.value.length === 0
+    ? filterSuggestions(
+        searched.value.map((r) => r.entry),
+        filter.value,
+      )
+    : [],
+)
+
 // The number of hits for screen readers, 1 s after the last change, so
-// typing a word is not read out letter by letter. Only while searching
-// among tiles or in an empty area; without a search the region is empty.
+// typing a word is not read out letter by letter. Only while a search or a
+// filter narrows the tiles or an empty area; without both the region is
+// empty.
 const ANNOUNCE_DELAY_MS = 1000
 const announced = ref('')
 let announceTimer: ReturnType<typeof setTimeout> | undefined
 watch(
-  () => (searching.value && (notice.value === null || empty.value) ? totalText.value : ''),
+  () => (narrowed.value && (notice.value === null || empty.value) ? totalText.value : ''),
   (text) => {
     clearTimeout(announceTimer)
     if (text === '') announced.value = ''
@@ -263,6 +327,7 @@ onUnmounted(() => clearTimeout(announceTimer))
       <div v-if="sortOpen" class="dim" aria-hidden="true" />
       <div class="search" :class="{ 'search--menu': sortOpen }">
         <RecipeSearchRow
+          ref="searchRow"
           v-model="search"
           v-model:sort="sort"
           v-model:sort-open="sortOpen"
@@ -270,6 +335,13 @@ onUnmounted(() => clearTimeout(announceTimer))
           :sort-options="sortMenuOptions"
           @commit="commitSearch"
           @clear="clearSearch"
+        />
+        <!-- Below the row and sticking with it (board "filter-aktiv"). -->
+        <RecipeFilterChips
+          :chips="chips"
+          @remove="removeChip"
+          @clear-all="setFilter(emptyFilter())"
+          @leave="focusFilter"
         />
       </div>
       <p class="sr-only" role="status">{{ announced }}</p>
@@ -307,8 +379,14 @@ onUnmounted(() => clearTimeout(announceTimer))
               :area="area"
               :others="otherHits"
               :location-of="areaWithSearch"
+              :filter-count="chips.length"
+              :suggestions="suggestions"
+              @drop="dropFilter"
+              @reset="resetFilters"
             />
-            <p v-if="!searching" class="note">
+            <!-- The note is about the whole area: not with a search, and
+                 not without tiles; with filters alone as on the board. -->
+            <p v-if="!searching && results.length > 0" class="note">
               <BaseIcon class="note-icon" name="infoCircle" :size="16" />
               <span>{{ t(`recipes.area.note.${area}`) }}</span>
             </p>

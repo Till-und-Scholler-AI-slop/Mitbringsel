@@ -102,6 +102,8 @@
   --color-accent-sky: #6ec1f0;
   --color-accent-sun: #ffd23f;
   --color-accent-mint: #6bcb86;
+  /* "Must not be in" of the recipe filter (board "rezepte-bereich3-filter"). */
+  --color-accent-peach: #ffc2b0;
   --color-accent-white: #ffffff;
   --color-on-accent: #16181d;
   --color-on-brand: #ffffff;

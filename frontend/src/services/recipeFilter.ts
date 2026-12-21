@@ -198,20 +198,53 @@ export type FilterChip =
   | { kind: 'time'; minutes: TimeStep }
   | { kind: IngredientList; term: string }
 
+/** A group of the filter sheet: a classification group or the time. */
+export type FilterGroupKey = ClassifyKey | 'time'
+
 /**
- * The active filters in a fixed order: the classification groups in the
- * order of the editor (diets, course, difficulty, seasons, cuisine), then
- * the time, "must be in" and "must not be in". Their number is the number
- * on the filter button.
+ * The groups in the order of the filter sheet (board
+ * "rezepte-bereich3-filter-sheet"): the time comes after the course, the
+ * rest in the order of the editor. The ingredients follow them.
+ */
+export const FILTER_GROUPS: readonly FilterGroupKey[] = [
+  'diets',
+  'course',
+  'time',
+  'difficulty',
+  'seasons',
+  'cuisine',
+]
+
+/**
+ * The active filters in the fixed order of the sheet (FILTER_GROUPS), then
+ * "must be in" and "must not be in". Their number is the number on the
+ * filter button.
  */
 export function activeChips(filter: RecipeFilter): FilterChip[] {
-  const chips: FilterChip[] = CLASSIFY_GROUPS.flatMap(({ key }) =>
-    chosen(filter, key).map((value) => ({ kind: 'classification' as const, key, value })),
-  )
-  if (filter.time !== null) chips.push({ kind: 'time', minutes: filter.time })
+  const chips: FilterChip[] = FILTER_GROUPS.flatMap((key): FilterChip[] => {
+    if (key === 'time') return filter.time === null ? [] : [{ kind: 'time', minutes: filter.time }]
+    return chosen(filter, key).map((value) => ({ kind: 'classification', key, value }))
+  })
   for (const term of filter.include) chips.push({ kind: 'include', term })
   for (const term of filter.exclude) chips.push({ kind: 'exclude', term })
   return chips
+}
+
+/** The time `step` chosen, or taken back if it is chosen. Returns a new filter. */
+export function toggleFilterTime(filter: RecipeFilter, step: TimeStep): RecipeFilter {
+  return { ...filter, time: filter.time === step ? null : step }
+}
+
+/**
+ * The query of `filter` as one string, the same for equal filters: to tell
+ * whether two filters are the same, e.g. the address and its echo.
+ */
+export function filterKey(filter: RecipeFilter): string {
+  return new URLSearchParams(
+    Object.entries(filterToQuery(filter)).flatMap(([key, value]) =>
+      (Array.isArray(value) ? value : [value]).map((v) => [key, v]),
+    ),
+  ).toString()
 }
 
 /** `filter` without the filter of `chip`. */

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 
+import { emptyFilter } from '@/services/recipeFilter'
 import type { AuthStatus } from '@/stores/auth'
 import { useRecipesStore } from '@/stores/recipes'
 
@@ -164,23 +165,34 @@ describe('recipe routes', () => {
   })
 
   it.each([
-    { path: '/recipes?area=saved', area: 'saved', q: '' },
-    { path: '/recipes?area=households', area: 'households', q: '' },
-    { path: '/recipes', area: 'mine', q: '' },
-    { path: '/recipes?area=discover', area: 'mine', q: '' },
+    { path: '/recipes?area=saved', area: 'saved', q: '', filter: {} },
+    { path: '/recipes?area=households', area: 'households', q: '', filter: {} },
+    { path: '/recipes', area: 'mine', q: '', filter: {} },
+    { path: '/recipes?area=discover', area: 'mine', q: '', filter: {} },
     // The search as typed; of a repeated parameter the first.
-    { path: '/recipes?q=Rote%20Linsen', area: 'mine', q: 'Rote Linsen' },
-    { path: '/recipes?area=saved&q=k%C3%A4se&q=tofu', area: 'saved', q: 'käse' },
-  ])('hands the recipes view area and search of $path as props', async ({ path, area, q }) => {
+    { path: '/recipes?q=Rote%20Linsen', area: 'mine', q: 'Rote Linsen', filter: {} },
+    { path: '/recipes?area=saved&q=k%C3%A4se&q=tofu', area: 'saved', q: 'käse', filter: {} },
+    // The filter; unknown values drop silently.
+    {
+      path: '/recipes?diet=vegan,meat&time=45&excl=Eier&course=nope',
+      area: 'mine',
+      q: '',
+      filter: { diets: ['vegan'], time: 45, exclude: ['Eier'] },
+    },
+  ])('hands the recipes view area, search and filter of $path as props', async (want) => {
     const router = createAppRouter(
       () => fakeAuth('authenticated', false, true),
       createMemoryHistory(),
     )
-    await router.push(path)
+    await router.push(want.path)
     const route = router.currentRoute.value
     const props = route.matched[0]!.props.default
 
-    expect(typeof props === 'function' && props(route)).toEqual({ area, q })
+    expect(typeof props === 'function' && props(route)).toEqual({
+      area: want.area,
+      q: want.q,
+      filter: { ...emptyFilter(), ...want.filter },
+    })
   })
 
   it('sends anonymous visitors to the login first, with the recipes as next page', async () => {
