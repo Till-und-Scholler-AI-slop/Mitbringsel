@@ -148,11 +148,22 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
           :leaves="d.preview.value.leaves"
         />
 
-        <p v-if="d.pendingCount.value > 0" class="outbox" role="status">
+        <!-- Only the outbox has a hint: saving a draft would not keep it,
+             the recipes go with the account. -->
+        <p
+          v-if="d.pendingCount.value > 0 || d.unsavedDrafts.value > 0"
+          class="outbox"
+          role="status"
+        >
           <IconBadge icon="clock" tone="sun" />
           <span class="outbox-text">
-            <strong>{{ t('accountDeletion.outbox.title', d.pendingCount.value) }}</strong>
-            <span>{{ t('accountDeletion.outbox.hint') }}</span>
+            <template v-if="d.pendingCount.value > 0">
+              <strong>{{ t('accountDeletion.outbox.title', d.pendingCount.value) }}</strong>
+              <span>{{ t('accountDeletion.outbox.hint') }}</span>
+            </template>
+            <strong v-if="d.unsavedDrafts.value > 0" class="drafts">
+              {{ t('accountDeletion.outbox.drafts', d.unsavedDrafts.value) }}
+            </strong>
           </span>
         </p>
 
@@ -349,6 +360,11 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
 .outbox-text span {
   color: var(--color-text-muted);
   font-weight: var(--font-weight-medium);
+}
+
+/* After the outbox hint the drafts are a second point, not its continuation. */
+.outbox-text .drafts:not(:first-child) {
+  margin-top: var(--space-2);
 }
 
 /* A fine line above the confirmation, like in the design. */

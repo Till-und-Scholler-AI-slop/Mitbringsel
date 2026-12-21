@@ -1228,7 +1228,8 @@
       "title": "Das passiert beim Löschen",
       "accountOnly": "Dein Konto und dein Profil werden gelöscht.",
       "leaveAll": "Du verlässt alle Haushalte.",
-      "activity": "Deine Artikel, Häkchen und Aktivitäten bleiben für die anderen sichtbar, erscheinen aber als „Gelöschtes Konto“.",
+      "activity": "Deine Artikel, Häkchen und Aktivitäten in den Listen bleiben für die anderen sichtbar, erscheinen aber als „Gelöschtes Konto“.",
+      "recipes": "Deine Rezepte werden gelöscht, auch für alle anderen, die sie sehen können oder gemerkt haben. Kopien, die andere davon gemacht haben, bleiben.",
       "irreversible": "Das lässt sich nicht rückgängig machen. Meldest du dich später wieder mit Google an, entsteht ein neues, leeres Konto."
     },
     "transfers": {
@@ -1252,7 +1253,8 @@
     },
     "outbox": {
       "title": "{n} Änderung ist noch nicht gesendet und geht verloren. | {n} Änderungen sind noch nicht gesendet und gehen verloren.",
-      "hint": "Willst du sie behalten, warte, bis „Alles synchron“ angezeigt wird."
+      "hint": "Willst du sie behalten, warte, bis „Alles synchron“ angezeigt wird.",
+      "drafts": "{n} ungespeicherter Rezeptentwurf auf diesem Gerät wird ebenfalls gelöscht. | {n} ungespeicherte Rezeptentwürfe auf diesem Gerät werden ebenfalls gelöscht."
     },
     "loading": {
       "title": "Lade deine Haushalte …",
