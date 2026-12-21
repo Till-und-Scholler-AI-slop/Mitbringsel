@@ -41,6 +41,7 @@ describe('scaleQuantity', () => {
     { name: 'g rounded up', quantity: 25, unit: 'g', from: 2, to: 1, want: 13 },
     { name: 'ml above 10 rounded', quantity: 250, unit: 'ml', from: 6, to: 1, want: 42 },
     { name: 'g of exactly 10', quantity: 20, unit: 'g', from: 2, to: 1, want: 10 },
+    { name: 'g just above 10', quantity: 20.5, unit: 'g', from: 2, to: 1, want: 10 },
     { name: 'g just below 10', quantity: 19, unit: 'g', from: 2, to: 1, want: 9.5 },
     { name: 'g rounded up to 10', quantity: 19.995, unit: 'g', from: 2, to: 1, want: 10 },
     { name: 'ml below 10', quantity: 10, unit: 'ml', from: 8, to: 1, want: 1.25 },
@@ -48,7 +49,8 @@ describe('scaleQuantity', () => {
     { name: 'l above 10 keeps decimals', quantity: 25, unit: 'l', from: 2, to: 1, want: 12.5 },
 
     { name: 'no floating point noise', quantity: 0.1, unit: 'kg', from: 1, to: 3, want: 0.3 },
-    { name: 'a tie rounds up', quantity: 0.201, unit: 'kg', from: 1, to: 5, want: 1.01 },
+    // 0.205 * 5 * 100 is 102.49999999999999.
+    { name: 'a tie rounds up', quantity: 0.205, unit: 'kg', from: 1, to: 5, want: 1.03 },
     { name: 'tiny', quantity: 0.001, unit: 'kg', from: 100, to: 1, want: 0.01 },
     { name: 'tiny g', quantity: 0.01, unit: 'g', from: 100, to: 1, want: 0.01 },
     { name: 'huge', quantity: 100_000, unit: 'g', from: 1, to: 100, want: 10_000_000 },
@@ -87,6 +89,7 @@ describe('scaledQuantityText', () => {
     { name: '0.33 is no third', quantity: 0.11, unit: 'kg', from: 1, to: 3, want: '0,33 kg' },
     { name: 'sixths stay decimal', quantity: 1, unit: 'can', from: 6, to: 1, want: '0,17 Dose' },
     { name: 'g below 10', quantity: 10, unit: 'g', from: 3, to: 1, want: '3⅓ g' },
+    { name: 'g just below 10', quantity: 19.992, unit: 'g', from: 2, to: 1, want: '10 g' },
     { name: 'g from 10 on', quantity: 100, unit: 'g', from: 3, to: 1, want: '33 g' },
     { name: 'ml from 10 on', quantity: 200, unit: 'ml', from: 3, to: 1, want: '67 ml' },
     { name: 'huge thirds', quantity: 100_000, unit: 'kg', from: 3, to: 100, want: '3333333⅓ kg' },
@@ -98,8 +101,9 @@ describe('scaledQuantityText', () => {
     { name: 'singular to plural', quantity: 1, unit: 'can', from: 4, to: 8, want: '2 Dosen' },
     { name: 'plural to singular', quantity: 2, unit: 'can', from: 4, to: 2, want: '1 Dose' },
     { name: 'three thirds', quantity: 0.333, unit: 'can', from: 1, to: 3, want: '1 Dose' },
-    // 1.0033 reads "1", so the word is the singular.
+    // 1.0033 and 0.995 read "1", so the word is the singular.
     { name: 'shown as 1', quantity: 3.01, unit: 'can', from: 3, to: 1, want: '1 Dose' },
+    { name: 'rounded up to 1', quantity: 1.99, unit: 'can', from: 2, to: 1, want: '1 Dose' },
 
     { name: 'German decimal', quantity: 1, unit: 'kg', from: 5, to: 6, want: '1,2 kg' },
     {
@@ -126,7 +130,35 @@ describe('scaledQuantityText', () => {
 
     { name: 'same servings', quantity: 1.5, unit: 'can', from: 4, to: 4, want: '1½ Dosen' },
     { name: 'same, 3 decimals', quantity: 12.345, unit: 'g', from: 4, to: 4, want: '12,345 g' },
-    { name: 'same, third as entered', quantity: 0.333, unit: 'l', from: 3, to: 3, want: '0,333 l' },
+    { name: 'same, a third', quantity: 0.333, unit: 'can', from: 3, to: 3, want: '⅓ Dose' },
+    { name: 'same, two thirds', quantity: 0.667, unit: null, from: 3, to: 3, want: '⅔' },
+    {
+      name: 'same, one and a third',
+      quantity: 1.333,
+      unit: 'can',
+      from: 3,
+      to: 3,
+      want: '1⅓ Dosen',
+    },
+    { name: 'same, g from 10 on', quantity: 33.333, unit: 'g', from: 3, to: 3, want: '33⅓ g' },
+    { name: 'same, 0.33 is no third', quantity: 0.33, unit: 'l', from: 3, to: 3, want: '0,33 l' },
+    {
+      name: 'same, 0.334 is no third',
+      quantity: 0.334,
+      unit: 'l',
+      from: 3,
+      to: 3,
+      want: '0,334 l',
+    },
+    {
+      name: 'same, 0.666 is no third',
+      quantity: 0.666,
+      unit: 'l',
+      from: 3,
+      to: 3,
+      want: '0,666 l',
+    },
+    { name: 'same, shown as 0.334', quantity: 0.3338, unit: 'l', from: 3, to: 3, want: '0,334 l' },
     { name: 'same, tiny', quantity: 0.0001, unit: 'kg', from: 4, to: 4, want: '0,001 kg' },
     { name: 'same, shown as 1', quantity: 1.0001, unit: 'can', from: 4, to: 4, want: '1 Dose' },
   ])(
@@ -154,6 +186,9 @@ describe('scaledQuantityText', () => {
   it.each(Object.keys(WORDS) as IngredientUnit[])('writes thirds of %s', (unit) => {
     expect(scaledQuantityText({ quantity: 1, unit }, 3, 1, de)).toBe(WORDS[unit].one)
     expect(scaledQuantityText({ quantity: 1, unit }, 3, 4, de)).toBe(WORDS[unit].more)
+    // "1/3" and "1 1/3" as the parser stores them, at the recipe's servings.
+    expect(scaledQuantityText({ quantity: 0.333, unit }, 4, 4, de)).toBe(WORDS[unit].one)
+    expect(scaledQuantityText({ quantity: 1.333, unit }, 4, 4, de)).toBe(WORDS[unit].more)
   })
 
   it('never reads as 0 and never shows more than 2 decimals', () => {

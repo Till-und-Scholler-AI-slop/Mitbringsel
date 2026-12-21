@@ -43,8 +43,8 @@ export function scaleQuantity(
 /**
  * The text of an ingredient's quantity for `to` servings, like quantityText
  * ("1½ Dosen", "2 EL", "3") and with thirds: "⅓ Dose", "1⅔ Dosen". With the
- * same servings it reads as entered (0.333 stays "0,333"); "" without a
- * quantity.
+ * same servings it reads as entered, a stored 0.333 as the "⅓" it was typed
+ * as; "" without a quantity.
  */
 export function scaledQuantityText(
   ingredient: Pick<RecipeIngredientInput, 'quantity' | 'unit'>,
@@ -55,19 +55,30 @@ export function scaledQuantityText(
   const { quantity, unit } = ingredient
   if (quantity === null || quantity === undefined) return ''
   if (from === to) {
-    // The API takes more decimals than are shown: 0.0001 must not read "0".
-    return quantityText({ quantity: roundAboveZero(quantity, QUANTITY_DECIMALS), unit }, format)
+    // Rounded to what is shown first: the API takes more decimals, and
+    // 0.0001 must not read "0" nor 0.3338 (shown as 0.334) "⅓".
+    const entered = roundAboveZero(quantity, QUANTITY_DECIMALS)
+    const thirds = countThirds(entered)
+    if (thirds !== null) return thirdsText(thirds, unit, format)
+    return quantityText({ quantity: entered, unit }, format)
   }
 
   // Looked for before rounding: 0.33 is no third, 1 / 3 is one.
   const exact = scaleExactly(quantity, from, to)
   const thirds = isWhole(exact, unit) ? null : countThirds(exact)
-  if (thirds !== null) {
-    const whole = Math.floor(thirds / 3)
-    const glyph = thirds % 3 === 1 ? '⅓' : '⅔'
-    return withUnitWord(`${whole === 0 ? '' : whole}${glyph}`, exact, unit, format)
-  }
+  if (thirds !== null) return thirdsText(thirds, unit, format)
   return quantityText({ quantity: scaleQuantity(quantity, unit, from, to), unit }, format)
+}
+
+// A number of thirds that is not whole, with its unit word: 4 is "1⅓ Dosen".
+function thirdsText(
+  thirds: number,
+  unit: IngredientUnit | null | undefined,
+  format: LineFormat,
+): string {
+  const whole = Math.floor(thirds / 3)
+  const glyph = thirds % 3 === 1 ? '⅓' : '⅔'
+  return withUnitWord(`${whole === 0 ? '' : whole}${glyph}`, thirds / 3, unit, format)
 }
 
 // The scaled quantity before rounding. A stored 0.333 counts as the third
