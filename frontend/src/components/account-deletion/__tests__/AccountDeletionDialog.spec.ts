@@ -142,7 +142,7 @@ describe('AccountDeletionDialog', () => {
   })
 
   it('says that the recipes go too, with and without a household', async () => {
-    const recipesLine = 'Your recipes are deleted, also for everyone else'
+    const recipesLine = 'Your recipes are deleted, including for everyone who can see them'
 
     const { wrapper } = await openDialog()
     expect(wrapper.text()).toContain(recipesLine)
@@ -178,7 +178,7 @@ describe('AccountDeletionDialog', () => {
     const { wrapper } = await openDialog()
 
     const box = wrapper.get('.outbox').text()
-    expect(box).toContain('1 recipe draft on this device has not been saved and will be lost.')
+    expect(box).toContain('1 unsaved recipe draft on this device is deleted too.')
     expect(box).not.toContain('not been sent')
     expect(box).not.toContain('All synced')
   })
@@ -192,7 +192,7 @@ describe('AccountDeletionDialog', () => {
     const box = wrapper.get('.outbox').text()
     expect(box).toContain('1 change has not been sent yet')
     expect(box).toContain('All synced')
-    expect(box).toContain('2 recipe drafts on this device have not been saved')
+    expect(box).toContain('2 unsaved recipe drafts on this device are deleted too.')
   })
 
   it('has no outbox warning when everything is sent', async () => {

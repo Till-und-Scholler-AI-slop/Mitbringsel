@@ -362,6 +362,11 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
   font-weight: var(--font-weight-medium);
 }
 
+/* After the outbox hint the drafts are a second point, not its continuation. */
+.outbox-text .drafts:not(:first-child) {
+  margin-top: var(--space-2);
+}
+
 /* A fine line above the confirmation, like in the design. */
 .confirm-field {
   padding-top: var(--space-4);

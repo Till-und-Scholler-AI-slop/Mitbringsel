@@ -1229,7 +1229,7 @@
       "accountOnly": "Your account and your profile are deleted.",
       "leaveAll": "You leave all households.",
       "activity": "Your items, check marks and activity in the lists stay visible to the others, but appear as “Deleted account”.",
-      "recipes": "Your recipes are deleted, also for everyone else who can see or has saved them. Copies others have made of them stay.",
+      "recipes": "Your recipes are deleted, including for everyone who can see them or has saved them. Copies that others made of them remain.",
       "irreversible": "This cannot be undone. If you sign in with Google again later, you get a new, empty account."
     },
     "transfers": {
@@ -1254,7 +1254,7 @@
     "outbox": {
       "title": "{n} change has not been sent yet and will be lost. | {n} changes have not been sent yet and will be lost.",
       "hint": "If you want to keep them, wait until “All synced” is shown.",
-      "drafts": "{n} recipe draft on this device has not been saved and will be lost. | {n} recipe drafts on this device have not been saved and will be lost."
+      "drafts": "{n} unsaved recipe draft on this device is deleted too. | {n} unsaved recipe drafts on this device are deleted too."
     },
     "loading": {
       "title": "Loading your households …",

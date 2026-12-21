@@ -6,7 +6,8 @@ import IconBadge from './IconBadge.vue'
 
 // What deleting does, in a red box. Without any household the list is
 // shorter: there is nobody else the deletion touches. The recipes line is
-// always there: others may have saved a recipe even without a household now.
+// always there: they go with the account in any case, and public recipes
+// (later) reach others without a household too.
 defineProps<{ hasHouseholds: boolean }>()
 
 const { t } = useI18n()
