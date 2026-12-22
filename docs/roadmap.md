@@ -89,7 +89,7 @@ Jede Phase endet mit einem lauffähigen, getesteten Stand. Offene Schritte haben
     - **A9** Zutaten-Zeilen erkennen (Parser). Erledigt ([#360](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/360))
     - **A10** Editor, Entwurf, Konflikt, Löschen (Entscheidungen zur Erstellung und zu Konflikt und Löschen). Erledigt ([#366](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/366) bis [#375](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/375), zuletzt zwei Spalten auf dem Desktop)
     - **A11** Merken und Kopieren in der Oberfläche (Bereich und Ansicht). Erledigt: Der Bereich „Gemerkt“ zeigt gemerkte Rezepte ([#414](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/414)), die Rezeptansicht merkt fremde Rezepte ([#444](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/444)) und kopiert sie ([#452](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/452))
-    - **A12** „Auf die Liste“ im Backend: Batch, `items.recipe_id`, Aktivität (ADR 0017 freigeben; Frage „Aus Rezept“ mit Portionen, Annahme An17)
+    - **A12** „Auf die Liste“ im Backend: Batch-Endpunkt `addItemsBatch`, `items.recipe_id`, Aktivität ([ADR 0017](adr/0017-auf-die-liste.md)). Erledigt ([#455](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/455)); sichtbar wird es erst mit A14
     - **A13** „Auf die Liste“ im Client: Outbox-Typ `addBatch` (nur auf A12)
     - **A14** Sheet „Auf die Liste“ (Entscheidung „Auf die Liste“)
     - **A15** Zusammenführen mit vorhandenen Artikeln (Rechenfunktion: nichts; Hinweise im Sheet: wie A14)
