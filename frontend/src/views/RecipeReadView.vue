@@ -9,7 +9,9 @@ import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeActions from '@/components/recipes/RecipeActions.vue'
 import RecipeCover from '@/components/recipes/RecipeCover.vue'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
+import RecipeDraftHint from '@/components/recipes/RecipeDraftHint.vue'
 import RecipeFacts from '@/components/recipes/RecipeFacts.vue'
+import RecipeSaveButton from '@/components/recipes/RecipeSaveButton.vue'
 import RecipeSlip from '@/components/recipes/RecipeSlip.vue'
 import RecipeSteps from '@/components/recipes/RecipeSteps.vue'
 import RecipeTitleTag from '@/components/recipes/RecipeTitleTag.vue'
@@ -23,16 +25,18 @@ import { draftChanges } from '@/composables/useRecipeDraft'
 import { backOrReplace } from '@/router/historyNav'
 import { apiErrorCode, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { rememberDeletedRecipe, wasDeletedHere } from '@/services/deletedRecipes'
+import { useAuthStore } from '@/stores/auth'
 import { useRecipesStore } from '@/stores/recipes'
 import type { Recipe } from '@/types/api'
 
 // /recipes/:id, the view of a saved recipe (A7 of #285, boards
 // "rezepte-ansicht-d-*"): picture and title, the slip with the ingredients
 // for a chosen number of servings and the steps; changing and deleting an
-// own one, and a hint when this device holds unsaved changes. One column on
-// the phone and beside the sidebar; from 68.75rem (1100px) on the slip
-// stands right of the rest. Every part exists once in all of them, so the
-// chosen servings survive a change of the window's width. It loads the
+// own one, and a hint when this device holds unsaved changes; bookmarking
+// someone else's ("Merken", A11). One column on the phone and beside the
+// sidebar; from 68.75rem (1100px) on the slip stands right of the rest.
+// Every part exists once in all of them, so the chosen servings survive a
+// change of the window's width. It loads the
 // recipe fresh and shows the copy on this device meanwhile and offline. A
 // draft that was never saved has no page: it opens in the editor. The ID
 // comes as a prop, not from useRoute(), as the page may stay behind a
@@ -44,6 +48,7 @@ const props = defineProps<{ id: string }>()
 
 const { t } = useI18n()
 const router = useRouter()
+const auth = useAuthStore()
 const recipes = useRecipesStore()
 const replacePage = usePageReplace()
 const leaveDeleted = useLeaveDeletedRecipe()
@@ -125,12 +130,22 @@ const recipe = computed(() => {
 })
 // Only an own recipe can be changed; the store holds only those.
 const own = computed(() => recipes.get(props.id) !== null)
+// Only someone else's recipe can be bookmarked. Not just "not own": an own
+// one deleted here leaves the store a moment before the page moves on.
+const canSave = computed(
+  () => !own.value && recipe.value !== null && recipe.value.author.id !== auth.user?.id,
+)
 // Only a draft that changes the recipe: one opened and left as it was is
 // no unsaved change.
 const draft = computed(() => {
   const held = recipes.draft(props.id)
   return held && draftChanges(held, recipes.get(props.id)) ? held : null
 })
+
+// Kept in what was fetched, so the page stays as it is.
+function onBookmark(saved: boolean) {
+  if (fetched.value) fetched.value = { ...fetched.value, saved }
+}
 
 function askDelete() {
   toDelete.value = recipe.value
@@ -153,6 +168,13 @@ function toList() {
           :place="desktop ? actionsPlace : null"
           @delete="askDelete"
         />
+        <RecipeSaveButton
+          v-else-if="recipe && canSave"
+          :key="recipe.id"
+          :recipe="recipe"
+          :place="desktop ? actionsPlace : null"
+          @change="onBookmark"
+        />
       </RecipeTopBar>
 
       <main :class="['content', { 'content--recipe': recipe }]">
@@ -169,16 +191,11 @@ function toList() {
                 <RecipeTitleTag :title="recipe.title" :lang="recipe.locale" />
               </div>
               <RecipeFacts :recipe="recipe" :own="own" />
-              <!-- Where RecipeActions stands on the desktop. -->
-              <div v-if="own" ref="actionsPlace" class="actions-place" />
+              <!-- Where RecipeActions or RecipeSaveButton stands on the desktop. -->
+              <div v-if="own || canSave" ref="actionsPlace" class="actions-place" />
             </template>
 
-            <div v-if="draft" class="draft">
-              <span>{{ t('recipes.read.draft') }}</span>
-              <RouterLink class="resume" :to="{ name: 'recipe-edit', params: { id } }">
-                {{ t('recipes.read.resume') }}
-              </RouterLink>
-            </div>
+            <RecipeDraftHint v-if="draft" :recipe-id="id" />
           </div>
 
           <template v-if="recipe">
@@ -266,43 +283,6 @@ function toList() {
   border: var(--border-width-lg) solid var(--color-on-accent);
   border-radius: 28px;
   box-shadow: 0 5px 0 var(--color-shadow);
-}
-
-.draft {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  padding: 0.625rem 0.625rem 0.625rem 0.875rem;
-  border-radius: 1.125rem;
-  background: var(--color-muted-bg);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-}
-
-.draft span {
-  flex: 1 1 10rem;
-}
-
-.resume {
-  flex: none;
-  display: flex;
-  align-items: center;
-  min-height: var(--size-touch);
-  box-sizing: border-box;
-  margin-left: auto;
-  padding: 0 var(--space-4);
-  border: var(--border-width-sm) solid var(--color-border);
-  border-radius: var(--radius-full);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-weight: var(--font-weight-black);
-  text-decoration: none;
-  /* Never wider than the page: at a large font on a small phone the word
-     breaks (with a hyphen where the browser can). */
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  hyphens: auto;
 }
 
 .missing {

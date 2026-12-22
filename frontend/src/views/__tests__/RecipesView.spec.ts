@@ -730,13 +730,15 @@ describe('RecipesView', () => {
       expect(status(w).text()).toContain('Yours are here · loading saved …')
     })
 
-    it('says "nothing saved yet" and that saving comes later, without a way on', async () => {
+    it('says "nothing saved yet" and how to save a recipe', async () => {
       await signIn()
       const w = await mountView('de', '/recipes?area=saved')
 
       const empty = w.get('.empty-state')
       expect(empty.get('h2').text()).toBe('Noch nichts gemerkt')
-      expect(empty.text()).toContain('Merken kommt mit der Rezeptansicht.')
+      expect(empty.text()).toContain(
+        'Öffne ein Rezept aus deinen Haushalten und tippe auf das Lesezeichen.',
+      )
       expect(empty.find('a').exists()).toBe(false)
       expect(w.find('.total').exists()).toBe(false)
     })

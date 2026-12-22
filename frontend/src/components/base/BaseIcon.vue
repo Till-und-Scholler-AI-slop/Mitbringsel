@@ -8,10 +8,11 @@ const DEFAULT_STROKE_WIDTH = 2.5
 
 // Icons are decoration next to text, so screen readers skip them. A button
 // that shows only an icon needs its own aria-label.
-const props = withDefaults(defineProps<{ name: IconName; size?: number; strokeWidth?: number }>(), {
-  size: DEFAULT_SIZE,
-  strokeWidth: DEFAULT_STROKE_WIDTH,
-})
+// `filled` fills a closed shape, e.g. a bookmark that is set.
+const props = withDefaults(
+  defineProps<{ name: IconName; size?: number; strokeWidth?: number; filled?: boolean }>(),
+  { size: DEFAULT_SIZE, strokeWidth: DEFAULT_STROKE_WIDTH, filled: false },
+)
 
 const paths = computed(() => ICONS[props.name])
 </script>
@@ -22,7 +23,7 @@ const paths = computed(() => ICONS[props.name])
     :width="size"
     :height="size"
     viewBox="0 0 24 24"
-    fill="none"
+    :fill="filled ? 'currentColor' : 'none'"
     stroke="currentColor"
     :stroke-width="strokeWidth"
     stroke-linecap="round"
