@@ -50,7 +50,7 @@ describe('moveInGroup', () => {
     {
       name: 'the neighbour above has left the group: before the one below',
       item: 'milk',
-      before: 'pasta',
+      before: 'bread',
       after: 'butter',
       place: 1,
       flat: ['bread', 'yogurt', 'pasta', 'milk', 'butter'],
