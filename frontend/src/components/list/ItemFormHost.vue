@@ -12,6 +12,7 @@ import {
   type ItemFormCardHandle,
   type OverviewCardHandle,
 } from '@/composables/useItemFormControl'
+import { isGrouped } from '@/services/groupedLists'
 import { useListsStore } from '@/stores/lists'
 import type { GroupMember, Item, List } from '@/types/api'
 
@@ -51,6 +52,9 @@ const moveTargets = computed(() =>
   lists.activeLists(props.list.groupId).filter((other) => other.id !== props.list.id),
 )
 
+// Read once per list, as nothing in the app switches it yet (#139).
+const grouped = computed(() => isGrouped(props.list.id))
+
 // Who added the item; null if unknown (left the household).
 function creatorOf(item: Item) {
   return props.members.find((m) => m.userId === item.createdBy)?.displayName ?? null
@@ -73,6 +77,7 @@ function setOverviewCard(instance: unknown) {
       :list-id="list.id"
       :group-id="list.groupId"
       :list-name="list.name"
+      :grouped="grouped"
       :initial-name="newItemName"
       :initial-quantity="newItemQuantity"
       :initial-unit="newItemUnit"
@@ -84,6 +89,7 @@ function setOverviewCard(instance: unknown) {
       :list-id="list.id"
       :group-id="list.groupId"
       :list-name="list.name"
+      :grouped="grouped"
       :item="editing"
       :creator-name="creatorOf(editing)"
       :move-targets="moveTargets"
@@ -106,6 +112,7 @@ function setOverviewCard(instance: unknown) {
       :ref="setCard"
       :key="editing ? editing.id : `new-${newItemKey}`"
       :list="list"
+      :grouped="grouped"
       :item="editing"
       :initial-name="editing ? undefined : newItemName"
       :initial-quantity="editing ? undefined : newItemQuantity"

@@ -93,6 +93,12 @@ Immer ist genau eine Karte offen. Sie nimmt die restliche Höhe ein und scrollt 
 - Nach „Hinzufügen“ bleibt die Erstellen-Karte offen und leer, der Fokus geht zurück ins Namensfeld.
 - Nach „Speichern“, „Löschen“, „Abbrechen“, Esc und dem Verschieben öffnet der Überblick. „Löschen“ zeigt den bekannten „Rückgängig“-Toast.
 - Verschieben speichert die Werte im Formular mit.
+- **Kategorie** (`CategoryField`, Boards `kat-form-*` und `kat-desktop-formular-hell` der Canvas „Tuolino · Kategorien“, [ADR 0020](adr/0020-kategorien-aus-dem-namen.md), [#139](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/139)), in allen drei Oberflächen direkt unter dem Namen, aber nur, wenn die Liste auf diesem Gerät gruppiert ist. Solange der Schalter dafür fehlt, sieht das Feld niemand.
+  - Es zeigt Symbol, Kategorie und Herkunft: „automatisch“, „von Hand“ oder „nicht erkannt“, und rechnet beim Tippen mit. Ohne Namen steht dort „Automatisch · nach dem Namen“.
+  - Ein Druck klappt die Auswahl darunter auf, kein Menü: „Automatisch: Kühlregal“ und die elf Kategorien als Knöpfe mit `aria-pressed`. Wählen klappt zu, der Fokus geht zurück ans Feld. Escape schließt nur die Auswahl.
+  - Darunter steht „Gilt für „Eier“ bei allen im Haushalt, auch beim nächsten Einkauf.“, sobald die Auswahl offen ist, die Kategorie von Hand ist oder „Speichern“ eine Zuordnung zurücknimmt. Der Satz nennt immer den Namen, der gerade im Feld steht; für ihn gilt die Wahl beim Speichern. „Wieder automatisch (Kühlregal)“ nimmt eine Wahl von Hand zurück.
+  - Gespeichert wird mit „Speichern“, „Hinzufügen“ oder dem Verschieben, und nur, wenn jemand gewählt hat. Kommt der Name dadurch in eine andere Kategorie, sagt es eine Meldung: „„Eier“ ist jetzt in Vorrat“ mit „Rückgängig“. Das nimmt nur die Kategorie zurück, nicht die anderen Änderungen am Artikel, und nichts, was seitdem jemand anders gewählt hat.
+  - Große Schrift: Unter `12rem` Breite steht die Kategorie unter Symbol und Pfeil, damit sie zwischen Wörtern umbricht.
 - Ein Listenwechsel beim Bearbeiten schaltet auf „Neuer Artikel“ mit leerem Formular. Ein Klick auf einen anderen Artikel übernimmt dessen Werte; ungespeicherte Eingaben gehen ohne Rückfrage verloren.
 - Die Aktivität sehen alle Mitglieder, auch Einträge aus archivierten Listen; sie reicht 30 Tage zurück.
 

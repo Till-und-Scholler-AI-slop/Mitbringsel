@@ -578,6 +578,19 @@
       "in": "In {list}",
       "name": "Name",
       "required": "required",
+      "category": {
+        "label": "Category",
+        "aside": "for the whole household",
+        "automatic": "automatic",
+        "byHand": "set by hand",
+        "unknown": "not recognized",
+        "noName": "Automatic",
+        "noNameHow": "from the name",
+        "choose": "Choose a category",
+        "automaticOption": "Automatic: {category}",
+        "scope": "Applies to “{name}” for everyone in the household, next time too.",
+        "reset": "Back to automatic ({category})"
+      },
       "quantity": "Quantity",
       "unit": "Unit",
       "note": "Note",
@@ -598,6 +611,11 @@
       "moved": "“{name}” is now in {list}.",
       "deletedMeanwhile": "“{name}” was deleted",
       "movedMeanwhile": "“{name}” was moved to another list."
+    },
+    "category": {
+      "changed": "“{name}” is now in {category}",
+      "changedDetail": "For everyone in the household, next time too",
+      "undo": "Undo"
     },
     "noLists": {
       "title": "No list yet",

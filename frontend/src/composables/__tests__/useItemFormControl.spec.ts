@@ -306,6 +306,25 @@ describe('useItemFormControl', () => {
     ])
   })
 
+  it('saves a category picked in the form together with a move', async () => {
+    const { form } = setup()
+    await loadItems(item('i1', 'Milch'))
+    // Never answered: what counts here is what goes out.
+    itemsService.update.mockReturnValue(new Promise(() => undefined))
+
+    form.startEdit(item('i1', 'Milch'))
+    await flushPromises()
+    form.moveEditing(list('l2'), {}, { name: 'Milch', category: 'pantry' })
+    await flushPromises()
+
+    expect(itemsService.update).toHaveBeenCalledOnce()
+    expect(useItemsStore().pendingCategoryOf('g1', 'Milch')?.category).toBe('pantry')
+    expect(useToastsStore().toasts).toMatchObject([
+      { text: '“Milch” is now in Baumarkt.' },
+      { text: '“Milch” is now in Pantry', actionLabel: 'Undo' },
+    ])
+  })
+
   it.each([
     ['a list that is not loaded', false],
     ['a loaded list', true],

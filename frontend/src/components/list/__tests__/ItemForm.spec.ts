@@ -37,6 +37,39 @@ beforeEach(() => {
 })
 
 describe('ItemForm', () => {
+  it('has the field "Kategorie" only for a list grouped on this device', () => {
+    expect(mountForm({ initialName: 'Eier' }).text()).not.toContain('Kategorie')
+    expect(mountForm({ initialName: 'Eier', grouped: true }).text()).toContain('Kategorie')
+  })
+
+  it('empties the category and closes its choices after "Hinzufügen"', async () => {
+    ctx.services.suggestions.setCategory.mockImplementation((_groupId, request) =>
+      Promise.resolve(
+        makeSuggestion({ name: request.name, category: 'pantry', categoryClock: request.clock }),
+      ),
+    )
+    const wrapper = mountForm({ grouped: true, stayAfterAdd: true })
+    const field = () => wrapper.get('button[aria-expanded]')
+    const choice = (name: string) =>
+      wrapper.findAll('[aria-pressed]').find((b) => b.text() === name)!
+
+    await wrapper.get('input').setValue('Muffinförmchen')
+    await field().trigger('click')
+    await choice('Vorrat').trigger('click')
+    expect(field().text()).toContain('Vorrat · von Hand')
+
+    await field().trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(ctx.services.suggestions.setCategory).toHaveBeenCalledWith(
+      'g1',
+      expect.objectContaining({ name: 'Muffinförmchen', category: 'pantry' }),
+    )
+    expect(field().text()).toContain('Automatisch')
+    expect(field().attributes('aria-expanded')).toBe('false')
+  })
+
   it('opens by default when `open` is omitted', () => {
     const wrapper = mountForm({ initialName: 'Tomaten' })
 
