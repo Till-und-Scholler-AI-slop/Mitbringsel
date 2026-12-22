@@ -51,7 +51,7 @@ function open(
   unit: Unit | null = null,
   more: Partial<MergeItem> = {},
 ): MergeItem {
-  return { id: `${name}-id`, name, quantity, unit, note: null, recipeId: null, ...more }
+  return { id: `${name}-id`, name, quantity, unit, note: null, ...more }
 }
 
 function fields(
@@ -697,7 +697,7 @@ describe('any recipe on any list', () => {
         open(pick(names).trim(), random() < 0.2 ? null : quantity(), pick(itemUnits), {
           id: `i${i}`,
           note: pick([null, 'Bio', 'x'.repeat(400 + int(101)), '🍝'.repeat(400 + int(101))]),
-          recipeId: pick([null, 'lasagne', 'pizza']),
+          recipeId: pick([undefined, 'lasagne', 'pizza']),
         }),
       )
       const text = pick([de, en])

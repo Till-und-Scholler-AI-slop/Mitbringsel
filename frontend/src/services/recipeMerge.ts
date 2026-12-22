@@ -48,10 +48,7 @@ export interface Need {
 }
 
 /** What merging reads of an open item. */
-export type MergeItem = Pick<Item, 'id' | 'name' | 'quantity' | 'unit' | 'note'> & {
-  /** The recipe the item was created from. */
-  recipeId: string | null
-}
+export type MergeItem = Pick<Item, 'id' | 'name' | 'quantity' | 'unit' | 'note' | 'recipeId'>
 
 export interface MergeRecipe {
   id: string
