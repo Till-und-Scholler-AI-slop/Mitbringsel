@@ -943,8 +943,7 @@
       "unclear": "Unklar, ob „{title}“ gemerkt ist."
     },
     "merge": {
-      "share": "{amount} für {title}",
-      "shareUnnamed": "{amount} für ein Rezept"
+      "share": "{amount} für {title}"
     },
     "delete": {
       "title": "„{title}“ löschen?",

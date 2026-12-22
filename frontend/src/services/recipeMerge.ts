@@ -6,7 +6,7 @@
 // Pure: no store, no clock, no randomness. The store gives the new items
 // their IDs and sort keys, and one clock to the whole batch (ADR 0017).
 
-import type { IngredientUnit, Item, RecipeIngredientInput, Unit } from '@/types/api'
+import type { IngredientUnit, Item, Recipe, RecipeIngredientInput, Unit } from '@/types/api'
 
 import { type LineFormat, noteRange } from './ingredientLine'
 import { isItemNoteTooLong, ITEM_QUANTITY_MAX, QUANTITY_DECIMALS } from './itemForm'
@@ -55,16 +55,16 @@ export interface Need {
 /** What merging reads of an open item. */
 export type MergeItem = Pick<Item, 'id' | 'name' | 'quantity' | 'unit' | 'note' | 'recipeId'>
 
-export interface MergeRecipe {
-  id: string
-  /** null unless everyone in the household may read the recipe (readableByAll). */
-  title: string | null
-}
+/**
+ * The recipe the notes name. A private one too: everyone in the household of
+ * the list reads its title there.
+ */
+export type MergeRecipe = Pick<Recipe, 'id' | 'title'>
 
 /** What the notes need from the current language. */
 export interface MergeText extends LineFormat {
-  /** "200 g für Lasagne", or "200 g für ein Rezept" without a title. */
-  share(amount: string, title: string | null): string
+  /** "200 g für Lasagne". */
+  share(amount: string, title: string): string
 }
 
 /** The fields of an item to create. */

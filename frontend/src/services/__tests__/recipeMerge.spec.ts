@@ -24,10 +24,7 @@ function textFor(locale: 'de' | 'en'): MergeText {
   return {
     decimalSeparator: locale === 'de' ? ',' : '.',
     unitWord: (unit, count) => t(`ingredientUnits.${unit}`, count),
-    share: (amount, title) =>
-      title === null
-        ? t('recipes.merge.shareUnnamed', { amount })
-        : t('recipes.merge.share', { amount, title }),
+    share: (amount, title) => t('recipes.merge.share', { amount, title }),
   }
 }
 const de = textFor('de')
@@ -85,7 +82,6 @@ describe('the examples of the plan', () => {
     name: string
     items: MergeItem[]
     ingredients: NeedIngredient[]
-    recipe?: MergeRecipe
     want: ReturnType<typeof results>
   }>([
     {
@@ -169,22 +165,6 @@ describe('the examples of the plan', () => {
       ],
     },
     {
-      name: 'Mehl 500 g + 200 g Mehl, Rezept ist privat',
-      items: [open('Mehl', 500, 'g')],
-      ingredients: [ing('Mehl', 200, 'g')],
-      recipe: { id: 'lasagne', title: null },
-      want: [
-        {
-          kind: 'update',
-          itemId: 'Mehl-id',
-          quantity: 700,
-          unit: 'g',
-          note: { from: null, to: '200 g für ein Rezept' },
-          fallback: fields('Mehl', 200, 'g'),
-        },
-      ],
-    },
-    {
       name: 'nothing + 200 g Mehl',
       items: [],
       ingredients: [ing('Mehl', 200, 'g')],
@@ -221,8 +201,8 @@ describe('the examples of the plan', () => {
       ingredients: [ing('Milch', 200, 'ml')],
       want: [{ kind: 'create', item: fields('Milch', 200, 'ml'), beside: null }],
     },
-  ])('$name', ({ items, ingredients, recipe, want }) => {
-    expect(results(merge(items, ingredients, { recipe }))).toEqual(want)
+  ])('$name', ({ items, ingredients, want }) => {
+    expect(results(merge(items, ingredients))).toEqual(want)
   })
 })
 
@@ -760,9 +740,6 @@ describe('mergeNeeds', () => {
     it('follows the language', () => {
       const ingredients = [ing('Mehl', 1.25, 'kg'), ing('Mehl', 2, 'tbsp')]
       expect(noteOf({}, lasagne, ingredients, en)?.to).toBe('1¼ kg + 2 tbsp for Lasagne')
-      expect(noteOf({}, { id: 'x', title: null }, ingredients, en)?.to).toBe(
-        '1¼ kg + 2 tbsp for a recipe',
-      )
     })
 
     it('says a third as the recipe does', () => {
@@ -847,7 +824,7 @@ describe('any recipe on any list', () => {
         (need) =>
           random() < 0.2 ? { ...need, quantity: quantity(), unit: pick(itemUnits) } : need,
       )
-      const title = pick([null, 'Lasagne', '🍝'.repeat(100)])
+      const title = pick(['Lasagne', '🍝'.repeat(100)])
       const rows = mergeNeeds(needs, items, { id: 'lasagne', title }, text)
 
       const problems = [
