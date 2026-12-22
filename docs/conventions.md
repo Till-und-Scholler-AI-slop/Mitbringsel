@@ -14,7 +14,7 @@ Best Practices und SOLID gelten für jeden Schritt. Der Agent weist aktiv darauf
 
 - Keine Magic Numbers und Strings: Konstanten oder Konfiguration.
 - Kein `any` in TypeScript; Typen für alle API- und WebSocket-Nachrichten.
-- Eingaben werden im Backend immer validiert, auch wenn das Frontend schon validiert (z.B. Name 1 bis 200 Zeichen, Notiz bis 1000 Zeichen).
+- Eingaben werden im Backend immer validiert, auch wenn das Frontend schon validiert (z.B. bei einem Artikel: Name 1 bis 100 Zeichen, Notiz bis 500 Zeichen).
 - Fehler werden nie still geschluckt: geloggt, an den Nutzer übersetzt gemeldet, oder bewusst kommentiert ignoriert.
 - Zeitstempel in der API sind UTC (`…Z`). Jeder Mapper in `httpapi` ruft `.UTC()` auf, weil pgx Zeiten in der lokalen Zone des Servers liefert. Handler-Tests nutzen Fixtures in `testZone` und prüfen mit `requireUTCTimestamps`, damit ein vergessener Aufruf auffällt.
 - Konventionelle Commits (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`). Erledigt ein PR ein Issue, nennt seine Beschreibung es mit `Closes #n` (siehe [Issues und Project](issues.md)). Hat eine KI mitgearbeitet, nennen Commit und PR sie als Co-Autor (siehe [KI als Co-Autor](#ki-als-co-autor)).
