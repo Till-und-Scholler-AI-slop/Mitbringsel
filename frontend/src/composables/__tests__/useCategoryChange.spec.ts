@@ -55,6 +55,14 @@ const requests = () =>
     .map((c) => c.request)
 const chosen = () => requests().map(({ name, category }) => [name, category])
 
+const MINUTE = 60_000
+
+/** The clock of the oldest change as a server puts it that finds it too far ahead. */
+function lowered(byMs: number): HLC {
+  const { wallMs, node } = hlcParts(requests()[0]!.clock as HLC)
+  return formatHLC(wallMs - byMs, 0, node)
+}
+
 /** The server confirms the oldest change, with this clock instead of the sent one. */
 async function confirm(clock?: string) {
   const { category, clock: sent } = requests()[0]!
@@ -128,8 +136,7 @@ describe('useCategoryChange', () => {
   it('takes back a change whose clock the server lowered', async () => {
     const { changeCategory, categoryOf, toasts } = setup()
     await changeCategory(GROUP, 'Eier', 'pantry')
-    const { wallMs, node } = hlcParts(requests()[0]!.clock as HLC)
-    await confirm(formatHLC(wallMs - 60_000, 0, node))
+    await confirm(lowered(10 * MINUTE))
 
     await undo(toasts)
     expect(categoryOf('Eier').category).toBe('chilled')
@@ -148,6 +155,102 @@ describe('useCategoryChange', () => {
 
     expect(chosen()).toEqual([])
     expect(categoryOf('Eier')).toEqual({ category: theirs, source: 'hand' })
+  })
+
+  // The clock of the device runs 10 minutes ahead: what others choose
+  // afterwards has a clock below the one this tab sent.
+  it.each<[string, ItemCategory]>([
+    ['another category', 'snacks'],
+    ['the same category', 'pantry'],
+  ])('keeps %s that someone else assigned after a lowered clock', async (_, theirs) => {
+    const { changeCategory, categoryOf, toasts } = setup()
+    await changeCategory(GROUP, 'Eier', 'pantry')
+    await confirm(lowered(10 * MINUTE))
+    arrives(theirs, formatHLC(Date.now() - 9 * MINUTE, 0, 'ben'))
+
+    await undo(toasts)
+
+    expect(requests()).toEqual([])
+    expect(categoryOf('Eier')).toEqual({ category: theirs, source: 'hand' })
+  })
+
+  it('keeps a later choice of the same tab when the server lowers the clocks', async () => {
+    const { changeCategory, categoryOf, toasts } = setup()
+    await changeCategory(GROUP, 'Eier', 'pantry')
+    await confirm(lowered(10 * MINUTE))
+    await changeCategory(GROUP, 'Eier', 'snacks')
+    await confirm(lowered(9 * MINUTE))
+    await changeCategory(GROUP, 'Eier', 'pantry')
+    await confirm(lowered(8 * MINUTE))
+
+    // The first toast says "pantry" too, but that was another choice.
+    await undo(toasts, 0)
+    await undo(toasts, 0)
+    expect(requests()).toEqual([])
+    expect(categoryOf('Eier').category).toBe('pantry')
+
+    await undo(toasts, 0)
+    expect(categoryOf('Eier').category).toBe('snacks')
+  })
+
+  it('keeps the earlier choice of the tab when the server refused the later one', async () => {
+    const { changeCategory, categoryOf, toasts } = setup()
+    await changeCategory(GROUP, 'Eier', 'pantry')
+    await confirm(lowered(10 * MINUTE))
+    await changeCategory(GROUP, 'Eier', 'snacks')
+    ctx.outbox.reject(new ApiError('NOT_FOUND', 404))
+    await flushPromises()
+
+    await undo(toasts, 1)
+
+    expect(requests()).toEqual([])
+    expect(categoryOf('Eier').category).toBe('pantry')
+  })
+
+  it('keeps what someone else assigned while the own change still waits', async () => {
+    const { changeCategory, toasts } = setup()
+    await changeCategory(GROUP, 'Eier', 'pantry')
+    arrives('snacks', formatHLC(Date.now() + 1000, 0, 'ben'))
+
+    await undo(toasts)
+
+    // Only the change itself, which the server will refuse as the older one.
+    expect(chosen()).toEqual([['Eier', 'pantry']])
+  })
+
+  it('goes back to an assignment the device only learned of after the choice', async () => {
+    const { changeCategory, categoryOf, toasts } = setup()
+    await changeCategory(GROUP, 'Eier', 'pantry')
+    arrives('snacks', formatHLC(Date.now() - MINUTE, 0, 'ben'))
+
+    await undo(toasts)
+
+    expect(categoryOf('Eier')).toEqual({ category: 'snacks', source: 'hand' })
+  })
+
+  it('goes back to an earlier own choice, not to what it replaced', async () => {
+    const { changeCategory, categoryOf, toasts } = setup()
+    await changeCategory(GROUP, 'Eier', 'snacks')
+    await changeCategory(GROUP, 'Eier', 'pantry')
+    arrives('drinks', formatHLC(Date.now() - MINUTE, 0, 'ben'))
+
+    await undo(toasts, 1)
+
+    expect(categoryOf('Eier').category).toBe('snacks')
+  })
+
+  it('does not go back to its own change that arrived before the answer', async () => {
+    const { changeCategory, categoryOf, toasts } = setup()
+    await changeCategory(GROUP, 'Eier', 'pantry')
+    arrives('pantry', lowered(10 * MINUTE))
+
+    await undo(toasts)
+
+    expect(chosen()).toEqual([
+      ['Eier', 'pantry'],
+      ['Eier', null],
+    ])
+    expect(categoryOf('Eier').category).toBe('chilled')
   })
 
   it('takes back only its own change when the same tab chose again', async () => {

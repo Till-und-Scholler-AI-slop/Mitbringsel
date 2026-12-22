@@ -2,6 +2,7 @@ import { useI18n } from 'vue-i18n'
 
 import { resolveCategory } from '@/composables/useItemCategories'
 import type { CategoryAssignment, ItemCategory } from '@/services/itemCategory/categories'
+import { suggestionHistoryKey } from '@/services/suggestions'
 import { hlcParts, parseHLC, type HLC } from '@/services/sync/hlc'
 import { useItemsStore } from '@/stores/items'
 import { useSuggestionsStore } from '@/stores/suggestions'
@@ -33,19 +34,12 @@ function nodeOf(clock: string): string | null {
   return parsed && hlcParts(parsed).node
 }
 
-// Whether the assignment that counts now is the change stamped with `clock`.
-// The server lowers the clock of a device that runs more than five minutes
-// ahead and keeps only its node. The node alone says no more than "this tab",
-// so the category must match too, and the clock must not be a later one.
-function isStillOurs(
-  now: CategoryAssignment | undefined,
-  clock: HLC,
-  category: ItemCategory | null,
-): boolean {
-  if (!now) return false
-  if (now.clock === clock) return true
-  return now.clock < clock && now.category === category && nodeOf(now.clock) === nodeOf(clock)
-}
+// The clock of the last change of this tab per household and name. Shared by
+// everything that uses useCategoryChange; one short string for each name
+// someone assigned since the page loaded.
+const lastOwnClocks = new Map<string, HLC>()
+
+const ownClockKey = (groupId: string, name: string) => `${groupId} ${suggestionHistoryKey(name)}`
 
 /**
  * Changes the category of an item name for the whole household: from the item
@@ -60,6 +54,17 @@ export function useCategoryChange() {
 
   function assignmentOf(groupId: string, name: string): CategoryAssignment | undefined {
     return items.pendingCategoryOf(groupId, name) ?? suggestions.assignmentOf(groupId, name)
+  }
+
+  // Assigns and remembers the clock as the last one of this tab.
+  async function assign(
+    groupId: string,
+    name: string,
+    category: ItemCategory | null,
+  ): Promise<HLC | null> {
+    const clock = await items.setCategory(groupId, name, category)
+    if (clock !== null) lastOwnClocks.set(ownClockKey(groupId, name), clock)
+    return clock
   }
 
   /** Whether assigning this (null: back to automatic) differs from what is assigned. */
@@ -77,16 +82,36 @@ export function useCategoryChange() {
     category: ItemCategory | null,
   ): Promise<CategoryChange | null> {
     if (!wouldChange(groupId, name, category)) return null
-    const before = assignmentOf(groupId, name)?.category ?? null
-    const clock = await items.setCategory(groupId, name, category)
+    const before = assignmentOf(groupId, name)
+    const clock = await assign(groupId, name, category)
     if (clock === null) return null
-    return {
-      moved: resolveCategory(name, before).category !== resolveCategory(name, category).category,
-      undo: async () => {
-        if (!isStillOurs(assignmentOf(groupId, name), clock, category)) return
-        await items.setCategory(groupId, name, before)
-      },
+
+    // Whether an assignment is this change. The server lowers the clock of a
+    // device that runs more than five minutes ahead and keeps only its node.
+    // The node says no more than "this tab", so it must also be the last
+    // change of the tab; and the category must match, as an earlier one of
+    // the tab counts again if the server refused this one.
+    const isThisChange = (assignment: CategoryAssignment): boolean =>
+      assignment.clock === clock ||
+      (assignment.clock < clock &&
+        assignment.category === category &&
+        nodeOf(assignment.clock) === nodeOf(clock) &&
+        lastOwnClocks.get(ownClockKey(groupId, name)) === clock)
+
+    const undo = async () => {
+      const now = assignmentOf(groupId, name)
+      if (!now || !isThisChange(now)) return
+      // While this change waits in the outbox it hides what the server has,
+      // which others may have changed since, or which loaded only afterwards.
+      const confirmed = suggestions.assignmentOf(groupId, name)
+      if (confirmed && confirmed.clock > clock) return
+      const loadedSince =
+        confirmed && !isThisChange(confirmed) && (!before || confirmed.clock > before.clock)
+      await assign(groupId, name, (loadedSince ? confirmed : before)?.category ?? null)
     }
+
+    const categoryBefore = resolveCategory(name, before?.category).category
+    return { moved: categoryBefore !== resolveCategory(name, category).category, undo }
   }
 
   /**
