@@ -1,5 +1,6 @@
 import { ApiError, ERROR_CODE_UNKNOWN, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
 import type { ItemsService } from '@/services/api/items'
+import { suggestionsService, type SuggestionsService } from '@/services/api/suggestions'
 import type { LocalData } from '@/services/storage/localData'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import type {
@@ -7,6 +8,8 @@ import type {
   CreateItemRequest,
   DeletedItem,
   Item,
+  ItemSuggestion,
+  SetItemCategoryRequest,
   UpdateItemRequest,
 } from '@/types/api'
 
@@ -31,7 +34,7 @@ import type {
  * its clock), so a change whose answer got lost simply goes out once more.
  */
 
-/** One change to items, as the REST call that sends it. */
+/** One change to items or to the category of an item name, as the REST call that sends it. */
 export type OutboxChange =
   // The ID from the client is what makes sending it again harmless: without
   // it, a second try would create a second item.
@@ -45,6 +48,9 @@ export type OutboxChange =
   // so they must not change between two tries. The title is for the message
   // if the server refuses the batch; it stays on the device.
   | { kind: 'addBatch'; listId: string; batch: AddItemsBatchRequest; recipeTitle: string }
+  // The category of an item name in a household (ADR 0020). By name and not by
+  // ID: a suggestion made offline has no ID of the server yet.
+  | { kind: 'setCategory'; groupId: string; request: SetItemCategoryRequest }
 
 /** A change in the outbox. */
 export interface OutboxEntry {
@@ -77,6 +83,8 @@ export type OutboxAnswer =
   | { kind: 'remove' }
   | { kind: 'removeChecked'; deleted: DeletedItem[] }
   | { kind: 'addBatch'; items: Item[]; deleted: DeletedItem[] }
+  // The suggestion as stored now: the assignment of someone else if ours lost.
+  | { kind: 'setCategory'; suggestion: ItemSuggestion }
 
 /**
  * The error of a change older than MAX_AGE_MS. It is dropped unsent: the
@@ -105,6 +113,8 @@ export type LockRunner = <T>(name: string, fn: () => Promise<T>) => Promise<T>
 export interface OutboxOptions {
   storage: OutboxStorage
   items: Pick<ItemsService, 'create' | 'update' | 'remove' | 'removeChecked' | 'addBatch'>
+  // Sends the categories. Defaults to the real service.
+  suggestions?: Pick<SuggestionsService, 'setCategory'>
   // The signed-in user, or null. The outbox reads, sends and reports only
   // the changes of this user.
   userId: () => string | null
@@ -181,7 +191,9 @@ type Verdict = 'retry' | 'stop' | 'reject'
 // Except for a batch whose route the server does not know: an older server
 // runs after a rollback. Refusing would lose the ingredients, so the batch
 // waits for the newer server, and everything after it waits too, which keeps
-// the order. The other routes are older than any server we roll back to.
+// the order. A category does not wait: it is quickly chosen again, and no
+// shopping list should stand still for it (ADR 0020). The other routes are
+// older than any server we roll back to.
 function verdictOf(err: unknown, change: OutboxChange): Verdict {
   if (!(err instanceof ApiError) || err.status === undefined) return 'retry'
   if (err.status === HTTP_STATUS_UNAUTHORIZED) return 'stop'
@@ -195,6 +207,7 @@ function verdictOf(err: unknown, change: OutboxChange): Verdict {
 
 export function createOutbox(options: OutboxOptions): Outbox {
   const { storage, items, userId } = options
+  const suggestions = options.suggestions ?? suggestionsService
   const locks = options.locks ?? browserLocks
   const now = options.now ?? Date.now
   const random = options.random ?? Math.random
@@ -278,6 +291,11 @@ export function createOutbox(options: OutboxOptions): Outbox {
         }
       case 'addBatch':
         return { kind: 'addBatch', ...(await items.addBatch(change.listId, change.batch)) }
+      case 'setCategory':
+        return {
+          kind: 'setCategory',
+          suggestion: await suggestions.setCategory(change.groupId, change.request),
+        }
     }
   }
 

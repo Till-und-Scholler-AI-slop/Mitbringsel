@@ -18,7 +18,7 @@ Alle Nachrichten sind JSON mit einheitlichem Umschlag: `{ "type": "...", "payloa
 | Server → Client | `groupChanged` | Name, Mitglieder oder Rollen geändert; Hinweis, `GET /groups` neu zu laden |
 | Server → Client | `groupRemoved` | Gruppe gelöscht oder Nutzer entfernt (`reason`: `deleted`, `removed`) |
 | Server → Client | `activityCreated` | Neuer Aktivitätseintrag im Haushalt: `entry` (`ActivityEntry` wie `GET /groups/{groupId}/activity`), ohne `serverSeq` |
-| Server → Client | `itemCategoryChanged` | Der Haushalt hat einem Namen eine Kategorie gegeben oder ist zu „automatisch“ zurückgekehrt ([#139](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/139)): `groupId`, `actorId`, `suggestion` (ganzer `ItemSuggestion` wie `GET /groups/{groupId}/suggestions`), ohne `serverSeq` |
+| Server → Client | `itemCategoryChanged` | Der Haushalt hat einem Namen eine Kategorie gegeben oder ist zu „automatisch“ zurückgekehrt ([ADR 0020](../adr/0020-kategorien-aus-dem-namen.md)): `groupId`, `actorId`, `suggestion` (ganzer `ItemSuggestion` wie `GET /groups/{groupId}/suggestions`), ohne `serverSeq` |
 | Server → Client | `error` | Fehlercode (`ErrorCode`) |
 
 Der Client schreibt ausschließlich per REST, nicht über den WebSocket (siehe [ADR 0006](../adr/0006-offline-phase-6.md)).

@@ -37,6 +37,6 @@ Verworfene Alternativen:
 - **Zwei App-Versionen können kurz verschieden gruppieren,** weil ihre Wortlisten sich unterscheiden. Daten ändern sich dadurch nicht.
 - **Treffer der Wortliste,** gemessen am 22.12.2026 an 225 erfundenen Artikeln, die vor dem Überarbeiten der Liste notiert waren: 84 % richtig, 14 % unbekannt, 2 % falsch (Deutsch 82/16/2, Englisch 88/9/3). Artikel und Liste stammen vom selben Autor, echte Einkaufszettel können schlechter abschneiden. Die Messung des Konzepts mit einer früheren Liste ergab 76/21/3.
 - **Jedes neue Wort kann andere Namen einfangen** („Reis“ steckt in „Preis“). Die Artikel der Messung sind deshalb ein Test, der bei jeder Änderung der Liste mitläuft.
-- **„Vergessen“** löscht Zuordnung und Uhr. Ein alter Outbox-Eintrag kann sie danach neu anlegen. Andere Geräte sehen ein „Vergessen“ erst beim nächsten `ready`, wie heute ([ADR 0013](0013-artikel-autovervollstaendigung.md)).
+- **„Vergessen“** löscht Zuordnung und Uhr. Ein alter Outbox-Eintrag kann sie danach neu anlegen. Andere Geräte sehen ein „Vergessen“ erst beim nächsten `ready`, wie heute ([ADR 0013](0013-artikel-autovervollstaendigung.md)), oder wenn der Name danach neu zugeordnet wird: Die neue Zeile hat eine größere ID (UUIDv7), und auf den Geräten gilt sie auch mit älterer Uhr.
 - **Die Vorschläge** können mehr als 500 Einträge enthalten: die 500 zuletzt benutzten und alle mit Zuordnung.
 - ADR 0013 und 0014 bekommen je einen Nachtrag, sobald der Teil gebaut ist, der sie betrifft.

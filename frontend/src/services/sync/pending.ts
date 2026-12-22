@@ -1,11 +1,13 @@
+import type { CategoryAssignment } from '@/services/itemCategory/categories'
 import { optionalText } from '@/services/recipeContent'
+import { suggestionHistoryKey } from '@/services/suggestions'
 import type { OutboxChange } from '@/services/sync/outbox'
 import type { AddItemsBatchRequest, BatchItemUpdate, BatchNewItem, Item } from '@/types/api'
 
 /**
  * The changes in the outbox that the server has not answered yet, laid over
  * the state of the server. The stores keep only what the server confirmed
- * (docs/sync.md); what the user sees is that state plus these changes. Both
+ * (docs/sync.md); what the user sees is that state plus these changes. The
  * functions only read what they are given: no store, no storage, no clock, so
  * the rules for what a pending change shows can be tested alone.
  */
@@ -265,7 +267,36 @@ export function foldPending(
         for (const [itemId, fields] of raises) Object.assign(of(itemId).fields, fields)
         break
       }
+      case 'setCategory':
+        // Belongs to a name, not to an item: see foldCategories().
+        break
     }
+  }
+  return pending
+}
+
+/**
+ * The pending category of each item name: by household, then by
+ * suggestionHistoryKey(name). Of two changes for one name the later clock
+ * counts, as on the server, which is not always the last one in the outbox:
+ * two tabs of one browser have a clock each.
+ */
+export function foldCategories(
+  changes: readonly QueuedChange[],
+): Map<string, Map<string, CategoryAssignment>> {
+  const pending = new Map<string, Map<string, CategoryAssignment>>()
+  for (const { change } of changes) {
+    if (change.kind !== 'setCategory') continue
+    const { name, category, clock } = change.request
+    let names = pending.get(change.groupId)
+    if (!names) {
+      names = new Map()
+      pending.set(change.groupId, names)
+    }
+    const key = suggestionHistoryKey(name)
+    const earlier = names.get(key)
+    // Comparing the strings is comparing the clocks (hlc.ts).
+    if (!earlier || earlier.clock < clock) names.set(key, { category, clock })
   }
   return pending
 }

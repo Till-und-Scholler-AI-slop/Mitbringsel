@@ -1,5 +1,6 @@
 import { ApiError, ERROR_CODE_UNKNOWN, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
 import type { ItemsService } from '@/services/api/items'
+import type { SuggestionsService } from '@/services/api/suggestions'
 import type {
   HeldChanges,
   LockRunner,
@@ -15,6 +16,7 @@ import type {
 export type FakeOutboxCallbacks = Required<Pick<OutboxOptions, 'userId' | 'onSent' | 'onRejected'>>
 
 type Sender = Pick<ItemsService, 'create' | 'update' | 'remove' | 'removeChecked' | 'addBatch'>
+type CategorySender = Pick<SuggestionsService, 'setCategory'>
 
 /**
  * Outboxes the test drives by hand, instead of createOutbox with IndexedDB,
@@ -53,8 +55,10 @@ export interface FakeOutbox {
   /**
    * From now on, sends every entry through `service` by itself, as the real
    * outbox does; for tests of components that do not care about the outbox.
+   * Categories go through `suggestions`; without it, sending one fails like
+   * offline.
    */
-  auto(service: Sender): void
+  auto(service: Sender, suggestions?: CategorySender): void
   /** Forgets the entries and stops every outbox, e.g. between tests; keeps auto. */
   clear(): void
 }
@@ -82,7 +86,11 @@ function refuses(err: unknown, change: OutboxChange): err is ApiError {
   )
 }
 
-async function send(service: Sender, change: OutboxChange): Promise<OutboxAnswer> {
+async function send(
+  service: Sender,
+  suggestions: CategorySender | null,
+  change: OutboxChange,
+): Promise<OutboxAnswer> {
   switch (change.kind) {
     case 'create':
       return { kind: 'create', item: await service.create(change.listId, change.item) }
@@ -102,6 +110,12 @@ async function send(service: Sender, change: OutboxChange): Promise<OutboxAnswer
       }
     case 'addBatch':
       return { kind: 'addBatch', ...(await service.addBatch(change.listId, change.batch)) }
+    case 'setCategory':
+      if (!suggestions) throw new Error('fake outbox: no service for categories')
+      return {
+        kind: 'setCategory',
+        suggestion: await suggestions.setCategory(change.groupId, change.request),
+      }
   }
 }
 
@@ -118,6 +132,7 @@ export function createFakeOutbox(): FakeOutbox {
   let instances: Instance[] = []
   let triggers = 0
   let service: Sender | null = null
+  let categoryService: CategorySender | null = null
   let sending = false
   // Bumped by clear() so a hung send from the previous test neither blocks
   // the next test nor settles after it started.
@@ -188,7 +203,7 @@ export function createFakeOutbox(): FakeOutbox {
         if (entry.hold && activeHolds.has(entry.hold)) return
         let result: { answer: OutboxAnswer } | { error: ApiError }
         try {
-          result = { answer: await send(service, entry.change) }
+          result = { answer: await send(service, categoryService, entry.change) }
         } catch (err) {
           if (run !== sendRun || !refuses(err, entry.change)) return
           result = { error: err }
@@ -318,8 +333,9 @@ export function createFakeOutbox(): FakeOutbox {
       leave(entry)
     },
 
-    auto(sender) {
+    auto(sender, suggestions) {
       service = sender
+      categoryService = suggestions ?? null
     },
 
     clear() {

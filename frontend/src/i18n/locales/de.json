@@ -368,7 +368,8 @@
       "reorder": "Die neue Reihenfolge konnte nicht gespeichert werden.",
       "remove": "„{name}“ konnte nicht gelöscht werden.",
       "removeChecked": "Die erledigten Artikel konnten nicht entfernt werden.",
-      "addBatch": "Die Zutaten aus „{name}“ konnten nicht hinzugefügt werden."
+      "addBatch": "Die Zutaten aus „{name}“ konnten nicht hinzugefügt werden.",
+      "setCategory": "Die Kategorie für „{name}“ wurde nicht gespeichert."
     },
     "row": {
       "edit": "{name} bearbeiten",

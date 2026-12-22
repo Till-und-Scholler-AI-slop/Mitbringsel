@@ -609,23 +609,38 @@ describe('localData', () => {
     expect(await data.readRecipeDrafts(ANNA)).toEqual([draft(OTHER_RECIPE, 'Soup')])
   })
 
-  describe('next to a tab of the app version before recipe batches', () => {
-    const batch: OutboxChange = {
-      kind: 'addBatch',
-      listId: LIST,
-      recipeTitle: 'Lasagne',
-      batch: {
-        recipeId: RECIPE,
-        clock: '0000019a2b3c4d5e-0000-3f2a9c',
-        creates: [{ id: '0190a8c4-0000-7000-8000-0000000000c9', name: 'Eggs' }],
-        updates: [],
+  // The version of the old tab, and the change that is new after it.
+  describe.each<[string, number, OutboxChange]>([
+    [
+      'recipe batches',
+      4,
+      {
+        kind: 'addBatch',
+        listId: LIST,
+        recipeTitle: 'Lasagne',
+        batch: {
+          recipeId: RECIPE,
+          clock: '0000019a2b3c4d5e-0000-3f2a9c',
+          creates: [{ id: '0190a8c4-0000-7000-8000-0000000000c9', name: 'Eggs' }],
+          updates: [],
+        },
       },
-    }
+    ],
+    [
+      'categories',
+      5,
+      {
+        kind: 'setCategory',
+        groupId: GROUP,
+        request: { name: 'Eggs', category: null, clock: '0000019a2b3c4d5e-0000-3f2a9c' },
+      },
+    ],
+  ])('next to a tab of the app version before %s', (_name, oldVersion, change) => {
     let oldTab: LocalData
 
     // The old tab was open first and stored something of every kind.
     beforeEach(async () => {
-      oldTab = createLocalData(LOCAL_DATA_DB_NAME, 4)
+      oldTab = createLocalData(LOCAL_DATA_DB_NAME, oldVersion)
       const current = data
       data = oldTab
       await fillForAnna()
@@ -647,15 +662,17 @@ describe('localData', () => {
 
     // The outbox of an old tab drops what it does not know, so the only
     // protection is that it never sees the entry.
-    it('keeps a batch out of its reach, and it sends its own changes from memory', async () => {
+    it('keeps the new change out of its reach, and it sends its own changes from memory', async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {})
-      await data.addOutbox(ANNA, batch, 2000)
+      await data.addOutbox(ANNA, change, 2000)
 
       const remove = vi.fn(async () => {})
       const addBatch = vi.fn(async () => ({ items: [], deleted: [] }))
+      const setCategory = vi.fn()
       const outbox = createOutbox({
         storage: oldTab,
         items: { create: vi.fn(), update: vi.fn(), removeChecked: vi.fn(), remove, addBatch },
+        suggestions: { setCategory },
         userId: () => ANNA,
         locks: (_name, fn) => fn(),
       })
@@ -665,9 +682,10 @@ describe('localData', () => {
 
       expect(remove.mock.calls).toEqual([['b']])
       expect(addBatch).not.toHaveBeenCalled()
+      expect(setCategory).not.toHaveBeenCalled()
       await oldTab.removeOutbox(ANNA, 2)
       await oldTab.clear()
-      expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a'), batch])
+      expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a'), change])
     })
   })
 

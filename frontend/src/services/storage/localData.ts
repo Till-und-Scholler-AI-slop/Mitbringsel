@@ -91,7 +91,8 @@ export const LOCAL_DATA_DB_NAME = 'mitbringsel'
 //    an older app version does not know that kind and would drop the entry
 //    unsent. The newer version closes its connection (blocking) and keeps it
 //    from opening another one, so it cannot reach the entry.
-export const LOCAL_DATA_DB_VERSION = 5
+// 6: no new store either: the outbox may hold a setCategory (ADR 0020).
+export const LOCAL_DATA_DB_VERSION = 6
 const ME_KEY = 'me'
 // The single key of the groups store: the user has one list of households.
 const GROUPS_KEY = 'all'

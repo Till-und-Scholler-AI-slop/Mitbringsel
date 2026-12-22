@@ -368,7 +368,8 @@
       "reorder": "The new order could not be saved.",
       "remove": "“{name}” could not be deleted.",
       "removeChecked": "The checked items could not be removed.",
-      "addBatch": "The ingredients of “{name}” could not be added."
+      "addBatch": "The ingredients of “{name}” could not be added.",
+      "setCategory": "The category for “{name}” was not saved."
     },
     "row": {
       "edit": "Edit {name}",
