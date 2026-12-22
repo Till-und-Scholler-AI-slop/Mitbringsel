@@ -4,7 +4,13 @@ import { createAppI18n, type Locale } from '@/i18n'
 import type { IngredientUnit } from '@/types/api'
 
 import { type LineFormat, parseIngredientLine } from '../ingredientLine'
-import { exactQuantity, scaledAmount, scaledQuantityText, scaleQuantity } from '../recipeScale'
+import {
+  exactQuantity,
+  readQuantityText,
+  scaledAmount,
+  scaledQuantityText,
+  scaleQuantity,
+} from '../recipeScale'
 
 // The line format of a language as useLineFormat builds it from vue-i18n.
 function formatFor(locale: 'de' | 'en'): LineFormat {
@@ -16,6 +22,54 @@ function formatFor(locale: 'de' | 'en'): LineFormat {
 }
 const de = formatFor('de')
 const en = formatFor('en')
+
+describe('readQuantityText', () => {
+  const units = ['g', 'kg', 'ml', 'l', 'pack', 'tsp', 'tbsp', 'pinch'] as const
+  const others = ['bunch', 'can', 'clove', 'slice', null] as const
+
+  it.each([
+    ['German', de],
+    ['English', en],
+  ])('reads back every amount written in %s', (_language, format) => {
+    for (const unit of [...units, ...others]) {
+      for (const quantity of [0.001, 0.25, 0.333, 0.5, 1, 1.05, 1.667, 2, 12.345, 100_000]) {
+        const text = scaledQuantityText({ quantity, unit }, 1, 1, format)
+        const read = readQuantityText(text, format)
+        expect(read?.unit, `reads ${text}`).toBe(unit)
+        expect(read?.quantity).toBeCloseTo(quantity, 3)
+      }
+    }
+  })
+
+  it.each([
+    '',
+    ' 2 EL',
+    '2 EL ',
+    '2EL',
+    '2  EL',
+    '2 el',
+    '1 Dosen',
+    '2 Dose',
+    '2 tbsp',
+    '2 Stück',
+    '2 Becher',
+    '0,5 kg',
+    '1.5 kg',
+    '1.2 kg',
+    '1,20 kg',
+    '1/2 kg',
+    '1,2½ kg',
+    '2–3',
+    '-2',
+    '007',
+    '0',
+    'EL',
+    'viel',
+    '9'.repeat(400),
+  ])('does not read %j in German', (text) => {
+    expect(readQuantityText(text, de)).toBeNull()
+  })
+})
 
 describe('scaleQuantity', () => {
   it.each<{

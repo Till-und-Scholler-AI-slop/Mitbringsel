@@ -63,6 +63,11 @@ function words(unit: IngredientUnit, ...all: string[]): [string, IngredientUnit]
   return all.map((w) => [w, unit])
 }
 
+/** The unit of a word in German or English, in any case, or undefined. */
+export function unitOfWord(word: string): IngredientUnit | undefined {
+  return UNIT_WORDS.get(word.toLowerCase())
+}
+
 const GLYPHS: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75 }
 // The glyph a fractional part is written with; other parts stay decimals.
 const GLYPH_OF = new Map<number, string>([
@@ -187,7 +192,7 @@ function readQuantityAs(pattern: RegExp, s: string, sep: DecimalSeparator): Lead
   const after = s.slice(m[0].length)
   const spaced = after.trimStart()
   const unitMatch = UNIT.exec(spaced)
-  const unit = unitMatch ? UNIT_WORDS.get(unitMatch[1]!.toLowerCase()) : undefined
+  const unit = unitMatch ? unitOfWord(unitMatch[1]!) : undefined
   // Only a unit may follow the number without a space: "250g", not "7Up".
   if (after !== '' && after === spaced && unit === undefined) return null
 
