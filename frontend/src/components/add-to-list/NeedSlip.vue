@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, nextTick, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseCheckbox from '@/components/base/BaseCheckbox.vue'
@@ -17,13 +17,21 @@ import NeedRow from './NeedRow.vue'
 const props = defineProps<{
   recipe: Recipe
   rows: readonly SheetRow[]
+  /** The amounts changed for another number of servings. */
+  staleCount: number
 }>()
 
 const servings = defineModel<number>('servings', { required: true })
+/** The key of the row whose amount is being changed, or null. */
+const editing = defineModel<string | null>('editing', { required: true })
 
 const emit = defineEmits<{
   choose: [key: string, chosen: boolean]
   toggleAll: []
+  amount: [key: string, quantity: number]
+  type: [key: string, quantity: number | null, first: boolean]
+  reset: [key: string]
+  recalculate: []
 }>()
 
 const { t } = useI18n()
@@ -38,11 +46,19 @@ const servingsText = computed(() => {
 
 const chosenCount = computed(() => props.rows.filter((row) => row.chosen).length)
 const all = computed(() => chosenCount.value > 0 && chosenCount.value === props.rows.length)
+
+// "Neu berechnen" goes away with its line, so the focus moves to "Alle".
+const slip = useTemplateRef<HTMLDivElement>('slip')
+async function recalculate() {
+  emit('recalculate')
+  await nextTick()
+  slip.value?.querySelector<HTMLInputElement>('.all input')?.focus()
+}
 </script>
 
 <template>
   <SlipPaper class="slip" :aria-labelledby="headingId">
-    <div class="inner">
+    <div ref="slip" class="inner">
       <div class="head">
         <div class="heading">
           <h3 :id="headingId" class="title">{{ t('recipes.read.ingredients') }}</h3>
@@ -58,6 +74,17 @@ const all = computed(() => chosenCount.value > 0 && chosenCount.value === props.
         />
       </div>
       <div class="rule" aria-hidden="true" />
+
+      <div role="status">
+        <div v-if="staleCount > 0" class="stale">
+          <span class="stale-text">{{
+            t('recipes.addToList.stale.text', { count: staleCount }, staleCount)
+          }}</span>
+          <button type="button" class="recalculate press-inset" @click="recalculate">
+            {{ t('recipes.addToList.stale.recalculate') }}
+          </button>
+        </div>
+      </div>
 
       <!-- The value of the event is not used: after "some" a tap deselects. -->
       <BaseCheckbox
@@ -81,7 +108,12 @@ const all = computed(() => chosenCount.value > 0 && chosenCount.value === props.
           :key="row.key"
           :row="row"
           :lang="recipe.locale"
+          :editing="editing === row.key"
           @choose="emit('choose', row.key, $event)"
+          @edit="editing = $event ? row.key : null"
+          @amount="emit('amount', row.key, $event)"
+          @type="(quantity, first) => emit('type', row.key, quantity, first)"
+          @reset="emit('reset', row.key)"
         />
       </ul>
 
@@ -150,6 +182,40 @@ const all = computed(() => chosenCount.value > 0 && chosenCount.value === props.
 
 .rule--total {
   margin: var(--space-2) 0 0.625rem;
+}
+
+.stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) 0.625rem;
+  margin: var(--space-2) 0 var(--space-1);
+  padding: var(--space-1-5) var(--space-2) var(--space-1-5) var(--space-3);
+  border-radius: var(--radius-menu-item);
+  background: var(--color-muted-bg);
+}
+
+.stale-text {
+  flex: 1 1 8rem;
+  min-width: 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.1875rem;
+}
+
+.recalculate {
+  flex: none;
+  max-width: 100%;
+  min-height: var(--size-button-sm);
+  padding: 0 0.875rem;
+  border: var(--border-width-sm) solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-heavy);
+  cursor: pointer;
 }
 
 .all :deep(.label) {

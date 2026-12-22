@@ -42,6 +42,11 @@ export interface AddToList {
   toggleAll(): void
   /** Sets the amount in the unit the row shows, and selects the row. */
   setAmount(key: string, quantity: number): void
+  /**
+   * The same for every key stroke in the amount. null: the text is no amount;
+   * the amount and the selection from before the `first` key stroke are back.
+   */
+  typeAmount(key: string, quantity: number | null, first: boolean): void
   resetAmount(key: string): void
   /** The amounts changed for another number of servings. */
   staleCount: ComputedRef<number>
@@ -58,6 +63,14 @@ export interface AddToList {
   failed: Readonly<Ref<boolean>>
   /** Forgets every choice: the sheet opens again. */
   reset(): void
+}
+
+// A copy of the map with this value for the key, or without it.
+function withEntry<T>(map: ReadonlyMap<string, T>, key: string, value: T | undefined) {
+  const next = new Map(map)
+  if (value === undefined) next.delete(key)
+  else next.set(key, value)
+  return next
 }
 
 /**
@@ -133,18 +146,31 @@ export function useAddToList(
     const row = currentRows.value.find((r) => r.key === key)
     if (!row) return
     const { unit } = row.wanted
-    const next = new Map(amounts.value)
     // Back at the recipe's amount it follows the servings again.
-    if (quantity === row.need.quantity && unit === row.need.unit) next.delete(key)
-    else next.set(key, { quantity, unit, servings: servings.value })
-    amounts.value = next
+    const same = quantity === row.need.quantity && unit === row.need.unit
+    const hand = same ? undefined : { quantity, unit, servings: servings.value }
+    amounts.value = withEntry(amounts.value, key, hand)
     if (!row.chosen) choose(key, true)
   }
 
+  // What the user had decided about the row when they began to type.
+  let beforeTyping: { hand: HandAmount | undefined; chosen: boolean | undefined } | null = null
+
+  function typeAmount(key: string, quantity: number | null, first: boolean) {
+    if (first) beforeTyping = { hand: amounts.value.get(key), chosen: chosen.value.get(key) }
+    if (quantity !== null) {
+      setAmount(key, quantity)
+    } else if (beforeTyping) {
+      amounts.value = withEntry(amounts.value, key, beforeTyping.hand)
+      // Unchanged, the map stays: a new one says that the user chose something.
+      if (chosen.value.get(key) !== beforeTyping.chosen) {
+        chosen.value = withEntry(chosen.value, key, beforeTyping.chosen)
+      }
+    }
+  }
+
   function resetAmount(key: string) {
-    const next = new Map(amounts.value)
-    next.delete(key)
-    amounts.value = next
+    amounts.value = withEntry(amounts.value, key, undefined)
   }
 
   const isStale = (hand: HandAmount | undefined) =>
@@ -196,6 +222,7 @@ export function useAddToList(
     choose,
     toggleAll,
     setAmount,
+    typeAmount,
     resetAmount,
     staleCount,
     recalculate,

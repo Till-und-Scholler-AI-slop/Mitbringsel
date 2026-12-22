@@ -78,6 +78,21 @@ const box = (need: DOMWrapper<Element>) => need.get<HTMLInputElement>('input[typ
 /** What one sees below the name. */
 const hints = (need: DOMWrapper<Element>) =>
   need.findAll('.hints > :not(.sr-only)').map((hint) => clean(hint.text()))
+const field = (need: DOMWrapper<Element>) => need.get<HTMLInputElement>('.editor input')
+
+async function editAmount(wrapper: DialogWrapper, name: string) {
+  await row(wrapper, name).get('.amount').trigger('click')
+}
+
+/** Single key strokes at the end of the field, as someone types them. */
+async function typeKeys(input: ReturnType<typeof field>, ...keys: string[]) {
+  for (const key of keys) {
+    const { value } = input.element
+    await input.setValue(key === 'Backspace' ? value.slice(0, -1) : value + key)
+  }
+}
+/** Empties a field with three digits. */
+const CLEAR = ['Backspace', 'Backspace', 'Backspace']
 
 function deleteMarket() {
   fake.events.emit({
@@ -350,7 +365,7 @@ describe('AddToListSheet: rows', () => {
     expect(update!.note ?? null).toBeNull()
   })
 
-  it('locks an amount that is too large', async () => {
+  it('locks an amount that is too large until it is lowered', async () => {
     const { wrapper } = await openSheet(
       lasagne(ingredient('Reis', { quantity: 150_000, unit: 'kg' })),
     )
@@ -358,6 +373,12 @@ describe('AddToListSheet: rows', () => {
     expect(hints(rice)).toEqual(['Zu viel für einen Artikel. Ändere die Menge.'])
     expect(box(rice).element.disabled).toBe(true)
     expect(isLocked(wrapper)).toBe(true)
+
+    await editAmount(wrapper, 'Reis')
+    await field(rice).setValue('2')
+    expect(box(rice).element.disabled).toBe(false)
+    expect(box(rice).element.checked).toBe(true)
+    expect(submitButton(wrapper).text()).toBe('1 Zutat hinzufügen')
   })
 
   it('selects all and none', async () => {
@@ -380,6 +401,183 @@ describe('AddToListSheet: rows', () => {
     expect(wrapper.get('h2').text()).toBe('Add to list')
     expect(submitButton(wrapper).text()).toBe('Add 1 ingredient')
     expect(hints(row(wrapper, 'Mehl'))[0]).toBe('+200 g → 700 g')
+  })
+})
+
+describe('AddToListSheet: amounts', () => {
+  it('steps, shows the change and goes back to the recipe', async () => {
+    const { wrapper } = await openSheet(lasagne(grams('Butter', 100)))
+    const butter = row(wrapper, 'Butter')
+    const amount = butter.get('.amount')
+    expect(amount.attributes('aria-label')).toBe('Menge ändern: Butter, 100 g')
+    expect(amount.attributes('aria-expanded')).toBe('false')
+    await amount.trigger('click')
+    expect(amount.attributes('aria-expanded')).toBe('true')
+    expect(butter.get('.editor').text()).toContain('Im Rezept: 100 g')
+    expect(butter.get('.editor').text()).not.toContain('Zurücksetzen')
+    // No keyboard: − and + are often enough.
+    expect(document.activeElement).not.toBe(field(butter).element)
+
+    await butter.get('[aria-label="Mehr"]').trigger('click')
+    expect(field(butter).element.value).toBe('150')
+    expect(amount.text()).toBe('150 g')
+    expect(butter.find('.pill--changed').exists()).toBe(true)
+    expect(hints(butter)).toEqual(['angepasst, im Rezept 100 g'])
+    expect(butter.get('.editor [role="status"]').text()).toBe('150 g')
+    expect(butter.get('.editor .recipe').text()).toBe('Im Rezept: 100 g')
+
+    const reset = butter.findAll('.action').find((button) => button.text() === 'Zurücksetzen')!
+    ;(reset.element as HTMLElement).focus()
+    await reset.trigger('click')
+    expect(amount.text()).toBe('100 g')
+    expect(hints(butter)).toEqual([])
+    expect(document.activeElement?.textContent?.trim()).toBe('Fertig')
+  })
+
+  it('takes what is typed at once, and the amount from before without a valid one', async () => {
+    const { wrapper } = await openSheet(lasagne(grams('Butter', 100)))
+    const butter = row(wrapper, 'Butter')
+    await editAmount(wrapper, 'Butter')
+    const input = field(butter)
+    await typeKeys(input, ...CLEAR, '6', '2', ',', '5')
+    expect(butter.get('.pill').text()).toBe('62½ g')
+    await input.trigger('blur')
+    expect(input.element.value).toBe('62,5')
+
+    // From here on 62.5 g is the amount from before.
+    for (const text of ['', '0', 'abc', '200000']) {
+      await typeKeys(input, ...Array(input.element.value.length).fill('Backspace'), ...text)
+      expect(butter.get('.pill').text()).toBe('62½ g')
+      expect(input.element.value).toBe(text)
+    }
+    expect(input.attributes('aria-invalid')).toBe('true')
+    await input.trigger('blur')
+    expect(input.element.value).toBe('62,5')
+    expect(input.attributes('aria-invalid')).toBeUndefined()
+
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toMatchObject([{ creates: [{ quantity: 62.5, unit: 'g' }] }])
+  })
+
+  // On the way to the empty field stand 10 and 1, and both count at once.
+  it.each<[string, (wrapper: DialogWrapper) => Promise<unknown>, number]>([
+    ['the button', () => Promise.resolve(), 100],
+    ['leaving the field', (w) => field(row(w, 'Butter')).trigger('blur'), 100],
+    ['"Fertig"', (w) => w.get('.action--done').trigger('click'), 100],
+    ['Enter', (w) => field(row(w, 'Butter')).trigger('keydown', { key: 'Enter' }), 100],
+    ['Escape', (w) => w.get('dialog').trigger('cancel'), 100],
+    ['−', (w) => w.get('[aria-label="Weniger"]').trigger('click'), 50],
+    ['+', (w) => w.get('[aria-label="Mehr"]').trigger('click'), 150],
+  ])('sends no amount from on the way after clearing and %s', async (_what, then, quantity) => {
+    const { wrapper } = await openSheet(lasagne(grams('Butter', 100)))
+    await editAmount(wrapper, 'Butter')
+    await typeKeys(field(row(wrapper, 'Butter')), ...CLEAR)
+    expect(row(wrapper, 'Butter').get('.pill').text()).toBe('100 g')
+    expect(row(wrapper, 'Butter').find('.pill--changed').exists()).toBe(false)
+    await then(wrapper)
+    expect(row(wrapper, 'Butter').get('.pill').text()).toBe(`${quantity} g`)
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toMatchObject([{ creates: [{ quantity, unit: 'g' }] }])
+  })
+
+  it('leaves a deselected row deselected when nothing valid is typed', async () => {
+    const { wrapper } = await openSheet(
+      lasagne(grams('Mehl', 200), { ...grams('Speck', 100), optional: true }),
+    )
+    const bacon = row(wrapper, 'Speck')
+    await editAmount(wrapper, 'Speck')
+    await typeKeys(field(bacon), 'Backspace')
+    expect(box(bacon).element.checked).toBe(true)
+    await typeKeys(field(bacon), 'Backspace', 'Backspace')
+    expect(box(bacon).element.checked).toBe(false)
+    await wrapper.get('.action--done').trigger('click')
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toMatchObject([{ creates: [{ name: 'Mehl' }] }])
+  })
+
+  it('shows the amount after − and + also when something else was typed', async () => {
+    const { wrapper } = await openSheet(lasagne(grams('Butter', 100)))
+    await editAmount(wrapper, 'Butter')
+    const input = field(row(wrapper, 'Butter'))
+    await typeKeys(input, ...CLEAR, '7', '0')
+    await wrapper.get('[aria-label="Mehr"]').trigger('click')
+    expect(input.element.value).toBe('80')
+    await typeKeys(input, 'x')
+    await wrapper.get('[aria-label="Weniger"]').trigger('click')
+    expect(input.element.value).toBe('70')
+  })
+
+  it('selects a deselected row with its amount', async () => {
+    const { wrapper } = await openSheet(lasagne({ ...grams('Speck', 100), optional: true }))
+    expect(box(row(wrapper, 'Speck')).element.checked).toBe(false)
+    await editAmount(wrapper, 'Speck')
+    await row(wrapper, 'Speck').get('[aria-label="Weniger"]').trigger('click')
+    expect(box(row(wrapper, 'Speck')).element.checked).toBe(true)
+  })
+
+  it('gives no button to an amount no item can say', async () => {
+    const { wrapper } = await openSheet(
+      lasagne(ingredient('Tomaten', { quantity: 2, unit: 'can' })),
+    )
+    expect(row(wrapper, 'Tomaten').get('.rest').text()).toBe('2 Dosen')
+    expect(row(wrapper, 'Tomaten').find('.amount').exists()).toBe(false)
+  })
+
+  it.each([
+    [
+      'Enter',
+      (wrapper: DialogWrapper) =>
+        field(row(wrapper, 'Butter')).trigger('keydown', { key: 'Enter' }),
+    ],
+    ['"Fertig"', (wrapper: DialogWrapper) => wrapper.get('.action--done').trigger('click')],
+    ['Escape', (wrapper: DialogWrapper) => wrapper.get('dialog').trigger('cancel')],
+  ])('closes only the editor with %s, the focus back on the amount', async (_key, press) => {
+    const { wrapper } = await openSheet(lasagne(grams('Butter', 100)))
+    await editAmount(wrapper, 'Butter')
+    field(row(wrapper, 'Butter')).element.focus()
+    await press(wrapper)
+    await nextTick()
+    expect(wrapper.find('.editor').exists()).toBe(false)
+    expect(wrapper.props('open')).toBe(true)
+    expect(document.activeElement).toBe(row(wrapper, 'Butter').get('.amount').element)
+  })
+
+  it('lets Escape close the sheet once no amount is open', async () => {
+    const { wrapper } = await openSheet(lasagne(grams('Butter', 100)))
+    const cancel = () => {
+      const event = new Event('cancel', { cancelable: true })
+      wrapper.get('dialog').element.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    await editAmount(wrapper, 'Butter')
+    expect(cancel()).toBe(true)
+    await nextTick()
+    expect(cancel()).toBe(false)
+  })
+
+  it('keeps a changed amount for other servings, and recalculates it', async () => {
+    const { wrapper, onAdded } = await openSheet(lasagne(grams('Mehl', 200), grams('Butter', 100)))
+    await editAmount(wrapper, 'Butter')
+    await field(row(wrapper, 'Butter')).setValue('250')
+    expect(wrapper.find('.stale').exists()).toBe(false)
+
+    await wrapper.get('[aria-label="Eine Portion mehr"]').trigger('click')
+    await wrapper.get('[aria-label="Eine Portion mehr"]').trigger('click')
+    expect(wrapper.get('.servings').text()).toBe('für 6 statt 4 Portionen')
+    expect(row(wrapper, 'Mehl').get('.pill').text()).toBe('300 g')
+    expect(row(wrapper, 'Butter').get('.pill').text()).toBe('250 g')
+    expect(hints(row(wrapper, 'Butter'))).toEqual(['angepasst, im Rezept 150 g'])
+    expect(wrapper.get('.stale-text').text()).toBe('1 angepasste Menge bleibt, wie sie ist.')
+
+    await wrapper.get('.recalculate').trigger('click')
+    await nextTick()
+    expect(row(wrapper, 'Butter').get('.pill').text()).toBe('150 g')
+    expect(wrapper.find('.stale').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('.all input').element)
+
+    await submitButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(onAdded).toHaveBeenCalledWith(expect.objectContaining({ servings: 6 }))
   })
 })
 
@@ -417,6 +615,8 @@ describe('AddToListSheet: the list', () => {
     serve([flourItem({ listId: 'l2' })])
     const { wrapper } = await openSheet(lasagne(grams('Mehl', 200), grams('Butter', 100)))
     await box(row(wrapper, 'Butter')).setValue(false)
+    await editAmount(wrapper, 'Mehl')
+    await field(row(wrapper, 'Mehl')).setValue('300')
 
     await wrapper.get('.target').trigger('click')
     const picker = wrapper.findAll('dialog')[1]!
@@ -431,7 +631,7 @@ describe('AddToListSheet: the list', () => {
     expect(picker.attributes('open')).toBeUndefined()
     expect(wrapper.get('.target .name').text()).toContain('Drogerie')
     expect(box(row(wrapper, 'Butter')).element.checked).toBe(false)
-    expect(hints(row(wrapper, 'Mehl'))[0]).toBe('+200 g → 700 g')
+    expect(hints(row(wrapper, 'Mehl'))[0]).toBe('+300 g → 800 g')
     await submitButton(wrapper).trigger('click')
     expect(fake.outbox.changes()).toMatchObject([{ kind: 'addBatch', listId: 'l2' }])
   })
@@ -548,6 +748,8 @@ describe('AddToListSheet: open and close', () => {
     vi.spyOn(performance, 'now').mockImplementation(() => now)
     const { wrapper } = await openSheet(undefined, { servings: 8 })
     expect(row(wrapper, 'Mehl').get('.pill').text()).toBe('400 g')
+    await editAmount(wrapper, 'Mehl')
+    await field(row(wrapper, 'Mehl')).setValue('10')
     await box(row(wrapper, 'Mehl')).setValue(false)
     await wrapper.get('.close').trigger('click')
     expect(wrapper.props('open')).toBe(false)
@@ -558,6 +760,7 @@ describe('AddToListSheet: open and close', () => {
     await flushPromises()
     expect(row(wrapper, 'Mehl').get('.pill').text()).toBe('100 g')
     expect(box(row(wrapper, 'Mehl')).element.checked).toBe(true)
+    expect(wrapper.find('.editor').exists()).toBe(false)
   })
 
   it('stays open and says so when adding fails', async () => {
@@ -629,5 +832,31 @@ describe('AddToListSheet: open and close', () => {
     expect(announced()).toBe('')
     await vi.advanceTimersByTimeAsync(1)
     expect(announced()).toBe('1 Zutat hinzufügen')
+  })
+
+  it('gives the room above the keyboard to the ingredient', async () => {
+    const { wrapper } = await openSheet()
+    await editAmount(wrapper, 'Mehl')
+    document.documentElement.style.setProperty('--keyboard-inset', '300px')
+    await flushPromises()
+    expect(wrapper.find('.footer').exists()).toBe(false)
+    document.documentElement.style.removeProperty('--keyboard-inset')
+    await flushPromises()
+    expect(wrapper.find('.footer').exists()).toBe(true)
+  })
+
+  // The focus goes back to the button that opened "Liste wählen".
+  it.each([
+    ['no amount', false],
+    ['an amount', true],
+  ])('keeps the footer above the keyboard of the search, with %s open', async (_what, amount) => {
+    const { wrapper } = await openSheet()
+    if (amount) await editAmount(wrapper, 'Mehl')
+    const target = wrapper.get('.target')
+    await target.trigger('click')
+    document.documentElement.style.setProperty('--keyboard-inset', '300px')
+    await flushPromises()
+    expect(wrapper.get('.target').element).toBe(target.element)
+    document.documentElement.style.removeProperty('--keyboard-inset')
   })
 })

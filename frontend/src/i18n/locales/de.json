@@ -990,7 +990,22 @@
         "beside": "zusätzlich zu „{name}“",
         "staple": "meist im Vorrat",
         "rest": "dazu {amount}",
+        "changed": "angepasst, im Rezept {amount}",
         "tooLarge": "Zu viel für einen Artikel. Ändere die Menge."
+      },
+      "amount": {
+        "change": "Menge ändern: {name}, {amount}",
+        "group": "Menge für {name}",
+        "label": "Menge",
+        "less": "Weniger",
+        "more": "Mehr",
+        "inRecipe": "Im Rezept: {amount}",
+        "reset": "Zurücksetzen",
+        "done": "Fertig"
+      },
+      "stale": {
+        "text": "{count} angepasste Menge bleibt, wie sie ist. | {count} angepasste Mengen bleiben, wie sie sind.",
+        "recalculate": "Neu berechnen"
       },
       "target": {
         "label": "Kommt auf",

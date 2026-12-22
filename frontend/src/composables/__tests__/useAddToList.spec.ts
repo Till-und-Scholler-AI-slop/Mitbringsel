@@ -361,6 +361,29 @@ describe('useAddToList: what the user chooses', () => {
     expect(batches()).toMatchObject([{ creates: [{ quantity: 600, unit: 'g' }] }])
   })
 
+  it('goes back to what counted before typing, for the servings it was changed for', () => {
+    const { adding, servings } = setup()
+    const key = keyOf(adding, 'Mehl')
+    adding.setAmount(key, 250)
+    adding.choose(key, false)
+    servings.value = 6
+    const { chosen } = adding
+    const before = chosen.value
+
+    adding.typeAmount(key, 25, true)
+    expect(adding.rows.value[0]).toMatchObject({ chosen: true, wanted: { quantity: 25 } })
+    adding.typeAmount(key, 2, false)
+    adding.typeAmount(key, null, false)
+    expect(adding.rows.value[0]).toMatchObject({ chosen: false, wanted: { quantity: 250 } })
+    expect(adding.staleCount.value).toBe(1)
+    expect(chosen.value).toEqual(before)
+
+    // Nothing to say on the button either: the selection is the same map.
+    const restored = chosen.value
+    adding.typeAmount(key, null, false)
+    expect(chosen.value).toBe(restored)
+  })
+
   it('goes back to the amount of the recipe, still selected', () => {
     const { adding } = setup()
     const key = keyOf(adding, 'Mehl')

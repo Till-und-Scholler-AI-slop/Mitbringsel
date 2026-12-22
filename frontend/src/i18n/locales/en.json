@@ -990,7 +990,22 @@
         "beside": "in addition to “{name}”",
         "staple": "usually at home",
         "rest": "plus {amount}",
+        "changed": "changed, {amount} in the recipe",
         "tooLarge": "Too much for one item. Change the amount."
+      },
+      "amount": {
+        "change": "Change amount: {name}, {amount}",
+        "group": "Amount of {name}",
+        "label": "Amount",
+        "less": "Less",
+        "more": "More",
+        "inRecipe": "In the recipe: {amount}",
+        "reset": "Reset",
+        "done": "Done"
+      },
+      "stale": {
+        "text": "{count} changed amount stays as it is. | {count} changed amounts stay as they are.",
+        "recalculate": "Recalculate"
       },
       "target": {
         "label": "Goes on",
