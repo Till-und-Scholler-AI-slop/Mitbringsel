@@ -111,17 +111,24 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 		recorded activity.Entry
 	)
 	err = s.repo.InTx(ctx, func(tx Repository) error {
+		// The locks come first, see Repository.KeepGroup. A list that was
+		// deleted since the check above answers like one gone before it.
+		err := tx.LockList(ctx, actor, l.GroupID, listID)
+		if errors.Is(err, ErrListNotFound) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
 		sortKey := n.SortKey.Value
 		if !n.SortKey.Set {
 			// Older clients send no key: append the item at the end. Two
 			// such creates at once may get the same key; then the ID
 			// decides their order (ADR 0014), which is fine.
-			var err error
 			if sortKey, err = appendKey(ctx, tx, listID); err != nil {
 				return err
 			}
 		}
-		var err error
 		created, err = tx.Create(ctx, Item{
 			ID:        n.ID,
 			ListID:    listID,
@@ -275,6 +282,9 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 	err = s.repo.InTx(ctx, func(tx Repository) error {
 		changed = false
 		recorded = nil
+		if err := tx.KeepGroup(ctx, actor, l.GroupID); err != nil {
+			return err
+		}
 		current, err := tx.GetForUpdate(ctx, found.ID)
 		if err != nil {
 			return err
@@ -400,6 +410,9 @@ func (s *Service) Delete(ctx context.Context, actor, itemID uuid.UUID) (Item, er
 	)
 	err = s.repo.InTx(ctx, func(tx Repository) error {
 		justDeleted = false
+		if err := tx.KeepGroup(ctx, actor, l.GroupID); err != nil {
+			return err
+		}
 		current, err := tx.GetForUpdate(ctx, found.ID)
 		if err != nil {
 			return err
@@ -463,7 +476,10 @@ func (s *Service) RemoveChecked(ctx context.Context, actor, listID uuid.UUID, it
 		recorded   activity.Entry
 	)
 	err = s.repo.InTx(ctx, func(tx Repository) error {
-		var err error
+		err := tx.KeepGroup(ctx, actor, l.GroupID)
+		if err != nil {
+			return err
+		}
 		deleted, err = tx.MarkCheckedDeleted(ctx, listID, itemIDs)
 		if err != nil {
 			return err

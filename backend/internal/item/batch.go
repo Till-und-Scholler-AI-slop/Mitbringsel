@@ -106,10 +106,11 @@ type batchRun struct {
 }
 
 // write stores the batch. The locks are always taken in the same order, so
-// two transactions cannot wait for each other (ADR 0017): the household, the
-// list, the recipe, the existing items by ID, and last the history by key.
+// two transactions cannot wait for each other (ADR 0017): the actor, the
+// household, the list, the recipe, the existing items by ID, and last the
+// history by key.
 func (r *batchRun) write(ctx context.Context) error {
-	if err := r.tx.LockList(ctx, r.groupID, r.listID); err != nil {
+	if err := r.tx.LockList(ctx, r.actor, r.groupID, r.listID); err != nil {
 		return err
 	}
 	source, err := r.tx.RecipeSource(ctx, r.actor, r.groupID, r.batch.RecipeID)

@@ -70,6 +70,14 @@ SELECT id FROM users
 WHERE id = $1
 FOR UPDATE;
 
+-- name: KeepUser :one
+-- Keeps a user from being deleted until the transaction ends; no row if they
+-- are gone. FOR KEY SHARE as in KeepGroup. It has to come before KeepGroup,
+-- because deleting an account locks the user first and then their groups.
+SELECT id FROM users
+WHERE id = $1
+FOR KEY SHARE;
+
 -- name: DeleteUser :execrows
 -- Sessions, memberships and recipe saves go with the user (ON DELETE
 -- CASCADE); authors in groups, invites, items and activity become NULL (ON

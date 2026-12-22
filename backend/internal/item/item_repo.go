@@ -127,14 +127,23 @@ func (r *PostgresRepository) HasBatch(ctx context.Context, groupID uuid.UUID, cl
 	return activity.HasBatchIn(ctx, r.q, groupID, string(clock))
 }
 
-func (r *PostgresRepository) LockList(ctx context.Context, groupID, listID uuid.UUID) error {
-	// The group first: deleting it locks the group, then its lists, then
-	// their items. The other way round the two could wait for each other.
-	_, err := r.q.KeepGroup(ctx, groupID)
+func (r *PostgresRepository) KeepGroup(ctx context.Context, actor, groupID uuid.UUID) error {
+	// The same order as the deletions: an account locks the user, then their
+	// groups; a group locks itself, then its lists, then their items. The
+	// other way round the two could wait for each other.
+	_, err := r.q.KeepUser(ctx, actor)
+	if err == nil {
+		_, err = r.q.KeepGroup(ctx, groupID)
+	}
+	return notFoundIfNoRows(err)
+}
+
+func (r *PostgresRepository) LockList(ctx context.Context, actor, groupID, listID uuid.UUID) error {
+	err := r.KeepGroup(ctx, actor, groupID)
 	if err == nil {
 		_, err = r.q.LockList(ctx, listID)
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, ErrNotFound) || errors.Is(err, pgx.ErrNoRows) {
 		return ErrListNotFound
 	}
 	return err
