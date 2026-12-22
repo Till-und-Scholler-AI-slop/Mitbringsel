@@ -306,6 +306,61 @@ describe('suggestions store', () => {
       expect(byName.get('Butter')).toMatchObject({ quantity: 250, unit: 'g', useCount: 2 })
     })
 
+    it('counts the new items of items.addBatch once, without amounts, also after their echo', async () => {
+      const { stores, services, events } = setup()
+      services.lists.list.mockResolvedValueOnce([makeList({ id: LIST, groupId: GROUP })])
+      services.items.list.mockResolvedValueOnce([])
+      services.suggestions.list.mockResolvedValueOnce([
+        makeSuggestion({ id: 's1', name: 'Mehl', quantity: 1, unit: 'kg', useCount: 4 }),
+        makeSuggestion({ id: 's2', name: 'Butter', quantity: 250, unit: 'g', useCount: 2 }),
+      ])
+      await stores.lists.load(GROUP)
+      await stores.items.load(LIST)
+      await stores.suggestions.load(GROUP)
+      const need = {
+        optional: false,
+        quantity: null,
+        unit: null,
+        rest: null,
+        restIsBought: false,
+        onlyPinches: false,
+      }
+      const flour = { name: 'Mehl', quantity: 200, unit: 'g' as const, note: null }
+      const lentils = { name: 'Linsen', quantity: 300, unit: 'g' as const, note: null }
+      const butter = { name: 'Butter', quantity: 50, unit: 'g' as const, note: null }
+
+      await stores.items.addBatch(LIST, { id: 'r1', title: 'Lasagne' }, [
+        { kind: 'create', need: { ...need, name: 'Mehl' }, item: flour, beside: null },
+        { kind: 'create', need: { ...need, name: 'Linsen' }, item: lentils, beside: null },
+        // Raised: counts with the next load only.
+        {
+          kind: 'update',
+          need: { ...need, name: 'Butter' },
+          itemId: 'butter',
+          quantity: 300,
+          unit: 'g',
+          note: null,
+          fallback: butter,
+        },
+      ])
+
+      const counted = () => new Map(stores.suggestions.suggestionsOf(GROUP).map((s) => [s.name, s]))
+      const expectCountedOnce = () => {
+        expect(counted().get('Mehl')).toMatchObject({ quantity: 1, unit: 'kg', useCount: 5 })
+        expect(counted().get('Linsen')).toMatchObject({ quantity: null, unit: null, useCount: 1 })
+        expect(counted().get('Butter')).toMatchObject({ quantity: 250, useCount: 2 })
+      }
+      expectCountedOnce()
+
+      const items = stores.items
+        .itemsOf(LIST)
+        .filter((i) => i.name !== 'Butter')
+        .map((i) => makeItem({ ...i, serverSeq: 5 }))
+      expect(items).toHaveLength(2)
+      events.emit({ type: 'itemsChanged', payload: { groupId: GROUP, actorId: 'u1', items } })
+      expectCountedOnce()
+    })
+
     it('updates remembered quantity on items.update without bumping useCount, ignoring null', async () => {
       const { stores, services } = setup()
       const milkItem = makeItem({ id: 'i1', listId: LIST, name: 'Milch', quantity: 1, unit: 'l' })

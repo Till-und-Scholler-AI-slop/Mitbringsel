@@ -48,6 +48,9 @@ export interface ItemsService {
 /** The most item IDs one removeChecked() call may send (api/openapi.yaml). */
 export const MAX_REMOVE_CHECKED = 500
 
+/** The most entries (new and raised items) one addBatch() call may send (ADR 0017). */
+export const MAX_BATCH_ITEMS = 100
+
 const listItemsPath = (listId: string) => `/lists/${listId}/items`
 const groupItemsPath = (groupId: string) => `/groups/${groupId}/items`
 const itemPath = (itemId: string) => `/items/${itemId}`

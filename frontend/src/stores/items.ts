@@ -2,8 +2,14 @@ import { computed, onScopeDispose, reactive, ref, shallowRef, toRaw, watch } fro
 import { defineStore } from 'pinia'
 
 import { apiErrorCode, type ApiError } from '@/services/api/client'
-import { itemsService, MAX_REMOVE_CHECKED, type ItemsService } from '@/services/api/items'
-import { isAcceptedClientKey, SortKeyError } from '@/services/sortKey'
+import {
+  itemsService,
+  MAX_BATCH_ITEMS,
+  MAX_REMOVE_CHECKED,
+  type ItemsService,
+} from '@/services/api/items'
+import type { AddableRow, MergeRecipe, NewItemFields } from '@/services/recipeMerge'
+import { isAcceptedClientKey, keyBetween, SortKeyError } from '@/services/sortKey'
 import { compareOrder, endKey, keysForMove } from '@/services/sortOrder'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
@@ -16,7 +22,7 @@ import {
   type OutboxEntry,
   type OutboxOptions,
 } from '@/services/sync/outbox'
-import { applyPending, foldPending, type QueuedChange } from '@/services/sync/pending'
+import { applyPending, foldPending, newIdsOf, type QueuedChange } from '@/services/sync/pending'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
@@ -30,7 +36,14 @@ import {
   unsubscribeOnDispose,
   type LoadStatus,
 } from '@/stores/storeHelpers'
-import type { CreateItemRequest, GroupItemList, Item, Unit, UpdateItemRequest } from '@/types/api'
+import type {
+  BatchNewItem,
+  CreateItemRequest,
+  GroupItemList,
+  Item,
+  Unit,
+  UpdateItemRequest,
+} from '@/types/api'
 
 // The error code of the API for an item that does not exist (anymore).
 const ITEM_NOT_FOUND = 'ITEM_NOT_FOUND'
@@ -49,13 +62,13 @@ export type ItemChange = Omit<UpdateItemRequest, 'clock'>
 
 /** Which kind of own change the server refused. */
 export type ItemRejectionKind =
-  'create' | 'update' | 'check' | 'move' | 'reorder' | 'remove' | 'removeChecked'
+  'create' | 'update' | 'check' | 'move' | 'reorder' | 'remove' | 'removeChecked' | 'addBatch'
 
 /** An own change the server refused: the items show their state again. */
 export type ItemRejection =
   | {
-      kind: 'create' | 'update' | 'check' | 'move' | 'reorder' | 'remove'
-      /** The name of the item, as the user knows it. */
+      kind: 'create' | 'update' | 'check' | 'move' | 'reorder' | 'remove' | 'addBatch'
+      /** The name of the item, as the user knows it; of an addBatch the title of the recipe. */
       name: string
       /** The error code of the API, or OUTBOX_EXPIRED. */
       code: string
@@ -98,6 +111,24 @@ export interface PendingRemoval {
 
 /** The part of the local storage the items store uses. */
 export type ItemsLocal = Pick<LocalData, 'readItems' | 'writeItems' | 'removeItems'>
+
+// A new item of a batch. Copies the fields one by one: the rows may come out
+// of a ref, and IndexedDB cannot store the reactive proxies around them.
+function newBatchItem(
+  fields: NewItemFields,
+  id: string,
+  sortKey: string | undefined,
+): BatchNewItem {
+  const { name, quantity, unit, note } = fields
+  return {
+    id,
+    name,
+    quantity,
+    unit,
+    ...(note !== null && { note }),
+    ...(sortKey !== undefined && { sortKey }),
+  }
+}
 
 /**
  * Optional hooks invoked on optimistic item creates and quantity/unit edits so
@@ -259,8 +290,9 @@ export function defineItemsStore(
     // Lists whose items the store holds as the device or the server knows
     // them: the stored items were read, or a load answer was applied. Before
     // that, writing would replace the stored items with a partial state,
-    // e.g. only an item created before the stored ones were read.
-    const holdsState = new Set<string>()
+    // e.g. only an item created before the stored ones were read. Reactive,
+    // because a pending batch shows only in a list that is held.
+    const holdsState = reactive(new Set<string>())
 
     // The outbox of the signed-in user, null without one.
     let outbox: Outbox | null = null
@@ -326,6 +358,7 @@ export function defineItemsStore(
     function observeChange(change: OutboxChange) {
       if (change.kind === 'create' && change.item.clock) hlc.observe(change.item.clock)
       if (change.kind === 'update' && change.change.clock) hlc.observe(change.change.clock)
+      if (change.kind === 'addBatch') hlc.observe(change.batch.clock)
     }
 
     // Writes the items of the list to the device once the current code is
@@ -445,11 +478,21 @@ export function defineItemsStore(
 
     // The pending changes per item. Entries this tab is done with or undid
     // no longer count, even if the newest read still lists them.
+    //
+    // A batch waits until the store holds its list. Before that, right after
+    // a reload, the items it raises are not read yet and look deleted: their
+    // fallbacks would flash up.
     const pending = computed(() =>
-      foldPending([...activeStored.value, ...local.value], currentUserId(), {
-        get: (itemId) => serverItems.value.get(itemId),
-        isTombstoned: (itemId) => tombstones.has(itemId) || missingFrom.has(itemId),
-      }),
+      foldPending(
+        [...activeStored.value, ...local.value].filter(
+          ({ change }) => change.kind !== 'addBatch' || holdsState.has(change.listId),
+        ),
+        currentUserId(),
+        {
+          get: (itemId) => serverItems.value.get(itemId),
+          isTombstoned: (itemId) => tombstones.has(itemId) || missingFrom.has(itemId),
+        },
+      ),
     )
 
     /**
@@ -1008,6 +1051,14 @@ export function defineItemsStore(
         for (const gone of answer.deleted) {
           takeDeletion(gone.itemId, gone.serverSeq)
         }
+      } else if (answer.kind === 'addBatch') {
+        // The writes to the device are coalesced: once per list, not per item.
+        for (const item of answer.items) {
+          takeServerItem(item, 'answer')
+        }
+        for (const gone of answer.deleted) {
+          takeDeletion(gone.itemId, gone.serverSeq)
+        }
       }
     }
 
@@ -1039,10 +1090,16 @@ export function defineItemsStore(
     // show the state of the server again, and the listeners say why.
     function takeRejection(entry: OutboxEntry, error: ApiError) {
       const change = entry.change
-      // Nothing puts a batch into the outbox yet: the action that does brings
-      // the message for a refused one along (#481).
       if (change.kind === 'addBatch') {
         settle(entry.seq)
+        // As with a refused create: the server never stored the new items, so
+        // another tab that still lists the batch must not show them.
+        for (const itemId of newIdsOf(change.batch)) forget(itemId)
+        // Always reported, also for a deleted list: unlike the removals, the
+        // user wanted something that is not there now.
+        for (const listener of [...rejectionListeners]) {
+          listener({ kind: 'addBatch', name: change.recipeTitle, code: error.code })
+        }
         return
       }
       if (change.kind === 'removeChecked') {
@@ -1092,25 +1149,48 @@ export function defineItemsStore(
       }
     }
 
-    // The key that appends to the list, open and checked items counted, or
-    // undefined if the store does not hold the list: then the server
-    // appends. Also undefined, with a warning, for a key the server would
-    // refuse; the server appends then, too. `local` is filled at once in
-    // write(), so quick creates one after the other get ascending keys.
-    // The items of the server count too: itemsOf() hides those with a
+    // `count` ascending keys that append to the list, open and checked items
+    // counted, or undefined if the store does not hold the list: then the
+    // server appends. Also undefined, with a warning, if the server would
+    // refuse one of the keys; the server appends then, too. `local` is filled
+    // at once in write(), so quick creates one after the other get ascending
+    // keys. The items of the server count too: itemsOf() hides those with a
     // pending delete or a held removeChecked while the undo toast runs, but
     // the server still has them, and an undo brings them back.
-    function appendKey(listId: string): string | undefined {
+    function appendKeys(listId: string, count: number): string[] | undefined {
       if (!holdsState.has(listId)) return undefined
       try {
-        const key = endKey([...(byList.value[listId]?.items ?? []), ...itemsOf(listId)])
-        if (isAcceptedClientKey(key)) return key
-        console.warn(`items: end key "${key}" is outside the accepted range`)
+        let key = endKey([...(byList.value[listId]?.items ?? []), ...itemsOf(listId)])
+        const keys = [key]
+        while (keys.length < count) {
+          key = keyBetween(key, null)
+          keys.push(key)
+        }
+        const refused = keys.find((k) => !isAcceptedClientKey(k))
+        if (refused === undefined) return keys
+        console.warn(`items: end key "${refused}" is outside the accepted range`)
       } catch (err) {
         if (!(err instanceof SortKeyError)) throw err
         console.warn('items: no end key for the list', err)
       }
       return undefined
+    }
+
+    function appendKey(listId: string): string | undefined {
+      return appendKeys(listId, 1)?.[0]
+    }
+
+    // Tells the suggestions about a new item. Their failure must not look
+    // like a failed create.
+    function recordCreated(
+      listId: string,
+      item: Parameters<ItemsSuggestionRecorder['recordCreate']>[1],
+    ) {
+      try {
+        suggestions?.recordCreate(listId, item)
+      } catch (err) {
+        console.warn('Failed to record local suggestion on create:', err)
+      }
     }
 
     /**
@@ -1126,18 +1206,66 @@ export function defineItemsStore(
         listId,
         item: { ...item, ...(sortKey !== undefined && { sortKey }), id, clock: hlc.next() },
       })
-      if (suggestions) {
-        try {
-          suggestions.recordCreate(listId, {
-            itemId: id,
-            name: item.name,
-            quantity: item.quantity ?? null,
-            unit: item.unit ?? null,
-          })
-        } catch (err) {
-          console.warn('Failed to record local suggestion on create:', err)
-        }
+      recordCreated(listId, {
+        itemId: id,
+        name: item.name,
+        quantity: item.quantity ?? null,
+        unit: item.unit ?? null,
+      })
+    }
+
+    /**
+     * Puts the ingredients of a recipe on the list: `rows` are the rows of
+     * mergeNeeds() that the user has chosen, in the order of the recipe. They
+     * go out as one change (ADR 0017), all or nothing, and show at once: new
+     * items at the end of the list, new totals for the items that are there.
+     * A `covered` row that was chosen anyway becomes an item of its own.
+     *
+     * Nothing happens without rows. Throws a RangeError for more than
+     * MAX_BATCH_ITEMS, which no recipe has. A refusal reaches onRejected()
+     * once, with the title of the recipe.
+     */
+    async function addBatch(
+      listId: string,
+      recipe: MergeRecipe,
+      rows: readonly AddableRow[],
+    ): Promise<void> {
+      if (rows.length === 0) return
+      if (rows.length > MAX_BATCH_ITEMS) {
+        throw new RangeError(`items: ${rows.length} rows in a batch, at most ${MAX_BATCH_ITEMS}`)
       }
+      // Fallbacks have a key too, so one that is needed stands where the
+      // recipe has it.
+      const sortKeys = appendKeys(listId, rows.length)
+      // Without keys the server appends the creates, then the fallbacks, and
+      // the placeholders sort by ID. So the IDs are given out in that order;
+      // sorted first, as IDs of the same millisecond are in random order.
+      const ids = rows.map(() => newId()).sort()
+      const creates = rows.flatMap((row, i) =>
+        row.kind === 'update' ? [] : [newBatchItem(row.item, ids.shift()!, sortKeys?.[i])],
+      )
+      const updates = rows.flatMap((row, i) =>
+        row.kind !== 'update'
+          ? []
+          : [
+              {
+                itemId: row.itemId,
+                quantity: row.quantity,
+                unit: row.unit,
+                ...(row.note && { note: { from: row.note.from, to: row.note.to } }),
+                fallback: newBatchItem(row.fallback, ids.shift()!, sortKeys?.[i]),
+              },
+            ],
+      )
+      await write({
+        kind: 'addBatch',
+        listId,
+        batch: { recipeId: recipe.id, clock: hlc.next(), creates, updates },
+        recipeTitle: recipe.title,
+      })
+      // Without the amounts: they come from the recipe and are not what the
+      // household usually buys. Raised items count with the next load.
+      for (const { id, name } of creates) recordCreated(listId, { itemId: id, name })
     }
 
     /**
@@ -1222,8 +1350,8 @@ export function defineItemsStore(
 
     /**
      * Calls `listener` whenever the server refuses an own change of this
-     * tab, with the name of the item; not when the item was deleted by
-     * someone else meanwhile. Returns a function that ends this.
+     * tab, with the name of the item (or the recipe); not when the item was
+     * deleted by someone else meanwhile. Returns a function that ends this.
      */
     function onRejected(listener: (rejection: ItemRejection) => void): () => void {
       rejectionListeners.add(listener)
@@ -1402,6 +1530,7 @@ export function defineItemsStore(
       loadGroup,
       reloadLoaded,
       create,
+      addBatch,
       update,
       setChecked,
       reorder,

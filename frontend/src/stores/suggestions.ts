@@ -86,7 +86,8 @@ function laterTimestamp(incoming: string, existing: string): string {
  * Preload (`services/sync/preload.ts`) refreshes all households on every
  * socket `ready`, and `ListView` triggers an initial `load` when idle so
  * offline cold starts restore from IndexedDB. Between reloads, new items are
- * merged optimistically via `recordLocal` (called on `items.create`) and
+ * merged optimistically via `recordLocal` (called on `items.create` and, without
+ * amounts, for the new items of `items.addBatch`) and
  * incoming `itemChanged` and `itemsChanged` events for newly created items,
  * mirroring the server's upsert rules:
  * - A NULL quantity never overwrites a remembered quantity/unit.
