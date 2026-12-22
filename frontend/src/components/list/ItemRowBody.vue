@@ -55,7 +55,8 @@ const noteShown = computed(() => Boolean(props.item.note) && !props.done)
         <span v-if="noteShown" class="note">{{ item.note }}</span>
       </span>
       <!-- Only the name gets cut off when it is too long, so "just changed"
-         always stays visible; the title shows the whole text. -->
+         always stays visible; the title shows the whole text. A narrow row
+         (large font) wraps it instead. -->
       <span v-if="recentShown" class="tags">
         <i18n-t
           v-if="recentName"
@@ -234,6 +235,16 @@ const noteShown = computed(() => Boolean(props.item.note) && !props.done)
   .quantity--below {
     max-width: 100%;
     white-space: normal;
+  }
+
+  /* The label of a recent change wraps, with the whole name, instead of
+     running out of its frame. The corners are those of a single line, so one
+     that fits looks as it does in a wide row. */
+  .recent {
+    display: block;
+    border-radius: calc(0.5rem + 2px);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

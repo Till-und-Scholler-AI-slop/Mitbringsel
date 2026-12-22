@@ -111,6 +111,19 @@ function onLocaleChange(event: Event) {
   }
 }
 
+/* Narrower still, a 320 px phone at 200 % (5.6rem): "Deutsch" needs all the
+   room there is. The chevron brings its own space inside its 20 px. A 360 px
+   phone at 200 % (6.9rem) has room enough with the rule above. */
+@container (width < 6.75rem) {
+  .select {
+    padding: 0 calc(var(--space-1) + 20px) 0 var(--space-1);
+  }
+
+  .select-icon {
+    right: var(--space-1);
+  }
+}
+
 /* Matches DESKTOP_SETTINGS_QUERY in components/app-settings/sections.ts. */
 @media (min-width: 48rem) {
   .select-wrap {

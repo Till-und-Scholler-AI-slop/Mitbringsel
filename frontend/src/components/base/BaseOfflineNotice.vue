@@ -103,4 +103,11 @@ const { t } = useI18n()
 .text {
   min-width: 0;
 }
+
+/* In the column of the card only a maximum makes a long word break (large
+   font). It may take half of the padding first, so that "Änderungen" stays
+   whole on a 320 px phone at 200 %. */
+.offline-notice--card .text {
+  max-width: calc(100% + var(--space-2));
+}
 </style>
