@@ -58,11 +58,11 @@ async function share() {
     <p class="link" :aria-label="t('settings.invites.link.label')">{{ shown }}</p>
     <div class="buttons">
       <BaseButton size="lg" class="button" @click="copy">
-        <BaseIcon class="button-icon" :name="copied ? 'check' : 'copy'" :size="20" />
+        <BaseIcon :name="copied ? 'check' : 'copy'" :size="20" />
         {{ copied ? t('settings.invites.link.copied') : t('settings.invites.link.copy') }}
       </BaseButton>
       <BaseButton v-if="canShare" variant="secondary" size="lg" class="button" @click="share">
-        <BaseIcon class="button-icon" name="share" :size="20" />
+        <BaseIcon name="share" :size="20" />
         {{ t('settings.invites.link.share') }}
       </BaseButton>
     </div>
@@ -105,25 +105,12 @@ async function share() {
   flex: 1;
 }
 
-.button-icon {
-  flex: none;
-}
-
-/* A narrow card (SettingsCard is the container), as with a large font on a
-   small phone: "Kopieren" and "Teilen" stand one below the other, each as
-   wide as the card (side by side they would get a few letters each). The
-   button keeps less room at the sides, and a word that still does not fit
-   breaks (with a hyphen where the browser can). */
-@container (width < 15rem) {
+/* The width at which a word in a large button may break (BaseButton): one
+   below the other, or both would shrink to a few letters side by side. The
+   window, as the sheet of the household menu is no container. */
+@media (width < 18rem) {
   .buttons {
     flex-direction: column;
-  }
-
-  .buttons .button {
-    max-width: 100%;
-    padding-inline: var(--space-3);
-    overflow-wrap: anywhere;
-    hyphens: auto;
   }
 }
 

@@ -18,7 +18,7 @@ defineExpose({ focus: () => root.value?.focus() })
 
 <template>
   <p ref="root" :class="['inline-error', { 'inline-error--boxed': boxed }]" role="alert">
-    <BaseIcon name="alert" /> {{ text }}
+    <BaseIcon name="alert" /> <span class="text">{{ text }}</span>
   </p>
 </template>
 
@@ -27,6 +27,7 @@ defineExpose({ focus: () => root.value?.focus() })
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
+  min-width: 0;
   margin: 0;
   color: var(--color-danger-text);
   font-weight: var(--font-weight-bold);
@@ -34,6 +35,14 @@ defineExpose({ focus: () => root.value?.focus() })
 
 .inline-error :deep(svg) {
   flex: none;
+}
+
+/* A word wider than the line (large fonts) breaks instead of running over
+   the border of the box. For that the text and, in a caller's flex row, the
+   whole line may get narrower than the word (min-width). */
+.text {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .inline-error--boxed {
