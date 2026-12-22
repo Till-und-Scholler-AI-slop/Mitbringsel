@@ -1,5 +1,6 @@
 import { LAST_LIST_STORAGE_KEY } from '@/services/lastList'
 import { OVERVIEW_STORAGE_KEY } from '@/services/contextOverview'
+import { GROUPED_LISTS_STORAGE_KEY } from '@/services/groupedLists'
 import { PENDING_STORAGE_KEY } from '@/services/preferences'
 import { RECENT_TARGETS_STORAGE_KEY } from '@/services/recentTargets'
 import { SIGNED_IN_STORAGE_KEY } from '@/services/signedInMarker'
@@ -17,6 +18,7 @@ export const USER_STORAGE_KEYS: readonly string[] = [
   OVERVIEW_STORAGE_KEY,
   PENDING_STORAGE_KEY,
   RECENT_TARGETS_STORAGE_KEY,
+  GROUPED_LISTS_STORAGE_KEY,
 ]
 
 /**
