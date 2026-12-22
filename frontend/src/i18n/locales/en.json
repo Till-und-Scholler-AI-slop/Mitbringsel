@@ -313,6 +313,19 @@
     "clove": "clove | cloves",
     "slice": "slice | slices"
   },
+  "itemCategories": {
+    "produce": "Fruit & vegetables",
+    "bakery": "Bread & bakery",
+    "meat": "Meat, sausage & fish",
+    "chilled": "Chilled",
+    "pantry": "Pantry",
+    "snacks": "Sweets & snacks",
+    "drinks": "Drinks",
+    "drugstore": "Toiletries",
+    "household": "Household & pets",
+    "frozen": "Frozen",
+    "other": "Other"
+  },
   "list": {
     "home": "To the start page",
     "membersLabel": "Members: {names}",
