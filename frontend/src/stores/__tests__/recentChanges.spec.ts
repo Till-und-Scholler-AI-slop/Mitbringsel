@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, watchEffect } from 'vue'
 
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { makeItem } from '@/test/fixtures'
@@ -19,6 +19,11 @@ function item(id: string): Item {
 const changedBy = (actorId: string, itemId = 'i1'): ServerMessage => ({
   type: 'itemChanged',
   payload: { groupId: 'g1', actorId, item: item(itemId) },
+})
+
+const bulkChangedBy = (actorId: string, ...itemIds: string[]): ServerMessage => ({
+  type: 'itemsChanged',
+  payload: { groupId: 'g1', actorId, items: itemIds.map(item) },
 })
 
 /** Anna is signed in; the events and the user can be changed by the test. */
@@ -75,20 +80,39 @@ describe('recent changes store', () => {
 
   it('highlights every item of itemsChanged like one itemChanged each', () => {
     const { store, events } = setup()
-    const bulk = (actorId: string, ...ids: string[]): ServerMessage => ({
-      type: 'itemsChanged',
-      payload: { groupId: 'g1', actorId, items: ids.map(item) },
-    })
 
-    events.emit(bulk(BEN, 'i1', 'i2', 'i3'))
+    events.emit(bulkChangedBy(BEN, 'i1', 'i2', 'i3'))
     expect(['i1', 'i2', 'i3'].map(store.changedBy)).toEqual([BEN, BEN, BEN])
 
     // Our own change ends the highlight, another member's starts it anew.
-    events.emit(bulk(ANNA, 'i1'))
+    events.emit(bulkChangedBy(ANNA, 'i1'))
     vi.advanceTimersByTime(RECENT_CHANGE_MS - 1)
-    events.emit(bulk(CHLOE, 'i2'))
+    events.emit(bulkChangedBy(CHLOE, 'i2'))
     vi.advanceTimersByTime(1)
     expect(['i1', 'i2', 'i3'].map(store.changedBy)).toEqual([undefined, CHLOE, undefined])
+  })
+
+  // The list redraws once per pass; a recipe brings up to 100 items at once.
+  it('ends the highlights of one message in a single pass', async () => {
+    const { store, events } = setup()
+    const ids = Array.from({ length: 100 }, (_, i) => `i${i}`)
+    let shown: string[] = []
+    let passes = 0
+    const stop = watchEffect(() => {
+      shown = ids.filter((id) => store.changedBy(id))
+      passes++
+    })
+    onTestFinished(stop)
+    events.emit(bulkChangedBy(BEN, ...ids))
+    await nextTick()
+    expect(shown).toEqual(ids)
+    passes = 0
+
+    // The async variant lets Vue react between two timers, like a browser.
+    await vi.advanceTimersByTimeAsync(RECENT_CHANGE_MS)
+
+    expect(shown).toEqual([])
+    expect(passes).toBe(1)
   })
 
   it('forgets deleted items', () => {
