@@ -308,6 +308,8 @@ describe('leaving a copy', () => {
     expect(wrapper.get('h1').text()).toBe('Lasagne mit Spinat')
     expect(wrapper.get('.copied').text()).toBe('nach Sophie')
     expect(window.history.state.back).toBe('/recipes/r1')
+    // The button at the top names the recipes: to "Meine", where the copy is.
+    expect(wrapper.get('header a.back').attributes('href')).toBe('/recipes')
     expect(drafts()).toEqual([])
   })
 })

@@ -3,7 +3,7 @@ import { createWebHistory, type RouterHistory } from 'vue-router'
 
 import { createTestRouter } from '@/test/helpers'
 
-import { backOrReplace } from '../historyNav'
+import { backOrReplace, entryBefore } from '../historyNav'
 
 // Use createWebHistory() under jsdom because createMemoryHistory() keeps
 // state as `{}` without populating `state.back`.
@@ -93,5 +93,35 @@ describe('backOrReplace', () => {
 
     await expect(backOrReplace(router, '/groups/g1/lists/l1')).resolves.toBeUndefined()
     expect(afterEach).not.toHaveBeenCalled()
+  })
+})
+
+describe('entryBefore', () => {
+  it('is the entry before with its query, if it shows that route', async () => {
+    const { router } = createWebTestRouter()
+    await router.push('/recipes?area=saved&q=linsen')
+    expect(entryBefore(router, 'recipes')).toBeNull()
+
+    await router.push('/recipes/r1')
+
+    expect(entryBefore(router, 'recipes')).toBe('/recipes?area=saved&q=linsen')
+    expect(entryBefore(router, 'recipe')).toBeNull()
+    expect(entryBefore(router, 'home')).toBeNull()
+  })
+
+  it('is an entry backOrReplace goes back to, whatever was searched', async () => {
+    const { router } = createWebTestRouter()
+    await router.push({
+      path: '/recipes',
+      query: { q: 'Crème & 50 % + "Öl", süß?', area: 'saved' },
+    })
+    const { fullPath } = router.currentRoute.value
+    await router.push('/recipes/r1')
+    const replaceSpy = vi.spyOn(router, 'replace')
+
+    await backOrReplace(router, entryBefore(router, 'recipes')!)
+
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(fullPath))
+    expect(replaceSpy).not.toHaveBeenCalled()
   })
 })
