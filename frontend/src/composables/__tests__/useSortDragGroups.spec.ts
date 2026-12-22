@@ -353,4 +353,37 @@ describe('useSortDrag: the groups change during a drag', () => {
     // Still before m3: nothing to write.
     expect(onDrop).not.toHaveBeenCalled()
   })
+
+  it.each([
+    { name: 'only held', y: 275 },
+    { name: 'moved, but not past a row', y: 265 },
+  ])('writes nothing when a row joins the group above a row that is $name', async ({ y }) => {
+    const { grip, regroup, onDrop, onAnnounce } = setup()
+
+    pointer(grip('m3'), 'pointerdown', 275)
+    pointer(grip('m3'), 'pointermove', y)
+    // p1 stands between m2 and m3 in the shared order.
+    await regroup({ bakery: ['b1'], chilled: ['m1', 'm2', 'p1', 'm3'] })
+    pointer(grip('m3'), 'pointerup', y)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(onAnnounce).not.toHaveBeenCalled()
+  })
+
+  it('keeps a real move when the row it passed leaves and another one joins', async () => {
+    const { drag, grip, regroup, onDrop, onAnnounce } = setup()
+
+    pointer(grip('m3'), 'pointerdown', 275)
+    pointer(grip('m3'), 'pointermove', 200) // past m2, right after m1
+    await regroup({ bakery: ['b1'], chilled: ['m1', 'p1', 'm3'], pantry: ['m2'] })
+    // Among the rows of the lift this is the place of m3 itself.
+    expect(drag.slot.value).toEqual({ top: 246, height: ROW })
+
+    pointer(grip('m3'), 'pointermove', 201)
+    pointer(grip('m3'), 'pointerup', 201)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('m3', 1)
+    expect(onAnnounce).toHaveBeenCalledExactlyOnceWith('m3', 2, 3)
+  })
 })

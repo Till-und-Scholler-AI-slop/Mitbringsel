@@ -140,6 +140,9 @@ export function useSortDrag(options: SortDragOptions): {
   const settling = ref(false)
 
   let drag: Drag | null = null
+  // The row was dragged to another place, and only measuring again made that
+  // its own one: the row it had passed is gone.
+  let movedToOwnPlace = false
   let pending: Pending | null = null
   let dropTimer: ReturnType<typeof setTimeout> | null = null
   let scrollFrame = 0
@@ -211,16 +214,22 @@ export function useSortDrag(options: SortDragOptions): {
     }
   }
 
+  function sameRows(a: readonly RowBox[], b: readonly RowBox[]): boolean {
+    return a.length === b.length && a.every((row, index) => row.id === b[index]?.id)
+  }
+
   function remeasure() {
     const next = drag && measure(drag.id)
-    if (!next) return
+    if (!next || !layout.value) return
     if (phase.value !== 'drop') {
+      const elsewhere = to.value !== layout.value.from
       layout.value = next
       update()
       // Only held so far: the gap does not show yet, so rows that move under
       // the finger must not choose a new place.
       if (phase.value === 'lift') to.value = next.from
-    } else if (next.rows.length === layout.value?.rows.length) {
+      if (elsewhere && to.value === next.from) movedToOwnPlace = true
+    } else if (sameRows(next.rows, layout.value.rows)) {
       // The place is chosen: it only counts among the rows of the release.
       layout.value = next
       dy.value = settledOffset(next)
@@ -284,6 +293,7 @@ export function useSortDrag(options: SortDragOptions): {
     phase.value = 'lift'
     dy.value = 0
     to.value = measured.from
+    movedToOwnPlace = false
     settling.value = false
     dragging.value = true
     document.documentElement.classList.add('sort-dragging')
@@ -370,6 +380,12 @@ export function useSortDrag(options: SortDragOptions): {
     dropTimer = null
     const current = drag
     if (!current || !layout.value) return
+    // Released at its own place: nothing to write, even if rows that came after
+    // the lift stand between it and its neighbour above by now.
+    if (to.value === layout.value.from && !movedToOwnPlace) {
+      reset()
+      return
+    }
     const others = layout.value.rows.map((r) => r.id).filter((id) => id !== current.id)
     const beforeId = others[to.value - 1] ?? null
     const afterId = others[to.value] ?? null
