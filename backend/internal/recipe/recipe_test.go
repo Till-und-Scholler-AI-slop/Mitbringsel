@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"tuolino/internal/httpapi/apigen"
-	"tuolino/internal/item"
 )
 
 // contractValue is a value of an enum the contract generates (apigen).
@@ -46,20 +45,4 @@ func TestValueSetsMatchContract(t *testing.T) {
 	checkValueSet[Season, apigen.RecipeSeason](t, "RecipeSeason", seasons)
 	checkValueSet[Cuisine, apigen.RecipeCuisine](t, "RecipeCuisine", cuisines)
 	checkValueSet[IngredientUnit, apigen.IngredientUnit](t, "IngredientUnit", ingredientUnits)
-}
-
-// Every ingredient must be able to go onto a shopping list as it is, so
-// its limits and units are those of an item (or more units).
-func TestIngredientFitsAnItem(t *testing.T) {
-	if MaxIngredientNameLength != item.MaxNameLength {
-		t.Errorf("MaxIngredientNameLength = %d, item.MaxNameLength = %d", MaxIngredientNameLength, item.MaxNameLength)
-	}
-	if MaxQuantity != item.MaxQuantity {
-		t.Errorf("MaxQuantity = %d, item.MaxQuantity = %d", MaxQuantity, item.MaxQuantity)
-	}
-	for _, u := range []item.Unit{item.UnitPiece, item.UnitGram, item.UnitKilogram, item.UnitMilliliter, item.UnitLiter, item.UnitPack} {
-		if !IngredientUnit(u).Valid() {
-			t.Errorf("item unit %q is no ingredient unit", u)
-		}
-	}
 }

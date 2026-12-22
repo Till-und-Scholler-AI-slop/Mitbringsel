@@ -68,6 +68,12 @@ func (p *storedSeqPublisher) ItemChanged(ctx context.Context, _, _ uuid.UUID, it
 	p.record(ctx, it)
 }
 
+func (p *storedSeqPublisher) ItemsChanged(ctx context.Context, _, _ uuid.UUID, items []Item) {
+	for _, it := range items {
+		p.record(ctx, it)
+	}
+}
+
 func (p *storedSeqPublisher) ItemDeleted(ctx context.Context, _, _ uuid.UUID, it Item) {
 	p.record(ctx, it)
 }

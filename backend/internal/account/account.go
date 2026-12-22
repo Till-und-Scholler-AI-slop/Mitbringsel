@@ -90,5 +90,9 @@ type Repository interface {
 	RemoveMember(ctx context.Context, groupID, userID uuid.UUID) error
 	SetRole(ctx context.Context, groupID, userID uuid.UUID, role group.Role) error
 	DeleteGroup(ctx context.Context, groupID uuid.UUID) error
+	// DeleteRecipes deletes all recipes the user wrote. Having none is no
+	// error.
+	DeleteRecipes(ctx context.Context, userID uuid.UUID) error
+	// DeleteUser needs the user's recipes to be gone, see DeleteRecipes.
 	DeleteUser(ctx context.Context, userID uuid.UUID) error
 }

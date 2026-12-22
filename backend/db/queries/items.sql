@@ -1,9 +1,10 @@
 -- name: CreateItem :one
 -- The id comes from the client. A second insert of the same id (a request
 -- sent again after a lost answer) inserts nothing and returns no row, which
--- the caller tells apart from success.
-INSERT INTO items (id, list_id, name, quantity, unit, note, created_by, updated_by, field_clocks, sort_key)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
+-- the caller tells apart from success. If the first insert is still running
+-- in another transaction, this one waits for it to end.
+INSERT INTO items (id, list_id, name, quantity, unit, note, created_by, updated_by, field_clocks, sort_key, recipe_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10)
 ON CONFLICT (id) DO NOTHING
 RETURNING *;
 
@@ -17,6 +18,29 @@ WHERE id = $1;
 -- other: the second waits and then sees the first one's result.
 SELECT * FROM items
 WHERE id = $1
+FOR UPDATE;
+
+-- name: ListItemsInGroup :many
+-- Those of the given items that are in any list of the group, tombstones
+-- included, without a lock.
+SELECT * FROM items
+WHERE id = ANY(sqlc.arg(item_ids)::uuid[])
+  AND list_id IN (SELECT l.id FROM lists l WHERE l.group_id = sqlc.arg(group_id));
+
+-- name: LockItemsInGroup :many
+-- Those of the given items that are in any list of the group, tombstones
+-- included, locked in ID order: two batches with the same items wait for
+-- each other instead of deadlocking (ADR 0017). Items of other groups are
+-- neither returned nor locked.
+--
+-- ARRAY(...) instead of a join is on purpose. If an item is moved to another
+-- list while this waits for its lock, PostgreSQL checks the WHERE again on
+-- the new row, but a join would still hold the old list next to it and drop
+-- the item. The array has all lists of the group, so the item stays.
+SELECT * FROM items
+WHERE id = ANY(sqlc.arg(item_ids)::uuid[])
+  AND list_id = ANY(ARRAY(SELECT l.id FROM lists l WHERE l.group_id = sqlc.arg(group_id)))
+ORDER BY id
 FOR UPDATE;
 
 -- name: ListItemsForList :many

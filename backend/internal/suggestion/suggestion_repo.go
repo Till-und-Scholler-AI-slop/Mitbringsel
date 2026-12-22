@@ -33,6 +33,16 @@ func RecordIn(ctx context.Context, q *sqlcgen.Queries, rec Record) error {
 	})
 }
 
+// RecordUsesIn counts one use for each name on q, in one statement. A name
+// that appears twice counts twice.
+func RecordUsesIn(ctx context.Context, q *sqlcgen.Queries, uses Uses) error {
+	return q.UpsertItemHistoryUses(ctx, sqlcgen.UpsertItemHistoryUsesParams{
+		GroupID:    uses.GroupID,
+		Names:      uses.Names,
+		LastUsedAt: uses.UsedAt,
+	})
+}
+
 // RecordRenameIn records the new name of a renamed item on q without
 // incrementing use_count of an existing entry.
 func RecordRenameIn(ctx context.Context, q *sqlcgen.Queries, rec Record) error {

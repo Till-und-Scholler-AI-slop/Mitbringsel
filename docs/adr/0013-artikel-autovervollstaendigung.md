@@ -20,6 +20,8 @@ Beim Einkaufen wiederholen sich viele Artikel regelmäßig („Hafermilch“, �
   - Kein neuer WebSocket-Event-Typ: Clients laden Vorschläge nach `ready` vor, cachen sie pro Haushalt in IndexedDB und ergänzen neue Artikel im laufenden Betrieb optimistisch aus `items.create` und `itemChanged`.
 - **Löschung & Datenschutz:** `group_id REFERENCES groups(id) ON DELETE CASCADE` bereinigt die Historie automatisch beim Löschen eines Haushalts sowie bei der Kontolöschung ([ADR 0012](0012-kontoloeschung.md)) für allein genutzte Haushalte. Bei übergebenen Haushalten bleibt die anonyme Haushalts-Historie für die verbleibenden Mitglieder erhalten.
 
+**Nachtrag #455 (Rezepte auf die Liste, [ADR 0017](0017-auf-die-liste.md)):** Ein Stapel aus einem Rezept (`item.Service.AddBatch`) zählt jeden neuen und jeden erhöhten Artikel einmal, merkt sich aber keine Menge: 137 g Mehl für einen Kuchen sind nicht das, was der Haushalt sonst kauft. Eine schon gemerkte Menge bleibt, ein neuer Eintrag hat keine. Alle Namen gehen in einer Anweisung in die Tabelle, nach Schlüssel sortiert, damit zwei Stapel mit denselben Zutaten sich nicht gegenseitig blockieren. Ein wiederholter Stapel zählt nicht noch einmal.
+
 Verworfene Alternativen:
 
 - **Direkte Aggregation auf `items`:** Tombstones werden nach 30 Tagen gelöscht, sodass häufige oder saisonale Artikel verschwinden würden; außerdem ließen sich einzelne Vorschläge nicht vergessen.

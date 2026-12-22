@@ -147,6 +147,25 @@ func (q *Queries) GetGroupMemberRole(ctx context.Context, arg GetGroupMemberRole
 	return role, err
 }
 
+const keepGroup = `-- name: KeepGroup :one
+SELECT id FROM groups
+WHERE id = $1
+FOR KEY SHARE
+`
+
+// Keeps a group from being deleted until the transaction ends; no row if it
+// is gone. FOR KEY SHARE is the weakest row lock, the one a foreign key
+// takes, too: a DELETE and LockGroup wait for it, but a rename and other
+// transactions that only keep the group do not. Whoever also locks lists or
+// items takes this lock first, because deleting a group locks them in that
+// order.
+func (q *Queries) KeepGroup(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, keepGroup, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const listGroupMembers = `-- name: ListGroupMembers :many
 SELECT m.group_id, m.user_id, m.role, m.joined_at, u.display_name, u.avatar_url
 FROM group_members m

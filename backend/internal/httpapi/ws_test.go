@@ -552,6 +552,46 @@ func TestWS_itemEventsReachTheGroup(t *testing.T) {
 	}
 }
 
+// A recipe can have more ingredients than a connection may have messages
+// waiting (realtime.DefaultSendBuffer). As one message the largest batch
+// reaches everybody, and nobody is dropped as too slow.
+func TestWS_largestBatchIsOneMessage(t *testing.T) {
+	if item.MaxBatchItems <= realtime.DefaultSendBuffer {
+		t.Fatalf("a batch of %d fits the send buffer of %d, the test proves nothing", item.MaxBatchItems, realtime.DefaultSendBuffer)
+	}
+	srv := newWSTestServer(t, wsTestOptions{groups: wsGroups()})
+	anna := connectWS(t, srv, wsTestToken)
+	ben := connectWS(t, srv, wsOtherToken)
+	requireMessage(t, anna, "ready")
+	requireMessage(t, ben, "ready")
+
+	items := make([]item.Item, item.MaxBatchItems)
+	for i := range items {
+		items[i] = testItem()
+		items[i].ID = uuid.New()
+		// The longest texts, in characters of four bytes.
+		items[i].Name = strings.Repeat("🍝", item.MaxNameLength)
+		items[i].Note = ptr(strings.Repeat("🍝", item.MaxNoteLength))
+	}
+	NewBroadcaster(srv.hub).ItemsChanged(t.Context(), testGroupID, testUserID, items)
+
+	for name, conn := range map[string]*websocket.Conn{"anna": anna, "ben": ben} {
+		// The test client refuses more than 32 KiB by default; browsers have
+		// no such limit.
+		conn.SetReadLimit(1 << 20)
+		msg := requireMessage(t, conn, "itemsChanged")
+		var payload struct {
+			Items []json.RawMessage `json:"items"`
+		}
+		if err := json.Unmarshal(msg.Payload, &payload); err != nil || len(payload.Items) != item.MaxBatchItems {
+			t.Errorf("%s: %d items, %v, want %d", name, len(payload.Items), err, item.MaxBatchItems)
+		}
+		// The next message is the pong: there was only one, and the
+		// connection is still open.
+		requirePong(t, conn)
+	}
+}
+
 // perUserGroups maps each user to their own set of group IDs for WebSocket tests.
 type perUserGroups struct {
 	*fakeGroups

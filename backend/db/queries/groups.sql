@@ -20,6 +20,17 @@ SELECT id FROM groups
 WHERE id = $1
 FOR UPDATE;
 
+-- name: KeepGroup :one
+-- Keeps a group from being deleted until the transaction ends; no row if it
+-- is gone. FOR KEY SHARE is the weakest row lock, the one a foreign key
+-- takes, too: a DELETE and LockGroup wait for it, but a rename and other
+-- transactions that only keep the group do not. Whoever also locks lists or
+-- items takes this lock first, because deleting a group locks them in that
+-- order.
+SELECT id FROM groups
+WHERE id = $1
+FOR KEY SHARE;
+
 -- name: CountOwnedGroups :one
 -- How many groups the user has created and still owns.
 SELECT count(*) FROM group_members

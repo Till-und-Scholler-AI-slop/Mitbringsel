@@ -132,6 +132,21 @@ func (q *Queries) ListListsForGroup(ctx context.Context, arg ListListsForGroupPa
 	return items, nil
 }
 
+const lockList = `-- name: LockList :one
+SELECT id FROM lists
+WHERE id = $1
+FOR KEY SHARE
+`
+
+// Keeps a list from being deleted until the transaction ends; no row if it
+// is gone. FOR KEY SHARE as in KeepGroup, which has to come first.
+func (q *Queries) LockList(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockList, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const setListArchived = `-- name: SetListArchived :one
 UPDATE lists
 SET archived_at = CASE WHEN $1::boolean THEN now() ELSE NULL END,

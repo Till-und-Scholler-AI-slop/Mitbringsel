@@ -143,7 +143,8 @@ func TestListGroupActivity(t *testing.T) {
 						ActorID:   &actorID,
 						ActorName: "Anna Müller",
 						Kind:      activity.KindRecipeAdded,
-						Detail:    &activity.Detail{Count: &count, RecipeID: ptr(testRecipeID), RecipeName: ptr("Linsensuppe")},
+						Detail: &activity.Detail{Count: &count, RecipeID: ptr(testRecipeID), RecipeName: ptr("Linsensuppe"),
+							BatchClock: ptr("0000019a2b3c4d5e-0001-3f2a9c")},
 						CreatedAt: ts.Add(-3 * time.Minute),
 					},
 				},
@@ -156,6 +157,10 @@ func TestListGroupActivity(t *testing.T) {
 			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 		}
 		requireUTCTimestamps(t, rec.Body.Bytes())
+		// The clock of a batch stays on the server (ADR 0017).
+		if body := rec.Body.String(); strings.Contains(body, "batchClock") || strings.Contains(body, "3f2a9c") {
+			t.Errorf("the response has the clock of the batch: %s", body)
+		}
 
 		if svc.gotActor != testUserID || svc.gotGroupID != testGroupID || svc.gotBefore != "prev-cursor" || svc.gotLimit != 20 {
 			t.Errorf("service args = (%v, %v, %q, %d)", svc.gotActor, svc.gotGroupID, svc.gotBefore, svc.gotLimit)

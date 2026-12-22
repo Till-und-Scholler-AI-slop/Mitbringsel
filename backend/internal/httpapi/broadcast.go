@@ -55,6 +55,24 @@ func (b *Broadcaster) ItemChanged(ctx context.Context, groupID, actor uuid.UUID,
 	})
 }
 
+// ItemsChanged tells the group that several items were created or changed at
+// once, in one message: a recipe can have more ingredients than a connection
+// may have messages waiting before the hub drops it as too slow.
+func (b *Broadcaster) ItemsChanged(ctx context.Context, groupID, actor uuid.UUID, items []item.Item) {
+	changed := make([]apigen.Item, len(items))
+	for i, it := range items {
+		changed[i] = newItemResponse(it)
+	}
+	b.broadcast(ctx, groupID, apigen.ItemsChangedMessage{
+		Type: apigen.ItemsChangedMessageTypeItemsChanged,
+		Payload: apigen.ItemsChangedPayload{
+			ActorID: actor,
+			GroupID: groupID,
+			Items:   changed,
+		},
+	})
+}
+
 // ItemDeleted tells the group that an item was deleted. it is the tombstone.
 func (b *Broadcaster) ItemDeleted(ctx context.Context, groupID, actor uuid.UUID, it item.Item) {
 	b.broadcast(ctx, groupID, apigen.ItemDeletedMessage{

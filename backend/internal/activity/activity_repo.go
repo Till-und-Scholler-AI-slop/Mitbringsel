@@ -56,6 +56,13 @@ func CreateIn(ctx context.Context, q *sqlcgen.Queries, entry NewEntry) (Entry, e
 	)
 }
 
+// HasBatchIn reports whether the group has an entry with this
+// Detail.BatchClock, on q like CreateIn. It only finds batches of the last 30
+// days (Retention).
+func HasBatchIn(ctx context.Context, q *sqlcgen.Queries, groupID uuid.UUID, batchClock string) (bool, error) {
+	return q.HasRecipeBatch(ctx, sqlcgen.HasRecipeBatchParams{GroupID: groupID, BatchClock: batchClock})
+}
+
 // DeleteForListIn removes all activity entries of a list on q, typically
 // inside the transaction that deletes the list (before recording listDeleted).
 func DeleteForListIn(ctx context.Context, q *sqlcgen.Queries, listID uuid.UUID) error {
