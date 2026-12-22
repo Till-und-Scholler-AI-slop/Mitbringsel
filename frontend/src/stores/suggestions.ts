@@ -450,8 +450,9 @@ export function defineSuggestionsStore(
       events.on('itemsChanged', ({ payload: { groupId, items } }) => {
         for (const item of items) {
           // The amounts come from a recipe, not from what the household
-          // usually buys: like the server, count the name but do not
-          // remember the quantity (ADR 0017).
+          // usually buys: count the name but do not remember the quantity
+          // (ADR 0017). Only new items count here; the server also counts the
+          // raised ones, which shows with the next load.
           recordCreated(groupId, item, {})
         }
       }),
