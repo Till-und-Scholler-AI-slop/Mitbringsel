@@ -256,19 +256,22 @@ export interface NoteRange {
 /**
  * The range "2–3" that parseIngredientLine put in front of the note, or
  * null if the note does not start with one or its start is not the
- * quantity (then it says something else). Also reads a range written with
- * the decimal sign of the other language, as a recipe may come from someone
- * who writes in that one.
+ * quantity (then it says something else).
+ *
+ * `recipeSeparator` is the decimal sign of the recipe's language, not of
+ * the app's: "1–1,250" is up to 1¼ in a German recipe and up to 1250 in an
+ * English one, whoever reads it. If the start does not fit the quantity
+ * that way, the range was written with the sign of the other language.
  */
 export function noteRange(
   note: string | null | undefined,
   quantity: number,
-  decimalSeparator: DecimalSeparator,
+  recipeSeparator: DecimalSeparator,
 ): NoteRange | null {
   const m = RANGE_NOTE.exec(note ?? '')
   if (!m) return null
-  const other = decimalSeparator === ',' ? '.' : ','
-  for (const sep of [decimalSeparator, other] as const) {
+  const other = recipeSeparator === ',' ? '.' : ','
+  for (const sep of [recipeSeparator, other] as const) {
     const end = valueOf(m[2]!, sep)
     if (valueOf(m[1]!, sep) === quantity && end && endsRange(quantity, m[2]!, sep)) {
       return { end, rest: trimSpace(m[3] ?? '') || null }

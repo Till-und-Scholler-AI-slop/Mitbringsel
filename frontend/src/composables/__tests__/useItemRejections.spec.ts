@@ -40,7 +40,7 @@ const TEXT: MergeText = {
 // Two ingredients, but one message if they are refused.
 function addLasagne(items: ReturnType<typeof useItemsStore>) {
   const rows = mergeNeeds(
-    needsOf([{ name: 'Nudeln' }, { name: 'Tomaten' }], { from: 1, to: 1 }, TEXT),
+    needsOf([{ name: 'Nudeln' }, { name: 'Tomaten' }], { from: 1, to: 1 }, TEXT, 'de'),
     [],
     LASAGNE,
     TEXT,

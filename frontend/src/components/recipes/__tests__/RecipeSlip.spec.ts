@@ -82,6 +82,40 @@ describe('RecipeSlip', () => {
     expect(spoken(wrapper)).toEqual(['Basil, fresh, optional, 1 Bund', 'Salt'])
   })
 
+  // The recipe says how its numbers are read, the app how they are shown.
+  it.each<{ recipe: Locale; app: Locale; quantity: number; note: string; want: string[] }>([
+    { recipe: 'de', app: 'en', quantity: 1, note: '1–1,250', want: ['1–1¼ kg', '2–2½ kg'] },
+    { recipe: 'en', app: 'de', quantity: 1, note: '1–1.250', want: ['1–1¼ kg', '2–2½ kg'] },
+    { recipe: 'de', app: 'en', quantity: 1, note: '1–1,2', want: ['1–1.2 kg', '2–2.4 kg'] },
+    { recipe: 'en', app: 'de', quantity: 1, note: '1–1.2', want: ['1–1,2 kg', '2–2,4 kg'] },
+    {
+      recipe: 'de',
+      app: 'en',
+      quantity: 500,
+      note: '500–1.000',
+      want: ['500–1000 kg', '1000–2000 kg'],
+    },
+    {
+      recipe: 'en',
+      app: 'de',
+      quantity: 500,
+      note: '500–1,000',
+      want: ['500–1000 kg', '1000–2000 kg'],
+    },
+  ])(
+    'reads the range $note of a recipe in $recipe the same with the app in $app',
+    async ({ recipe, app, quantity, note, want }) => {
+      const wrapper = mountSlip(
+        { locale: recipe, servings: 1, ingredients: [ing('Mehl', { quantity, unit: 'kg', note })] },
+        app,
+      )
+
+      expect(amounts(wrapper)).toEqual([want[0]])
+      await press(wrapper, app === 'de' ? 'Eine Portion mehr' : 'One serving more')
+      expect(amounts(wrapper)).toEqual([want[1]])
+    },
+  )
+
   it('has no dots without an amount', () => {
     const wrapper = mountSlip({ ingredients: [ing('Salz und Pfeffer')] })
 
