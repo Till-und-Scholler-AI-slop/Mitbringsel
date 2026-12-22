@@ -1,4 +1,13 @@
-import { computed, onScopeDispose, type Ref, ref, shallowRef, type StyleValue, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onScopeDispose,
+  type Ref,
+  ref,
+  shallowRef,
+  type StyleValue,
+  watch,
+} from 'vue'
 
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import {
@@ -69,6 +78,8 @@ interface Layout {
   gap: number
   /** The top of the lifted row's old place on the page. */
   pageTop: number
+  /** The height of the whole list. */
+  listHeight: number
 }
 
 interface Pending {
@@ -156,11 +167,13 @@ export function useSortDrag(options: SortDragOptions): {
     const from = rows.findIndex((row) => row.id === liftedId)
     const lifted = rows[from]
     if (!lifted) return null
+    const list = element.getBoundingClientRect()
     return {
       rows,
       from,
       gap: Number.parseFloat(getComputedStyle(element).rowGap) || 0,
-      pageTop: element.getBoundingClientRect().top + window.scrollY + lifted.top,
+      pageTop: list.top + window.scrollY + lifted.top,
+      listHeight: list.height,
     }
   }
 
@@ -178,6 +191,15 @@ export function useSortDrag(options: SortDragOptions): {
       layout.value = next
       dy.value = settledOffset(next)
     }
+  }
+
+  // A row that goes while another one of the same height comes leaves the size
+  // of the list as it was, and the observer stays silent. Any other change is
+  // left to the observer, so nothing is measured twice.
+  function remeasureSameSize() {
+    if (!element || !layout.value) return
+    const { height } = element.getBoundingClientRect()
+    if (Math.abs(height - layout.value.listHeight) < 1) remeasure()
   }
 
   // --- Long press on the row (touch only) ---
@@ -481,12 +503,14 @@ export function useSortDrag(options: SortDragOptions): {
   )
 
   // Checked off, deleted or moved elsewhere meanwhile: nothing left to drop.
+  // Another row came or went: measure once the rows are in the DOM.
   const stopIdsWatch = watch(
     () => options.openIds(),
     (ids) => {
       // cancel, not reset: the row that moves up under the finger must not
       // get the click of the release.
       if (drag && !ids.includes(drag.id)) cancel()
+      else if (drag) void nextTick(remeasureSameSize)
     },
   )
 

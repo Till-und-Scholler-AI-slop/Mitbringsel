@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 
@@ -639,6 +640,41 @@ describe('useSortDrag: the measured layout', () => {
 
     vi.advanceTimersByTime(SORT_DROP_MS)
     expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 1)
+  })
+
+  it('measures again when a row goes and one of the same height comes', async () => {
+    const { ids, list, drag, row, part } = setupResizable()
+    const grip = part('c', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 175)
+    pointer(grip, 'pointermove', 185)
+    ids.value = ['a', 'c', 'd', 'x']
+    row('b').remove()
+    for (const [id, box] of Object.entries(WITHOUT_B)) place(row(id), box)
+    addRow(list, 'x', { top: 232, height: 76 })
+    await flushPromises()
+
+    // The list is as high as before, so the observer says nothing. The old
+    // place of c went up by 82px; the pointer moved 10px.
+    expect(drag.styleOf('c')).toMatchObject({
+      transform: 'translateY(92px) scale(1.03) rotate(-2deg)',
+    })
+  })
+
+  it('measures only once when a row goes and the list gets smaller', async () => {
+    const { ids, list, row, part, resize } = setupResizable()
+    const grip = part('c', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 175)
+    pointer(grip, 'pointermove', 185)
+    const measured = vi.spyOn(window, 'getComputedStyle')
+    ids.value = ['a', 'c', 'd']
+    row('b').remove()
+    listRect(list, 0, 226)
+    await flushPromises()
+    resize(WITHOUT_B, 6)
+
+    expect(measured).toHaveBeenCalledOnce()
   })
 
   it('watches the size of the list only during a drag', () => {
