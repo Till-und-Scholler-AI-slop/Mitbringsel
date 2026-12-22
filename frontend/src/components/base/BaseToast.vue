@@ -249,6 +249,26 @@ onMounted(() => {
   }
 }
 
+/* A narrow window, as with a large font on the phone: badge and × share the
+   first line, text and action have the whole width below it. Side by side
+   words would break and the × would be cut off. */
+@media (width < 18rem) {
+  .body {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .buttons {
+    flex: 0 1 auto;
+  }
+
+  .close {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-1);
+  }
+}
+
 /* The bar jumps in five steps instead of gliding. */
 @media (prefers-reduced-motion: reduce) {
   .bar-fill {
