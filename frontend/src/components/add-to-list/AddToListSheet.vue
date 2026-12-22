@@ -153,20 +153,24 @@ async function add() {
   // The ones that are sent, whatever happens while they are stored.
   const sentServings = servings.value
   const result = await adding.submit()
-  if (!result) return
+  if (!result) return null
   emit('added', { ...result, servings: sentServings })
   open.value = false
+  return result
 }
 
-let storing: Promise<void> = Promise.resolve()
+let storing: Promise<AddedResult | null> | null = null
 function submit() {
   // A second tap adds nothing, and must not hide that the first still runs.
   if (!busy.value) storing = add()
 }
 
 defineExpose({
-  /** Resolves once nothing is being stored: `added` was emitted, or it failed. */
-  stored: () => storing,
+  /**
+   * What is being stored; null if nothing is. Resolves after `added` was
+   * emitted, or with null if it failed, also when the sheet is gone by then.
+   */
+  storing: () => (busy.value ? storing : null),
 })
 
 // Above the keyboard there is only room for the ingredient. Only while an

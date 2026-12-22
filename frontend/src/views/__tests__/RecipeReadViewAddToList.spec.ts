@@ -124,6 +124,7 @@ describe('RecipeReadView, "Auf die Liste": the button', () => {
     const { wrapper } = await mountView()
     expect(wrapper.findComponent(AppFrame).props('bottomBar')).toBe(true)
     expect(sheet()).toBeNull()
+    expect(button(wrapper)!.attributes('aria-haspopup')).toBe('dialog')
 
     await openSheet(wrapper)
     expect(sheet()?.querySelector('.tag-title')?.textContent).toBe('Lasagne')
@@ -268,6 +269,19 @@ describe('RecipeReadView, "Auf die Liste": adding', () => {
     expect(router.currentRoute.value.name).toBe('recipe')
   })
 
+  it('says nothing again when the sheet is only closed the next time', async () => {
+    const { wrapper } = await mountView()
+    await openSheet(wrapper)
+    await submit()
+    useToastsStore(fake.pinia).close(toasts()[0]!.id)
+    now += 500
+    await openSheet(wrapper)
+    sheet()!.close()
+    await flushPromises()
+    expect(sheet()).toBeNull()
+    expect(toasts()).toEqual([])
+  })
+
   it('says it in English, for one ingredient, and nothing of amounts not raised', async () => {
     fake.services.recipes.get.mockResolvedValue(lasagne({ ingredients: [grams('Butter', 100)] }))
     const { wrapper } = await mountView({ locale: 'en' })
@@ -356,6 +370,8 @@ describe('RecipeReadView, "Auf die Liste": the page changes under the sheet', ()
     expect(batches()).toHaveLength(1)
     expect(sheet()).toBeNull()
     expect(toasts()).toMatchObject([{ text: '2 Zutaten auf „Supermarkt“' }])
+    // The button is gone.
+    expect(document.activeElement?.textContent?.trim()).toBe('Zu den Rezepten')
   })
 
   it('closes the sheet when the page shows another recipe', async () => {
@@ -366,26 +382,114 @@ describe('RecipeReadView, "Auf die Liste": the page changes under the sheet', ()
     await flushPromises()
     expect(sheet()).toBeNull()
   })
+})
 
-  it('is not left while the ingredients are being stored, so the message still comes', async () => {
+describe('RecipeReadView, "Auf die Liste": leaving while the ingredients are being stored', () => {
+  const LEAVE_WAIT_MS = 2000
+  const ADDED = '2 Zutaten auf „Supermarkt“'
+  const FAILED = 'Die Zutaten konnten nicht hinzugefügt werden.'
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** The page with the sheet open; storing runs until the test ends it. */
+  async function startStoring() {
     const stored = deferred<void>()
     const { wrapper, router } = await mountInRouter()
     await openSheet(wrapper)
     vi.spyOn(fake.stores.items, 'addBatch').mockReturnValueOnce(stored.promise)
-    submitButton().click()
-    await flushPromises()
+    await submit()
+    // As the browser's back.
+    const leave = async (to = '/recipes') => {
+      void router.push(to)
+      await flushPromises()
+    }
+    const pass = async (ms: number) => {
+      vi.advanceTimersByTime(ms)
+      await flushPromises()
+    }
+    const path = () => router.currentRoute.value.path
+    return { stored, leave, pass, path }
+  }
 
-    // The browser's back.
-    void router.push('/recipes')
-    await flushPromises()
-    expect(router.currentRoute.value.name).toBe('recipe')
+  it('waits, so the message still comes', async () => {
+    const { stored, leave, path } = await startStoring()
+    await leave()
+    expect(path()).toBe('/recipes/r1')
     expect(sheet()).not.toBeNull()
 
     stored.resolve()
     await flushPromises()
-    expect(router.currentRoute.value.name).toBe('recipes')
+    expect(path()).toBe('/recipes')
     expect(sheet()).toBeNull()
-    expect(toasts()).toMatchObject([{ text: '2 Zutaten auf „Supermarkt“' }])
+    expect(toasts()).toMatchObject([{ text: ADDED }])
+  })
+
+  it('waits also after a second tap on the button', async () => {
+    const { stored, leave, path } = await startStoring()
+    await submit()
+    await leave()
+    expect(path()).toBe('/recipes/r1')
+
+    stored.resolve()
+    await flushPromises()
+    expect(path()).toBe('/recipes')
+    expect(toasts()).toMatchObject([{ text: ADDED }])
+  })
+
+  it.each([
+    ['/recipes', []],
+    // The other recipe keeps its own servings.
+    ['/recipes/r2', ['für 6 Portionen']],
+  ])(
+    'waits two seconds at most on the way to %s, and the message comes later',
+    async (to, servings) => {
+      const { stored, leave, pass, path } = await startStoring()
+      fake.services.recipes.get.mockResolvedValue(lasagne({ id: 'r2', servings: 6 }))
+      await leave(to)
+      await pass(LEAVE_WAIT_MS - 500)
+      // Again: the time does not start over.
+      await leave(to)
+      await pass(499)
+      expect(path()).toBe('/recipes/r1')
+      await pass(1)
+      expect(path()).toBe(to)
+      expect(sheet()).toBeNull()
+      expect(toasts()).toEqual([])
+
+      stored.resolve()
+      await flushPromises()
+      expect(toasts()).toMatchObject([{ text: ADDED, actionLabel: 'Liste öffnen' }])
+      expect(texts('.slip-area .servings')).toEqual(servings)
+    },
+  )
+
+  it.each([
+    ['while the page waits', 0],
+    ['after the page was left', LEAVE_WAIT_MS],
+  ])('says once that it failed %s', async (_, ms) => {
+    const { stored, leave, pass, path } = await startStoring()
+    await leave()
+    await leave()
+    await pass(ms)
+    stored.reject(new Error('quota'))
+    await flushPromises()
+    expect(path()).toBe('/recipes')
+    expect(toasts()).toMatchObject([{ kind: 'error', text: FAILED }])
+  })
+
+  it('leaves it to the sheet when it failed before', async () => {
+    const { stored, leave, path } = await startStoring()
+    stored.reject(new Error('quota'))
+    await flushPromises()
+    expect(sheet()?.textContent).toContain(FAILED)
+    await leave()
+    expect(path()).toBe('/recipes')
+    expect(toasts()).toEqual([])
   })
 })
 

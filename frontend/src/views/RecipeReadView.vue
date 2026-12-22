@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 
@@ -180,6 +180,14 @@ function askDelete() {
   deleting.value = true
 }
 
+// The sheet gives the focus back to its button. If the recipe went away
+// meanwhile, there is none: the focus goes to the only thing left to do.
+const wayOut = ref<ComponentPublicInstance | null>(null)
+function focusWayOut() {
+  const link: unknown = wayOut.value?.$el
+  if (link instanceof HTMLElement) link.focus()
+}
+
 function toList() {
   rememberDeletedRecipe(props.id)
   void backOrReplace(router, { name: 'recipes' })
@@ -252,7 +260,9 @@ function toList() {
 
           <div v-else class="missing" role="alert">
             <p>{{ failedCode ? t('recipes.read.unavailable') : t('recipes.read.gone') }}</p>
-            <RouterLink :to="{ name: 'recipes' }">{{ t('recipes.read.toList') }}</RouterLink>
+            <RouterLink ref="wayOut" :to="{ name: 'recipes' }">
+              {{ t('recipes.read.toList') }}
+            </RouterLink>
           </div>
         </template>
       </main>
@@ -260,9 +270,10 @@ function toList() {
       <!-- Always there, also once the recipe is gone: its sheet may be open. -->
       <RecipeAddToList
         v-model:servings="servings"
-        :recipe-id="id"
+        :key="id"
         :recipe="addable"
         :place="desktop ? addPlace : null"
+        @closed="focusWayOut"
       />
     </div>
     <RecipeDeleteDialog

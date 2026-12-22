@@ -19,9 +19,8 @@ import type { Recipe } from '@/types/api'
 //
 // The page keeps this component also without a recipe: the sheet stays when
 // the recipe is deleted while it is open, and it knows when it was closed
-// last (it refuses to open again at once).
+// last (it refuses to open again at once). Another recipe gets a new one (key).
 const props = defineProps<{
-  recipeId: string
   /** null: there is nothing to put on a list, or not any more. */
   recipe: Recipe | null
   place: HTMLElement | null
@@ -29,6 +28,15 @@ const props = defineProps<{
 
 /** The servings chosen on the page. Adding takes over those of the sheet. */
 const servings = defineModel<number>('servings', { required: true })
+
+const emit = defineEmits<{
+  /** The sheet has closed. */
+  closed: []
+}>()
+
+// The longest a page waits to be left, in case the storage of the device
+// never answers.
+const LEAVE_WAIT_MS = 2000
 
 const { t } = useI18n()
 const router = useRouter()
@@ -47,17 +55,34 @@ watch(
   },
 )
 
-// The page may stay for another recipe (the browser's back).
-watch(
-  () => props.recipeId,
-  () => {
-    open.value = false
-  },
-)
+// The page is not left while the ingredients are being stored, so that the
+// message comes first. The time runs once per storing, however often someone
+// taps "back".
+let left = false
+let storing: Promise<AddedResult | null> | null = null
+let waiting: Promise<void> | undefined
+const stopGuard = router.beforeEach(() => {
+  const now = sheet.value?.storing() ?? null
+  if (now !== storing) {
+    storing = now
+    waiting = now ? leaveAfter(now) : undefined
+  }
+  return waiting
+})
+onScopeDispose(() => {
+  stopGuard()
+  left = true
+})
 
-// No page is left while the ingredients are being stored: they would be on
-// the list, but nobody would say so.
-onScopeDispose(router.beforeEach(() => sheet.value?.stored()))
+async function leaveAfter(stored: Promise<AddedResult | null>) {
+  const told = stored.then((result) => {
+    // The sheet that would say so goes away with the page.
+    if (!result) toasts.show({ kind: 'error', text: t('recipes.addToList.submit.failed') })
+    // Without the page nobody hears `added` any more.
+    else if (left) showAdded(result)
+  })
+  await Promise.race([told, new Promise((resolve) => setTimeout(resolve, LEAVE_WAIT_MS))])
+}
 
 useFocusThroughMove(root, () => props.place)
 
@@ -78,10 +103,15 @@ function onAdded(result: AddedResult & { servings: number }) {
 // The message comes once the sheet is gone, so it stands above the bar and
 // not in the sheet.
 watch(open, async (isOpen) => {
-  if (isOpen || !added) return
-  const { target, count, raised } = added
+  if (isOpen) return
+  const result = added
   added = null
   await nextTick()
+  emit('closed')
+  if (result) showAdded(result)
+})
+
+function showAdded({ target, count, raised }: AddedResult) {
   const { group, list } = target
   const details = [group.name]
   if (raised > 0) details.push(t('recipes.addToList.added.raised', { count: raised }, raised))
@@ -95,7 +125,7 @@ watch(open, async (isOpen) => {
       void router.push({ name: 'list', params: { groupId: group.id, listId: list.id } })
     },
   })
-})
+}
 </script>
 
 <template>
