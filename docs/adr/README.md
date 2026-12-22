@@ -36,3 +36,4 @@ Status: vorgeschlagen | akzeptiert | ersetzt durch NNNN
 - [0014](0014-sortieren-fractional-indexing.md): Sortieren per Drag & Drop: gemeinsame Reihenfolge mit Fractional Indexing
 - [0015](0015-eigener-anzeigename.md): Eigener Anzeigename, an das Konto gebunden
 - [0016](0016-rezepte-neben-den-haushalten.md): Rezepte neben den Haushalten (vorgeschlagen)
+- [0017](0017-auf-die-liste.md): „Auf die Liste“: Zutaten eines Rezepts in einem Stapel
