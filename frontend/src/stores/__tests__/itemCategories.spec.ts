@@ -141,6 +141,32 @@ describe('assigning a category', () => {
     expect(stores.items.isPending('i1')).toBe(false)
   })
 
+  it('counts once while it is being stored into the outbox', async () => {
+    const { services, events, outbox, storage } = setup()
+    const storing = deferred<void>()
+    const pinia = createPinia()
+    onTestFinished(() => disposePinia(pinia))
+    const items = defineItemsStore(services.items, () => 'u1', events, storage, {
+      openOutbox: (options) => {
+        const box = outbox.open(options)
+        const enqueue: typeof box.enqueue = async (change) => {
+          await box.enqueue(change)
+          await storing.promise
+        }
+        return { ...box, enqueue }
+      },
+    })(pinia)
+
+    const writing = items.setCategory(GROUP, 'Eier', 'pantry')
+    await flushPromises()
+    expect(outbox.changes()).toHaveLength(1)
+    expect(items.pendingCount).toBe(1)
+
+    storing.resolve()
+    await writing
+    expect(items.pendingCount).toBe(1)
+  })
+
   it('does nothing without a name or a user', async () => {
     const { stores, outbox, user } = setup()
     expect(await stores.items.setCategory(GROUP, '  ', 'pantry')).toBeNull()
@@ -257,6 +283,9 @@ describe('a category from the server', () => {
     await stores.suggestions.load(GROUP)
     stores.suggestions.recordLocal(GROUP, { name: 'Eier', quantity: 6, unit: 'piece' })
     const [before] = stores.suggestions.suggestionsOf(GROUP)
+    // What was stored until here must not hide that the event stores nothing.
+    await flushPromises()
+    storage.writeSuggestions.mockClear()
 
     events.emit(
       categoryChanged(
