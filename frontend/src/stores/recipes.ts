@@ -86,6 +86,29 @@ function copyOf<T>(value: T): T {
   return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T)
 }
 
+/** A bookmark set or taken away here: when, for the summary and as clock value. */
+interface Bookmark {
+  saved: boolean
+  savedAt: string
+  clock: number
+}
+
+// The summaries as the server would answer them after this change of a
+// bookmark. A recipe that was only there for its bookmark leaves without it;
+// one not in them yet comes with the next answer.
+function withBookmark(
+  summaries: RecipeSummary[],
+  id: string,
+  { saved, savedAt }: Bookmark,
+): RecipeSummary[] {
+  return summaries.flatMap((s) => {
+    if (s.id !== id || s.saved === saved) return [s]
+    const others = s.relations.filter((relation) => relation !== 'saved')
+    if (saved) return [{ ...s, saved, savedAt, relations: [...others, 'saved'] }]
+    return others.length > 0 ? [{ ...s, saved, savedAt: null, relations: others }] : []
+  })
+}
+
 // When an entry was last changed: the newer of recipe and draft.
 function changedAt(entry: MineEntry): number {
   return Math.max(
@@ -111,8 +134,9 @@ function changedAt(entry: MineEntry): number {
  *
  * sync() also keeps the summaries of the whole collection (own, households'
  * and saved recipes) as `collection`, in memory only: only the own recipes
- * live on the device. Membership decides what the collection holds, so
- * `groupChanged` and `groupRemoved` (from `events`) sync again.
+ * live on the device. Membership and bookmarks decide what the collection
+ * holds, so `groupChanged` and `groupRemoved` (from `events`) and setSaved()
+ * sync again.
  */
 export function defineRecipesStore(
   service: RecipesService,
@@ -155,8 +179,13 @@ export function defineRecipesStore(
     let syncing: Promise<void> | null = null
     // Date.now() when the last sync succeeded; null before the first one.
     let syncedAt: number | null = null
-    // The sync queued after a running one by a household event.
+    // The sync queued after a running one by syncAfterChange().
     let resyncing: Promise<void> | null = null
+    // The last request per recipe that sets or takes away its bookmark;
+    // resolves when it is done, also after a failure.
+    const bookmarking = new Map<string, Promise<void>>()
+    // Bookmarks changed here, until an answer asked for afterwards has them.
+    const bookmarks = new Map<string, Bookmark>()
     // Own recipes this tab learned were deleted elsewhere (another device or
     // tab), for an editor that still shows one (#409). Only in memory: after
     // a reload, sync() finds them again by their drafts.
@@ -181,6 +210,8 @@ export function defineRecipesStore(
       touchedDrafts.clear()
       draftRevisions.clear()
       saving.clear()
+      bookmarking.clear()
+      bookmarks.clear()
       restoring = null
       syncing = null
       dirtyRecipes.clear()
@@ -426,7 +457,13 @@ export function defineRecipesStore(
           if (draft.baseSeq === null || own.has(draft.id) || recipes.value[draft.id]) continue
           goneElsewhere.value.add(draft.id)
         }
-        collection.value = summaries
+        // A bookmark changed while the sync ran may be missing in its answer.
+        let current = summaries
+        for (const [id, bookmark] of bookmarks) {
+          if (bookmark.clock > startedAt) current = withBookmark(current, id, bookmark)
+          else bookmarks.delete(id)
+        }
+        collection.value = current
         status.value = 'ready'
         collectionStatus.value = 'ready'
         syncedAt = Date.now()
@@ -451,11 +488,12 @@ export function defineRecipesStore(
       return sync()
     }
 
-    // After a household event. A running sync may have asked before the
-    // change, so one more follows it, shared by every event until then
-    // (like coalesce in storeHelpers). Only after a first sync: before it
-    // the server may not serve recipes at all (features.recipes).
-    function syncAfterHouseholdChange() {
+    // After something changed what the collection holds: a household event or
+    // a bookmark. A running sync may have asked before the change, so one
+    // more follows it, shared by every change until then (like coalesce in
+    // storeHelpers). Only after a first sync: before it the server may not
+    // serve recipes at all (features.recipes).
+    function syncAfterChange() {
       if (collectionStatus.value === 'idle') return
       if (!syncing) {
         void sync()
@@ -472,8 +510,8 @@ export function defineRecipesStore(
     }
 
     unsubscribeOnDispose([
-      events.on('groupChanged', syncAfterHouseholdChange),
-      events.on('groupRemoved', syncAfterHouseholdChange),
+      events.on('groupChanged', syncAfterChange),
+      events.on('groupRemoved', syncAfterChange),
     ])
 
     /**
@@ -481,11 +519,13 @@ export function defineRecipesStore(
      * (and stored), its draft judged by the rule of sync(); someone else's is
      * only returned. null if it is gone or not readable: an own copy here is
      * removed then, with its draft by the same rule. Throws an ApiError on
-     * any other failure, e.g. offline.
+     * any other failure, e.g. offline. Waits for a change of its bookmark
+     * that is running (setSaved), so the answer has it.
      */
     async function fetch(id: string): Promise<Recipe | null> {
       const started = generation
       const restored = loadLocal()
+      if (bookmarking.has(id)) await bookmarking.get(id)
       try {
         const recipe = await service.get(id)
         // The stored state first, as in sync(): judged without it, a draft
@@ -504,6 +544,47 @@ export function defineRecipesStore(
         if (started === generation && recipes.value[id]) replaceOwnRecipe(id, null, stored)
         return null
       }
+    }
+
+    // ---- Bookmarks ----
+
+    /**
+     * Bookmarks someone else's recipe ("Merken") or takes the bookmark away.
+     * Not the saving of a draft (saveDraft). Online only, nothing is sent
+     * later on its own (ADR 0016): throws an ApiError if it fails. The
+     * collection has the change at once and syncs again after it. Requests
+     * for the same recipe run one after the other, so the last call wins.
+     * Resolves to false, without an error, if the user changed meanwhile.
+     */
+    async function setSaved(id: string, saved: boolean): Promise<boolean> {
+      const started = generation
+      const previous = bookmarking.get(id)
+      const request = (async () => {
+        await previous
+        if (started !== generation) return
+        await (saved ? service.save(id) : service.unsave(id))
+      })()
+      const done = request.catch(() => {})
+      bookmarking.set(id, done)
+      try {
+        await request
+      } catch (err) {
+        if (started !== generation) return false
+        // Gone or no longer readable: the collection still names it.
+        if (isNotFound(err)) syncAfterChange()
+        // It may have arrived although the answer did not: ask again when
+        // the recipes area opens next.
+        if (isOffline(err)) syncedAt = null
+        throw err
+      } finally {
+        if (bookmarking.get(id) === done) bookmarking.delete(id)
+      }
+      if (started !== generation) return false
+      const bookmark = { saved, savedAt: new Date().toISOString(), clock: ++clock }
+      bookmarks.set(id, bookmark)
+      collection.value = withBookmark(collection.value, id, bookmark)
+      syncAfterChange()
+      return true
     }
 
     // ---- Drafts ----
@@ -810,6 +891,7 @@ export function defineRecipesStore(
       sync,
       syncIfStale,
       fetch,
+      setSaved,
       startNew,
       startEdit,
       holdDraft,

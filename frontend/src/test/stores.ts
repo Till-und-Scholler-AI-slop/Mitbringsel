@@ -283,6 +283,8 @@ function createFakeServices(): FakeServices {
       collection: vi.fn<RecipesService['collection']>(),
       replace: vi.fn<RecipesService['replace']>(),
       remove: vi.fn<RecipesService['remove']>(),
+      save: vi.fn<RecipesService['save']>(),
+      unsave: vi.fn<RecipesService['unsave']>(),
     },
   }
 }
