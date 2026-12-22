@@ -18,18 +18,15 @@ export function keyboardTarget(
 }
 
 // Dragging a row with a finger or the mouse (issue #140). The geometry is
-// measured once when the row is lifted; the other rows only move aside with a
-// transform, so the measured boxes stay valid until the drop.
+// measured when the row is lifted; the other rows only move aside with a
+// transform, so the measured boxes stay valid until the list changes its size.
 
-/** One open row as measured when it was lifted, relative to the list. */
+/** One open row as measured, relative to the list. */
 export interface RowBox {
   id: string
   top: number
   height: number
 }
-
-/** The gap between two open rows (--space-1-5). */
-export const SORT_GAP_PX = 6
 
 /** dy limited so the lifted row stays between the first and the last row. */
 export function clampOffset(rows: readonly RowBox[], from: number, dy: number): number {

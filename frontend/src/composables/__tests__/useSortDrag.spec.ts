@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 
@@ -17,9 +18,17 @@ const GEOMETRY: Record<string, { top: number; height: number }> = {
   d: { top: 210, height: 98 },
 }
 
+type Geometry = typeof GEOMETRY
+
+/** Lays a row out at a place of `geometry`; jsdom has no layout. */
+function place(row: HTMLElement, { top, height }: { top: number; height: number }) {
+  Object.defineProperty(row, 'offsetTop', { value: top, configurable: true })
+  Object.defineProperty(row, 'offsetHeight', { value: height, configurable: true })
+}
+
 let stopScope: (() => void) | null = null
 
-function setup({ reducedMotion = false } = {}) {
+function setup({ reducedMotion = false, geometry = GEOMETRY, gap = 6 } = {}) {
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
@@ -28,15 +37,15 @@ function setup({ reducedMotion = false } = {}) {
       removeEventListener() {},
     })),
   )
-  const ids = ref(['a', 'b', 'c', 'd'])
+  const ids = ref(Object.keys(geometry))
   const list = document.createElement('ul')
+  list.style.rowGap = `${gap}px`
   document.body.append(list)
   const toggled = vi.fn<(id: string) => void>()
   for (const id of ids.value) {
     const row = document.createElement('li')
     row.dataset.sortId = id
-    Object.defineProperty(row, 'offsetTop', { value: GEOMETRY[id]!.top })
-    Object.defineProperty(row, 'offsetHeight', { value: GEOMETRY[id]!.height })
+    place(row, geometry[id]!)
     const grip = document.createElement('button')
     grip.dataset.sortGrip = ''
     const toggle = document.createElement('button')
@@ -420,6 +429,264 @@ describe('useSortDrag: dragging and dropping', () => {
 
     pointer(grip, 'pointerup', 159)
     expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 2)
+  })
+})
+
+describe('useSortDrag: the measured layout', () => {
+  // GEOMETRY at 200 % font size: everything twice as large, 12px apart.
+  const LARGE: Geometry = {
+    a: { top: 0, height: 116 },
+    b: { top: 128, height: 152 },
+    c: { top: 292, height: 116 },
+    d: { top: 420, height: 196 },
+  }
+
+  // jsdom has no ResizeObserver: resize() plays the change of the list's size.
+  function setupResizable(options: Parameters<typeof setup>[0] = {}) {
+    const observed = new Set<Element>()
+    let notify = () => {}
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          notify = callback
+        }
+        observe(element: Element) {
+          observed.add(element)
+        }
+        disconnect() {
+          observed.clear()
+        }
+      },
+    )
+    const ctx = setup(options)
+    function resize(geometry: Geometry, gap: number) {
+      ctx.list.style.rowGap = `${gap}px`
+      for (const [id, box] of Object.entries(geometry)) place(ctx.row(id), box)
+      if (observed.has(ctx.list)) notify()
+    }
+    return { ...ctx, observed, resize }
+  }
+
+  it('moves the neighbours by the gap of the list, not by a fixed one', () => {
+    const { drag, part } = setup({ geometry: LARGE, gap: 12 })
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 58)
+    pointer(grip, 'pointermove', 318) // past b and c
+
+    expect(drag.styleOf('b')).toMatchObject({ transform: 'translateY(-128px)' })
+    expect(drag.styleOf('c')).toMatchObject({ transform: 'translateY(-128px)' })
+    expect(drag.styleOf('d')).toMatchObject({ transform: undefined })
+  })
+
+  it('finds the gap with only one other row', () => {
+    const { drag, part } = setup({ geometry: { a: LARGE.a!, b: LARGE.b! }, gap: 12 })
+    const grip = part('b', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 204)
+    pointer(grip, 'pointermove', 60)
+
+    expect(drag.styleOf('a')).toMatchObject({ transform: 'translateY(164px)' })
+  })
+
+  it('measures again when the font size changes during the drag', () => {
+    const { drag, part, resize, onDrop } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159) // past b and c
+    resize(LARGE, 12)
+
+    // 130px down now only passes b (middle 204).
+    expect(drag.slot.value).toEqual({ top: 164, height: 116 })
+    expect(drag.styleOf('b')).toMatchObject({ transform: 'translateY(-128px)' })
+    expect(drag.styleOf('c')).toMatchObject({ transform: undefined })
+
+    pointer(grip, 'pointerup', 159)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 1)
+  })
+
+  it('keeps the row at the pointer when the rows above it grow', () => {
+    const { drag, part, resize } = setupResizable()
+    const grip = part('c', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 175)
+    pointer(grip, 'pointermove', 185)
+    resize(LARGE, 12)
+
+    // Its old place went from 146 to 292; the pointer stayed.
+    expect(drag.styleOf('c')).toMatchObject({
+      transform: 'translateY(-136px) scale(1.03) rotate(-2deg)',
+    })
+  })
+
+  it('lets a row that settles land in the new place of its gap', () => {
+    const { drag, part, resize, onDrop } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159)
+    pointer(grip, 'pointerup', 159)
+    resize(LARGE, 12)
+
+    expect(drag.styleOf('a')).toMatchObject({ transform: 'translateY(292px)' })
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 2)
+  })
+
+  it('closes the gap of a row that another device took away', async () => {
+    const { ids, drag, row, part, resize, onDrop } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 109) // past b
+    ids.value = ['a', 'c', 'd']
+    await nextTick()
+    row('b').remove()
+    resize({ c: { top: 64, height: 58 }, d: { top: 128, height: 98 } }, 6)
+
+    expect(drag.slot.value).toEqual({ top: 64, height: 58 })
+    pointer(grip, 'pointerup', 109)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 1)
+  })
+
+  // The list a–d without b: the rows below it move up by 82px.
+  const WITHOUT_B: Geometry = {
+    a: { top: 0, height: 58 },
+    c: { top: 64, height: 58 },
+    d: { top: 128, height: 98 },
+  }
+
+  function addRow(list: HTMLElement, id: string, box: { top: number; height: number }) {
+    const row = document.createElement('li')
+    row.dataset.sortId = id
+    place(row, box)
+    list.append(row)
+  }
+
+  function listRect(list: HTMLElement, top: number, height: number) {
+    list.getBoundingClientRect = () =>
+      ({ left: 0, right: 390, width: 390, top, bottom: top + height, height }) as DOMRect
+  }
+
+  it('does not sort a row that is only held while a row above it goes', async () => {
+    const { ids, drag, row, part, resize, onDrop } = setupResizable()
+    const grip = part('c', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 175)
+    ids.value = ['a', 'c', 'd']
+    row('b').remove()
+    await nextTick()
+    resize(WITHOUT_B, 6)
+
+    // Still at the finger, 82px below its place, where d would be passed.
+    expect(drag.styleOf('c')).toMatchObject({
+      transform: 'translateY(82px) scale(1.03) rotate(-1.5deg)',
+    })
+    expect(drag.styleOf('d')).toMatchObject({ transform: undefined })
+    pointer(grip, 'pointerup', 175)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('keeps the row at the pointer when it measures again after scrolling', () => {
+    const { list, drag, part, resize } = setupResizable()
+    const grip = part('b', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 102)
+    pointer(grip, 'pointermove', 112)
+    window.scrollY = 20
+    listRect(list, -20, 308)
+    window.dispatchEvent(new Event('scroll'))
+    const moved = { transform: 'translateY(30px) scale(1.03) rotate(-2deg)' }
+    expect(drag.styleOf('b')).toMatchObject(moved)
+
+    resize(GEOMETRY, 6)
+    expect(drag.styleOf('b')).toMatchObject(moved)
+  })
+
+  it('leaves a row that came after the lift out of the places to drop', async () => {
+    const { ids, list, drag, part, resize, onDrop } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 340)
+    ids.value = ['a', 'b', 'c', 'd', 'x']
+    addRow(list, 'x', { top: 314, height: 58 })
+    await nextTick()
+    resize({}, 6)
+
+    // The last place is the one after d, not after x.
+    expect(drag.slot.value).toEqual({ top: 250, height: 58 })
+    pointer(grip, 'pointerup', 340)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 3)
+  })
+
+  it('keeps the chosen place when a row goes while the row settles', async () => {
+    const { ids, row, part, resize, onDrop } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159)
+    pointer(grip, 'pointerup', 159) // between c and d
+    ids.value = ['a', 'c', 'd']
+    row('b').remove()
+    await nextTick()
+    resize(WITHOUT_B, 6)
+
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 1)
+  })
+
+  it('measures again when a row goes and one of the same height comes', async () => {
+    const { ids, list, drag, row, part } = setupResizable()
+    const grip = part('c', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 175)
+    pointer(grip, 'pointermove', 185)
+    ids.value = ['a', 'c', 'd', 'x']
+    row('b').remove()
+    for (const [id, box] of Object.entries(WITHOUT_B)) place(row(id), box)
+    addRow(list, 'x', { top: 232, height: 76 })
+    await flushPromises()
+
+    // The list is as high as before, so the observer says nothing. The old
+    // place of c went up by 82px; the pointer moved 10px.
+    expect(drag.styleOf('c')).toMatchObject({
+      transform: 'translateY(92px) scale(1.03) rotate(-2deg)',
+    })
+  })
+
+  it('measures only once when a row goes and the list gets smaller', async () => {
+    const { ids, list, row, part, resize } = setupResizable()
+    const grip = part('c', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 175)
+    pointer(grip, 'pointermove', 185)
+    const measured = vi.spyOn(window, 'getComputedStyle')
+    ids.value = ['a', 'c', 'd']
+    row('b').remove()
+    listRect(list, 0, 226)
+    await flushPromises()
+    resize(WITHOUT_B, 6)
+
+    expect(measured).toHaveBeenCalledOnce()
+  })
+
+  it('watches the size of the list only during a drag', () => {
+    const { list, part, observed } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    expect(observed.size).toBe(0)
+    pointer(grip, 'pointerdown', 29)
+    expect(observed.has(list)).toBe(true)
+    pointer(grip, 'pointerup', 29)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(observed.size).toBe(0)
   })
 })
 

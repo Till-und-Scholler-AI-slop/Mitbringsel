@@ -1,4 +1,13 @@
-import { computed, onScopeDispose, type Ref, ref, shallowRef, type StyleValue, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onScopeDispose,
+  type Ref,
+  ref,
+  shallowRef,
+  type StyleValue,
+  watch,
+} from 'vue'
 
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import {
@@ -6,7 +15,6 @@ import {
   clampOffset,
   isOutside,
   type RowBox,
-  SORT_GAP_PX,
   shiftOf,
   slotTop,
   targetIndex,
@@ -54,12 +62,24 @@ export interface SortDragOptions {
 interface Drag {
   pointerId: number
   id: string
-  from: number
-  rows: RowBox[]
   startY: number
   startScrollY: number
+  startPageTop: number
   clientX: number
   clientY: number
+}
+
+/** The open rows as laid out, without the transforms of the drag. */
+interface Layout {
+  rows: RowBox[]
+  /** The index of the lifted row in `rows`. */
+  from: number
+  /** The gap between two rows; it grows with the font size. */
+  gap: number
+  /** The top of the lifted row's old place on the page. */
+  pageTop: number
+  /** The height of the whole list. */
+  listHeight: number
 }
 
 interface Pending {
@@ -99,6 +119,7 @@ export function useSortDrag(options: SortDragOptions): {
   const dy = ref(0)
   const to = ref(0)
   const frozen = shallowRef<string[] | null>(null)
+  const layout = shallowRef<Layout | null>(null)
   // A frame without transitions after the drop: the store moves the row in
   // the DOM, and the transforms go back to none without gliding.
   const settling = ref(false)
@@ -110,14 +131,18 @@ export function useSortDrag(options: SortDragOptions): {
   let suppressClick = false
   let suppressTimer: ReturnType<typeof setTimeout> | null = null
   let element: HTMLElement | null = null
+  // The font size or the width of the window changes during a drag, or a row
+  // of another device comes or goes: all of them change the size of the list.
+  const resizeObserver =
+    typeof ResizeObserver === 'function' ? new ResizeObserver(remeasure) : undefined
 
   const slot = computed(() => {
     // The refs first: a computed only updates on what it read.
-    if (!dragging.value || phase.value === 'lift' || !drag) return null
-    const target = to.value
-    const row = drag.rows[drag.from]
+    if (!dragging.value || phase.value === 'lift' || !layout.value) return null
+    const { rows, from } = layout.value
+    const row = rows[from]
     if (!row) return null
-    return { top: slotTop(drag.rows, drag.from, target), height: row.height }
+    return { top: slotTop(rows, from, to.value), height: row.height }
   })
 
   function rowOf(target: EventTarget | null): HTMLElement | null {
@@ -126,13 +151,55 @@ export function useSortDrag(options: SortDragOptions): {
     return row && element?.contains(row) ? row : null
   }
 
-  function measure(): RowBox[] {
-    const rows = element?.querySelectorAll<HTMLElement>('li[data-sort-id]') ?? []
-    return Array.from(rows, (row) => ({
+  // offsetTop and offsetHeight leave out transforms, so this also works in the
+  // middle of a drag. The gap comes from the style of the list, not from the
+  // distance of two rows: a row someone else just changed has a margin. Rows
+  // that came after the lift stand last (displayedIds) and are no place to
+  // drop, so they are left out.
+  function measure(liftedId: string): Layout | null {
+    if (!element) return null
+    const known = frozen.value && new Set(frozen.value)
+    const rows = Array.from(element.querySelectorAll<HTMLElement>('li[data-sort-id]'), (row) => ({
       id: row.dataset.sortId ?? '',
       top: row.offsetTop,
       height: row.offsetHeight,
-    }))
+    })).filter((row) => !known || known.has(row.id))
+    const from = rows.findIndex((row) => row.id === liftedId)
+    const lifted = rows[from]
+    if (!lifted) return null
+    const list = element.getBoundingClientRect()
+    return {
+      rows,
+      from,
+      gap: Number.parseFloat(getComputedStyle(element).rowGap) || 0,
+      pageTop: list.top + window.scrollY + lifted.top,
+      listHeight: list.height,
+    }
+  }
+
+  function remeasure() {
+    const next = drag && measure(drag.id)
+    if (!next) return
+    if (phase.value !== 'drop') {
+      layout.value = next
+      update()
+      // Only held so far: the gap does not show yet, so rows that move under
+      // the finger must not choose a new place.
+      if (phase.value === 'lift') to.value = next.from
+    } else if (next.rows.length === layout.value?.rows.length) {
+      // The place is chosen: it only counts among the rows of the release.
+      layout.value = next
+      dy.value = settledOffset(next)
+    }
+  }
+
+  // A row that goes while another one of the same height comes leaves the size
+  // of the list as it was, and the observer stays silent. Any other change is
+  // left to the observer, so nothing is measured twice.
+  function remeasureSameSize() {
+    if (!element || !layout.value) return
+    const { height } = element.getBoundingClientRect()
+    if (Math.abs(height - layout.value.listHeight) < 1) remeasure()
   }
 
   // --- Long press on the row (touch only) ---
@@ -166,39 +233,47 @@ export function useSortDrag(options: SortDragOptions): {
   // --- Lift, move, drop ---
 
   function lift(pointerId: number, id: string, clientY: number, clientX: number) {
-    const rows = measure()
-    const from = rows.findIndex((r) => r.id === id)
-    if (from < 0) return
+    const measured = measure(id)
+    if (!measured) return
     drag = {
       pointerId,
       id,
-      from,
-      rows,
       startY: clientY,
       startScrollY: window.scrollY,
+      startPageTop: measured.pageTop,
       clientX,
       clientY,
     }
-    frozen.value = rows.map((r) => r.id)
+    layout.value = measured
+    frozen.value = measured.rows.map((r) => r.id)
     liftedId.value = id
     phase.value = 'lift'
     dy.value = 0
-    to.value = from
+    to.value = measured.from
     settling.value = false
     dragging.value = true
     document.documentElement.classList.add('sort-dragging')
     document.addEventListener('keydown', onKeydown)
     document.addEventListener('visibilitychange', onVisibilityChange)
     window.addEventListener('scroll', update, { passive: true })
+    if (element) resizeObserver?.observe(element)
   }
 
   // Where the row is now: the pointer, plus what the page has scrolled since
-  // the lift (the list scrolls with it).
+  // the lift (the list scrolls with it), less how far the row's old place has
+  // moved on the page (rows above it grew with the font size).
   function update() {
-    if (!drag || phase.value === 'drop') return
-    const moved = drag.clientY - drag.startY + (window.scrollY - drag.startScrollY)
-    dy.value = clampOffset(drag.rows, drag.from, moved)
-    to.value = targetIndex(drag.rows, drag.from, dy.value)
+    if (!drag || !layout.value || phase.value === 'drop') return
+    const { rows, from, pageTop } = layout.value
+    const scrolled = window.scrollY - drag.startScrollY
+    const moved = drag.clientY - drag.startY + scrolled - (pageTop - drag.startPageTop)
+    dy.value = clampOffset(rows, from, moved)
+    to.value = targetIndex(rows, from, dy.value)
+  }
+
+  /** The offset of the dropped row in its gap. */
+  function settledOffset({ rows, from }: Layout): number {
+    return slotTop(rows, from, to.value) - (rows[from]?.top ?? 0)
   }
 
   function scrollStep() {
@@ -239,7 +314,7 @@ export function useSortDrag(options: SortDragOptions): {
   }
 
   function release(event: PointerEvent) {
-    if (!drag || !element) return
+    if (!drag || !layout.value || !element) return
     const point = { x: event.clientX, y: event.clientY }
     if (isOutside(point, element.getBoundingClientRect(), SORT_OUTSIDE_MARGIN_PX)) {
       cancel()
@@ -247,9 +322,8 @@ export function useSortDrag(options: SortDragOptions): {
     }
     swallowNextClick()
     stopAutoScroll()
-    const settled = slotTop(drag.rows, drag.from, to.value) - (drag.rows[drag.from]?.top ?? 0)
     phase.value = 'drop'
-    dy.value = settled
+    dy.value = settledOffset(layout.value)
     if (reducedMotion.value) {
       finish()
       return
@@ -260,9 +334,8 @@ export function useSortDrag(options: SortDragOptions): {
   function finish() {
     dropTimer = null
     const current = drag
-    const order = frozen.value
-    if (!current || !order) return
-    const others = order.filter((id) => id !== current.id)
+    if (!current || !layout.value) return
+    const others = layout.value.rows.map((r) => r.id).filter((id) => id !== current.id)
     const beforeId = others[to.value - 1] ?? null
     const afterId = others[to.value] ?? null
     const ids = options.openIds()
@@ -297,7 +370,9 @@ export function useSortDrag(options: SortDragOptions): {
     stopAutoScroll()
     if (dropTimer) clearTimeout(dropTimer)
     dropTimer = null
+    resizeObserver?.disconnect()
     drag = null
+    layout.value = null
     frozen.value = null
     liftedId.value = null
     dragging.value = false
@@ -428,12 +503,14 @@ export function useSortDrag(options: SortDragOptions): {
   )
 
   // Checked off, deleted or moved elsewhere meanwhile: nothing left to drop.
+  // Another row came or went: measure once the rows are in the DOM.
   const stopIdsWatch = watch(
     () => options.openIds(),
     (ids) => {
       // cancel, not reset: the row that moves up under the finger must not
       // get the click of the release.
       if (drag && !ids.includes(drag.id)) cancel()
+      else if (drag) void nextTick(remeasureSameSize)
     },
   )
 
@@ -467,7 +544,7 @@ export function useSortDrag(options: SortDragOptions): {
 
   function styleOf(id: string): StyleValue {
     if (settling.value) return { '--sort-move': '0s' }
-    if (!dragging.value || !drag) return {}
+    if (!dragging.value || !layout.value) return {}
     const motion = reducedMotion.value ? '0s' : MOVE_TRANSITION
     if (id === liftedId.value) {
       const tilt =
@@ -482,9 +559,10 @@ export function useSortDrag(options: SortDragOptions): {
         '--sort-move': phase.value === 'move' ? '0s' : motion,
       }
     }
-    const index = drag.rows.findIndex((r) => r.id === id)
-    const height = drag.rows[drag.from]?.height ?? 0
-    const shift = index < 0 ? 0 : shiftOf(index, drag.from, to.value, height + SORT_GAP_PX)
+    const { rows, from, gap } = layout.value
+    const index = rows.findIndex((r) => r.id === id)
+    const height = rows[from]?.height ?? 0
+    const shift = index < 0 ? 0 : shiftOf(index, from, to.value, height + gap)
     return { transform: shift === 0 ? undefined : `translateY(${shift}px)`, '--sort-move': motion }
   }
 
