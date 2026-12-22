@@ -73,6 +73,7 @@ function onRemove(event: MouseEvent) {
 
 <style scoped>
 .done {
+  container-type: inline-size;
   padding: var(--space-1) 0 var(--space-2);
   border: var(--border-width-sm) solid var(--color-done-border);
   border-radius: var(--radius-lg);
@@ -151,6 +152,30 @@ function onRemove(event: MouseEvent) {
 
 .remove-long {
   display: none;
+}
+
+/* A narrow section, as with a large font on the phone: "Remove" stands below
+   the title instead of covering it, without the line between them. The same
+   limit as the rows (ItemRow), so both stack together. Measured: from 16rem
+   on, "Erledigt (123)" fits beside the button at every font size. */
+@container (width < 16rem) {
+  .head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .done-toggle {
+    padding-right: 0;
+    white-space: normal;
+  }
+
+  .divider {
+    display: none;
+  }
+
+  .remove {
+    align-self: flex-end;
+  }
 }
 
 .done-items {
