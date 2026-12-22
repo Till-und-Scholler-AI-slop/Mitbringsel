@@ -369,18 +369,40 @@ describe('needsOf', () => {
       ],
     },
     {
-      // The recipe reads "3–4 Dosen", "3–4 Zehen", "3–4 Bund".
+      // The recipe reads "3–4", "3–4 Packungen", "3–4 Dosen" and so on.
       name: 'the end of a scaled range, counted in whole numbers',
       ingredients: [
+        ing('Äpfel', 2, 'piece', { note: '2–3' }),
+        ing('Birnen', 2, null, { note: '2–3' }),
+        ing('Hefe', 2, 'pack', { note: '2–3' }),
         ing('Tomaten', 2, 'can', { note: '2–3' }),
         ing('Knoblauch', 2, 'clove', { note: '2–3, gehackt' }),
         ing('Petersilie', 2, 'bunch', { note: '2–3' }),
       ],
       servings: { from: 5, to: 7 },
       want: [
+        need('Äpfel', { quantity: 4, unit: 'piece' }),
+        need('Birnen', { quantity: 4 }),
+        need('Hefe', { quantity: 4, unit: 'pack' }),
         need('Tomaten', { rest: '4 Dosen', restIsBought: true }),
         need('Knoblauch', { rest: '4 Zehen' }),
         need('Petersilie', { rest: '4 Bund', restIsBought: true }),
+      ],
+    },
+    {
+      // 4.2 as a single amount, "0,35–0,7" and "3–4" with "1,4" next to it.
+      name: 'pieces rounded up: a single amount, a range below 1, a range with a single one',
+      ingredients: [
+        ing('Eier', 3, 'piece'),
+        ing('Melone', 0.25, 'piece', { note: '¼–½' }),
+        ing('Äpfel', 2, 'piece', { note: '2–3' }),
+        ing('Äpfel', 1, 'piece'),
+      ],
+      servings: { from: 5, to: 7 },
+      want: [
+        need('Eier', { quantity: 5, unit: 'piece' }),
+        need('Melone', { quantity: 1, unit: 'piece' }),
+        need('Äpfel', { quantity: 6, unit: 'piece' }),
       ],
     },
     {
@@ -411,9 +433,15 @@ describe('needsOf', () => {
       want: [need('Bohnen', { rest: '3⅔ Dosen', restIsBought: true })],
     },
     {
-      name: 'a range for the same servings as entered',
-      ingredients: [ing('Tomaten', 1.5, 'can', { note: '1½–2½' })],
-      want: [need('Tomaten', { rest: '2½ Dosen', restIsBought: true })],
+      name: 'a range for the same servings as entered, pieces rounded up',
+      ingredients: [
+        ing('Tomaten', 1.5, 'can', { note: '1½–2½' }),
+        ing('Äpfel', 1.5, 'piece', { note: '1½–2½' }),
+      ],
+      want: [
+        need('Tomaten', { rest: '2½ Dosen', restIsBought: true }),
+        need('Äpfel', { quantity: 3, unit: 'piece' }),
+      ],
     },
     {
       name: 'a range written backwards',

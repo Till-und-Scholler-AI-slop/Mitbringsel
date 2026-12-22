@@ -18,6 +18,7 @@ import {
   roundAboveZero,
   SCALED_DECIMALS,
   scaledQuantityText,
+  scaledSum,
   scaledSumText,
   scaleQuantity,
 } from './recipeScale'
@@ -129,8 +130,8 @@ const NOTE_SEPARATOR = ' · '
 /**
  * What to buy for `servings.to`, in the order of the recipe: ingredients of
  * the same name added up, whatever their notes say, with g and kg (ml and l)
- * as one amount. Of a range the end counts, so it is enough. Pieces and
- * packs are rounded up after adding up, everything else reads as in the
+ * as one amount. Of a range the end counts, as the recipe shows it. Pieces
+ * and packs are rounded up after adding up, everything else reads as in the
  * recipe. What does not add up ("100 g" and "2" onions) gives two needs;
  * spoons and ingredients without an amount join the first one.
  */
@@ -289,21 +290,40 @@ function totalOf(
   const unit = parts
     .map((i) => i.unit ?? null)
     .reduce((a, b) => (measureOf(b).size < measureOf(a).size ? b : a))
+  const quantity = measureOf(unit).counted
+    ? countedTotal(parts, unit, servings, format)
+    : measuredTotal(parts, unit, servings, format)
+  return withinLimit({ quantity, unit }) ?? { quantity, unit }
+}
+
+// Pieces or packs: whole ones, rounded up after adding up.
+function countedTotal(
+  parts: readonly MeasuredIngredient[],
+  unit: Unit | null,
+  servings: Servings,
+  format: LineFormat,
+): number {
+  const amounts = parts.map((i) => enoughOf(i, format))
+  const sum = scaledSum(amounts, unit, servings.from, servings.to)
+  // Rounded first: 2.001 onions are 2, not 3.
+  return Math.ceil(roundAboveZero(sum, SCALED_DECIMALS))
+}
+
+// A mass or volume in `unit`, the smallest one of the parts.
+function measuredTotal(
+  parts: readonly MeasuredIngredient[],
+  unit: Unit | null,
+  servings: Servings,
+  format: LineFormat,
+): number {
   const sum = parts.reduce((n, i) => {
     const quantity = exactQuantity(enoughOf(i, format).quantity)
     return n + convert({ quantity, unit: i.unit ?? null }, unit)
   }, 0)
   const scaled = scaleQuantity(sum, unit, servings.from, servings.to) ?? sum
   const mixed = parts.some((i) => measureOf(i.unit).size !== measureOf(unit).size)
-  let quantity = round(scaled)
-  if (measureOf(unit).counted) {
-    // Rounded first: 2.001 onions are 2, not 3.
-    quantity = Math.ceil(roundAboveZero(scaled, SCALED_DECIMALS))
-  } else if (mixed && isWhole(scaled, unit)) {
-    // A third of a litre and 50 ml are 383 ml, not 383.333.
-    quantity = roundAboveZero(scaled, 0)
-  }
-  return withinLimit({ quantity, unit }) ?? { quantity, unit }
+  // A third of a litre and 50 ml are 383 ml, not 383.333.
+  return mixed && isWhole(scaled, unit) ? roundAboveZero(scaled, 0) : round(scaled)
 }
 
 // The amounts in units no item has, one per unit: "1 Dose + 2 EL".
