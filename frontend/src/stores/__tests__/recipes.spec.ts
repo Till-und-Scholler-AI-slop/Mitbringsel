@@ -275,6 +275,87 @@ describe('recipes store', () => {
       expect(services.recipes.create).not.toHaveBeenCalled()
     })
 
+    // Written out, not contentOf(): that is what this checks. Required, so a
+    // new field of the contract fails the type check until it is here.
+    it('takes over every field of the original but its visibility', () => {
+      const { stores } = setup()
+
+      const copy = stores.recipes.startCopy(
+        recipe({
+          id: R2,
+          author: { id: 'u2', displayName: 'Sophie', avatarUrl: null },
+          visibility: 'households',
+          title: 'Lasagne',
+          description: 'Von Oma.',
+          servings: 6,
+          durationMinutes: 90,
+          sourceUrl: 'https://example.com/lasagne',
+          course: 'main',
+          diets: ['vegetarian', 'lactoseFree'],
+          difficulty: 'medium',
+          seasons: ['autumn', 'winter'],
+          cuisine: 'italian',
+          ingredients: [
+            {
+              name: 'Mehl',
+              quantity: 50,
+              unit: 'g',
+              note: 'gesiebt',
+              optional: true,
+              section: 'Soße',
+              step: 2,
+            },
+            {
+              name: 'Salz',
+              quantity: null,
+              unit: null,
+              note: null,
+              optional: false,
+              section: null,
+              step: null,
+            },
+          ],
+          steps: ['Ofen vorheizen.', 'Soße kochen.'],
+        }),
+      )
+
+      const expected: Required<RecipeContent> = {
+        visibility: 'private',
+        title: 'Lasagne',
+        description: 'Von Oma.',
+        servings: 6,
+        durationMinutes: 90,
+        sourceUrl: 'https://example.com/lasagne',
+        course: 'main',
+        diets: ['vegetarian', 'lactoseFree'],
+        difficulty: 'medium',
+        seasons: ['autumn', 'winter'],
+        cuisine: 'italian',
+        ingredients: [
+          {
+            name: 'Mehl',
+            quantity: 50,
+            unit: 'g',
+            note: 'gesiebt',
+            optional: true,
+            section: 'Soße',
+            step: 2,
+          },
+          {
+            name: 'Salz',
+            quantity: null,
+            unit: null,
+            note: null,
+            optional: false,
+            section: null,
+            step: null,
+          },
+        ],
+        steps: ['Ofen vorheizen.', 'Soße kochen.'],
+      }
+      expect(copy.content).toEqual(expected)
+    })
+
     it('starts another copy each time, beside the draft of a new recipe', () => {
       const { stores } = setup()
       const { id } = stores.recipes.startNew()
