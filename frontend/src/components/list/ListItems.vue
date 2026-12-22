@@ -23,7 +23,7 @@ import { groupItems } from '@/services/itemCategory/grouping'
 import { rowControlNow } from '@/services/rowControl'
 import { useItemsStore } from '@/stores/items'
 import { useRecentChangesStore } from '@/stores/recentChanges'
-import type { GroupMember, Item, List } from '@/types/api'
+import type { GroupMember, Item, List, Unit } from '@/types/api'
 
 // The items of the open list: quick-add bar, open and done items. The item
 // form itself is ItemFormHost; this component only opens it through the
@@ -170,6 +170,18 @@ defineExpose({
   addedInForm: (itemId: string) => void itemAdded(itemId, { afterDialog: !columnMode.value }),
 })
 
+// The form may be a modal dialog: the message would move into it, but "Zeigen"
+// cannot focus a row behind it. So opening the form closes the message, also
+// one that still waits for the last dialog to be gone.
+function openNewForm(name: string, quantity?: number, unit?: Unit) {
+  dismiss()
+  openNew(name, quantity, unit)
+}
+function openEditForm(item: Item) {
+  dismiss()
+  startEdit(item)
+}
+
 // "Zeigen" moves the focus to the row while the key may still be down: a held
 // Enter would go on pressing there and check the item off.
 function onHeldEnter(event: KeyboardEvent) {
@@ -197,7 +209,7 @@ const displayedOpen = computed(() => {
       :group-id="list.groupId"
       :opens-dialog="!columnMode"
       :pressed="columnMode ? formExpanded && editingId === null : undefined"
-      @details="openNew"
+      @details="openNewForm"
       @added="itemAdded"
       @input="dismiss"
     />
@@ -252,7 +264,7 @@ const displayedOpen = computed(() => {
             :selectable="columnMode"
             :shown="shownId === item.id"
             @toggle="toggle(item)"
-            @edit="startEdit(item)"
+            @edit="openEditForm(item)"
           />
         </ItemGroup>
       </div>
@@ -282,7 +294,7 @@ const displayedOpen = computed(() => {
           :lift="liftOf(item.id)"
           :style="styleOf(item.id)"
           @toggle="toggle(item)"
-          @edit="startEdit(item)"
+          @edit="openEditForm(item)"
         />
       </ul>
 

@@ -462,6 +462,40 @@ describe('the item form', () => {
     expect(messages()).toEqual(['Butter, Kühlregal, Zeigen'])
   })
 
+  // Behind a modal dialog "Zeigen" could scroll, but not focus the row.
+  it.each([
+    ['the button beside the input', '.add-bar .details'],
+    ['"…" of another item', '[data-item-id="1"] .edit'],
+  ])('dialog: opening it with %s closes the message', async (_, button) => {
+    places.Butter = ABOVE
+    const { wrapper, settle, add, messages } = await setup()
+    await add('Butter')
+    await settle()
+    expect(messages()).toHaveLength(1)
+
+    await wrapper.get(button).trigger('click')
+
+    expect(wrapper.find('dialog[open]').exists()).toBe(true)
+    expect(messages()).toEqual([])
+  })
+
+  it('dialog: opened again right away, the message still waiting does not come', async () => {
+    places.Butter = ABOVE
+    const { wrapper, itemForm, settle, messages } = await setup()
+    await wrapper.get('.add-bar .details').trigger('click')
+    await itemForm().get('input').setValue('Butter')
+    await itemForm().trigger('submit')
+    await settle()
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+
+    await wrapper.get('.add-bar .details').trigger('click')
+    await vi.advanceTimersByTimeAsync(AFTER_DIALOG_MS)
+    await settle()
+
+    expect(wrapper.find('dialog[open]').exists()).toBe(true)
+    expect(messages()).toEqual([])
+  })
+
   it('card: stays for the next item with the focus in its name', async () => {
     places.Butter = ABOVE
     const { wrapper, itemForm, settle, messages, press, row } = await setup({ wide: true })
