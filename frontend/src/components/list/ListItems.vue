@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type ComponentPublicInstance, computed, nextTick, ref, watch } from 'vue'
+import { type ComponentPublicInstance, computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseEmptyState from '@/components/base/BaseEmptyState.vue'
@@ -136,7 +136,9 @@ watch(groups, async () => {
 // view an item only moves within its group.
 const openList = ref<HTMLElement | null>(null)
 const groupList = ref<HTMLElement | null>(null)
-const groupedRows = ref<InstanceType<typeof ItemRow>[]>([])
+// Shallow: Vue takes each row out one by one when the groups go, and searching
+// a deeply reactive array for it takes seconds in a long list.
+const groupedRows = shallowRef<InstanceType<typeof ItemRow>[]>([])
 const sortArea = () => openList.value ?? groupList.value
 const openIds = () => open.value.map((i) => i.id)
 const groupOf = (itemId: string) =>
