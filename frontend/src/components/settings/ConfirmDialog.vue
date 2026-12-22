@@ -12,12 +12,13 @@ import { useOnlineStatus } from '@/composables/useOnlineStatus'
 // A question with a cancel and a dangerous confirm button. The parent runs
 // the action on `confirm` and closes the dialog when it worked; a failure
 // goes in `error` and the dialog stays open.
+// message: one text, or a list with one paragraph per entry.
 // requireOnline: opt-in for actions that need a connection (household leave
 // and delete, logout); offlineHint overrides the default inline notice text.
 const props = withDefaults(
   defineProps<{
     title: string
-    message: string
+    message: string | string[]
     confirmLabel: string
     cancelLabel: string
     loading?: boolean
@@ -32,6 +33,7 @@ defineEmits<{ confirm: [] }>()
 const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const { online } = useOnlineStatus()
+const paragraphs = computed(() => (Array.isArray(props.message) ? props.message : [props.message]))
 const blockedOffline = computed(() => props.requireOnline && !online.value)
 </script>
 
@@ -42,7 +44,11 @@ const blockedOffline = computed(() => props.requireOnline && !online.value)
         <span class="message-icon" aria-hidden="true">
           <BaseIcon name="alert" :size="18" :stroke-width="2.5" />
         </span>
-        <p class="message-text">{{ message }}</p>
+        <div class="message-texts">
+          <p v-for="(paragraph, index) in paragraphs" :key="index" class="message-text">
+            {{ paragraph }}
+          </p>
+        </div>
       </div>
       <BaseOfflineNotice
         v-if="blockedOffline"
@@ -105,8 +111,14 @@ const blockedOffline = computed(() => props.requireOnline && !online.value)
   color: var(--color-on-danger);
 }
 
-.message-text {
+.message-texts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   min-width: 0;
+}
+
+.message-text {
   margin: 0;
   color: var(--color-text);
   font-size: var(--font-size-sm);

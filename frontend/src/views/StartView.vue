@@ -55,6 +55,7 @@ const {
   logout,
   confirmOpen: logoutConfirmOpen,
   pendingCount,
+  unsavedDrafts,
   busy: loggingOut,
   error: logoutError,
   confirmLogout,
@@ -197,6 +198,7 @@ watch(online, (isOnline) => {
       <LogoutConfirmDialog
         v-model:open="logoutConfirmOpen"
         :pending-count="pendingCount"
+        :unsaved-drafts="unsavedDrafts"
         :loading="loggingOut"
         :error="logoutError"
         @confirm="confirmLogout"

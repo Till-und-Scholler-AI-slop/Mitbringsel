@@ -6,6 +6,7 @@ import ConfirmDialog from '../ConfirmDialog.vue'
 
 function mountDialog(
   props: {
+    message?: string | string[]
     loading?: boolean
     error?: string | null
     requireOnline?: boolean
@@ -35,6 +36,15 @@ describe('ConfirmDialog', () => {
     await wrapper.get('.confirm').trigger('click')
 
     expect(wrapper.emitted('confirm')).toHaveLength(1)
+  })
+
+  it('shows a list of messages as one paragraph each', () => {
+    const wrapper = mountDialog({ message: ['Two changes are lost.', 'One draft is lost.'] })
+
+    expect(wrapper.findAll('.message p').map((text) => text.text())).toEqual([
+      'Two changes are lost.',
+      'One draft is lost.',
+    ])
   })
 
   it('closes on cancel without confirming', async () => {

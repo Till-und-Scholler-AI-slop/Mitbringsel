@@ -166,6 +166,7 @@
     "confirm": {
       "title": "Sign out?",
       "body": "{count} change has not reached the server yet. If you sign out now, it will be lost. | {count} changes have not reached the server yet. If you sign out now, they will be lost.",
+      "drafts": "{count} recipe draft is not saved yet and will be lost when you sign out. To keep it, save it under “Recipes” first. | {count} recipe drafts are not saved yet and will be lost when you sign out. To keep them, save them under “Recipes” first.",
       "confirm": "Sign out anyway",
       "cancel": "Cancel"
     }
