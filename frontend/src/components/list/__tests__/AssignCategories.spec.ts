@@ -354,6 +354,18 @@ describe('the sheet "Zuordnen"', () => {
     expect(marked.map((element) => element.text())).toEqual(['Xyzzy'])
   })
 
+  it('describes the name by its place', async () => {
+    const { open, choose, dialog } = await setup()
+    const description = () => {
+      const id = dialog().get('h3').attributes('aria-describedby')
+      return id && document.getElementById(id)!.textContent!.trim()
+    }
+    await open()
+    expect(description()).toBe('1 von 3')
+    await choose('Vorrat')
+    expect(description()).toBe('2 von 3')
+  })
+
   it('moves the focus to each new name', async () => {
     const { open, choose } = await setup()
     await open()
@@ -396,6 +408,15 @@ describe('the sheet "Zuordnen" while others change the list', () => {
 
     await choose('Vorrat')
     expect(chosen()).toEqual([['Xyzzy', 'pantry']])
+  })
+
+  it('still asks for a name that someone writes in another way', async () => {
+    const { open, asked, choose, benSaves } = await setup()
+    await open()
+
+    await benSaves({ ...ITEMS[2]!, name: ' plugh' })
+    await choose('Vorrat')
+    expect(asked()).toEqual(['Plugh', '2 von 3'])
   })
 
   it('leaves what someone else assigned to the shown name if it only "stays"', async () => {
