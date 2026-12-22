@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { defineComponent, h, ref } from 'vue'
 
 import { provideItemFormControl } from '@/composables/useItemFormControl'
+import { SORT_DROP_MS } from '@/composables/useSortDrag'
 import { createAppI18n } from '@/i18n'
 import { rememberGrouped } from '@/services/groupedLists'
 import { categoryFromName } from '@/services/itemCategory/match'
@@ -91,7 +92,7 @@ async function setup({ items = ITEMS, columnMode = false, locale = 'de' }: Optio
         ...group.findAll('li .name').map((name) => name.text()),
       ])
   const button = (itemId: string, selector: string) =>
-    wrapper.get(`[data-item-id="${itemId}"] ${selector}`).element as HTMLElement
+    wrapper.get(`[data-sort-id="${itemId}"] ${selector}`).element as HTMLElement
   // Someone else assigns a category to a name.
   const assign = async (name: string, category: 'pantry' | 'bakery' | 'chilled') => {
     fake.events.emit({
@@ -139,11 +140,11 @@ describe('ListItems: a list grouped by category', () => {
     expect(shown().map(([heading]) => heading)).toEqual(['Bread & bakery', 'Chilled', 'Pantry'])
   })
 
-  it('has no grips: sorting is off', async () => {
+  it('gives every open row a grip and the done row none', async () => {
     const { wrapper } = await setup()
 
-    expect(wrapper.find('[data-sort-grip]').exists()).toBe(false)
-    expect(wrapper.find('[data-sort-id]').exists()).toBe(false)
+    expect(wrapper.findAll('section.group li [data-sort-grip]')).toHaveLength(4)
+    expect(wrapper.find('li.row--done [data-sort-grip]').exists()).toBe(false)
   })
 
   it('keeps the done items as one block under a heading of its own', async () => {
@@ -236,6 +237,155 @@ describe('ListItems: a list grouped by category', () => {
     expect(wrapper.findAll('ul.open > li [data-sort-grip]')).toHaveLength(1)
     // A flat list does not even ask for the categories.
     expect(categoryFromName).not.toHaveBeenCalled()
+  })
+})
+
+describe('ListItems: sorting inside a group', () => {
+  // Shared order: Milch, Vollkornbrot, Spaghetti, Eier, Butter. "Kühlregal"
+  // shows Milch, Eier, Butter.
+  const SORTED = [...ITEMS, item('butter', 'Butter', 'a5')]
+
+  async function setupSorting(options: Options = {}) {
+    const ctx = await setup({ items: SORTED, ...options })
+    const flat = () => ctx.stores.items.openItems('l1').map((i) => i.id)
+    const said = () => ctx.wrapper.get('p.sr-only[aria-live]').text()
+    const press = async (itemId: string, key: 'ArrowUp' | 'ArrowDown') => {
+      const grip = ctx.button(itemId, '[data-sort-grip]')
+      grip.focus()
+      grip.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+      await flushPromises()
+    }
+    return { ...ctx, flat, said, press }
+  }
+
+  it('moves an item past its neighbour in the group with the arrow keys', async () => {
+    const { shown, flat, said, press, outbox, button } = await setupSorting()
+
+    await press('butter', 'ArrowUp')
+
+    expect(shown()).toEqual([
+      ['Brot & Backwaren', 'Vollkornbrot'],
+      ['Kühlregal', 'Milch', 'Butter', 'Eier'],
+      ['Vorrat', 'Spaghetti'],
+    ])
+    // Right after Milch in the list the others see.
+    expect(flat()).toEqual(['milk', 'butter', 'bread', 'pasta', 'eggs'])
+    expect(outbox.changes()).toMatchObject([{ kind: 'update', itemId: 'butter' }])
+    expect(said()).toBe('Butter, Kühlregal, Platz 2 von 3')
+    expect(document.activeElement).toBe(button('butter', '[data-sort-grip]'))
+  })
+
+  it.each([
+    ['de', 'milk', 'ArrowUp', 'Milch, Platz 1 von 3, ganz oben in Kühlregal'],
+    ['de', 'butter', 'ArrowDown', 'Butter, Platz 3 von 3, ganz unten in Kühlregal'],
+    ['en', 'milk', 'ArrowUp', 'Milch, position 1 of 3, already at the top of Chilled'],
+    ['en', 'butter', 'ArrowDown', 'Butter, position 3 of 3, already at the bottom of Chilled'],
+    ['de', 'bread', 'ArrowDown', 'Vollkornbrot, Platz 1 von 1, ganz unten in Brot & Backwaren'],
+  ] as const)('%s: %s stops at the edge of its group', async (locale, id, key, text) => {
+    const { said, press, outbox } = await setupSorting({ locale })
+
+    await press(id, key)
+
+    expect(outbox.changes()).toEqual([])
+    expect(said()).toBe(text)
+  })
+
+  it('names no group where no heading shows one', async () => {
+    const { said, press } = await setupSorting({
+      items: [item('x', 'Xyzzy', 'a0'), item('y', 'Plugh', 'a1')],
+    })
+
+    await press('x', 'ArrowDown')
+
+    expect(said()).toBe('Xyzzy, Platz 2 von 2')
+  })
+
+  describe('by dragging', () => {
+    // Rows of 58px, 6px apart, and 44px from one group to the next. jsdom has
+    // no layout.
+    const TOPS: Record<string, number> = {
+      bread: 30,
+      milk: 132,
+      eggs: 196,
+      butter: 260,
+      pasta: 362,
+    }
+
+    function stubLayout() {
+      for (const [name, get] of [
+        ['offsetTop', (el: HTMLElement) => TOPS[el.dataset.sortId ?? ''] ?? 0],
+        ['offsetHeight', () => 58],
+      ] as const) {
+        const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)!
+        Object.defineProperty(HTMLElement.prototype, name, {
+          configurable: true,
+          get(this: HTMLElement) {
+            return get(this)
+          },
+        })
+        onTestFinished(() => {
+          Object.defineProperty(HTMLElement.prototype, name, original)
+        })
+      }
+      const rect = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockReturnValue({ left: 0, top: 0, right: 390, bottom: 420, height: 420 } as DOMRect)
+      onTestFinished(() => rect.mockRestore())
+    }
+
+    const pointer = (target: Element, type: string, y: number) =>
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId: 1,
+          pointerType: 'mouse',
+          clientX: 100,
+          clientY: y,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+
+    it('drops an item at the top of its group', async () => {
+      const { wrapper, shown, flat, said, button, outbox } = await setupSorting()
+      stubLayout()
+      const grip = button('butter', '[data-sort-grip]')
+
+      pointer(grip, 'pointerdown', 289)
+      pointer(grip, 'pointermove', 150)
+      await flushPromises()
+      // The gap shows once, in the group of the row.
+      const slots = wrapper.findAll('.sort-slot')
+      expect(slots).toHaveLength(1)
+      expect(slots[0]!.element.closest('section')!.querySelector('h2')!.textContent).toContain(
+        'Kühlregal',
+      )
+      pointer(grip, 'pointerup', 150)
+      await new Promise((resolve) => setTimeout(resolve, SORT_DROP_MS + 20))
+      await flushPromises()
+
+      expect(shown()[1]).toEqual(['Kühlregal', 'Butter', 'Milch', 'Eier'])
+      expect(flat()).toEqual(['butter', 'milk', 'bread', 'pasta', 'eggs'])
+      expect(outbox.changes()).toMatchObject([{ kind: 'update', itemId: 'butter' }])
+      expect(said()).toBe('Butter, Kühlregal, Platz 1 von 3')
+      expect(wrapper.find('.sort-slot').exists()).toBe(false)
+    })
+
+    it('stops when someone else assigns the dragged item to another group', async () => {
+      const { wrapper, shown, button, assign, outbox } = await setupSorting()
+      stubLayout()
+      const grip = button('butter', '[data-sort-grip]')
+
+      pointer(grip, 'pointerdown', 289)
+      pointer(grip, 'pointermove', 150)
+      await flushPromises()
+      expect(wrapper.find('.row--lifted').exists()).toBe(true)
+      await assign('Butter', 'pantry')
+
+      expect(wrapper.find('.row--lifted').exists()).toBe(false)
+      expect(wrapper.find('.sort-slot').exists()).toBe(false)
+      expect(shown().at(-1)).toEqual(['Vorrat', 'Spaghetti', 'Butter'])
+      expect(outbox.changes()).toEqual([])
+    })
   })
 })
 

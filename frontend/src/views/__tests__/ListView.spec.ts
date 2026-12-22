@@ -905,7 +905,7 @@ describe('ListView: editing items', () => {
 
     localStorage.setItem('mitbringsel.groupedLists', '["l1"]')
     const { wrapper } = await mountView()
-    await wrapper.get('[data-item-id="i1"] .edit').trigger('click')
+    await wrapper.get('[data-sort-id="i1"] .edit').trigger('click')
     const form = wrapper.get('dialog[open] form')
     await form.get('button[aria-expanded]').trigger('click')
     await form
@@ -1094,7 +1094,7 @@ describe('ListView: context column on a wide screen', () => {
     localStorage.setItem('mitbringsel.groupedLists', '["l1"]')
     const { wrapper } = await mountView()
     expect(cardOf(wrapper).text()).toContain('Category')
-    await wrapper.get('[data-item-id="i1"] .open').trigger('click')
+    await wrapper.get('[data-sort-id="i1"] .open').trigger('click')
     expect(titleOf(wrapper)).toBe('Milch')
     expect(cardOf(wrapper).text()).toContain('Category')
   })
