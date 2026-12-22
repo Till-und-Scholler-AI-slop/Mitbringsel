@@ -280,6 +280,30 @@ describe('needsOf', () => {
       want: [need('Mehl', { quantity: 1005, unit: 'g' })],
     },
     {
+      name: 'different units in whole g and ml from 10 on',
+      ingredients: [
+        ing('Milch', 0.333, 'l'),
+        ing('Milch', 50, 'ml'),
+        ing('Mehl', 12.5, 'g'),
+        ing('Mehl', 1, 'kg'),
+        ing('Hefe', 0.002, 'kg'),
+        ing('Hefe', 1.5, 'g'),
+      ],
+      want: [
+        need('Milch', { quantity: 383, unit: 'ml' }),
+        need('Mehl', { quantity: 1013, unit: 'g' }),
+        need('Hefe', { quantity: 3.5, unit: 'g' }),
+      ],
+    },
+    {
+      name: 'one unit as entered',
+      ingredients: [ing('Hefe', 12.5, 'g'), ing('Mehl', 12.5, 'g'), ing('Mehl', 0.25, 'g')],
+      want: [
+        need('Hefe', { quantity: 12.5, unit: 'g' }),
+        need('Mehl', { quantity: 12.75, unit: 'g' }),
+      ],
+    },
+    {
       name: 'amounts that do not add up',
       ingredients: [ing('Zwiebeln', 2, 'piece'), ing('Zwiebeln', 100, 'g'), ing('Zwiebeln')],
       want: [
@@ -743,6 +767,12 @@ describe('mergeNeeds', () => {
 
     it('says a third as the recipe does', () => {
       expect(noteOf({}, lasagne, [ing('Mehl', 0.333, 'kg')])?.to).toBe('⅓ kg für Lasagne')
+    })
+
+    it('says different units as one whole amount', () => {
+      const milk = [ing('Milch', 0.333, 'l'), ing('Milch', 50, 'ml')]
+      const [row] = merge([open('Milch', 500, 'ml')], milk)
+      expect(row).toMatchObject({ quantity: 883, note: { to: '383 ml für Lasagne' } })
     })
 
     it('takes a title as it is', () => {

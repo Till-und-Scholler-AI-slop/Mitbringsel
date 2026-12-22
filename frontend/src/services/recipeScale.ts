@@ -212,7 +212,8 @@ function countThirds(value: number): number | null {
   return Math.abs(value - thirds / 3) < THIRD_TOLERANCE ? thirds : null
 }
 
-function isWhole(quantity: number, unit: IngredientUnit | null | undefined): boolean {
+/** Whether so much of the unit is measured in whole numbers: g and ml from 10 on. */
+export function isWhole(quantity: number, unit: IngredientUnit | null | undefined): boolean {
   return !!unit && WHOLE_UNITS.has(unit) && quantity >= WHOLE_FROM
 }
 

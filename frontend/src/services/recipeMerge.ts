@@ -14,6 +14,7 @@ import { trimSpace } from './recipeContent'
 import {
   type AmountPart,
   exactQuantity,
+  isWhole,
   roundAboveZero,
   SCALED_DECIMALS,
   scaledQuantityText,
@@ -293,10 +294,15 @@ function totalOf(
     return n + convert({ quantity, unit: i.unit ?? null }, unit)
   }, 0)
   const scaled = scaleQuantity(sum, unit, servings.from, servings.to) ?? sum
-  const quantity = measureOf(unit).counted
-    ? // Rounded first: 2.001 onions are 2, not 3.
-      Math.ceil(roundAboveZero(scaled, SCALED_DECIMALS))
-    : round(scaled)
+  const mixed = parts.some((i) => measureOf(i.unit).size !== measureOf(unit).size)
+  let quantity = round(scaled)
+  if (measureOf(unit).counted) {
+    // Rounded first: 2.001 onions are 2, not 3.
+    quantity = Math.ceil(roundAboveZero(scaled, SCALED_DECIMALS))
+  } else if (mixed && isWhole(scaled, unit)) {
+    // A third of a litre and 50 ml are 383 ml, not 383.333.
+    quantity = roundAboveZero(scaled, 0)
+  }
   return withinLimit({ quantity, unit }) ?? { quantity, unit }
 }
 
