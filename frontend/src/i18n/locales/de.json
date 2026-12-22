@@ -578,6 +578,20 @@
       "in": "In {list}",
       "name": "Name",
       "required": "Pflicht",
+      "category": {
+        "label": "Kategorie",
+        "aside": "für alle im Haushalt",
+        "automatic": "automatisch",
+        "byHand": "von Hand",
+        "unknown": "nicht erkannt",
+        "noName": "Automatisch",
+        "noNameHow": "nach dem Namen",
+        "choose": "Kategorie wählen",
+        "automaticOption": "Automatisch: {category}",
+        "scope": "Gilt für „{name}“ bei allen im Haushalt, auch beim nächsten Einkauf.",
+        "reset": "Wieder automatisch ({category})",
+        "resetNoName": "Wieder automatisch"
+      },
       "quantity": "Menge",
       "unit": "Einheit",
       "note": "Notiz",
@@ -598,6 +612,11 @@
       "moved": "„{name}“ ist jetzt in {list}.",
       "deletedMeanwhile": "„{name}“ wurde gelöscht",
       "movedMeanwhile": "„{name}“ wurde in eine andere Liste verschoben."
+    },
+    "category": {
+      "changed": "„{name}“ ist jetzt in {category}",
+      "changedDetail": "Für alle im Haushalt, auch beim nächsten Einkauf",
+      "undo": "Rückgängig"
     },
     "noLists": {
       "title": "Noch keine Liste",

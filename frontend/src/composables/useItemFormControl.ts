@@ -2,6 +2,8 @@ import { computed, inject, nextTick, provide, ref, watch, type InjectionKey } fr
 import { useI18n } from 'vue-i18n'
 
 import { CONTEXT_COLUMN_QUERY } from '@/components/list/contextColumn'
+import { useCategoryChange } from '@/composables/useCategoryChange'
+import type { NamedCategory } from '@/composables/useItemForm'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useRemoveItems } from '@/composables/useRemoveItems'
 import { rowControlNow } from '@/services/rowControl'
@@ -47,6 +49,7 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   const lists = useListsStore()
   const toasts = useToastsStore()
   const { removeItem } = useRemoveItems()
+  const { changeCategory } = useCategoryChange()
 
   const columnMode = useMediaQuery(CONTEXT_COLUMN_QUERY)
   // Set by ItemFormHost while the card is shown.
@@ -183,7 +186,9 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   // mode the focus goes to the overview, as the row is gone. A dialog is
   // unmounted and leaves the focus to the document on purpose: focusing the
   // quick-add bar would open the phone keyboard; the toast is announced.
-  function moveEditing(target: List, change: ItemChange) {
+  // A category picked in the form belongs to the name, so it is a change of
+  // its own, with its own toast and undo; the target list need not be grouped.
+  function moveEditing(target: List, change: ItemChange, category?: NamedCategory) {
     const id = editingId.value
     if (!id) return
     const name = change.name ?? editing.value?.name ?? editingName
@@ -193,6 +198,7 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
       kind: 'success',
       text: t('list.itemForm.moved', { name, list: target.name }),
     })
+    if (category) void changeCategory(target.groupId, category.name, category.category)
   }
 
   // Registered before watch(editing) so switching lists clears editingId

@@ -57,6 +57,15 @@ beforeEach(() => {
   listsService.list.mockResolvedValue([list('l1', 'Supermarkt'), list('l2', 'Baumarkt')])
   itemsService.list.mockResolvedValue([])
   fakeStores.services.suggestions.list.mockResolvedValue([])
+  fakeStores.services.suggestions.setCategory.mockImplementation((_groupId, request) =>
+    Promise.resolve(
+      makeSuggestion({
+        name: request.name,
+        categoryClock: request.clock,
+        ...(request.category && { category: request.category }),
+      }),
+    ),
+  )
 })
 
 // Mounted behind a real RouterView, so a new URL renders the view again
@@ -886,6 +895,34 @@ describe('ListView: editing items', () => {
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
   })
 
+  it('offers the category in the form only for a list grouped on this device', async () => {
+    itemsService.list.mockResolvedValue(makeItems())
+    localStorage.setItem('mitbringsel.groupedLists', '["l2"]')
+    const flat = await mountView()
+    await flat.wrapper.findAll('.open .edit')[0]!.trigger('click')
+    expect(flat.wrapper.get('dialog[open] form').text()).not.toContain('Category')
+    flat.wrapper.unmount()
+
+    localStorage.setItem('mitbringsel.groupedLists', '["l1"]')
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-item-id="i1"] .edit').trigger('click')
+    const form = wrapper.get('dialog[open] form')
+    await form.get('button[aria-expanded]').trigger('click')
+    await form
+      .findAll('[aria-pressed]')
+      .find((b) => b.text() === 'Pantry')!
+      .trigger('click')
+    await form.trigger('submit')
+    await flushPromises()
+
+    expect(itemsService.update).not.toHaveBeenCalled()
+    expect(fakeStores.services.suggestions.setCategory).toHaveBeenCalledWith(
+      'g1',
+      expect.objectContaining({ name: 'Milch', category: 'pantry' }),
+    )
+    expect(wrapper.text()).toContain('“Milch” is now in Pantry')
+  })
+
   it('deletes an item from its form with undo', async () => {
     itemsService.list.mockResolvedValue(makeItems())
     itemsService.remove.mockResolvedValue()
@@ -1047,6 +1084,20 @@ describe('ListView: context column on a wide screen', () => {
     nameField(w).value = value
     await cardOf(w).get('input').trigger('input')
   }
+
+  it('offers the category in the card only for a list grouped on this device', async () => {
+    itemsService.list.mockResolvedValue(makeItems())
+    const flat = await mountView()
+    expect(cardOf(flat.wrapper).text()).not.toContain('Category')
+    flat.wrapper.unmount()
+
+    localStorage.setItem('mitbringsel.groupedLists', '["l1"]')
+    const { wrapper } = await mountView()
+    expect(cardOf(wrapper).text()).toContain('Category')
+    await wrapper.get('[data-item-id="i1"] .open').trigger('click')
+    expect(titleOf(wrapper)).toBe('Milch')
+    expect(cardOf(wrapper).text()).toContain('Category')
+  })
 
   it('puts the chips at the top of the list column, not in the header', async () => {
     const { wrapper, router } = await mountView()

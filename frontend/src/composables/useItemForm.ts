@@ -1,7 +1,9 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { useCategoryChange } from '@/composables/useCategoryChange'
 import { useErrorText } from '@/composables/useErrorMessage'
+import type { ItemCategory } from '@/services/itemCategory/categories'
 import {
   isItemNoteTooLong,
   parseQuantity,
@@ -24,10 +26,24 @@ const LIMIT_ERRORS = {
 
 type Fields = { name: string; quantity: string; unit: Unit | null; note: string }
 
+/**
+ * What the user picked in the field "Kategorie": undefined = not touched,
+ * null = back to automatic.
+ */
+export type CategoryChoice = ItemCategory | null | undefined
+
+/** A category that a caller saves itself, with the name it is for. */
+export interface NamedCategory {
+  name: string
+  category: ItemCategory | null
+}
+
 export interface UseItemFormOptions {
   /** Whether the form is visible; opening resets the fields. */
   open: () => boolean
   listId: () => string
+  /** The household whose categories the form changes; without it, none. */
+  groupId?: () => string | undefined
   initialName?: () => string | undefined
   initialQuantity?: () => number | undefined
   initialUnit?: () => Unit | undefined
@@ -44,11 +60,17 @@ export function useItemForm(options: UseItemFormOptions) {
   const { t, n } = useI18n()
   const errorText = useErrorText()
   const items = useItemsStore()
+  const { wouldChange, changeCategory } = useCategoryChange()
 
   const name = ref('')
   const quantity = ref('')
   const unit = ref<Unit | null>(DEFAULT_UNIT)
   const note = ref('')
+  // Belongs to the name, not to the item, so it is not among the fields. It
+  // counts for the name the item has after saving (nameAfterSaving).
+  const category = ref<CategoryChoice>(undefined)
+  // How often the form started afresh: a key for parts with a state of their own.
+  const resets = ref(0)
   // An empty name is only an error once the user tried to save.
   const tried = ref(false)
   const submitting = ref(false)
@@ -86,6 +108,8 @@ export function useItemForm(options: UseItemFormOptions) {
     quantity.value = fields.quantity
     unit.value = fields.unit
     note.value = fields.note
+    category.value = undefined
+    resets.value++
     tried.value = false
   }
 
@@ -138,6 +162,25 @@ export function useItemForm(options: UseItemFormOptions) {
   })
   const noteError = computed(() => (noteTooLong.value ? errorText(LIMIT_ERRORS.note) : null))
 
+  // The name the item has once the form is saved: what is typed, but an
+  // untouched name is not sent (changes()), so then the name of the item as it
+  // is now, which someone else may have changed since the opening.
+  const nameAfterSaving = computed(() => {
+    const typed = name.value.trim()
+    const current = options.item?.()?.name
+    return current !== undefined && typed === opened.name ? current : typed
+  })
+
+  // The picked category, if saving it changes something for the household.
+  // Picking what is assigned already (perhaps by someone else meanwhile)
+  // needs no request.
+  const changedCategory = computed((): NamedCategory | undefined => {
+    const group = options.groupId?.()
+    if (!group || category.value === undefined) return undefined
+    if (!wouldChange(group, nameAfterSaving.value, category.value)) return undefined
+    return { name: nameAfterSaving.value, category: category.value }
+  })
+
   // Whether the fields differ from the opening: an edit with something to
   // save (a new item counts once something is typed).
   const dirty = computed(
@@ -145,7 +188,8 @@ export function useItemForm(options: UseItemFormOptions) {
       name.value.trim() !== opened.name ||
       quantity.value.trim() !== opened.quantity ||
       unit.value !== opened.unit ||
-      note.value.trim() !== opened.note,
+      note.value.trim() !== opened.note ||
+      changedCategory.value !== undefined,
   )
 
   const invalid = computed(
@@ -167,7 +211,7 @@ export function useItemForm(options: UseItemFormOptions) {
     return change
   }
 
-  async function save(quantityValue: number | null) {
+  async function saveItem(quantityValue: number | null) {
     const current = options.item?.()
     if (current) {
       const change = changes(quantityValue)
@@ -183,6 +227,12 @@ export function useItemForm(options: UseItemFormOptions) {
     })
   }
 
+  async function saveCategory() {
+    const group = options.groupId?.()
+    const change = changedCategory.value
+    if (group && change) await changeCategory(group, change.name, change.category)
+  }
+
   // Shows the errors of the form, as saving does. Returns the parsed
   // quantity, or null if the form is invalid.
   function validate(): { quantity: number | null } | null {
@@ -194,9 +244,10 @@ export function useItemForm(options: UseItemFormOptions) {
 
   /**
    * Validates an edit and returns what changed since the opening (possibly
-   * nothing), without saving: for a caller that sends the change itself,
-   * e.g. together with a move. Null if the form is invalid (the errors show)
-   * or a save is still running, so the change does not go out twice.
+   * nothing), without saving: for a caller that sends the change itself, e.g.
+   * together with a move; `changedCategory` goes with it. Null if the form is
+   * invalid (the errors show) or a save is still running, so the change does
+   * not go out twice.
    */
   function editChanges(): ItemChange | null {
     if (submitting.value) return null
@@ -213,7 +264,9 @@ export function useItemForm(options: UseItemFormOptions) {
     if (!valid || submitting.value) return false
     submitting.value = true
     try {
-      await save(valid.quantity)
+      // Both start before the first await, so the item and its category show
+      // in the same moment and no row jumps through another group.
+      await Promise.all([saveItem(valid.quantity), saveCategory()])
       return true
     } finally {
       submitting.value = false
@@ -225,6 +278,10 @@ export function useItemForm(options: UseItemFormOptions) {
     quantity,
     unit,
     note,
+    category,
+    changedCategory,
+    nameAfterSaving,
+    resets,
     nameError,
     quantityError,
     noteError,

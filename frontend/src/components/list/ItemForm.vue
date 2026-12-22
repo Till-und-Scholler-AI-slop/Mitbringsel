@@ -6,6 +6,7 @@ import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseInput from '@/components/base/BaseInput.vue'
 import BaseTextarea from '@/components/base/BaseTextarea.vue'
+import CategoryField from '@/components/list/CategoryField.vue'
 import ItemSuggestions from '@/components/list/ItemSuggestions.vue'
 import QuantityStepper from '@/components/list/QuantityStepper.vue'
 import UnitPicker from '@/components/list/UnitPicker.vue'
@@ -23,6 +24,8 @@ import type { Item, Unit } from '@/types/api'
 // stayAfterAdd: after adding, the form empties for the next item instead of
 // closing, and the focus goes back to the name. autofocus: focus the name
 // when the form appears (a dialog); off for a form that is always there.
+// grouped: the list is grouped by category on this device; only then the form
+// has the field "Kategorie".
 const props = withDefaults(
   defineProps<{
     listId: string
@@ -37,6 +40,7 @@ const props = withDefaults(
     hideMeta?: boolean
     stayAfterAdd?: boolean
     autofocus?: boolean
+    grouped?: boolean
   }>(),
   { groupId: undefined, open: true, hideMeta: false, stayAfterAdd: false, autofocus: true },
 )
@@ -55,6 +59,10 @@ const {
   quantity,
   unit,
   note,
+  category,
+  changedCategory,
+  nameAfterSaving,
+  resets,
   nameError,
   quantityError,
   noteError,
@@ -67,6 +75,8 @@ const {
 } = useItemForm({
   open: () => props.open,
   listId: () => props.listId,
+  // Without the field nobody sees a picked category, so it is not saved either.
+  groupId: () => (props.grouped ? props.groupId : undefined),
   initialName: () => props.initialName,
   initialQuantity: () => props.initialQuantity,
   initialUnit: () => props.initialUnit,
@@ -120,8 +130,9 @@ async function onSubmit() {
   emit('close')
 }
 
-// editChanges: the card sends an edit together with a move (ItemFormCard).
-defineExpose({ focusName, editChanges })
+// editChanges and changedCategory: the card and the dialog send an edit
+// together with a move.
+defineExpose({ focusName, editChanges, changedCategory })
 </script>
 
 <template>
@@ -161,6 +172,14 @@ defineExpose({ focusName, editChanges })
         suggestions.liveMessage.value
       }}</span>
     </div>
+    <!-- The key closes the choices when the form starts afresh. -->
+    <CategoryField
+      v-if="grouped && groupId"
+      :key="resets"
+      v-model="category"
+      :name="nameAfterSaving"
+      :group-id="groupId"
+    />
     <QuantityStepper
       v-model="quantity"
       :label="t('list.itemForm.quantity')"

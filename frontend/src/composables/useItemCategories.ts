@@ -14,6 +14,25 @@ export interface ResolvedCategory {
 }
 
 /**
+ * The category of a name with this assignment by hand; without one (null or
+ * undefined) the word list decides.
+ */
+export function resolveCategory(
+  name: string,
+  assigned: ItemCategory | null | undefined,
+): ResolvedCategory {
+  if (assigned) {
+    // A newer server may send a category this version does not know. Someone
+    // chose it, so it does not count as unknown.
+    return { category: isItemCategory(assigned) ? assigned : 'other', source: 'hand' }
+  }
+  const fromWords = categoryFromName(name)
+  return fromWords
+    ? { category: fromWords, source: 'words' }
+    : { category: 'other', source: 'none' }
+}
+
+/**
  * Tells the category of an item name in a household (ADR 0020): the assignment
  * of this device that is not sent yet, else the one the server confirmed, else
  * the word list, else "other". `groupId` may be undefined while the list is
@@ -31,16 +50,7 @@ export function useItemCategories(groupId: () => string | undefined) {
     const assigned = group
       ? (items.pendingCategoryOf(group, name) ?? suggestions.assignmentOf(group, name))
       : undefined
-    if (assigned && assigned.category !== null) {
-      // A newer server may send a category this version does not know. Someone
-      // chose it, so it does not count as unknown.
-      const category = isItemCategory(assigned.category) ? assigned.category : 'other'
-      return { category, source: 'hand' }
-    }
-    const fromWords = categoryFromName(name)
-    return fromWords
-      ? { category: fromWords, source: 'words' }
-      : { category: 'other', source: 'none' }
+    return resolveCategory(name, assigned?.category)
   }
 
   return { categoryOf }

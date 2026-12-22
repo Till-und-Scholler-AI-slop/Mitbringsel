@@ -10,6 +10,7 @@ import ItemForm from '@/components/list/ItemForm.vue'
 import ItemMetaBox from '@/components/list/ItemMetaBox.vue'
 import MoveTargetChips from '@/components/list/MoveTargetChips.vue'
 import type { Action } from '@/services/personName'
+import type { NamedCategory } from '@/composables/useItemForm'
 import type { ItemChange } from '@/stores/items'
 import type { Item, List, Unit } from '@/types/api'
 
@@ -38,6 +39,8 @@ const props = withDefaults(
     collapsed?: boolean
     collapsible?: boolean
     moveTargets?: List[]
+    /** The list is grouped on this device: the form has the field "Kategorie". */
+    grouped?: boolean
   }>(),
   { moveTargets: () => [] },
 )
@@ -45,7 +48,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   close: []
   remove: [fromKeyboard: boolean]
-  move: [target: List, change: ItemChange]
+  move: [target: List, change: ItemChange, category?: NamedCategory]
   new: []
   expand: []
   collapse: []
@@ -83,7 +86,7 @@ function focusName() {
 function onMove(listId: string) {
   const target = props.moveTargets.find((candidate) => candidate.id === listId)
   const change = form.value?.editChanges()
-  if (target && change) emit('move', target, change)
+  if (target && change) emit('move', target, change, form.value?.changedCategory)
 }
 
 onMounted(() => {
@@ -128,6 +131,7 @@ defineExpose({ focusName })
       :initial-quantity="initialQuantity"
       :initial-unit="initialUnit"
       :item="item"
+      :grouped="grouped"
       hide-meta
       stay-after-add
       :autofocus="false"

@@ -265,8 +265,24 @@ describe('ItemFormDialog: editing', () => {
     await wrapper.findAll('[role="group"] button')[1]!.trigger('click')
 
     expect(wrapper.emitted('move')).toEqual([
-      [garden, {}],
-      [pharmacy, { name: 'Cherrytomaten' }],
+      [garden, {}, undefined],
+      [pharmacy, { name: 'Cherrytomaten' }, undefined],
+    ])
+  })
+
+  it('sends a picked category along with a move, for the name in the form', async () => {
+    wrapper = mountEdit(tomatoes(), 'Lena', { moveTargets: [garden], grouped: true, groupId: 'g1' })
+
+    await wrapper.get('button[aria-expanded]').trigger('click')
+    await wrapper
+      .findAll('[role="group"] button')
+      .find((b) => b.text() === 'Vorrat')!
+      .trigger('click')
+    await field('Name').setValue('Dosentomaten')
+    await wrapper.get('[role="group"] button').trigger('click')
+
+    expect(wrapper.emitted('move')).toEqual([
+      [garden, { name: 'Dosentomaten' }, { name: 'Dosentomaten', category: 'pantry' }],
     ])
   })
 
