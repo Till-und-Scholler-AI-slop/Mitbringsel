@@ -347,7 +347,8 @@
       "move": "“{name}” could not be moved.",
       "reorder": "The new order could not be saved.",
       "remove": "“{name}” could not be deleted.",
-      "removeChecked": "The checked items could not be removed."
+      "removeChecked": "The checked items could not be removed.",
+      "addBatch": "The ingredients of “{name}” could not be added."
     },
     "row": {
       "edit": "Edit {name}",

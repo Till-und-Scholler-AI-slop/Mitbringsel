@@ -96,6 +96,9 @@ export type MergeRow = { need: Need } & (
   | { kind: 'tooLarge' }
 )
 
+/** A row that can go on the list (addBatch in stores/items.ts). */
+export type AddableRow = Exclude<MergeRow, { kind: 'tooLarge' }>
+
 interface Amount {
   quantity: number
   unit: Unit | null

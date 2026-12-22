@@ -1,4 +1,4 @@
-import { ApiError, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
+import { ApiError, ERROR_CODE_UNKNOWN, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
 import type { ItemsService } from '@/services/api/items'
 import type {
   HeldChanges,
@@ -67,8 +67,9 @@ interface Instance {
 }
 
 // Like the real outbox: a missing session waits, a timeout, too many
-// requests and server errors wait for the next try, and so does a batch whose
-// route the server does not know. Every other 4xx is a refusal.
+// requests and server errors wait for the next try, and so do a 4xx without a
+// code of the API (not from the backend, #488) and a batch whose route the
+// server does not know. Every other 4xx is a refusal.
 function refuses(err: unknown, change: OutboxChange): err is ApiError {
   return (
     !(change.kind === 'addBatch' && err instanceof ApiError && err.code === 'NOT_FOUND') &&
@@ -76,6 +77,7 @@ function refuses(err: unknown, change: OutboxChange): err is ApiError {
     err.status !== undefined &&
     err.status >= 400 &&
     err.status < 500 &&
+    err.code !== ERROR_CODE_UNKNOWN &&
     ![HTTP_STATUS_UNAUTHORIZED, 408, 429].includes(err.status)
   )
 }

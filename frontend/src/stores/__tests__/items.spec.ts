@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { ref } from 'vue'
+import { reactive, ref, watch } from 'vue'
 
 import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { MAX_REMOVE_CHECKED, type ItemsService } from '@/services/api/items'
+import type { AddableRow, NewItemFields } from '@/services/recipeMerge'
 import { createClock, formatHLC } from '@/services/sync/hlc'
 import {
   createOutbox,
@@ -23,7 +24,13 @@ import {
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { makeItem } from '@/test/fixtures'
 import { deferred } from '@/test/helpers'
-import type { CreateItemRequest, GroupItemList, Item, ServerMessage } from '@/types/api'
+import type {
+  AddItemsBatchRequest,
+  CreateItemRequest,
+  GroupItemList,
+  Item,
+  ServerMessage,
+} from '@/types/api'
 
 import { defineItemsStore, type ItemRejection, type ItemsLocal } from '../items'
 
@@ -128,6 +135,7 @@ function setup(
   userId: string | null = ANNA,
   storage: ItemsLocal = fakeStorage(),
   outbox: FakeOutbox = createFakeOutbox(),
+  newId?: () => string,
 ) {
   let n = 0
   const user = ref(userId)
@@ -135,7 +143,7 @@ function setup(
   const store = defineItemsStore(service, () => user.value, events, storage, {
     openOutbox: outbox.open,
     clock: createClock('tab', () => NOW),
-    newId: () => `new-${++n}`,
+    newId: newId ?? (() => `new-${++n}`),
   })()
   return { store, user, events, outbox }
 }
@@ -1570,8 +1578,245 @@ describe('items store: a pending recipe batch', () => {
     expect(rows(store.itemsOf('l1'))).toEqual(['flour 500'])
   })
 
-  // No action of the store adds a batch yet, so the outbox turns an edit into
-  // one while it stores it.
+  // After a reload the outbox is read before the stored items: until those are
+  // there, the flour looks unknown, and its fallback must not flash up.
+  it.each<[string, Item[] | null, string[]]>([
+    ['the stored items are read', [flour], ['flour 700', 'eggs null']],
+    ['it is clear that nothing is stored', null, ['eggs null', 'more-flour 200']],
+  ])('shows nothing of a batch until %s', async (_, saved, expected) => {
+    const outbox = createFakeOutbox()
+    outbox.fromOtherTab(batch)
+    const service = fakeService()
+    service.list.mockRejectedValue(new ApiError(ERROR_CODE_NETWORK))
+    const reading = deferred<Item[] | null>()
+    const storage = fakeStorage()
+    storage.readItems.mockReturnValueOnce(reading.promise)
+    const { store } = setup(service, ANNA, storage, outbox)
+
+    const loading = store.load('l1')
+    await flushPromises()
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(store.pendingCount).toBe(1)
+
+    reading.resolve(saved)
+    await loading
+    expect(rows(store.itemsOf('l1'))).toEqual(expected)
+  })
+})
+
+describe('items store: addBatch', () => {
+  const SEEN = formatHLC(NOW - 1000, 0, 'server')
+  const LASAGNE = { id: 'r1', title: 'Lasagne' }
+  // Real clocks: the one of makeItem is newer than any batch.
+  const stored = (id: string, name: string, change: Partial<Item> = {}): Item => ({
+    ...item(id, name),
+    clocks: { name: SEEN, quantity: SEEN, unit: SEEN, note: SEEN, checked: SEEN },
+    ...change,
+  })
+  const flour = stored('flour', 'Mehl', { quantity: 500, unit: 'g', note: 'Typ 405' })
+
+  const need = (name: string): AddableRow['need'] => ({
+    name,
+    optional: false,
+    quantity: null,
+    unit: null,
+    rest: null,
+    restIsBought: false,
+    onlyPinches: false,
+  })
+  const newRow = (name: string, fields: Partial<NewItemFields> = {}): AddableRow => ({
+    need: need(name),
+    kind: 'create',
+    item: { name, quantity: null, unit: null, note: null, ...fields },
+    beside: null,
+  })
+  const flourRow: AddableRow = {
+    need: need('Mehl'),
+    kind: 'update',
+    itemId: 'flour',
+    quantity: 700,
+    unit: 'g',
+    note: { from: 'Typ 405', to: 'Typ 405 · 200 g für Lasagne' },
+    fallback: { name: 'Mehl', quantity: 200, unit: 'g', note: null },
+  }
+  // The flour stands between two new items, as in the recipe.
+  const ROWS = [newRow('Eier', { quantity: 3 }), flourRow, newRow('Salz', { note: '1 Prise' })]
+  const show = (items: Item[]) => items.map((i) => `${i.name} ${i.quantity}`)
+
+  function batchIn(outbox: FakeOutbox): AddItemsBatchRequest {
+    const [change] = outbox.changes()
+    if (change?.kind !== 'addBatch') throw new Error('no batch in the outbox')
+    return change.batch
+  }
+
+  // What the server stores for the batch of ROWS.
+  const answerOf = (batch: AddItemsBatchRequest, serverSeq = 5): Item[] => [
+    ...batch.creates.map((c) =>
+      stored(c.id, c.name, {
+        quantity: c.quantity ?? null,
+        sortKey: c.sortKey!,
+        recipeId: 'r1',
+        serverSeq,
+      }),
+    ),
+    later(flour, serverSeq, { quantity: 700, note: flourRow.note!.to }),
+  ]
+
+  it('makes one change of the chosen rows, with keys in the order of the recipe', async () => {
+    const { store, outbox } = setup(fakeService([flour]))
+    await store.load('l1')
+
+    await store.addBatch('l1', LASAGNE, ROWS)
+
+    expect(outbox.changes()).toEqual([
+      {
+        kind: 'addBatch',
+        listId: 'l1',
+        recipeTitle: 'Lasagne',
+        batch: {
+          recipeId: 'r1',
+          clock: formatHLC(NOW, 0, 'tab'),
+          creates: [
+            { id: 'new-1', name: 'Eier', quantity: 3, unit: null, sortKey: 'a1' },
+            {
+              id: 'new-2',
+              name: 'Salz',
+              quantity: null,
+              unit: null,
+              note: '1 Prise',
+              sortKey: 'a3',
+            },
+          ],
+          updates: [
+            {
+              itemId: 'flour',
+              quantity: 700,
+              unit: 'g',
+              note: { from: 'Typ 405', to: 'Typ 405 · 200 g für Lasagne' },
+              fallback: { id: 'new-3', name: 'Mehl', quantity: 200, unit: 'g', sortKey: 'a2' },
+            },
+          ],
+        },
+      },
+    ])
+    expect(show(store.itemsOf('l1'))).toEqual(['Mehl 700', 'Eier 3', 'Salz null'])
+    expect(store.byId('flour')?.note).toBe('Typ 405 · 200 g für Lasagne')
+    expect(store.byId('new-1')?.recipeId).toBe('r1')
+  })
+
+  it('leaves out the note of a raised item that keeps its own', async () => {
+    const { store, outbox } = setup(fakeService([flour]))
+    await store.load('l1')
+
+    await store.addBatch('l1', LASAGNE, [{ ...flourRow, note: null }])
+
+    expect(batchIn(outbox).updates[0]).not.toHaveProperty('note')
+    expect(store.byId('flour')).toMatchObject({ quantity: 700, note: 'Typ 405' })
+  })
+
+  it('adds a covered row that was chosen anyway as an item of its own', async () => {
+    const { store } = setup(fakeService([flour]))
+    await store.load('l1')
+
+    await store.addBatch('l1', LASAGNE, [
+      {
+        need: need('Mehl'),
+        kind: 'covered',
+        itemId: 'flour',
+        item: { name: 'Mehl', quantity: null, unit: null, note: null },
+      },
+    ])
+
+    expect(show(store.itemsOf('l1'))).toEqual(['Mehl 500', 'Mehl null'])
+  })
+
+  // The sheet keeps its rows in a ref, and IndexedDB cannot clone a proxy.
+  it('stores plain data, also from reactive rows', async () => {
+    const { store, outbox } = setup(fakeService([flour]))
+    await store.load('l1')
+
+    await store.addBatch('l1', reactive({ ...LASAGNE }), reactive([...ROWS]))
+
+    const [change] = outbox.changes()
+    expect(structuredClone(change)).toEqual(change)
+  })
+
+  it('takes up to 100 rows, and nothing at all for none or more', async () => {
+    const many = (count: number) => Array.from({ length: count }, (_, i) => newRow(`Zutat ${i}`))
+    const { store, outbox } = setup(fakeService())
+    await store.load('l1')
+
+    await store.addBatch('l1', LASAGNE, [])
+    await expect(store.addBatch('l1', LASAGNE, many(101))).rejects.toThrow(RangeError)
+    expect(outbox.changes()).toEqual([])
+    expect(store.pendingCount).toBe(0)
+
+    await store.addBatch('l1', LASAGNE, many(100))
+    expect(batchIn(outbox).creates).toHaveLength(100)
+    expect(names(store.itemsOf('l1'))).toEqual(many(100).map((row) => row.need.name))
+  })
+
+  it('continues the keys and takes a new clock for the next recipe', async () => {
+    const { store, outbox } = setup(fakeService())
+    await store.load('l1')
+
+    await store.addBatch('l1', LASAGNE, [newRow('Eier'), newRow('Salz')])
+    await store.addBatch('l1', { id: 'r2', title: 'Pizza' }, [newRow('Hefe')])
+
+    expect(names(store.itemsOf('l1'))).toEqual(['Eier', 'Salz', 'Hefe'])
+    const clocks = outbox.changes().map((c) => (c.kind === 'addBatch' ? c.batch.clock : null))
+    expect(new Set(clocks).size).toBe(2)
+  })
+
+  // The server appends the creates first, then the fallbacks. IDs made in the
+  // same millisecond are in random order.
+  it('sends no keys for a list it does not hold, but IDs in the order of the server', async () => {
+    const ids = ['c', 'a', 'b']
+    const { store, outbox } = setup(fakeService(), ANNA, undefined, undefined, () => ids.shift()!)
+
+    await store.addBatch('l1', LASAGNE, ROWS)
+
+    const { creates, updates } = batchIn(outbox)
+    expect(creates).toMatchObject([
+      { id: 'a', name: 'Eier' },
+      { id: 'b', name: 'Salz' },
+    ])
+    expect(updates[0]?.fallback).toMatchObject({ id: 'c', name: 'Mehl' })
+    for (const added of [...creates, updates[0]!.fallback]) {
+      expect(added).not.toHaveProperty('sortKey')
+    }
+
+    // The flour is not there, so all three show as new once the list is loaded.
+    await store.load('l1')
+    expect(names(store.itemsOf('l1'))).toEqual(['Eier', 'Salz', 'Mehl'])
+  })
+
+  // The server refuses the whole batch for one bad key, so one key past the
+  // end takes the others with it. After "dzzzy" there is room for one key.
+  it('sends the last key there is with a single row', async () => {
+    const { store, outbox } = setup(fakeService([{ ...flour, sortKey: 'dzzzy' }]))
+    await store.load('l1')
+
+    await store.addBatch('l1', LASAGNE, [newRow('Eier')])
+
+    expect(batchIn(outbox).creates).toMatchObject([{ name: 'Eier', sortKey: 'dzzzz' }])
+  })
+
+  it('sends no key at all when the keys run out within the batch', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { store, outbox } = setup(fakeService([{ ...flour, sortKey: 'dzzzy' }]))
+    await store.load('l1')
+
+    await store.addBatch('l1', LASAGNE, ROWS)
+
+    const { creates, updates } = batchIn(outbox)
+    const added = [...creates, ...updates.map((u) => u.fallback)]
+    expect(added.map((i) => i.name)).toEqual(['Eier', 'Salz', 'Mehl'])
+    for (const i of added) expect(i).not.toHaveProperty('sortKey')
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
   it('counts a batch once while it is being stored into the outbox', async () => {
     const outbox = createFakeOutbox()
     const storing = deferred<void>()
@@ -1580,7 +1825,7 @@ describe('items store: a pending recipe batch', () => {
       return {
         ...box,
         enqueue: async (change) => {
-          await box.enqueue(Object.assign(change, batch))
+          await box.enqueue(change)
           await storing.promise
         },
       }
@@ -1588,14 +1833,125 @@ describe('items store: a pending recipe batch', () => {
     const { store } = setup(fakeService([flour]), ANNA, fakeStorage(), { ...outbox, open })
     await store.load('l1')
 
-    const writing = store.update('flour', { quantity: 700 })
-    await flushPromises()
-    expect(outbox.changes()).toMatchObject([{ kind: 'addBatch' }])
+    const writing = store.addBatch('l1', LASAGNE, ROWS)
     expect(store.pendingCount).toBe(1)
+    await flushPromises()
+    expect(outbox.changes()).toHaveLength(1)
+    expect(store.pendingCount).toBe(1)
+    expect(show(store.itemsOf('l1'))).toEqual(['Mehl 700', 'Eier 3', 'Salz null'])
 
     storing.resolve()
     await writing
     expect(store.pendingCount).toBe(1)
+  })
+
+  it('takes the answer in one tick and stores the list once', async () => {
+    const storage = fakeStorage()
+    const { store, outbox } = setup(fakeService([flour]), ANNA, storage)
+    await store.load('l1')
+    await store.addBatch('l1', LASAGNE, ROWS)
+    await flushPromises()
+    const writes = storage.writes.length
+    const seen: string[][] = []
+    const stop = watch(
+      () => show(store.itemsOf('l1')),
+      (shown) => seen.push(shown),
+    )
+    onTestFinished(stop)
+
+    outbox.answer({ kind: 'addBatch', items: answerOf(batchIn(outbox)), deleted: [] })
+    // At once, not only after the outbox was read again.
+    expect(show(store.itemsOf('l1'))).toEqual(['Mehl 700', 'Eier 3', 'Salz null'])
+    expect(store.pendingCount).toBe(0)
+    expect(['flour', 'new-1', 'new-2'].some((id) => store.isPending(id))).toBe(false)
+
+    await flushPromises()
+    for (const shown of seen) expect(shown).toEqual(['Mehl 700', 'Eier 3', 'Salz null'])
+    expect(storage.writes).toHaveLength(writes + 1)
+    expect(show(storage.items.l1!)).toEqual(['Mehl 700', 'Eier 3', 'Salz null'])
+  })
+
+  it('takes over what the answer says is deleted or in another list', async () => {
+    const { store, outbox } = setup(fakeService([flour, item('i9', 'Brot', 'l2')]))
+    await store.load('l1')
+    await store.load('l2')
+    await store.addBatch('l1', LASAGNE, ROWS)
+
+    const [eggs, salt] = answerOf(batchIn(outbox))
+    outbox.answer({
+      kind: 'addBatch',
+      items: [{ ...eggs!, listId: 'l2' }],
+      deleted: [
+        { itemId: salt!.id, serverSeq: 6 },
+        { itemId: 'flour', serverSeq: 7 },
+      ],
+    })
+    await flushPromises()
+
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(names(store.itemsOf('l2')).sort()).toEqual(['Brot', 'Eier'])
+    expect(store.isDeleted('flour')).toBe(true)
+    expect(store.isDeleted(salt!.id)).toBe(true)
+  })
+
+  it.each([
+    ['invalid', new ApiError('INVALID_REQUEST', 400)],
+    ['the list is deleted', new ApiError('LIST_NOT_FOUND', 404)],
+    ['expired', new ApiError(ERROR_CODE_OUTBOX_EXPIRED)],
+  ])('reports a refusal once and rolls everything back: %s', async (_, error) => {
+    const { store, outbox } = setup(fakeService([flour]))
+    const rejections: ItemRejection[] = []
+    store.onRejected((r) => rejections.push(r))
+    await store.load('l1')
+    await store.addBatch('l1', LASAGNE, ROWS)
+    const [batch] = outbox.changes()
+
+    outbox.reject(error)
+    // Another tab may still list the batch: the new items stay away.
+    outbox.fromOtherTab(batch!)
+    await flushPromises()
+
+    expect(rejections).toEqual([{ kind: 'addBatch', name: 'Lasagne', code: error.code }])
+    expect(show(store.itemsOf('l1'))).toEqual(['Mehl 500'])
+    expect(store.byId('flour')?.note).toBe('Typ 405')
+    expect(['new-1', 'new-2', 'new-3'].map((id) => store.isDeleted(id))).toEqual([true, true, true])
+  })
+
+  it('goes out after a reload as the same request, also if its answer got lost', async () => {
+    const service = fakeService([flour])
+    // The first try gets no answer, as offline.
+    service.addBatch.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
+    service.addBatch.mockImplementation((_listId: string, batch: AddItemsBatchRequest) =>
+      Promise.resolve({ items: answerOf(batch), deleted: [] }),
+    )
+    const storage = fakeStorage()
+    const outboxStorage = createRamOutboxStorage()
+    const locks = fakeLocks()
+    const openTab = () => {
+      const tab = defineItemsStore(service, () => ANNA, createFakeServerEvents(), storage, {
+        openOutbox: (options) =>
+          createOutbox({ ...options, storage: outboxStorage, items: service, locks }),
+        clock: createClock('tab', () => NOW),
+      })(createPinia())
+      onTestFinished(() => tab.$dispose())
+      return tab
+    }
+
+    const before = openTab()
+    await before.load('l1')
+    await before.addBatch('l1', LASAGNE, ROWS)
+    await vi.waitFor(() => expect(service.addBatch).toHaveBeenCalledTimes(1))
+    expect(before.pendingCount).toBe(1)
+    before.$dispose()
+
+    const after = openTab()
+    await after.load('l1')
+    await vi.waitFor(() => expect(after.pendingCount).toBe(0))
+
+    expect(service.addBatch).toHaveBeenCalledTimes(2)
+    expect(service.addBatch.mock.calls[1]).toEqual(service.addBatch.mock.calls[0])
+    expect(show(after.itemsOf('l1'))).toEqual(['Mehl 700', 'Eier 3', 'Salz null'])
+    expect(outboxStorage.changes()).toEqual([])
   })
 })
 
@@ -1669,7 +2025,8 @@ describe('items store: HLC', () => {
 
   it("issues clocks greater than another tab's outbox entries", async () => {
     const createClock = ahead(2, 1, 'tab2')
-    const updateClock = ahead(4, 9, 'tab2')
+    const updateClock = ahead(3, 9, 'tab2')
+    const batchClock = ahead(4, 9, 'tab2')
     const { store, outbox } = setup(fakeService([item('i1', 'Milch')]))
     await store.load('l1')
 
@@ -1690,6 +2047,18 @@ describe('items store: HLC', () => {
     const own = clockOf(outbox.changes()[2]!)
     expect(own > createClock).toBe(true)
     expect(own > updateClock).toBe(true)
+
+    outbox.fromOtherTab({
+      kind: 'addBatch',
+      listId: 'l1',
+      recipeTitle: 'Lasagne',
+      batch: { recipeId: 'r1', clock: batchClock, creates: [], updates: [] },
+    })
+    await flushPromises()
+
+    await store.update('i1', { quantity: 3 })
+
+    expect(clockOf(outbox.changes()[4]!) > batchClock).toBe(true)
   })
 })
 

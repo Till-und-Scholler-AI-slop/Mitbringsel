@@ -143,13 +143,16 @@ function fieldsOf(
   return fields
 }
 
+/** The IDs a batch brings along: those of its new items and of the fallbacks. */
+export function newIdsOf(batch: AddItemsBatchRequest): string[] {
+  return [...batch.creates, ...batch.updates.map((update) => update.fallback)].map(({ id }) => id)
+}
+
 // Whether the server has stored the batch already: it stores all of it or
 // nothing, so one of the new IDs is enough, also if that item was deleted
 // since. The server recognises a repeat the same way.
 function isStored(batch: AddItemsBatchRequest, server: ServerItems): boolean {
-  return [...batch.creates, ...batch.updates.map((update) => update.fallback)].some(
-    ({ id }) => server.get(id) !== undefined || server.isTombstoned(id),
-  )
+  return newIdsOf(batch).some((id) => server.get(id) !== undefined || server.isTombstoned(id))
 }
 
 // What a batch does to an item that is on the list, by the rules of the

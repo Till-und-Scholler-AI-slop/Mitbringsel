@@ -4,6 +4,7 @@ import { defineComponent } from 'vue'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
+import { mergeNeeds, needsOf, type MergeText } from '@/services/recipeMerge'
 import { ERROR_CODE_OUTBOX_EXPIRED } from '@/services/sync/outbox'
 import type { FakeOutbox } from '@/services/sync/__tests__/fakeOutbox'
 import { useItemsStore } from '@/stores/items'
@@ -27,6 +28,24 @@ function item(id: string, name: string, checked = false): Item {
     createdBy: 'user-1',
     updatedBy: 'user-1',
   })
+}
+
+const LASAGNE = { id: 'r1', title: 'Lasagne' }
+const TEXT: MergeText = {
+  decimalSeparator: ',',
+  unitWord: (unit) => unit,
+  share: (amount) => amount,
+}
+
+// Two ingredients, but one message if they are refused.
+function addLasagne(items: ReturnType<typeof useItemsStore>) {
+  const rows = mergeNeeds(
+    needsOf([{ name: 'Nudeln' }, { name: 'Tomaten' }], { from: 1, to: 1 }, TEXT),
+    [],
+    LASAGNE,
+    TEXT,
+  ).filter((row) => row.kind !== 'tooLarge')
+  return items.addBatch('l1', LASAGNE, rows)
 }
 
 function setup(locale: 'de' | 'en' = 'de') {
@@ -100,6 +119,13 @@ describe('useItemRejections', () => {
       'Die erledigten Artikel konnten nicht entfernt werden.',
       'Dafür fehlt dir die Berechtigung.',
     ],
+    [
+      'addBatch',
+      addLasagne,
+      new ApiError('LIST_NOT_FOUND', 404),
+      'Die Zutaten aus „Lasagne“ konnten nicht hinzugefügt werden.',
+      'Diese Liste gibt es nicht, oder du bist kein Mitglied des Haushalts.',
+    ],
   ] as const)(
     'shows a translated error toast for a refused %s',
     async (_kind, act, error, text, detail) => {
@@ -122,6 +148,8 @@ describe('useItemRejections', () => {
     outbox.reject(new ApiError('FORBIDDEN', 403))
     await items.startRemovingChecked('l1')?.commit()
     outbox.reject(new ApiError(ERROR_CODE_OUTBOX_EXPIRED))
+    await addLasagne(items)
+    outbox.reject(new ApiError('LIST_NOT_FOUND', 404))
     await flushPromises()
 
     expect(toasts.toasts).toMatchObject([
@@ -134,6 +162,11 @@ describe('useItemRejections', () => {
         kind: 'error',
         text: 'The checked items could not be removed.',
         detail: 'This change waited more than 30 days unsent and was dropped.',
+      },
+      {
+        kind: 'error',
+        text: 'The ingredients of “Lasagne” could not be added.',
+        detail: 'This list does not exist, or you are not a member of its household.',
       },
     ])
   })
