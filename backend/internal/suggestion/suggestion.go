@@ -41,6 +41,15 @@ type Record struct {
 	UsedAt   time.Time
 }
 
+// Uses counts one use for each name at once: the items a recipe put on a
+// list (ADR 0017). Without quantities, because those of a recipe are not what
+// the household usually buys.
+type Uses struct {
+	GroupID uuid.UUID
+	Names   []string
+	UsedAt  time.Time
+}
+
 // QuantityUpdate syncs the remembered quantity and unit of an existing history
 // entry when a user edits an item's quantity or unit.
 type QuantityUpdate struct {

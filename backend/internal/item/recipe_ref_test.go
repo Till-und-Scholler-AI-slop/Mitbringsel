@@ -32,8 +32,8 @@ func newRawRecipe(t *testing.T, pool *pgxpool.Pool, author uuid.UUID) uuid.UUID 
 
 // TestItemRecipeReference checks how items carry the recipe they came from
 // (ADR 0017): every read returns it, edits leave it alone, and the item
-// outlives the recipe. The reference is set with plain SQL, because no
-// service writes it yet.
+// outlives the recipe. The reference is set with plain SQL to test the reads
+// on their own; TestAddBatch_database covers writing it.
 func TestItemRecipeReference(t *testing.T) {
 	pool := dbtest.NewPool(t)
 	ctx := context.Background()

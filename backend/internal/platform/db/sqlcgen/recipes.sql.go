@@ -134,6 +134,43 @@ func (q *Queries) GetRecipeAuthor(ctx context.Context, id uuid.UUID) (uuid.UUID,
 	return author_id, err
 }
 
+const getRecipeSource = `-- name: GetRecipeSource :one
+SELECT r.title,
+       NOT EXISTS (
+           SELECT 1 FROM group_members m
+           WHERE m.group_id = $1
+             AND NOT recipe_readable(r.author_id, r.visibility, r.hidden_at, m.user_id)
+       ) AS group_readable
+FROM recipes r
+WHERE r.id = $2
+  AND recipe_readable(r.author_id, r.visibility, r.hidden_at, $3)
+FOR KEY SHARE OF r
+`
+
+type GetRecipeSourceParams struct {
+	GroupID uuid.UUID
+	ID      uuid.UUID
+	Viewer  uuid.UUID
+}
+
+type GetRecipeSourceRow struct {
+	Title         string
+	GroupReadable bool
+}
+
+// The recipe as the origin of items on a list of the group (ADR 0017), or no
+// row if the viewer may not read it. group_readable says whether every
+// member of the group may read it: only then may its title go where all of
+// them see it. FOR KEY SHARE (see LockList) keeps the recipe from being
+// deleted until the transaction ends; its author can still save it. Uses the
+// primary keys of recipes and group_members.
+func (q *Queries) GetRecipeSource(ctx context.Context, arg GetRecipeSourceParams) (GetRecipeSourceRow, error) {
+	row := q.db.QueryRow(ctx, getRecipeSource, arg.GroupID, arg.ID, arg.Viewer)
+	var i GetRecipeSourceRow
+	err := row.Scan(&i.Title, &i.GroupReadable)
+	return i, err
+}
+
 const insertRecipe = `-- name: InsertRecipe :one
 INSERT INTO recipes (
     id, author_id, visibility, title, description, servings, duration_minutes,

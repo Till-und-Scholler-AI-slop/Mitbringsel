@@ -34,6 +34,9 @@ type ListAccess interface {
 type Publisher interface {
 	// ItemChanged gets the item as stored after a create or an update.
 	ItemChanged(ctx context.Context, groupID, actor uuid.UUID, it Item)
+	// ItemsChanged gets several items that were created or changed at once;
+	// never an empty slice.
+	ItemsChanged(ctx context.Context, groupID, actor uuid.UUID, items []Item)
 	// ItemDeleted gets the tombstone: ID, ListID and the ServerSeq of the
 	// deletion are what matters.
 	ItemDeleted(ctx context.Context, groupID, actor uuid.UUID, it Item)
@@ -50,6 +53,7 @@ type Publisher interface {
 type noPublisher struct{}
 
 func (noPublisher) ItemChanged(context.Context, uuid.UUID, uuid.UUID, Item)               {}
+func (noPublisher) ItemsChanged(context.Context, uuid.UUID, uuid.UUID, []Item)            {}
 func (noPublisher) ItemDeleted(context.Context, uuid.UUID, uuid.UUID, Item)               {}
 func (noPublisher) ItemsDeleted(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, []Item) {}
 func (noPublisher) ActivityCreated(context.Context, activity.Entry)                       {}
@@ -93,28 +97,11 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 	if err != nil {
 		return Item{}, err
 	}
-	if n.ID == uuid.Nil {
-		return Item{}, ErrInvalidID
-	}
-	name, quantity, unit, note, err := validateNew(n)
-	if err != nil {
+	if n, err = validateNew(n); err != nil {
 		return Item{}, err
 	}
-	if n.SortKey.Set {
-		if err := checkSortKey(n.SortKey.Value); err != nil {
-			return Item{}, err
-		}
-	}
-
-	// A new item stamps all its fields with the clock of its creation, so
-	// an edit made before it existed cannot win. Merge also limits a clock
-	// that runs too far ahead.
 	now := s.now()
-	stamps := Clocks{}
-	for _, f := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList, FieldSortKey} {
-		stamps[f] = clock
-	}
-	clocks, err := Merge(nil, stamps, false, now)
+	clocks, err := newItemClocks(clock, now)
 	if err != nil {
 		return Item{}, fmt.Errorf("create item: %w", err)
 	}
@@ -138,10 +125,10 @@ func (s *Service) Create(ctx context.Context, actor, listID uuid.UUID, n NewItem
 		created, err = tx.Create(ctx, Item{
 			ID:        n.ID,
 			ListID:    listID,
-			Name:      name,
-			Quantity:  quantity,
-			Unit:      unit,
-			Note:      note,
+			Name:      n.Name,
+			Quantity:  n.Quantity,
+			Unit:      n.Unit,
+			Note:      n.Note,
 			SortKey:   sortKey,
 			CreatedBy: &actor,
 			Clocks:    clocks,
@@ -569,6 +556,12 @@ func appendKey(ctx context.Context, tx Repository, listID uuid.UUID) (string, er
 	if err != nil {
 		return "", fmt.Errorf("max sort key: %w", err)
 	}
+	return keyAfter(last)
+}
+
+// keyAfter returns the next sort key after last, the largest one of a list
+// ("" for an empty list), or ErrListOrderFull, see appendKey.
+func keyAfter(last string) (string, error) {
 	key, err := fracindex.KeyBetween(last, "")
 	if errors.Is(err, fracindex.ErrKeyTooLong) {
 		return "", fmt.Errorf("%w: after %q", ErrListOrderFull, last)
@@ -604,21 +597,42 @@ func appendMoved(ctx context.Context, tx Repository, current Item, apply *Change
 	return nil
 }
 
-// validateNew checks and cleans the fields of a new item.
-func validateNew(n NewItem) (name string, quantity *float64, unit *Unit, note *string, err error) {
-	if name, err = normalizeName(n.Name); err != nil {
-		return "", nil, nil, nil, err
+// newItemClocks returns the clocks of a new item. It stamps all its fields
+// with the clock of its creation, so an edit made before it existed cannot
+// win. Merge also limits a clock that runs too far ahead.
+func newItemClocks(clock HLC, now time.Time) (Clocks, error) {
+	stamps := Clocks{}
+	for _, f := range []Field{FieldName, FieldQuantity, FieldUnit, FieldNote, FieldChecked, FieldList, FieldSortKey} {
+		stamps[f] = clock
 	}
-	if quantity, err = checkQuantity(n.Quantity); err != nil {
-		return "", nil, nil, nil, err
+	return Merge(nil, stamps, false, now)
+}
+
+// validateNew checks a new item and returns it with cleaned fields. n is a
+// copy, so the caller's item stays as it is.
+func validateNew(n NewItem) (NewItem, error) {
+	if n.ID == uuid.Nil {
+		return NewItem{}, ErrInvalidID
 	}
-	if unit, err = checkUnit(n.Unit); err != nil {
-		return "", nil, nil, nil, err
+	var err error
+	if n.Name, err = normalizeName(n.Name); err != nil {
+		return NewItem{}, err
 	}
-	if note, err = normalizeNote(n.Note); err != nil {
-		return "", nil, nil, nil, err
+	if n.Quantity, err = checkQuantity(n.Quantity); err != nil {
+		return NewItem{}, err
 	}
-	return name, quantity, unit, note, nil
+	if n.Unit, err = checkUnit(n.Unit); err != nil {
+		return NewItem{}, err
+	}
+	if n.Note, err = normalizeNote(n.Note); err != nil {
+		return NewItem{}, err
+	}
+	if n.SortKey.Set {
+		if err := checkSortKey(n.SortKey.Value); err != nil {
+			return NewItem{}, err
+		}
+	}
+	return n, nil
 }
 
 // validateChange checks and cleans the fields a change sets.

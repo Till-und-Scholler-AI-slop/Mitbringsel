@@ -191,3 +191,37 @@ func (q *Queries) UpsertItemHistoryRename(ctx context.Context, arg UpsertItemHis
 	)
 	return err
 }
+
+const upsertItemHistoryUses = `-- name: UpsertItemHistoryUses :exec
+INSERT INTO item_history (group_id, normalized_name, display_name, use_count, last_used_at)
+SELECT $1::uuid,
+       item_history_key(n.name),
+       (array_agg(n.name ORDER BY n.position DESC))[1]::text,
+       count(*)::integer,
+       $2::timestamptz
+FROM unnest($3::text[]) WITH ORDINALITY AS n (name, position)
+GROUP BY item_history_key(n.name)
+ORDER BY item_history_key(n.name)
+ON CONFLICT (group_id, normalized_name) DO UPDATE
+SET display_name = EXCLUDED.display_name,
+    use_count    = item_history.use_count + EXCLUDED.use_count,
+    last_used_at = GREATEST(item_history.last_used_at, EXCLUDED.last_used_at)
+`
+
+type UpsertItemHistoryUsesParams struct {
+	GroupID    uuid.UUID
+	LastUsedAt time.Time
+	Names      []string
+}
+
+// Counts one use per name for a whole batch of items (ADR 0017), without
+// touching the remembered quantity and unit; a new entry has none. Two
+// things differ from many UpsertItemHistory calls:
+//   - ORDER BY: the rows are locked in the order of their keys, so batches
+//     with "flour, eggs" and "eggs, flour" cannot deadlock.
+//   - GROUP BY: one INSERT ... ON CONFLICT may not touch a row twice, so
+//     names with the same key are added up first. The last one is shown.
+func (q *Queries) UpsertItemHistoryUses(ctx context.Context, arg UpsertItemHistoryUsesParams) error {
+	_, err := q.db.Exec(ctx, upsertItemHistoryUses, arg.GroupID, arg.LastUsedAt, arg.Names)
+	return err
+}

@@ -106,8 +106,8 @@ func (q *Queries) ApplyItemUpdate(ctx context.Context, arg ApplyItemUpdateParams
 }
 
 const createItem = `-- name: CreateItem :one
-INSERT INTO items (id, list_id, name, quantity, unit, note, created_by, updated_by, field_clocks, sort_key)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
+INSERT INTO items (id, list_id, name, quantity, unit, note, created_by, updated_by, field_clocks, sort_key, recipe_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10)
 ON CONFLICT (id) DO NOTHING
 RETURNING id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key, recipe_id
 `
@@ -122,11 +122,13 @@ type CreateItemParams struct {
 	CreatedBy   *uuid.UUID
 	FieldClocks []byte
 	SortKey     string
+	RecipeID    *uuid.UUID
 }
 
 // The id comes from the client. A second insert of the same id (a request
 // sent again after a lost answer) inserts nothing and returns no row, which
-// the caller tells apart from success.
+// the caller tells apart from success. If the first insert is still running
+// in another transaction, this one waits for it to end.
 func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (Item, error) {
 	row := q.db.QueryRow(ctx, createItem,
 		arg.ID,
@@ -138,6 +140,7 @@ func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (Item, e
 		arg.CreatedBy,
 		arg.FieldClocks,
 		arg.SortKey,
+		arg.RecipeID,
 	)
 	var i Item
 	err := row.Scan(
@@ -357,6 +360,67 @@ ORDER BY sort_key, id
 // client loads in one go to have them offline.
 func (q *Queries) ListItemsForLists(ctx context.Context, listIds []uuid.UUID) ([]Item, error) {
 	rows, err := q.db.Query(ctx, listItemsForLists, listIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Item
+	for rows.Next() {
+		var i Item
+		if err := rows.Scan(
+			&i.ID,
+			&i.ListID,
+			&i.Name,
+			&i.Quantity,
+			&i.Unit,
+			&i.Note,
+			&i.Checked,
+			&i.CheckedBy,
+			&i.CheckedAt,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.DeletedAt,
+			&i.FieldClocks,
+			&i.ServerSeq,
+			&i.UpdatedBy,
+			&i.UpdatedAt,
+			&i.SortKey,
+			&i.RecipeID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockItemsInGroup = `-- name: LockItemsInGroup :many
+SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key, recipe_id FROM items
+WHERE id = ANY($1::uuid[])
+  AND list_id = ANY(ARRAY(SELECT l.id FROM lists l WHERE l.group_id = $2))
+ORDER BY id
+FOR UPDATE
+`
+
+type LockItemsInGroupParams struct {
+	ItemIds []uuid.UUID
+	GroupID uuid.UUID
+}
+
+// Those of the given items that are in any list of the group, tombstones
+// included, locked in ID order: two batches with the same items wait for
+// each other instead of deadlocking (ADR 0017). Items of other groups are
+// neither returned nor locked.
+//
+// ARRAY(...) instead of a join is on purpose. If an item is moved to another
+// list while this waits for its lock, PostgreSQL checks the WHERE again on
+// the new row, but a join would still hold the old list next to it and drop
+// the item. The array has all lists of the group, so the item stays.
+func (q *Queries) LockItemsInGroup(ctx context.Context, arg LockItemsInGroupParams) ([]Item, error) {
+	rows, err := q.db.Query(ctx, lockItemsInGroup, arg.ItemIds, arg.GroupID)
 	if err != nil {
 		return nil, err
 	}

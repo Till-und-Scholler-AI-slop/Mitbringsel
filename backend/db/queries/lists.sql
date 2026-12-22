@@ -7,6 +7,15 @@ RETURNING *;
 SELECT * FROM lists
 WHERE id = $1;
 
+-- name: LockList :one
+-- Keeps a list from being deleted until the transaction ends; no row if it
+-- is gone. FOR KEY SHARE is the weakest row lock, the one a foreign key
+-- takes, too: a DELETE waits for it, but other batches, a rename and
+-- archiving do not.
+SELECT id FROM lists
+WHERE id = $1
+FOR KEY SHARE;
+
 -- name: CountListsForGroup :one
 -- All of the group's lists, archived ones included.
 SELECT count(*) FROM lists

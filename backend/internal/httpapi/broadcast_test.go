@@ -142,6 +142,39 @@ func TestBroadcaster_ItemChanged(t *testing.T) {
 	requireUTCTimestamps(t, raw)
 }
 
+func TestBroadcaster_ItemsChanged(t *testing.T) {
+	hub := &fakeHub{}
+	b := &Broadcaster{hub: hub}
+	first, second := testItem(), testItem()
+	second.ID = uuid.MustParse("0190a8c4-0000-7000-8000-0000000000f2")
+	second.ServerSeq = 43
+	second.RecipeID = nil
+
+	b.ItemsChanged(context.Background(), testGroupID, testMemberID, []item.Item{first, second})
+
+	raw, top, payload := requireOneBroadcast(t, hub)
+	requireKeys(t, "message", top, "type", "payload")
+	requireKeys(t, "payload", payload, "actorId", "groupId", "items")
+	requireString(t, "type", top["type"], "itemsChanged")
+	requireString(t, "actorId", payload["actorId"], testMemberID.String())
+	requireString(t, "groupId", payload["groupId"], testGroupID.String())
+	requireUTCTimestamps(t, raw)
+
+	// Every item looks exactly as in an itemChanged of its own.
+	var items []json.RawMessage
+	if err := json.Unmarshal(payload["items"], &items); err != nil || len(items) != 2 {
+		t.Fatalf("items = %s, %v, want two", payload["items"], err)
+	}
+	for i, it := range []item.Item{first, second} {
+		single := &fakeHub{}
+		(&Broadcaster{hub: single}).ItemChanged(context.Background(), testGroupID, testMemberID, it)
+		_, _, want := requireOneBroadcast(t, single)
+		if string(items[i]) != string(want["item"]) {
+			t.Errorf("item %d = %s, want %s", i, items[i], want["item"])
+		}
+	}
+}
+
 func TestBroadcaster_ItemDeleted(t *testing.T) {
 	hub := &fakeHub{}
 	b := &Broadcaster{hub: hub}

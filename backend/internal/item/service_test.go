@@ -3,6 +3,7 @@ package item
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -14,6 +15,7 @@ import (
 
 	"tuolino/internal/activity"
 	"tuolino/internal/list"
+	"tuolino/internal/recipe"
 	"tuolino/internal/suggestion"
 )
 
@@ -42,23 +44,78 @@ type fakeRepo struct {
 	historyRenames []suggestion.Record
 	// historyUpdates collects the updates written via UpdateHistoryQuantity.
 	historyUpdates []suggestion.QuantityUpdate
+	// historyUses collects the uses written via RecordHistoryUses.
+	historyUses []suggestion.Uses
+	// groups maps a list to its group, like fakeLists.groups.
+	groups map[uuid.UUID]uuid.UUID
+	// goneLists are lists deleted after the service checked the access.
+	goneLists map[uuid.UUID]bool
+	// recipes are the ones the actor may read.
+	recipes map[uuid.UUID]recipe.Source
 }
 
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{items: map[uuid.UUID]Item{}}
 }
 
+// InTx takes back what fn stored if it fails, like the rollback of a real
+// transaction.
 func (r *fakeRepo) InTx(_ context.Context, fn func(tx Repository) error) error {
 	if r.fail {
 		return errRepo
 	}
-	if err := fn(r); err != nil {
-		return err
+	before := *r
+	before.items = maps.Clone(r.items)
+	err := fn(r)
+	if err == nil && r.failCommit {
+		err = errRepo
 	}
-	if r.failCommit {
+	if err != nil {
+		*r = before
+	}
+	return err
+}
+
+func (r *fakeRepo) LockList(_ context.Context, listID uuid.UUID) error {
+	if r.fail {
 		return errRepo
 	}
+	if r.goneLists[listID] {
+		return ErrListNotFound
+	}
 	return nil
+}
+
+func (r *fakeRepo) LockInGroup(_ context.Context, groupID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error) {
+	if r.fail {
+		return nil, errRepo
+	}
+	var out []Item
+	for _, id := range itemIDs {
+		it, ok := r.items[id]
+		if !ok {
+			continue
+		}
+		group, ok := r.groups[it.ListID]
+		if !ok {
+			group = fakeGroupID
+		}
+		if group == groupID {
+			out = append(out, it)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) RecipeSource(_ context.Context, _, _, recipeID uuid.UUID) (recipe.Source, error) {
+	if r.fail {
+		return recipe.Source{}, errRepo
+	}
+	source, ok := r.recipes[recipeID]
+	if !ok {
+		return recipe.Source{}, recipe.ErrNotFound
+	}
+	return source, nil
 }
 
 func (r *fakeRepo) Create(_ context.Context, it Item) (Item, error) {
@@ -263,6 +320,14 @@ func (r *fakeRepo) RecordHistory(_ context.Context, rec suggestion.Record) error
 	return nil
 }
 
+func (r *fakeRepo) RecordHistoryUses(_ context.Context, uses suggestion.Uses) error {
+	if r.fail || r.failHistory {
+		return errRepo
+	}
+	r.historyUses = append(r.historyUses, uses)
+	return nil
+}
+
 func (r *fakeRepo) RecordHistoryRename(_ context.Context, rec suggestion.Record) error {
 	if r.fail || r.failHistory {
 		return errRepo
@@ -298,10 +363,18 @@ type publishedBatch struct {
 	tombstones []Item
 }
 
+// publishedItems is one call to ItemsChanged.
+type publishedItems struct {
+	groupID uuid.UUID
+	actor   uuid.UUID
+	items   []Item
+}
+
 // fakePublisher records what the service publishes.
 type fakePublisher struct {
 	events     []publishedEvent
 	batches    []publishedBatch
+	changed    []publishedItems
 	activities []activity.Entry
 	// calls records every publisher method call in order so tests can verify
 	// that item events are published before activityCreated events.
@@ -311,6 +384,7 @@ type fakePublisher struct {
 func (p *fakePublisher) reset() {
 	p.events = nil
 	p.batches = nil
+	p.changed = nil
 	p.activities = nil
 	p.calls = nil
 }
@@ -318,6 +392,11 @@ func (p *fakePublisher) reset() {
 func (p *fakePublisher) ItemChanged(_ context.Context, groupID, actor uuid.UUID, it Item) {
 	p.events = append(p.events, publishedEvent{"changed", groupID, actor, it})
 	p.calls = append(p.calls, "ItemChanged")
+}
+
+func (p *fakePublisher) ItemsChanged(_ context.Context, groupID, actor uuid.UUID, items []Item) {
+	p.changed = append(p.changed, publishedItems{groupID, actor, items})
+	p.calls = append(p.calls, "ItemsChanged")
 }
 
 func (p *fakePublisher) ItemDeleted(_ context.Context, groupID, actor uuid.UUID, it Item) {
@@ -414,6 +493,7 @@ func newFixture() fixture {
 		groups:   map[uuid.UUID]uuid.UUID{},
 		members:  map[uuid.UUID]bool{},
 	}
+	f.repo.groups = f.lists.groups
 	f.svc = NewService(f.repo, f.lists, f.pub)
 	f.svc.now = func() time.Time { return serverNow }
 	return f

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"tuolino/internal/activity"
+	"tuolino/internal/recipe"
 	"tuolino/internal/suggestion"
 )
 
@@ -28,6 +29,9 @@ const (
 	// MaxRemoveItems is how many items one RemoveChecked may name. It keeps
 	// the request and the statement small; no shopping trip checks more.
 	MaxRemoveItems = 500
+	// MaxBatchItems is how many entries one AddBatch may have, creates and
+	// updates together: as many as a recipe has ingredients.
+	MaxBatchItems = 100
 	// TombstoneRetention is how long a deleted item is kept as a tombstone,
 	// so a late offline edit still finds it and loses ("delete wins"). The
 	// outbox of the client drops changes older than this (ADR 0006).
@@ -62,8 +66,11 @@ var (
 	// ErrTooManyItems means a RemoveChecked names more than MaxRemoveItems
 	// items.
 	ErrTooManyItems = errors.New("too many items")
-	// ErrListNotFound means the target list of a move does not exist, belongs
-	// to another household or the actor cannot see it.
+	// ErrInvalidBatch means a batch has no entry, more than MaxBatchItems, or
+	// names an ID twice.
+	ErrInvalidBatch = errors.New("invalid batch")
+	// ErrListNotFound means the target list of a move or a batch does not
+	// exist, belongs to another household or the actor cannot see it.
 	ErrListNotFound = errors.New("target list not found")
 	// ErrListArchived means the target list of a move is archived.
 	ErrListArchived = errors.New("target list archived")
@@ -162,6 +169,55 @@ type NewItem struct {
 	// SortKey is where the client placed the item. Left out (not Set), the
 	// server appends the item at the end of the list.
 	SortKey Optional[string]
+}
+
+// Batch puts the ingredients of a recipe on a list in one go (ADR 0017). The
+// client has scaled, converted and added up the amounts already.
+type Batch struct {
+	// RecipeID is the recipe the ingredients come from.
+	RecipeID uuid.UUID
+	Creates  []NewItem
+	Updates  []BatchUpdate
+}
+
+// ids returns every ID the batch names, in its order: the new items, then
+// each existing item followed by its fallback.
+func (b Batch) ids() []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(b.Creates)+2*len(b.Updates))
+	for _, n := range b.Creates {
+		out = append(out, n.ID)
+	}
+	for _, u := range b.Updates {
+		out = append(out, u.ItemID, u.Fallback.ID)
+	}
+	return out
+}
+
+// BatchUpdate raises the amount of an item that is already on the list.
+type BatchUpdate struct {
+	ItemID uuid.UUID
+	// Quantity is the new total, not the difference. Unit is nil for none.
+	Quantity float64
+	Unit     *Unit
+	// Note is nil if the note stays as it is.
+	Note *NoteChange
+	// Fallback is the recipe's amount alone. It becomes a new item if the
+	// existing one is no longer open on the list.
+	Fallback NewItem
+}
+
+// NoteChange replaces the note From, the one the client saw, by To. nil is
+// "no note" for both. If the stored note is another one, it stays.
+type NoteChange struct {
+	From, To *string
+}
+
+// BatchResult is the state of every item a batch names, after the batch:
+// Items those that exist, in whatever list of the household, and Deleted the
+// tombstones.
+type BatchResult struct {
+	Items   []Item
+	Deleted []Item
 }
 
 // Optional is a value in a change that may be left out. The zero value means
@@ -274,6 +330,18 @@ type Repository interface {
 	// GetForUpdate is Get, and blocks other transactions that lock the same
 	// item until this one ends. Only meaningful inside InTx.
 	GetForUpdate(ctx context.Context, itemID uuid.UUID) (Item, error)
+	// LockInGroup returns those of the given items that are in any list of
+	// the group, tombstones included, and locks them like GetForUpdate.
+	// Unknown IDs and items of other groups are skipped.
+	LockInGroup(ctx context.Context, groupID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error)
+	// LockList keeps the list from being deleted until the transaction ends.
+	// It returns ErrListNotFound if the list is gone.
+	LockList(ctx context.Context, listID uuid.UUID) error
+	// RecipeSource returns the recipe as the origin of items on a list of
+	// the group and keeps it from being deleted until the transaction ends.
+	// It returns recipe.ErrNotFound if it does not exist or viewer may not
+	// read it.
+	RecipeSource(ctx context.Context, viewer, groupID, recipeID uuid.UUID) (recipe.Source, error)
 	// ListForList returns the items of a list that are not deleted, in the
 	// shared order (SortKey, ID).
 	ListForList(ctx context.Context, listID uuid.UUID) ([]Item, error)
@@ -306,6 +374,9 @@ type Repository interface {
 	// RecordHistory upserts the item into the household's autocomplete history.
 	// Called inside InTx on Create so item state and history commit together.
 	RecordHistory(ctx context.Context, rec suggestion.Record) error
+	// RecordHistoryUses counts one use for each name in the autocomplete
+	// history and leaves the remembered quantities alone.
+	RecordHistoryUses(ctx context.Context, uses suggestion.Uses) error
 	// RecordHistoryRename records the new name after a winning rename in the
 	// autocomplete history without incrementing use_count.
 	RecordHistoryRename(ctx context.Context, rec suggestion.Record) error

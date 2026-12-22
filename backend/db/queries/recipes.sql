@@ -94,6 +94,24 @@ SELECT author_id FROM recipes
 WHERE id = sqlc.arg(id)
   AND recipe_readable(author_id, visibility, hidden_at, sqlc.arg(viewer));
 
+-- name: GetRecipeSource :one
+-- The recipe as the origin of items on a list of the group (ADR 0017), or no
+-- row if the viewer may not read it. group_readable says whether every
+-- member of the group may read it: only then may its title go where all of
+-- them see it. FOR KEY SHARE (see LockList) keeps the recipe from being
+-- deleted until the transaction ends; its author can still save it. Uses the
+-- primary keys of recipes and group_members.
+SELECT r.title,
+       NOT EXISTS (
+           SELECT 1 FROM group_members m
+           WHERE m.group_id = sqlc.arg(group_id)
+             AND NOT recipe_readable(r.author_id, r.visibility, r.hidden_at, m.user_id)
+       ) AS group_readable
+FROM recipes r
+WHERE r.id = sqlc.arg(id)
+  AND recipe_readable(r.author_id, r.visibility, r.hidden_at, sqlc.arg(viewer))
+FOR KEY SHARE OF r;
+
 -- name: UpdateRecipeIfCurrent :execrows
 -- Replaces the content if the author is right and nobody saved in between
 -- (server_seq still base_seq). 0 rows: outdated, deleted, or not the

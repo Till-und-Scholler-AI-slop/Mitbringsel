@@ -14,6 +14,7 @@ import (
 
 	"tuolino/internal/activity"
 	"tuolino/internal/platform/db/sqlcgen"
+	"tuolino/internal/recipe"
 	"tuolino/internal/suggestion"
 )
 
@@ -72,6 +73,7 @@ func (r *PostgresRepository) Create(ctx context.Context, it Item) (Item, error) 
 		CreatedBy:   it.CreatedBy,
 		FieldClocks: clocks,
 		SortKey:     it.SortKey,
+		RecipeID:    it.RecipeID,
 	})
 	// ON CONFLICT DO NOTHING returns no row when the ID exists.
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -97,6 +99,29 @@ func (r *PostgresRepository) GetForUpdate(ctx context.Context, itemID uuid.UUID)
 		return Item{}, notFoundIfNoRows(err)
 	}
 	return fromRow(row)
+}
+
+func (r *PostgresRepository) LockInGroup(ctx context.Context, groupID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error) {
+	rows, err := r.q.LockItemsInGroup(ctx, sqlcgen.LockItemsInGroupParams{
+		ItemIds: itemIDs,
+		GroupID: groupID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return fromRows(rows)
+}
+
+func (r *PostgresRepository) LockList(ctx context.Context, listID uuid.UUID) error {
+	_, err := r.q.LockList(ctx, listID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrListNotFound
+	}
+	return err
+}
+
+func (r *PostgresRepository) RecipeSource(ctx context.Context, viewer, groupID, recipeID uuid.UUID) (recipe.Source, error) {
+	return recipe.SourceIn(ctx, r.q, viewer, groupID, recipeID)
 }
 
 func (r *PostgresRepository) ListForList(ctx context.Context, listID uuid.UUID) ([]Item, error) {
@@ -197,6 +222,10 @@ func (r *PostgresRepository) RecordActivity(ctx context.Context, entry activity.
 
 func (r *PostgresRepository) RecordHistory(ctx context.Context, rec suggestion.Record) error {
 	return suggestion.RecordIn(ctx, r.q, rec)
+}
+
+func (r *PostgresRepository) RecordHistoryUses(ctx context.Context, uses suggestion.Uses) error {
+	return suggestion.RecordUsesIn(ctx, r.q, uses)
 }
 
 func (r *PostgresRepository) RecordHistoryRename(ctx context.Context, rec suggestion.Record) error {
