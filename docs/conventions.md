@@ -56,6 +56,7 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | `BaseIconButton` | Button nur mit Icon und verpflichtendem `aria-label` |
 | `BaseField` | Rahmen eines Formularfelds: Label (mit Zusatz wie „optional“), Hinweis oder Fehler darunter; gibt dem Control im Slot `id`, `aria-invalid` und `aria-describedby` |
 | `BaseInput` / `BaseTextarea` | Label, Fehlermeldung, `v-model`; beide in `BaseField` |
+| `BaseSearchField` | Rundes Suchfeld mit Lupe und „Suche leeren“; `label` ist Name und Platzhalter zugleich |
 | `BaseSelect` | Auswahl, z.B. für Einheiten |
 | `BaseStepper` | −, Wert, + für eine ganze Zahl zwischen zwei Grenzen (Portionen eines Rezepts); Wert als Live-Region, an der Grenze per `aria-disabled` gesperrt und fokussierbar |
 | `BaseCheckbox` | Natives Kästchen mit Text im Slot, für eine Auswahl (Zutaten im Fenster „Auf die Liste“): an, aus und mit `indeterminate` „teilweise“ (z.B. „Alle“, wenn nur einige gewählt sind). Es zeigt immer, was `v-model` und Props sagen, auch wenn der Aufrufer einem Klick nicht folgt. Attribute wie `aria-describedby` gehen ans `<input>`, `class` und `style` ans Ganze. Artikel hakt `ItemRow` selbst ab |

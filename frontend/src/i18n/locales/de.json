@@ -2,6 +2,7 @@
   "common": {
     "close": "Schließen",
     "retry": "Nochmal versuchen",
+    "clearSearch": "Suche leeren",
     "groupNameTooLong": "Der Name darf höchstens {max} Zeichen haben. Bitte kürze ihn um ein Zeichen. | Der Name darf höchstens {max} Zeichen haben. Bitte kürze ihn um {n} Zeichen.",
     "groupNameEmpty": "Gib deinem Haushalt einen Namen."
   },
@@ -958,6 +959,26 @@
     },
     "merge": {
       "share": "{amount} für {title}"
+    },
+    "addToList": {
+      "noTarget": {
+        "loading": "Listen werden geladen …",
+        "failed": "Die Listen konnten nicht geladen werden.",
+        "title": "Noch keine Liste",
+        "noGroup": "Einkaufslisten gehören zu einem Haushalt.",
+        "toStart": "Zur Startseite",
+        "noList": "Lege zuerst eine an.",
+        "toGroup": "Zu „{name}“"
+      },
+      "picker": {
+        "title": "Liste wählen",
+        "close": "Auswahl schließen",
+        "search": "Liste oder Haushalt",
+        "recent": "Zuletzt benutzt",
+        "open": "leer | {count} offen | {count} offen",
+        "hits": "{count} Liste | {count} Listen",
+        "noHits": "Keine Liste und kein Haushalt mit diesem Namen."
+      }
     },
     "delete": {
       "title": "„{title}“ löschen?",
