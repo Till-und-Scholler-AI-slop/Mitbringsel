@@ -3544,6 +3544,132 @@ describe('items store: storage on the device', () => {
     expect(storage.writeItems).not.toHaveBeenCalled()
   })
 
+  // Nothing was stored for l1 and loading it failed: the store does not know
+  // what is on it, so what arrives is a part of the list, not the list (#499).
+  describe('a list the store does not know', () => {
+    async function neverLoaded(storage = fakeStorage(), outbox = createFakeOutbox()) {
+      const service = fakeService([item('i2', 'Nägel', 'l2')])
+      service.list.mockImplementation((listId: string) =>
+        listId === 'l1'
+          ? Promise.reject(new ApiError(ERROR_CODE_NETWORK))
+          : Promise.resolve([item('i2', 'Nägel', 'l2')]),
+      )
+      const ctx = setup(service, ANNA, storage, outbox)
+      await ctx.store.load('l1')
+      await flushPromises()
+      return { ...ctx, service, storage }
+    }
+
+    // The app starts again with the same device, and loading l1 fails again.
+    async function restart({ store, storage, outbox }: Awaited<ReturnType<typeof neverLoaded>>) {
+      store.$dispose()
+      setActivePinia(createPinia())
+      return neverLoaded(storage, outbox)
+    }
+
+    it('does not take a part of the list for the whole list after a restart', async () => {
+      const before = await neverLoaded()
+      before.events.emit(changed(item('i1', 'Milch')))
+      await flushPromises()
+      expect(names(before.store.itemsOf('l1'))).toEqual(['Milch'])
+
+      const { store } = await restart(before)
+
+      expect(store.knows('l1')).toBe(false)
+      expect(store.itemsOf('l1')).toEqual([])
+    })
+
+    it.each<{ name: string; arrive: (ctx: Awaited<ReturnType<typeof neverLoaded>>) => unknown }>([
+      {
+        name: 'an event',
+        arrive: ({ events }) => events.emit(changed(item('i1', 'Milch'))),
+      },
+      {
+        name: 'the answer to an own new item',
+        arrive: async ({ store, outbox }) => {
+          await store.create('l1', { name: 'Milch' })
+          outbox.answer({ kind: 'create', item: item('new-1', 'Milch') })
+        },
+      },
+      {
+        name: 'an item moved in from a known list',
+        arrive: async ({ store, outbox }) => {
+          await store.load('l2')
+          await store.update('i2', { listId: 'l1' })
+          outbox.answer({ kind: 'update', item: later(item('i2', 'Milch'), 2) })
+        },
+      },
+      {
+        name: 'the deletion of one of two items',
+        arrive: ({ events }) => {
+          events.emit(bulkChanged(item('i1', 'Milch'), item('i3', 'Eier')))
+          events.emit(deleted('l1', 'i3', 5))
+        },
+      },
+    ])('shows $name, but does not store the list', async ({ arrive }) => {
+      const ctx = await neverLoaded()
+
+      await arrive(ctx)
+      await flushPromises()
+
+      expect(names(ctx.store.itemsOf('l1'))).toEqual(['Milch'])
+      expect(ctx.storage.items.l1).toBeUndefined()
+    })
+
+    it('leaves the whole list alone that another tab stored meanwhile', async () => {
+      const { events, storage } = await neverLoaded()
+      storage.items.l1 = [item('i1', 'Milch'), item('i3', 'Eier')]
+
+      events.emit(changed(item('i4', 'Brot')))
+      await flushPromises()
+
+      expect(names(storage.items.l1)).toEqual(['Milch', 'Eier'])
+    })
+
+    it('stores the whole list, with what arrived before, once loading works', async () => {
+      const { store, events, service, storage } = await neverLoaded()
+      events.emit(changed(item('i1', 'Milch')))
+      service.list.mockResolvedValueOnce([item('i1', 'Milch'), item('i3', 'Eier')])
+
+      await store.load('l1')
+      await flushPromises()
+      expect(names(storage.items.l1 ?? [])).toEqual(['Milch', 'Eier'])
+
+      events.emit(changed(item('i4', 'Brot')))
+      await flushPromises()
+      expect(names(storage.items.l1 ?? [])).toEqual(['Milch', 'Eier', 'Brot'])
+    })
+
+    it('keeps storing a list the device knows as empty', async () => {
+      const { events, storage } = await neverLoaded(fakeStorage({ l1: [] }))
+
+      events.emit(changed(item('i1', 'Milch')))
+      await flushPromises()
+
+      expect(names(storage.items.l1 ?? [])).toEqual(['Milch'])
+    })
+
+    it('keeps unsent changes over a restart, as they are in the outbox', async () => {
+      const before = await neverLoaded()
+      before.events.emit(changed(item('i1', 'Milch')))
+      await before.store.create('l1', { name: 'Käse' })
+      await before.store.setChecked('i1', true)
+      const unsent = before.outbox.changes()
+      expect(unsent).toHaveLength(2)
+
+      const { store, outbox, service } = await restart(before)
+
+      expect(outbox.changes()).toEqual(unsent)
+      expect(names(store.itemsOf('l1'))).toEqual(['Käse'])
+
+      // The check shows again as soon as the store has the item.
+      service.list.mockResolvedValueOnce([item('i1', 'Milch')])
+      await store.load('l1')
+      expect(names(store.checkedItems('l1'))).toEqual(['Milch'])
+      expect(names(store.openItems('l1'))).toEqual(['Käse'])
+    })
+  })
+
   it('writes nothing from a load of the previous user', async () => {
     const service = fakeService()
     const request = deferred<Item[]>()
