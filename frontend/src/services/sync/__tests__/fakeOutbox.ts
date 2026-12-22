@@ -14,7 +14,7 @@ import type {
 /** What a store passes when it opens an outbox (the rest is wired in). */
 export type FakeOutboxCallbacks = Required<Pick<OutboxOptions, 'userId' | 'onSent' | 'onRejected'>>
 
-type Sender = Pick<ItemsService, 'create' | 'update' | 'remove' | 'removeChecked'>
+type Sender = Pick<ItemsService, 'create' | 'update' | 'remove' | 'removeChecked' | 'addBatch'>
 
 /**
  * Outboxes the test drives by hand, instead of createOutbox with IndexedDB,
@@ -67,10 +67,11 @@ interface Instance {
 }
 
 // Like the real outbox: a missing session waits, a timeout, too many
-// requests and server errors wait for the next try. Every other 4xx is a
-// refusal.
-function refuses(err: unknown): err is ApiError {
+// requests and server errors wait for the next try, and so does a batch whose
+// route the server does not know. Every other 4xx is a refusal.
+function refuses(err: unknown, change: OutboxChange): err is ApiError {
   return (
+    !(change.kind === 'addBatch' && err instanceof ApiError && err.code === 'NOT_FOUND') &&
     err instanceof ApiError &&
     err.status !== undefined &&
     err.status >= 400 &&
@@ -97,6 +98,8 @@ async function send(service: Sender, change: OutboxChange): Promise<OutboxAnswer
         kind: 'removeChecked',
         deleted: await service.removeChecked(change.listId, change.itemIds),
       }
+    case 'addBatch':
+      return { kind: 'addBatch', ...(await service.addBatch(change.listId, change.batch)) }
   }
 }
 
@@ -185,7 +188,7 @@ export function createFakeOutbox(): FakeOutbox {
         try {
           result = { answer: await send(service, entry.change) }
         } catch (err) {
-          if (run !== sendRun || !refuses(err)) return
+          if (run !== sendRun || !refuses(err, entry.change)) return
           result = { error: err }
         }
         // Cleared or sent elsewhere meanwhile.

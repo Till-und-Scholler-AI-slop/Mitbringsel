@@ -1,4 +1,6 @@
 import type {
+  AddItemsBatchRequest,
+  AddItemsBatchResult,
   CreateItemRequest,
   DeletedItem,
   GroupItemList,
@@ -23,6 +25,12 @@ export interface ItemsService {
   /** Every member may do this, also in an archived list. */
   create(listId: string, item: CreateItemRequest): Promise<Item>
   /**
+   * Every member may do this, also in an archived list. Puts the ingredients
+   * of a recipe on the list, all or nothing (ADR 0017). Sending the same
+   * batch again changes nothing; answers every item it names as stored now.
+   */
+  addBatch(listId: string, batch: AddItemsBatchRequest): Promise<AddItemsBatchResult>
+  /**
    * Every member may do this. Only the fields in `change` are changed;
    * `null` removes a quantity, unit or note. Answers the item as stored now.
    */
@@ -43,12 +51,14 @@ export const MAX_REMOVE_CHECKED = 500
 const listItemsPath = (listId: string) => `/lists/${listId}/items`
 const groupItemsPath = (groupId: string) => `/groups/${groupId}/items`
 const itemPath = (itemId: string) => `/items/${itemId}`
+const batchPath = (listId: string) => `/lists/${listId}/items/batch`
 const removeCheckedPath = (listId: string) => `/lists/${listId}/items/remove-checked`
 
 export const itemsService: ItemsService = {
   list: async (listId) => (await apiGet<ItemListResponse>(listItemsPath(listId))).items,
   listGroup: (groupId) => apiGet<GroupItemList>(groupItemsPath(groupId)),
   create: (listId, item) => apiPostJson<Item>(listItemsPath(listId), item),
+  addBatch: (listId, batch) => apiPostJson<AddItemsBatchResult>(batchPath(listId), batch),
   update: (itemId, change) => apiPatchJson<Item>(itemPath(itemId), change),
   remove: (itemId) => apiDelete(itemPath(itemId)),
   removeChecked: async (listId, itemIds) => {

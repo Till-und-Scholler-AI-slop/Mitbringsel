@@ -2,7 +2,13 @@ import { ApiError, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
 import type { ItemsService } from '@/services/api/items'
 import type { LocalData } from '@/services/storage/localData'
 import { uuidv7 } from '@/services/sync/uuidv7'
-import type { CreateItemRequest, DeletedItem, Item, UpdateItemRequest } from '@/types/api'
+import type {
+  AddItemsBatchRequest,
+  CreateItemRequest,
+  DeletedItem,
+  Item,
+  UpdateItemRequest,
+} from '@/types/api'
 
 /**
  * The outbox keeps the item changes that are not on the server yet and
@@ -21,8 +27,8 @@ import type { CreateItemRequest, DeletedItem, Item, UpdateItemRequest } from '@/
  * a closed tab lets go of the lock by itself.
  *
  * Sending again is harmless (an item ID from the client, a clock that does
- * not win against itself, deleting a tombstone), so a change whose answer
- * got lost simply goes out once more.
+ * not win against itself, deleting a tombstone, a batch the server knows by
+ * its clock), so a change whose answer got lost simply goes out once more.
  */
 
 /** One change to items, as the REST call that sends it. */
@@ -34,6 +40,11 @@ export type OutboxChange =
   | { kind: 'remove'; itemId: string }
   // At most MAX_REMOVE_CHECKED item IDs; the caller splits bigger sets.
   | { kind: 'removeChecked'; listId: string; itemIds: string[] }
+  // The ingredients of one recipe (ADR 0017). `batch` is the whole request,
+  // with its one clock and every ID: the server recognises a repeat by them,
+  // so they must not change between two tries. The title is for the message
+  // if the server refuses the batch; it stays on the device.
+  | { kind: 'addBatch'; listId: string; batch: AddItemsBatchRequest; recipeTitle: string }
 
 /** A change in the outbox. */
 export interface OutboxEntry {
@@ -65,6 +76,7 @@ export type OutboxAnswer =
   | { kind: 'update'; item: Item }
   | { kind: 'remove' }
   | { kind: 'removeChecked'; deleted: DeletedItem[] }
+  | { kind: 'addBatch'; items: Item[]; deleted: DeletedItem[] }
 
 /**
  * The error of a change older than MAX_AGE_MS. It is dropped unsent: the
@@ -79,6 +91,9 @@ export const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 export const FIRST_RETRY_MS = 1000
 export const MAX_RETRY_MS = 60 * 1000
 
+// The code of the API for a route it does not know, unlike LIST_NOT_FOUND.
+const ERROR_CODE_NOT_FOUND = 'NOT_FOUND'
+
 const LOCK_NAME = 'mitbringsel-outbox'
 const CHANNEL_NAME = 'mitbringsel-outbox'
 
@@ -89,7 +104,7 @@ export type LockRunner = <T>(name: string, fn: () => Promise<T>) => Promise<T>
 
 export interface OutboxOptions {
   storage: OutboxStorage
-  items: Pick<ItemsService, 'create' | 'update' | 'remove' | 'removeChecked'>
+  items: Pick<ItemsService, 'create' | 'update' | 'remove' | 'removeChecked' | 'addBatch'>
   // The signed-in user, or null. The outbox reads, sends and reports only
   // the changes of this user.
   userId: () => string | null
@@ -157,10 +172,18 @@ type Verdict = 'retry' | 'stop' | 'reject'
 // too many requests and server errors pass; a missing session waits for the
 // next sign-in. Every other 4xx means the server will refuse the change
 // again, however often it is sent.
-function verdictOf(err: unknown): Verdict {
+//
+// Except for a batch whose route the server does not know: an older server
+// runs after a rollback. Refusing would lose the ingredients, so the batch
+// waits for the newer server, and everything after it waits too, which keeps
+// the order. The other routes are older than any server we roll back to.
+function verdictOf(err: unknown, change: OutboxChange): Verdict {
   if (!(err instanceof ApiError) || err.status === undefined) return 'retry'
   if (err.status === HTTP_STATUS_UNAUTHORIZED) return 'stop'
   if (err.status === 408 || err.status === 429 || err.status >= 500) return 'retry'
+  if (change.kind === 'addBatch' && err.status === 404 && err.code === ERROR_CODE_NOT_FOUND) {
+    return 'retry'
+  }
   return 'reject'
 }
 
@@ -247,6 +270,8 @@ export function createOutbox(options: OutboxOptions): Outbox {
           kind: 'removeChecked',
           deleted: await items.removeChecked(change.listId, change.itemIds),
         }
+      case 'addBatch':
+        return { kind: 'addBatch', ...(await items.addBatch(change.listId, change.batch)) }
     }
   }
 
@@ -313,7 +338,7 @@ export function createOutbox(options: OutboxOptions): Outbox {
       try {
         answer = await send(entry.change)
       } catch (err) {
-        const verdict = verdictOf(err)
+        const verdict = verdictOf(err, entry.change)
         if (verdict === 'retry') {
           await wait(retryDelay(attempt++, err))
           continue

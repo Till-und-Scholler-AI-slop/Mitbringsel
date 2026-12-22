@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { makeItem } from '@/test/fixtures'
-import type { CreateItemRequest, Item } from '@/types/api'
+import type {
+  AddItemsBatchRequest,
+  AddItemsBatchResult,
+  CreateItemRequest,
+  Item,
+} from '@/types/api'
 
 import {
   createOutbox,
@@ -40,6 +45,25 @@ function removal(itemId: string): OutboxChange {
   return { kind: 'remove', itemId }
 }
 
+const BATCH: AddItemsBatchRequest = {
+  recipeId: 'lasagne',
+  clock: '0000019a2b3c4d5e-0000-3f2a9c',
+  creates: [{ id: 'eggs', name: 'Eggs', quantity: 3 }],
+  updates: [
+    {
+      itemId: 'flour',
+      quantity: 700,
+      unit: 'g',
+      note: { from: null, to: '200 g for Lasagne' },
+      fallback: { id: 'more-flour', name: 'Flour', quantity: 200, unit: 'g' },
+    },
+  ],
+}
+
+function addition(): OutboxChange {
+  return { kind: 'addBatch', listId: LIST, batch: BATCH, recipeTitle: 'Lasagne' }
+}
+
 // The items service: answers like the server unless a test says otherwise.
 // Its create takes any CreateItemRequest, but the outbox always sends one
 // with an ID, hence item.id! here and below.
@@ -51,6 +75,10 @@ function fakeItems() {
     update: vi.fn(async (itemId: string) => serverItem(itemId)),
     remove: vi.fn(async () => {}),
     removeChecked: vi.fn(async () => []),
+    addBatch: vi.fn(async (): Promise<AddItemsBatchResult> => ({
+      items: [serverItem('eggs')],
+      deleted: [],
+    })),
   }
 }
 
@@ -392,6 +420,128 @@ describe('outbox', () => {
 
     expect(items.create.mock.calls.map(([, item]) => item.id)).toEqual(['a', 'b'])
     expect(store.changes()).toEqual([])
+  })
+
+  describe('a recipe batch', () => {
+    it('goes out as one request, without the title', async () => {
+      const onSent = vi.fn()
+      const outbox = open({ onSent })
+      await outbox.enqueue(addition())
+      await settle()
+
+      expect(items.addBatch.mock.calls).toEqual([[LIST, BATCH]])
+      expect(onSent).toHaveBeenCalledWith(
+        { seq: 1, change: addition(), queuedAt: START },
+        { kind: 'addBatch', items: [serverItem('eggs')], deleted: [] },
+      )
+      expect(store.changes()).toEqual([])
+    })
+
+    it('goes out again with the same clock and IDs after a lost answer and a reload', async () => {
+      items.addBatch.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
+      const before = open()
+      await before.enqueue(addition())
+      await settle()
+      before.stop()
+
+      open().trigger()
+      await settle()
+
+      expect(items.addBatch.mock.calls).toEqual([
+        [LIST, BATCH],
+        [LIST, BATCH],
+      ])
+      expect(store.changes()).toEqual([])
+    })
+
+    it('is sent once by two tabs', async () => {
+      const first = open()
+      const second = open()
+      await first.enqueue(addition())
+      second.trigger()
+      await settle()
+
+      expect(items.addBatch).toHaveBeenCalledTimes(1)
+    })
+
+    it('waits as long as Retry-After says', async () => {
+      items.addBatch.mockRejectedValueOnce(new ApiError('RATE_LIMITED', 429, 30))
+      const onRejected = vi.fn()
+      const outbox = open({ onRejected })
+      await outbox.enqueue(addition())
+      await settle()
+
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(items.addBatch).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(items.addBatch).toHaveBeenCalledTimes(2)
+      expect(onRejected).not.toHaveBeenCalled()
+      expect(store.changes()).toEqual([])
+    })
+
+    it('waits for the next sign-in on 401', async () => {
+      items.addBatch.mockRejectedValueOnce(new ApiError('UNAUTHENTICATED', 401))
+      const outbox = open()
+      await outbox.enqueue(addition())
+      await settle()
+      expect(store.changes()).toEqual([addition()])
+
+      outbox.trigger()
+      await settle()
+      expect(items.addBatch).toHaveBeenCalledTimes(2)
+      expect(store.changes()).toEqual([])
+    })
+
+    it('waits, with everything after it, while the server does not know the route', async () => {
+      items.addBatch.mockRejectedValue(new ApiError('NOT_FOUND', 404))
+      const onRejected = vi.fn()
+      const outbox = open({ onRejected })
+      await outbox.enqueue(addition())
+      await outbox.enqueue(creation('milk'))
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+
+      expect(items.addBatch.mock.calls.length).toBeGreaterThan(2)
+      expect(items.create).not.toHaveBeenCalled()
+      expect(onRejected).not.toHaveBeenCalled()
+      expect(store.changes()).toEqual([addition(), creation('milk')])
+
+      // The newer server is back.
+      items.addBatch.mockResolvedValue({ items: [], deleted: [] })
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(items.create).toHaveBeenCalledTimes(1)
+      expect(store.changes()).toEqual([])
+    })
+
+    it.each([
+      [404, 'LIST_NOT_FOUND'],
+      // From a proxy, not from the API.
+      [404, 'UNKNOWN'],
+      [400, 'INVALID_REQUEST'],
+      [409, 'LIST_ORDER_FULL'],
+    ])('is dropped when the server refuses it with %i %s', async (status, code) => {
+      const refusal = new ApiError(code, status)
+      items.addBatch.mockRejectedValueOnce(refusal)
+      const onRejected = vi.fn()
+      const outbox = open({ onRejected })
+      await outbox.enqueue(addition())
+      await settle()
+
+      expect(onRejected.mock.calls).toEqual([
+        [{ seq: 1, change: addition(), queuedAt: START }, refusal],
+      ])
+      expect(store.changes()).toEqual([])
+    })
+
+    it('is the only change that waits for a missing route', async () => {
+      items.create.mockRejectedValueOnce(new ApiError('NOT_FOUND', 404))
+      const onRejected = vi.fn()
+      const outbox = open({ onRejected })
+      await outbox.enqueue(creation('milk'))
+      await settle()
+
+      expect(onRejected).toHaveBeenCalledTimes(1)
+      expect(store.changes()).toEqual([])
+    })
   })
 
   describe('user', () => {

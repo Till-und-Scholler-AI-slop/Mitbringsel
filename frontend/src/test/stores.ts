@@ -268,6 +268,7 @@ function createFakeServices(): FakeServices {
       update: vi.fn<ItemsService['update']>(),
       remove: vi.fn<ItemsService['remove']>(),
       removeChecked: vi.fn<ItemsService['removeChecked']>(),
+      addBatch: vi.fn<ItemsService['addBatch']>(),
     },
     activity: {
       list: vi.fn<ActivityService['list']>(),

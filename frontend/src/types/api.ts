@@ -99,6 +99,18 @@ export type CreateItemRequest = Schemas['CreateItemRequest']
 /** Body of PATCH /api/v1/items/{itemId}: only the fields to change. */
 export type UpdateItemRequest = Schemas['UpdateItemRequest']
 
+/** Body of POST /api/v1/lists/{listId}/items/batch: the ingredients of a recipe. */
+export type AddItemsBatchRequest = Schemas['AddItemsBatchRequest']
+
+/** A new item in a batch; its ID comes from the client. */
+export type BatchNewItem = Schemas['BatchNewItem']
+
+/** A new total for an item on the list, with the item to create if it is gone. */
+export type BatchItemUpdate = Schemas['BatchItemUpdate']
+
+/** Response of POST /api/v1/lists/{listId}/items/batch: every named item as it is now. */
+export type AddItemsBatchResult = Schemas['AddItemsBatchResult']
+
 /** Body of POST /api/v1/lists/{listId}/items/remove-checked. */
 export type RemoveCheckedItemsRequest = Schemas['RemoveCheckedItemsRequest']
 

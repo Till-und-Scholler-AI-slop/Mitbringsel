@@ -1,12 +1,13 @@
+import { optionalText } from '@/services/recipeContent'
 import type { OutboxChange } from '@/services/sync/outbox'
-import type { Item } from '@/types/api'
+import type { AddItemsBatchRequest, BatchItemUpdate, BatchNewItem, Item } from '@/types/api'
 
 /**
  * The changes in the outbox that the server has not answered yet, laid over
  * the state of the server. The stores keep only what the server confirmed
  * (docs/sync.md); what the user sees is that state plus these changes. Both
- * functions are pure: no store, no storage, no clock, so the rules for what
- * a pending change shows can be tested alone.
+ * functions only read what they are given: no store, no storage, no clock, so
+ * the rules for what a pending change shows can be tested alone.
  */
 
 /** An outbox change with the time it was made (an OutboxEntry fits). */
@@ -38,9 +39,10 @@ export type PendingFields = Partial<
 
 /** What the pending changes of one item amount to. */
 export interface PendingItem {
-  // The item as a pending create shows it, until the server knows it.
+  // The item as a pending create or batch shows it, until the server knows it.
   created: Item | null
-  // The fields that pending updates set, the latest change per field.
+  // The fields that pending updates and batches set, the latest change per
+  // field.
   fields: PendingFields
   // A pending remove hides the item.
   removed: boolean
@@ -54,11 +56,22 @@ export interface ApplyOptions {
   tombstoned?: boolean
 }
 
+/**
+ * The state of the server as the store holds it. Only a batch needs it for
+ * folding: what it does to an item depends on that item.
+ */
+export interface ServerItems {
+  // The item, or undefined if the store does not hold it.
+  get(itemId: string): Item | undefined
+  // The item has a tombstone: the server deleted it.
+  isTombstoned(itemId: string): boolean
+}
+
 function emptyPending(): PendingItem {
   return { created: null, fields: {}, removed: false, removedIfChecked: false }
 }
 
-// The item that a create shows. The server has not answered, so there is
+// The item that a create or a new item of a batch shows. The server has not answered, so there is
 // nothing to take from it: unset fields are null, the item is not checked,
 // it has no server sequence yet (0, like an item that no event has told
 // about), and every field carries the clock of the create.
@@ -67,6 +80,7 @@ function synthesize(
   request: Extract<OutboxChange, { kind: 'create' }>['item'],
   userId: string | null,
   queuedAt: number,
+  recipeId?: string,
 ): Item {
   // A create from the store always carries a clock. Without one the server
   // stamps the change, and an empty clock is older than any real one.
@@ -91,6 +105,8 @@ function synthesize(
     // from before the client made keys) and answers with it. Until then the
     // placeholder '' sorts at the end (compareOrder, services/sortOrder.ts).
     sortKey: request.sortKey ?? '',
+    // The server leaves it out if the user may not read the recipe any more.
+    ...(recipeId !== undefined && { recipeId }),
     clocks: {
       name: clock,
       quantity: clock,
@@ -127,21 +143,74 @@ function fieldsOf(
   return fields
 }
 
+// Whether the server has stored the batch already: it stores all of it or
+// nothing, so one of the new IDs is enough, also if that item was deleted
+// since. The server recognises a repeat the same way.
+function isStored(batch: AddItemsBatchRequest, server: ServerItems): boolean {
+  return [...batch.creates, ...batch.updates.map((update) => update.fallback)].some(
+    ({ id }) => server.get(id) !== undefined || server.isTombstoned(id),
+  )
+}
+
+// What a batch does to an item that is on the list, by the rules of the
+// server (batchRun.update in backend/internal/item/batch.go):
+// - 'nothing': someone changed the amount later, and theirs stays. Or the
+//   server has raised the item already: then it has the clock of the batch.
+// - 'fallback': the item is not open on this list (deleted, checked, moved or
+//   unknown), so the ingredient becomes an item of its own.
+// - otherwise the fields it sets. The note only if it is still the one the
+//   user saw.
+//
+// `before` are the pending changes made before the batch.
+function effectOf(
+  update: BatchItemUpdate,
+  listId: string,
+  clock: string,
+  before: PendingItem,
+  server: ServerItems,
+): PendingFields | 'fallback' | 'nothing' {
+  const stored = server.get(update.itemId)
+  // Comparing the strings is comparing the clocks (hlc.ts).
+  const clocks = (stored ?? before.created)?.clocks
+  if (clocks && (clocks.quantity >= clock || clocks.unit >= clock)) return 'nothing'
+
+  const item = applyPending(stored, before, { tombstoned: server.isTombstoned(update.itemId) })
+  if (!item || item.checked || item.listId !== listId) return 'fallback'
+
+  const fields: PendingFields = { quantity: update.quantity, unit: update.unit ?? null }
+  const { note } = update
+  if (note && item.clocks.note < clock && optionalText(item.note) === optionalText(note.from)) {
+    fields.note = optionalText(note.to)
+  }
+  return fields
+}
+
 /**
  * Folds the changes per item, oldest first, so a later change wins per
  * field. `userId` is the signed-in user, who made the changes: the creator
  * of a created item and the one who checked.
  *
+ * Whether a batch raises an item or shows the fallback depends on the item at
+ * the moment of the batch: the state of the server plus the changes made
+ * before it. That is what is folded when the loop reaches the batch, so it is
+ * decided right there, and what the user does afterwards (checks off the item
+ * just raised) cannot turn it into the fallback any more.
+ *
  * Folding the same change again gives the same result (a create is taken
  * once per ID, an update sets the same fields again), because the outbox
  * sends a change again when its answer got lost, and an entry may be in the
- * list while the answer of the server is already stored.
+ * list while the answer of the server is already stored. What a batch does is
+ * decided only the first time (by its clock, which no other batch has): the
+ * second time would see the changes made after it.
  */
 export function foldPending(
   changes: readonly QueuedChange[],
   userId: string | null,
+  server: ServerItems,
 ): Map<string, PendingItem> {
   const pending = new Map<string, PendingItem>()
+  // What each batch raises, by its clock: decided the first time it comes.
+  const batches = new Map<string, Map<string, PendingFields>>()
   const of = (itemId: string): PendingItem => {
     let entry = pending.get(itemId)
     if (!entry) {
@@ -171,6 +240,28 @@ export function foldPending(
           of(itemId).removedIfChecked = true
         }
         break
+      case 'addBatch': {
+        const { listId, batch } = change
+        const { clock, recipeId } = batch
+        const create = (item: BatchNewItem) => {
+          of(item.id).created ??= synthesize(listId, { ...item, clock }, userId, queuedAt, recipeId)
+        }
+        let raises = batches.get(clock)
+        if (!raises) {
+          raises = new Map()
+          batches.set(clock, raises)
+          if (isStored(batch, server)) break
+          batch.creates.forEach(create)
+          for (const update of batch.updates) {
+            const before = pending.get(update.itemId) ?? emptyPending()
+            const effect = effectOf(update, listId, clock, before, server)
+            if (effect === 'fallback') create(update.fallback)
+            else if (effect !== 'nothing') raises.set(update.itemId, effect)
+          }
+        }
+        for (const [itemId, fields] of raises) Object.assign(of(itemId).fields, fields)
+        break
+      }
     }
   }
   return pending
