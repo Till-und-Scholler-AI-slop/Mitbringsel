@@ -870,13 +870,14 @@
       "loading": "Loading recipes …",
       "note": {
         "mine": "Your own recipes are on this device, also offline.",
-        "households": "From everyone you currently share a household with.",
+        "households": "From everyone you currently share a household with. To keep one: copy it.",
         "saved": "Saved recipes follow the original: when the author changes it, it changes here too."
       },
       "empty": {
         "all": "No recipes yet",
         "allAction": "Create your first recipe",
         "mine": "No recipe of your own yet",
+        "mineText": "You can also copy one: open a recipe from your households and choose “Copy and adapt”.",
         "mineAction": "Create a recipe",
         "noHousehold": "You are not in a household yet",
         "noHouseholdAction": "Go to the start page",
@@ -922,6 +923,8 @@
       "edit": "Edit",
       "more": "More actions",
       "delete": "Delete recipe",
+      "copy": "Copy and adapt",
+      "copyDetail": "Becomes your own private recipe",
       "duration": "Time:",
       "tags": "Categories",
       "ingredients": "Ingredients",
@@ -941,7 +944,7 @@
     },
     "delete": {
       "title": "Delete “{title}”?",
-      "households": "It will also be gone for everyone in {names}, even if they saved it. This cannot be undone.",
+      "households": "It will also be gone for everyone in {names}, even if they saved it. Copies others made will stay. This cannot be undone.",
       "final": "This cannot be undone.",
       "keep": "Keep",
       "confirm": "Delete",

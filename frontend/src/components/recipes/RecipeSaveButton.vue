@@ -186,12 +186,10 @@ function onEscape(event: KeyboardEvent) {
   flex: none;
 }
 
+/* The button and its message stand in the row of the page (RecipeReadView),
+   the message after the other buttons. */
 .save--page {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0 var(--space-1);
+  display: contents;
 }
 
 .save--page .button {
@@ -237,6 +235,7 @@ function onEscape(event: KeyboardEvent) {
 
 .save--page .message {
   flex: 1 1 14rem;
+  order: 1;
 }
 
 .message .reason {

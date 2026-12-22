@@ -330,7 +330,10 @@ describe('RecipeReadView', () => {
 
     expect(wrapper.get('h1').text()).toBe('Linsencurry')
     expect(wrapper.find('a.edit').exists()).toBe(false)
-    expect(wrapper.find('[aria-haspopup="menu"]').exists()).toBe(false)
+    await wrapper.get('[aria-haspopup="menu"]').trigger('click')
+    expect(wrapper.findAll('[role="menuitem"] .label').map((l) => l.text())).toEqual([
+      'Kopieren und anpassen',
+    ])
     // Its author instead of who sees it; the way back stays.
     expect(wrapper.get('.author').text()).toContain('Tom')
     expect(wrapper.find('.visibility').exists()).toBe(false)
@@ -571,7 +574,7 @@ describe('RecipeReadView', () => {
 
       expect(textOf(dialog()?.querySelector('h2'))).toBe('„Linsencurry“ löschen?')
       expect(textOf(dialog()?.querySelector('.message-text'))).toBe(
-        'Auch weg für alle in WG Kaiserstraße und Familie, auch wenn sie es gemerkt haben. Das lässt sich nicht rückgängig machen.',
+        'Auch weg für alle in WG Kaiserstraße und Familie, auch wenn sie es gemerkt haben. Kopien von anderen bleiben. Das lässt sich nicht rückgängig machen.',
       )
 
       dialog()!.querySelector<HTMLButtonElement>('.confirm')!.click()

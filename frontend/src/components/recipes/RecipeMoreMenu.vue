@@ -6,9 +6,10 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useMenuButton } from '@/composables/useMenuButton'
 
 // "⋯" on the recipe view (board "rezepte-ansicht-d-gescrollt-menue-hell"):
-// what one rarely does with a recipe. For now only "Rezept löschen" of an
-// own recipe; "Kopieren und anpassen" joins it with A11 (#411).
+// what one rarely does with a recipe. One entry for now: "Rezept löschen" of
+// an own recipe, "Kopieren und anpassen" of someone else's.
 const props = defineProps<{
+  entry: 'delete' | 'copy'
   /**
    * The button stands on the page beside a button with a word, not round on
    * the picture: in the colors of the page and larger, and the menu starts
@@ -16,7 +17,7 @@ const props = defineProps<{
    */
   onPage?: boolean
 }>()
-const emit = defineEmits<{ delete: [] }>()
+const emit = defineEmits<{ choose: [] }>()
 
 const { t } = useI18n()
 const menuId = useId()
@@ -32,7 +33,7 @@ const menu = useMenuButton({
   popover,
   open,
   count: () => 1,
-  choose: () => emit('delete'),
+  choose: () => emit('choose'),
   align: () => (props.onPage ? 'start' : 'end'),
 })
 
@@ -76,11 +77,14 @@ defineExpose({
           :ref="(element) => menu.setItem(element, 0)"
           role="menuitem"
           tabindex="-1"
-          class="item item--danger press-inset"
+          :class="['item', 'press-inset', { 'item--danger': entry === 'delete' }]"
           @click="menu.choose(0)"
         >
-          <BaseIcon name="trash" :size="20" />
-          <span class="label">{{ t('recipes.read.delete') }}</span>
+          <BaseIcon :name="entry === 'delete' ? 'trash' : 'copy'" :size="20" />
+          <span class="text">
+            <span class="label">{{ t(`recipes.read.${entry}`) }}</span>
+            <span v-if="entry === 'copy'" class="detail">{{ t('recipes.read.copyDetail') }}</span>
+          </span>
         </div>
       </div>
     </div>
@@ -165,9 +169,19 @@ defineExpose({
   flex: none;
 }
 
-.label {
+.text {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   overflow-wrap: anywhere;
   hyphens: auto;
+}
+
+.detail {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.0625rem;
+  font-weight: var(--font-weight-bold);
 }
 </style>

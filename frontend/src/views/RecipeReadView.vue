@@ -7,6 +7,7 @@ import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeActions from '@/components/recipes/RecipeActions.vue'
+import RecipeCopyButton from '@/components/recipes/RecipeCopyButton.vue'
 import RecipeCover from '@/components/recipes/RecipeCover.vue'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
 import RecipeDraftHint from '@/components/recipes/RecipeDraftHint.vue'
@@ -33,7 +34,7 @@ import type { Recipe } from '@/types/api'
 // "rezepte-ansicht-d-*"): picture and title, the slip with the ingredients
 // for a chosen number of servings and the steps; changing and deleting an
 // own one, and a hint when this device holds unsaved changes; bookmarking
-// someone else's ("Merken", A11). One column on the phone and beside the
+// and copying someone else's (A11). One column on the phone and beside the
 // sidebar; from 68.75rem (1100px) on the slip stands right of the rest.
 // Every part exists once in all of them, so the chosen servings survive a
 // change of the window's width. It loads the
@@ -130,10 +131,11 @@ const recipe = computed(() => {
 })
 // Only an own recipe can be changed; the store holds only those.
 const own = computed(() => recipes.get(props.id) !== null)
-// Only someone else's recipe can be bookmarked. Not just "not own": an own
-// one deleted here leaves the store a moment before the page moves on, and
-// after signing out the store is empty before the login page is there.
-const canSave = computed(
+// Only someone else's recipe can be bookmarked and copied. Not just "not
+// own": an own one deleted here leaves the store a moment before the page
+// moves on, and after signing out the store is empty before the login page
+// is there.
+const foreign = computed(
   () =>
     !own.value &&
     auth.user !== null &&
@@ -173,13 +175,15 @@ function toList() {
           :place="desktop ? actionsPlace : null"
           @delete="askDelete"
         />
-        <RecipeSaveButton
-          v-else-if="recipe && canSave"
-          :key="recipe.id"
-          :recipe="recipe"
-          :place="desktop ? actionsPlace : null"
-          @change="onBookmark"
-        />
+        <template v-else-if="recipe && foreign">
+          <RecipeSaveButton
+            :key="recipe.id"
+            :recipe="recipe"
+            :place="desktop ? actionsPlace : null"
+            @change="onBookmark"
+          />
+          <RecipeCopyButton :recipe="recipe" :place="desktop ? actionsPlace : null" />
+        </template>
       </RecipeTopBar>
 
       <main :class="['content', { 'content--recipe': recipe }]">
@@ -196,8 +200,8 @@ function toList() {
                 <RecipeTitleTag :title="recipe.title" :lang="recipe.locale" />
               </div>
               <RecipeFacts :recipe="recipe" :own="own" />
-              <!-- Where RecipeActions or RecipeSaveButton stands on the desktop. -->
-              <div v-if="own || canSave" ref="actionsPlace" class="actions-place" />
+              <!-- Where the actions in the bar at the top stand on the desktop. -->
+              <div v-if="own || foreign" ref="actionsPlace" class="actions-place" />
             </template>
 
             <RecipeDraftHint v-if="draft" :recipe-id="id" />
@@ -343,7 +347,11 @@ function toList() {
   }
 
   .actions-place {
-    display: block;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0 var(--space-1);
   }
 }
 

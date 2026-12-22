@@ -70,6 +70,7 @@ const empty = computed<Empty | null>(() => {
     case 'emptyMine':
       return {
         title: t('recipes.area.empty.mine'),
+        description: t('recipes.area.empty.mineText'),
         icon: 'chefHat',
         action: { text: t('recipes.area.empty.mineAction'), to: NEW_RECIPE, plus: true },
       }

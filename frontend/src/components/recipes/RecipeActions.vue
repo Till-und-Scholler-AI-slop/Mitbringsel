@@ -43,7 +43,12 @@ useFocusThroughMove(
         <BaseIcon name="pencil" :size="20" />
         <span v-if="place">{{ t('recipes.read.edit') }}</span>
       </RouterLink>
-      <RecipeMoreMenu ref="menu" :on-page="place !== null" @delete="$emit('delete')" />
+      <RecipeMoreMenu
+        ref="menu"
+        entry="delete"
+        :on-page="place !== null"
+        @choose="$emit('delete')"
+      />
     </div>
   </Teleport>
 </template>
@@ -73,7 +78,6 @@ useFocusThroughMove(
 .actions--page {
   flex-wrap: wrap;
   gap: var(--space-3);
-  padding: 0 var(--space-1);
 }
 
 .actions--page .edit {

@@ -870,13 +870,14 @@
       "loading": "Rezepte laden …",
       "note": {
         "mine": "Deine eigenen Rezepte liegen auch offline auf diesem Gerät.",
-        "households": "Von allen, mit denen du gerade in einem Haushalt bist.",
+        "households": "Von allen, mit denen du gerade in einem Haushalt bist. Zum Behalten: kopieren.",
         "saved": "Gemerktes folgt dem Original. Ändert der Autor es, ändert es sich auch hier."
       },
       "empty": {
         "all": "Noch keine Rezepte",
         "allAction": "Erstes Rezept anlegen",
         "mine": "Noch kein eigenes Rezept",
+        "mineText": "Du kannst auch eins kopieren: Öffne ein Rezept aus deinen Haushalten und wähle „Kopieren und anpassen“.",
         "mineAction": "Rezept anlegen",
         "noHousehold": "Du bist noch in keinem Haushalt",
         "noHouseholdAction": "Zur Startseite",
@@ -922,6 +923,8 @@
       "edit": "Bearbeiten",
       "more": "Weitere Aktionen",
       "delete": "Rezept löschen",
+      "copy": "Kopieren und anpassen",
+      "copyDetail": "Wird dein eigenes, privates Rezept",
       "duration": "Dauer:",
       "tags": "Einordnung",
       "ingredients": "Zutaten",
@@ -941,7 +944,7 @@
     },
     "delete": {
       "title": "„{title}“ löschen?",
-      "households": "Auch weg für alle in {names}, auch wenn sie es gemerkt haben. Das lässt sich nicht rückgängig machen.",
+      "households": "Auch weg für alle in {names}, auch wenn sie es gemerkt haben. Kopien von anderen bleiben. Das lässt sich nicht rückgängig machen.",
       "final": "Das lässt sich nicht rückgängig machen.",
       "keep": "Behalten",
       "confirm": "Löschen",

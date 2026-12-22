@@ -112,6 +112,7 @@ useViewportChange(update, () => [props.titleElement])
 .actions {
   flex: none;
   display: flex;
+  gap: var(--space-2);
 }
 
 .back,

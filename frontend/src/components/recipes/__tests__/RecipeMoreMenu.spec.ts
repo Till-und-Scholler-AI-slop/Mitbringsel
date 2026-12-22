@@ -13,9 +13,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-function mountMenu(locale: Locale = 'de', onPage = false) {
+function mountMenu(locale: Locale = 'de', onPage = false, entry: 'delete' | 'copy' = 'delete') {
   const wrapper = mount(RecipeMoreMenu, {
-    props: { onPage },
+    props: { entry, onPage },
     global: { plugins: [createAppI18n([locale], null)] },
     attachTo: document.body,
   })
@@ -51,19 +51,19 @@ describe('RecipeMoreMenu', () => {
     expect(toggle.attributes('aria-controls')).toBe(wrapper.get('[role="menu"]').attributes('id'))
   })
 
-  it.each(['Enter', ' '])('deletes with the key "%s" and gives the focus back', async (name) => {
+  it.each(['Enter', ' '])('chooses with the key "%s" and gives the focus back', async (name) => {
     const { wrapper, toggle, key, isOpen } = mountMenu()
     await toggle.trigger('click')
     await flushPromises()
 
     await key(name)
 
-    expect(wrapper.emitted('delete')).toHaveLength(1)
+    expect(wrapper.emitted('choose')).toHaveLength(1)
     expect(isOpen()).toBe(false)
     expect(document.activeElement).toBe(toggle.element)
   })
 
-  it.each(['Escape', 'Tab'])('closes with %s without deleting', async (name) => {
+  it.each(['Escape', 'Tab'])('closes with %s without choosing', async (name) => {
     const { wrapper, toggle, key, isOpen } = mountMenu()
     await toggle.trigger('click')
     await flushPromises()
@@ -71,7 +71,7 @@ describe('RecipeMoreMenu', () => {
     await key(name)
 
     expect(isOpen()).toBe(false)
-    expect(wrapper.emitted('delete')).toBeUndefined()
+    expect(wrapper.emitted('choose')).toBeUndefined()
     expect(document.activeElement).toBe(toggle.element)
   })
 
@@ -89,6 +89,22 @@ describe('RecipeMoreMenu', () => {
     await flushPromises()
 
     expect(wrapper.get<HTMLElement>('.popover').element.style.left).toBe(left)
+  })
+
+  it.each([
+    ['de', 'Kopieren und anpassen', 'Wird dein eigenes, privates Rezept'],
+    ['en', 'Copy and adapt', 'Becomes your own private recipe'],
+  ] as const)('says what copying gives (%s)', async (locale, label, detail) => {
+    const { wrapper, toggle } = mountMenu(locale, false, 'copy')
+    await toggle.trigger('click')
+
+    const item = wrapper.get('[role="menuitem"]')
+    expect(item.get('.label').text()).toBe(label)
+    expect(item.get('.detail').text()).toBe(detail)
+    expect(item.classes()).not.toContain('item--danger')
+
+    await item.trigger('click')
+    expect(wrapper.emitted('choose')).toHaveLength(1)
   })
 
   it('speaks English', async () => {
