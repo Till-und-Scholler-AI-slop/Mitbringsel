@@ -400,6 +400,13 @@ describe('needsOf', () => {
       want: [need('Tomaten', { rest: '5⅓ Dosen', restIsBought: true })],
     },
     {
+      // A sixth is stored as 0.167: added up first, it is ⅔ with the half.
+      name: 'single amounts added up before scaling',
+      ingredients: [ing('Bohnen', 0.5, 'can'), ing('Bohnen', 0.167, 'can')],
+      servings: { from: 2, to: 11 },
+      want: [need('Bohnen', { rest: '3⅔ Dosen', restIsBought: true })],
+    },
+    {
       name: 'a range for the same servings as entered',
       ingredients: [ing('Tomaten', 1.5, 'can', { note: '1½–2½' })],
       want: [need('Tomaten', { rest: '2½ Dosen', restIsBought: true })],

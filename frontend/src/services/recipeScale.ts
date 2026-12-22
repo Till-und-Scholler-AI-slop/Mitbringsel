@@ -81,7 +81,7 @@ export interface AmountPart {
  * The text of amounts of one unit added up for `to` servings: "3 EL". Each
  * counts as the recipe shows it, so an end of a range is a whole number for
  * what one counts ("2–3 Dosen" for 7 instead of 5 servings adds 4 cans, not
- * 4.2). Rounded only after adding up otherwise, so thirds stay thirds.
+ * 4.2). The others are added up as entered and only then scaled and rounded.
  */
 export function scaledSumText(
   parts: readonly AmountPart[],
@@ -90,11 +90,17 @@ export function scaledSumText(
   to: number,
   format: LineFormat,
 ): string {
-  const sum = parts.reduce((total, { quantity, inRange }) => {
+  let entered = 0
+  let wholeEnds = 0
+  for (const { quantity, inRange } of parts) {
     const exact = scaleExactly(quantity, from, to)
-    const whole = from !== to && inRange && isWholeInRange(exact, unit)
-    return total + (whole ? roundAboveZero(exact, 0) : exact)
-  }, 0)
+    if (from !== to && inRange && isWholeInRange(exact, unit)) {
+      wholeEnds += roundAboveZero(exact, 0)
+    } else {
+      entered += exactQuantity(quantity)
+    }
+  }
+  const sum = scaleExactly(entered, from, to) + wholeEnds
   const { number, value } =
     from === to ? enteredNumber(sum, format) : roundedNumber(sum, isWhole(sum, unit), format)
   return withUnitWord(number, value, unit, format)
