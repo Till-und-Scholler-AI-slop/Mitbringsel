@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -13,6 +13,11 @@ import { isGroupSwitchNew, noteGroupSwitchUsed } from '@/services/groupedLists'
 const grouped = defineModel<boolean>({ required: true })
 
 const { t } = useI18n()
+// The label has a soft hyphen for a small phone with a large font, where not
+// every browser knows how to break the word. Some screen readers would stop at
+// it, so the name goes without.
+const label = computed(() => t('list.groups.switch.label'))
+const name = computed(() => label.value.replaceAll('\u00ad', ''))
 const newId = useId()
 const isNew = ref(isGroupSwitchNew())
 const hintShown = ref(false)
@@ -39,10 +44,11 @@ function closeHint() {
       <BaseSwitch
         ref="groupSwitch"
         :model-value="grouped"
+        :aria-label="name"
         :aria-describedby="isNew ? newId : undefined"
         @update:model-value="onSwitch"
       >
-        {{ t('list.groups.switch.label') }}
+        {{ label }}
       </BaseSwitch>
     </div>
     <!-- Always there: a screen reader only speaks what comes into a status

@@ -47,7 +47,9 @@ describe('GroupSwitch', () => {
   ] as const)('%s: "new" describes the switch, its name stays the same', (locale, name, mark) => {
     const { button } = setup({ locale })
 
-    expect(button().text()).toBe(name)
+    expect(button().attributes('aria-label')).toBe(name)
+    // As shown, with a place to break the long word.
+    expect(button().text().replace('\u00ad', '')).toBe(name)
     const description = document.getElementById(button().attributes('aria-describedby')!)
     expect(description?.textContent).toBe(mark)
   })
