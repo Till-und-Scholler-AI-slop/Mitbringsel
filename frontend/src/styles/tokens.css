@@ -92,7 +92,7 @@
      56px entries, 3px shadow). The page keeps this much room below its
      content (plus the safe area). The same value AppToasts lifts the toasts
      by, so the two cannot drift apart; rem, so it grows with the font size
-     like the bar. */
+     like the bar. Below 18rem the area bar has two rows (see below). */
   --size-recipe-area-bar: var(--size-quick-add-bar);
   /* The round minus and plus buttons and the field of the quantity. */
   --size-stepper: 3.375rem;
@@ -161,6 +161,16 @@
   --duration-card-fade-out: 0.1s;
   --duration-bar-in: 0.3s;
   --easing-bounce: cubic-bezier(0.34, 1.8, 0.64, 1);
+}
+
+/* A narrow window, as with a large font on the phone: the area bar of the
+   recipes stands in two rows (RecipeAreaBar) and is higher than the
+   quick-add bar. 32px of it are fixed, the two entries are at least 56px each
+   and grow with the font: 142px at 112 %, about 177px at 200 %. */
+@media (width < 18rem) {
+  :root {
+    --size-quick-add-bar: max(5.5rem, calc(3rem + 90px));
+  }
 }
 
 /* Light theme (default). */

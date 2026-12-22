@@ -105,16 +105,18 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
 <style scoped>
 /* Phone: fixed at the bottom over the content, which scrolls behind it
    (solid surface, sticker shadow). 12px from the edge, or the safe area if
-   that is larger (home indicator). */
+   that is larger (home indicator). The margins and corners are in px: with a
+   large font the words need that room, and corners that grow along would cut
+   into the outer entries. */
 .area-bar {
   position: fixed;
-  left: var(--space-3);
-  right: var(--space-3);
-  bottom: max(var(--space-3), env(safe-area-inset-bottom));
+  left: 12px;
+  right: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
   z-index: 5;
-  padding: var(--space-1);
+  padding: 4px;
   border: var(--border-width-md) solid var(--color-border);
-  border-radius: var(--radius-xl);
+  border-radius: 28px;
   background: var(--color-surface);
   box-shadow: var(--shadow-sticker);
 }
@@ -134,9 +136,10 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
   list-style: none;
 }
 
+/* Equal columns, but none narrower than its word. */
 .entries > li {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: min-content;
   display: flex;
 }
 
@@ -148,12 +151,11 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
   align-items: center;
   justify-content: center;
   gap: 3px;
-  /* At 200 % font size the words wrap and the entry grows; never below 56px. */
   min-height: var(--size-button-lg);
   padding: var(--space-1) 2px;
   box-sizing: border-box;
   border: var(--border-width-sm) solid transparent;
-  border-radius: var(--radius-lg);
+  border-radius: 20px;
   color: var(--color-text);
   font-size: 0.75rem;
   font-weight: var(--font-weight-heavy);
@@ -180,19 +182,11 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
 }
 
 .entry--locked {
-  position: relative;
-  container-type: inline-size;
   cursor: not-allowed;
 }
 
 .icon {
   flex: none;
-}
-
-.word {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  hyphens: auto;
 }
 
 /* The counts belong to the bar above the grid (desktop). */
@@ -223,17 +217,28 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
   white-space: nowrap;
 }
 
-/* With large text the pair no longer fits in the entry (the compass stays
-   22px, the mark grows): a smaller mark on the top corner of the entry,
-   over the compass, so it costs no height and stays in the entry. 3.75rem
-   is the pair at 100 %; the threshold grows with the text faster than the
-   pair, so it switches before the pair would wrap. */
-@container (width < 3.75rem) {
+/* A narrow window, as with a large font on the phone (docs/design.md): the
+   four words do not fit side by side, so two rows of two. 40 % and not half,
+   so the gap fits too and a wide word can take room from its neighbour. The
+   entries grow with their text; 56px as a fixed minimum keeps the two rows
+   about as high as one row was. The reserved room is
+   --size-recipe-area-bar. */
+@media (width < 18rem) {
+  .entries {
+    flex-wrap: wrap;
+  }
+
+  .entries > li {
+    flex-basis: 40%;
+  }
+
+  .entry {
+    min-height: 56px;
+  }
+
+  /* About as high as the compass, so the words of a row stay in line. */
   .soon {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    font-size: 0.5rem;
+    line-height: 1;
   }
 }
 
@@ -244,6 +249,8 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
   .area-bar--keyboard {
     position: static;
     display: block;
+    padding: var(--space-1);
+    border-radius: var(--radius-xl);
   }
 
   .entries {
@@ -253,13 +260,21 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
 
   .entries > li {
     flex: 1 1 9.375rem;
+    min-width: 0;
   }
 
   .entry {
     flex-direction: row;
     gap: var(--space-2);
     padding: var(--space-1) var(--space-4);
+    border-radius: var(--radius-lg);
     font-size: var(--font-size-md);
+  }
+
+  .word {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    hyphens: auto;
   }
 
   .icon {
@@ -280,7 +295,6 @@ const isUnreachable = (area: RecipeArea) => props.unreachable.includes(area)
   }
 
   .soon {
-    position: static;
     order: 1;
     font-size: var(--font-size-xs);
   }
