@@ -5,25 +5,24 @@ import { useRouter } from 'vue-router'
 import { useErrorMessage, useErrorText } from '@/composables/useErrorMessage'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { apiErrorCode } from '@/services/api/client'
-import { localData, type LocalData } from '@/services/storage/localData'
+import { localData } from '@/services/storage/localData'
+import { readUnsentData, type UnsentData, type UnsentReader } from '@/services/unsentData'
 import { useAuthStore } from '@/stores/auth'
 import { useToastsStore } from '@/stores/toasts'
 
-/** The part of local data needed before logout: checking pending changes. */
-export type OutboxReader = Pick<LocalData, 'readOutbox'>
-
 /**
  * Signs out and goes to the login page; shared by the header and the sidebar.
- * Reads the outbox of the signed-in user directly from localData (so entries
- * from other tabs count too): if any changes are pending, it opens a
- * confirmation dialog first instead of dropping them right away.
+ * Signing out deletes everything stored on this device. If that would lose
+ * something the server does not have (unsent changes or recipe drafts, see
+ * readUnsentData), it opens a confirmation dialog first instead of dropping
+ * it right away.
  *
  * Signing out requires a connection so the server ends the session and clears
  * the HttpOnly cookie. If the request fails despite navigator.onLine, the user
  * stays signed in with local data intact and sees the error in the open dialog
  * or as a persistent error toast.
  */
-export function useLogout(storage: OutboxReader = localData) {
+export function useLogout(storage: UnsentReader = localData) {
   const { t } = useI18n()
   const auth = useAuthStore()
   const router = useRouter()
@@ -33,6 +32,7 @@ export function useLogout(storage: OutboxReader = localData) {
 
   const confirmOpen = ref(false)
   const pendingCount = ref(0)
+  const unsavedDrafts = ref(0)
   const busy = ref(false)
   const errorCode = ref<string | null>(null)
   const errorMessage = useErrorMessage(errorCode)
@@ -69,17 +69,7 @@ export function useLogout(storage: OutboxReader = localData) {
     }
   }
 
-  async function readPending(userId: string): Promise<number> {
-    try {
-      return (await storage.readOutbox(userId))?.length ?? 0
-    } catch (err) {
-      // An unreadable outbox must never block signing out.
-      console.warn('logout: could not read outbox', err)
-      return 0
-    }
-  }
-
-  /** Signs out immediately, or asks for confirmation when outbox entries remain. */
+  /** Signs out immediately, or asks for confirmation when something would be lost. */
   async function logout() {
     if (checking || busy.value || !online.value) return
     errorCode.value = null
@@ -89,22 +79,23 @@ export function useLogout(storage: OutboxReader = localData) {
       return
     }
     checking = true
-    let count: number
+    let unsent: UnsentData
     try {
-      count = await readPending(userId)
+      unsent = await readUnsentData(storage, userId)
     } finally {
       checking = false
     }
     if (auth.user?.id !== userId || !online.value) return
-    if (count > 0) {
-      pendingCount.value = count
+    if (unsent.pending > 0 || unsent.drafts > 0) {
+      pendingCount.value = unsent.pending
+      unsavedDrafts.value = unsent.drafts
       confirmOpen.value = true
       return
     }
     await signOut()
   }
 
-  /** Confirms signing out despite pending outbox entries. */
+  /** Confirms signing out despite what will be lost. */
   function confirmLogout() {
     return signOut()
   }
@@ -113,6 +104,7 @@ export function useLogout(storage: OutboxReader = localData) {
     logout,
     confirmOpen,
     pendingCount,
+    unsavedDrafts,
     busy,
     error,
     confirmLogout,

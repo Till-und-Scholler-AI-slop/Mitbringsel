@@ -6,13 +6,14 @@ import { createAppI18n } from '@/i18n'
 import type { AccountDeletionService } from '@/services/api/accountDeletion'
 import { ApiError } from '@/services/api/client'
 import { contentOf, type RecipeDraft } from '@/services/recipeContent'
+import type { UnsentReader } from '@/services/unsentData'
 import { useAuthStore } from '@/stores/auth'
 import { makeMember, makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred } from '@/test/helpers'
 import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { AccountDeletionPreview, Recipe } from '@/types/api'
 
-import { useAccountDeletion, type UnsentReader } from '../useAccountDeletion'
+import { useAccountDeletion } from '../useAccountDeletion'
 
 let authService: FakeServices['auth']
 
@@ -48,7 +49,7 @@ const SOPHIE_ONLY: AccountDeletionPreview = {
 
 const SAVED = makeRecipe({ id: 'r1', title: 'Pfannkuchen' })
 
-function draftOf(recipe: Recipe, title = recipe.title): RecipeDraft {
+function draftOf(recipe: Recipe, title: string): RecipeDraft {
   return {
     id: recipe.id,
     baseSeq: recipe.serverSeq,
@@ -123,65 +124,19 @@ describe('useAccountDeletion', () => {
     expect({ ...d.selection }).toEqual({ g1: 'jonas' })
   })
 
-  it('counts the unsent changes of the signed-in user', async () => {
-    const { d, storage } = await setup([WITH_GROUPS], 3)
+  // What counts, and what an unreadable part does: unsentData.spec.ts.
+  it('counts the unsent changes and unsaved drafts of the signed-in user', async () => {
+    const { d, storage } = await setup([WITH_GROUPS], 3, {
+      recipes: [SAVED],
+      drafts: [draftOf(SAVED, 'Pfannkuchen mit Apfel')],
+    })
 
     d.open()
     await flushPromises()
 
     expect(storage.readOutbox).toHaveBeenCalledWith('u1')
     expect(d.pendingCount.value).toBe(3)
-  })
-
-  it('treats an unreadable outbox as empty', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const { d, storage } = await setup()
-    vi.mocked(storage.readOutbox).mockRejectedValue(new Error('idb'))
-
-    d.open()
-    await flushPromises()
-
-    expect(d.phase.value).toBe('ready')
-    expect(d.pendingCount.value).toBe(0)
-    expect(warn).toHaveBeenCalled()
-  })
-
-  it('counts the recipe drafts that change something', async () => {
-    const other = makeRecipe({ id: 'r2', title: 'Linsensuppe' })
-    const neverSaved = { ...draftOf(makeRecipe({ id: 'r3' })), baseSeq: null }
-    const { d, storage } = await setup([WITH_GROUPS], 0, {
-      recipes: [SAVED, other],
-      // Edited, opened and left as it was, never saved, and of a recipe
-      // deleted elsewhere (not stored any more).
-      drafts: [
-        draftOf(SAVED, 'Pfannkuchen mit Apfel'),
-        draftOf(other),
-        neverSaved,
-        draftOf(makeRecipe({ id: 'r4' })),
-      ],
-    })
-
-    d.open()
-    await flushPromises()
-
-    expect(storage.readRecipeDrafts).toHaveBeenCalledWith('u1')
-    expect(storage.readRecipes).toHaveBeenCalledWith('u1')
-    expect(d.unsavedDrafts.value).toBe(3)
-    expect(d.pendingCount.value).toBe(0)
-  })
-
-  it('treats unreadable recipe drafts as none', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const { d, storage } = await setup([WITH_GROUPS], 2)
-    vi.mocked(storage.readRecipeDrafts).mockRejectedValue(new Error('idb'))
-
-    d.open()
-    await flushPromises()
-
-    expect(d.phase.value).toBe('ready')
-    expect(d.unsavedDrafts.value).toBe(0)
-    expect(d.pendingCount.value).toBe(2)
-    expect(warn).toHaveBeenCalled()
+    expect(d.unsavedDrafts.value).toBe(1)
   })
 
   it('shows a load error and loads again on retry', async () => {

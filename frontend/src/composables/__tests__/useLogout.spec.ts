@@ -4,14 +4,16 @@ import { defineComponent } from 'vue'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
+import { contentOf, type RecipeDraft } from '@/services/recipeContent'
 import type { OutboxEntry } from '@/services/sync/outbox'
+import type { UnsentReader } from '@/services/unsentData'
 import { useAuthStore } from '@/stores/auth'
 import { useToastsStore } from '@/stores/toasts'
-import { makeUser } from '@/test/fixtures'
+import { makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
 import { createFakeStores, type FakeServices } from '@/test/stores'
 
-import { useLogout, type OutboxReader } from '../useLogout'
+import { useLogout } from '../useLogout'
 
 let authService: FakeServices['auth']
 
@@ -23,9 +25,24 @@ function entry(seq: number): OutboxEntry {
   }
 }
 
+const SAVED = makeRecipe({ id: 'r1', title: 'Pfannkuchen' })
+
+function draftOfSaved(title = SAVED.title): RecipeDraft {
+  return {
+    id: SAVED.id,
+    baseSeq: SAVED.serverSeq,
+    content: { ...contentOf(SAVED), title },
+    editor: null,
+    createdAt: '2026-01-02T10:00:00Z',
+    updatedAt: '2026-01-02T10:00:00Z',
+  }
+}
+
 async function setup(signedIn = true) {
-  const storage: OutboxReader = {
-    readOutbox: vi.fn<OutboxReader['readOutbox']>().mockResolvedValue([]),
+  const storage: UnsentReader = {
+    readOutbox: vi.fn<UnsentReader['readOutbox']>().mockResolvedValue([]),
+    readRecipes: vi.fn<UnsentReader['readRecipes']>().mockResolvedValue([SAVED]),
+    readRecipeDrafts: vi.fn<UnsentReader['readRecipeDrafts']>().mockResolvedValue([]),
   }
   const router = createTestRouter()
   await router.push('/')
@@ -64,7 +81,7 @@ afterEach(() => {
 })
 
 describe('useLogout', () => {
-  it('signs out immediately when the outbox is empty', async () => {
+  it('signs out immediately when nothing would be lost', async () => {
     const { router, storage, logout, confirmOpen } = await setup()
 
     await logout()
@@ -114,6 +131,65 @@ describe('useLogout', () => {
 
     expect(authService.logout).not.toHaveBeenCalled()
     expect(useAuthStore().user?.id).toBe('u1')
+  })
+
+  it('asks for confirmation when only recipe drafts would be lost', async () => {
+    const { storage, logout, confirmOpen, pendingCount, unsavedDrafts } = await setup()
+    vi.mocked(storage.readRecipeDrafts).mockResolvedValue([draftOfSaved('Crêpes')])
+
+    await logout()
+
+    expect(confirmOpen.value).toBe(true)
+    expect(pendingCount.value).toBe(0)
+    expect(unsavedDrafts.value).toBe(1)
+    expect(authService.logout).not.toHaveBeenCalled()
+  })
+
+  it('counts pending entries and recipe drafts separately', async () => {
+    const { storage, logout, confirmOpen, pendingCount, unsavedDrafts } = await setup()
+    vi.mocked(storage.readOutbox).mockResolvedValue([entry(1), entry(2)])
+    vi.mocked(storage.readRecipeDrafts).mockResolvedValue([draftOfSaved('Crêpes')])
+
+    await logout()
+
+    expect(confirmOpen.value).toBe(true)
+    expect(pendingCount.value).toBe(2)
+    expect(unsavedDrafts.value).toBe(1)
+  })
+
+  it('signs out immediately when a recipe draft changes nothing', async () => {
+    const { storage, logout, confirmOpen } = await setup()
+    vi.mocked(storage.readRecipeDrafts).mockResolvedValue([draftOfSaved()])
+
+    await logout()
+
+    expect(confirmOpen.value).toBe(false)
+    expect(authService.logout).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts again on every try, so saved drafts no longer ask', async () => {
+    const { storage, logout, confirmOpen } = await setup()
+    vi.mocked(storage.readRecipeDrafts).mockResolvedValueOnce([draftOfSaved('Crêpes')])
+
+    await logout()
+    expect(confirmOpen.value).toBe(true)
+    confirmOpen.value = false
+
+    await logout()
+    expect(confirmOpen.value).toBe(false)
+    expect(authService.logout).toHaveBeenCalledTimes(1)
+  })
+
+  it('signs out immediately and warns when reading the recipe drafts fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { storage, logout, confirmOpen } = await setup()
+    vi.mocked(storage.readRecipeDrafts).mockRejectedValue(new Error('idb broken'))
+
+    await logout()
+
+    expect(warn).toHaveBeenCalled()
+    expect(confirmOpen.value).toBe(false)
+    expect(authService.logout).toHaveBeenCalledTimes(1)
   })
 
   it('signs out and navigates to login after confirmation', async () => {
@@ -201,12 +277,13 @@ describe('useLogout', () => {
     expect(router.currentRoute.value.name).toBe('login')
   })
 
-  it('skips reading the outbox when nobody is signed in', async () => {
+  it('skips reading local data when nobody is signed in', async () => {
     const { router, storage, logout } = await setup(false)
 
     await logout()
 
     expect(storage.readOutbox).not.toHaveBeenCalled()
+    expect(storage.readRecipeDrafts).not.toHaveBeenCalled()
     expect(authService.logout).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('login')
   })

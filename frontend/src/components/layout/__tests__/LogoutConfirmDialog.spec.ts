@@ -9,14 +9,43 @@ afterEach(() => {
 })
 
 function mountDialog(
-  props: { pendingCount?: number; loading?: boolean; error?: string | null } = {},
+  props: {
+    pendingCount?: number
+    unsavedDrafts?: number
+    loading?: boolean
+    error?: string | null
+  } = {},
 ) {
   return mountWithDialog(LogoutConfirmDialog, {
-    props: { pendingCount: 2, ...props },
+    props: { pendingCount: 2, unsavedDrafts: 0, ...props },
   })
 }
 
+const ONE_CHANGE = '1 change has not reached the server yet. If you sign out now, it will be lost.'
+const TWO_CHANGES =
+  '2 changes have not reached the server yet. If you sign out now, they will be lost.'
+const ONE_DRAFT =
+  '1 recipe draft is not saved yet and will be lost when you sign out. To keep it, save it under “Recipes” first.'
+const THREE_DRAFTS =
+  '3 recipe drafts are not saved yet and will be lost when you sign out. To keep them, save them under “Recipes” first.'
+
 describe('LogoutConfirmDialog', () => {
+  it.each([
+    { pendingCount: 1, unsavedDrafts: 0, texts: [ONE_CHANGE] },
+    { pendingCount: 2, unsavedDrafts: 0, texts: [TWO_CHANGES] },
+    { pendingCount: 0, unsavedDrafts: 1, texts: [ONE_DRAFT] },
+    { pendingCount: 0, unsavedDrafts: 3, texts: [THREE_DRAFTS] },
+    { pendingCount: 2, unsavedDrafts: 1, texts: [TWO_CHANGES, ONE_DRAFT] },
+    { pendingCount: 1, unsavedDrafts: 3, texts: [ONE_CHANGE, THREE_DRAFTS] },
+  ])(
+    'names what is lost with $pendingCount changes and $unsavedDrafts drafts',
+    ({ pendingCount, unsavedDrafts, texts }) => {
+      const wrapper = mountDialog({ pendingCount, unsavedDrafts })
+
+      expect(wrapper.findAll('.message-text').map((text) => text.text())).toEqual(texts)
+    },
+  )
+
   it('blocks confirming offline with the logout offline hint', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     const wrapper = mountDialog()

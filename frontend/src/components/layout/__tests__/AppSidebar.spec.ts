@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
+import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { localData } from '@/services/storage/localData'
 import type { FakeOutbox } from '@/services/sync/__tests__/fakeOutbox'
 import { useAuthStore } from '@/stores/auth'
@@ -24,6 +25,18 @@ let groupsService: FakeServices['groups']
 let listsService: FakeServices['lists']
 let itemsService: FakeServices['items']
 let outbox: FakeOutbox
+
+// A recipe never saved: its draft always changes something.
+function newDraft(id: string): RecipeDraft {
+  return {
+    id,
+    baseSeq: null,
+    content: { ...emptyRecipeContent(), title: 'Linsensuppe' },
+    editor: null,
+    createdAt: '2026-01-02T10:00:00Z',
+    updatedAt: '2026-01-02T10:00:00Z',
+  }
+}
 
 function group(id: string, name: string, memberCount: number): Group {
   return makeGroup({
@@ -363,6 +376,20 @@ describe('AppSidebar', () => {
 
     expect(authService.logout).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('login')
+  })
+
+  it('asks before signing out when a recipe draft is not saved', async () => {
+    vi.spyOn(localData, 'readRecipeDrafts').mockResolvedValue([newDraft('r9')])
+    const { wrapper } = await mountSidebar()
+
+    await wrapper.get('.profile .toggle').trigger('click')
+    await wrapper.get('.profile .panel button').trigger('click')
+    await flushPromises()
+
+    expect(authService.logout).not.toHaveBeenCalled()
+    expect(wrapper.get('dialog[open] .message-text').text()).toContain(
+      '1 recipe draft is not saved yet',
+    )
   })
 
   it('opens list actions on right click without navigating and suppresses the browser menu', async () => {

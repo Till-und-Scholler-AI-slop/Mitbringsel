@@ -166,6 +166,7 @@
     "confirm": {
       "title": "Abmelden?",
       "body": "{count} Änderung ist noch nicht beim Server angekommen. Wenn du dich jetzt abmeldest, geht sie verloren. | {count} Änderungen sind noch nicht beim Server angekommen. Wenn du dich jetzt abmeldest, gehen sie verloren.",
+      "drafts": "{count} Rezeptentwurf ist noch nicht gespeichert und geht beim Abmelden verloren. Willst du ihn behalten, speichere ihn vorher unter „Rezepte“. | {count} Rezeptentwürfe sind noch nicht gespeichert und gehen beim Abmelden verloren. Willst du sie behalten, speichere sie vorher unter „Rezepte“.",
       "confirm": "Trotzdem abmelden",
       "cancel": "Abbrechen"
     }

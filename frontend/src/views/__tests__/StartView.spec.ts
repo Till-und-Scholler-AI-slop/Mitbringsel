@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
+import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { localData } from '@/services/storage/localData'
 import type { FakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { useAuthStore } from '@/stores/auth'
@@ -27,6 +28,18 @@ const ME = makeUser({
   displayName: 'Lena Müller',
   locale: 'en',
 })
+
+// A recipe never saved: its draft always changes something.
+function newDraft(id: string): RecipeDraft {
+  return {
+    id,
+    baseSeq: null,
+    content: { ...emptyRecipeContent(), title: 'Linsensuppe' },
+    editor: null,
+    createdAt: '2026-01-02T10:00:00Z',
+    updatedAt: '2026-01-02T10:00:00Z',
+  }
+}
 
 function group(id: string, name: string): Group {
   return makeGroup({
@@ -420,6 +433,20 @@ describe('StartView', () => {
 
     expect(authService.logout).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('login')
+  })
+
+  it('asks before logging out when a recipe draft is not saved', async () => {
+    vi.spyOn(localData, 'readRecipeDrafts').mockResolvedValue([newDraft('r9')])
+    const { wrapper } = await mountView()
+
+    await wrapper.get('.bar .toggle').trigger('click')
+    await wrapper.get('.bar .panel button').trigger('click')
+    await flushPromises()
+
+    expect(authService.logout).not.toHaveBeenCalled()
+    expect(wrapper.get('dialog[open] .message-text').text()).toContain(
+      '1 recipe draft is not saved yet',
+    )
   })
 
   it('disables logging out with an offline hint in the header menu when offline', async () => {
