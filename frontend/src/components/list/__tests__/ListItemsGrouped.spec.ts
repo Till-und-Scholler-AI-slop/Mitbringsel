@@ -6,12 +6,16 @@ import { defineComponent, h, ref } from 'vue'
 import { provideItemFormControl } from '@/composables/useItemFormControl'
 import { createAppI18n } from '@/i18n'
 import { rememberGrouped } from '@/services/groupedLists'
+import { categoryFromName } from '@/services/itemCategory/match'
 import { formatHLC } from '@/services/sync/hlc'
 import { makeItem, makeList, makeSuggestion } from '@/test/fixtures'
 import { createFakeStores } from '@/test/stores'
 import type { Item, List } from '@/types/api'
 
 import ListItems from '../ListItems.vue'
+
+// Still the real functions, only their calls are recorded.
+vi.mock('@/services/itemCategory/match', { spy: true })
 
 // The grouped view of a list (ADR 0020), with the real word list: eggs, milk
 // and butter are "chilled", bread is "bakery", spaghetti is "pantry".
@@ -50,7 +54,12 @@ async function setup({ items = ITEMS, columnMode = false, locale = 'de' }: Optio
   onTestFinished(() => disposePinia(fake.pinia))
   fake.services.items.list.mockImplementation((listId) =>
     Promise.resolve(
-      listId === 'l1' ? items : [{ ...item('screws', 'Schrauben', 'a0'), listId: 'l2' }],
+      listId === 'l1'
+        ? items
+        : [
+            { ...item('screws', 'Schrauben', 'a0'), listId: 'l2' },
+            { ...item('nails', 'Nägel', 'a1', true), listId: 'l2' },
+          ],
     ),
   )
   await fake.stores.items.load('l1')
@@ -188,6 +197,13 @@ describe('ListItems: a list grouped by category', () => {
     expect(wrapper.get('.only-other').text()).toBe(text)
   })
 
+  it('keeps the heading of a single group that is not "other"', async () => {
+    const { wrapper, shown } = await setup({ items: [item('milk', 'Milch', 'a0')] })
+
+    expect(shown()).toEqual([['Kühlregal', 'Milch']])
+    expect(wrapper.find('.only-other').exists()).toBe(false)
+  })
+
   it('gets headings with the first item of another category, keeping the rows', async () => {
     const { wrapper, shown, events, button } = await setup({ items: [item('x', 'Xyzzy', 'a0')] })
     const row = button('x', '.toggle')
@@ -208,13 +224,18 @@ describe('ListItems: a list grouped by category', () => {
 
   it('stays per list: another list is flat, with grips and no heading', async () => {
     const { wrapper, list } = await setup()
+    expect(categoryFromName).toHaveBeenCalled()
+    vi.mocked(categoryFromName).mockClear()
 
     list.value = FLAT
     await flushPromises()
 
     expect(wrapper.find('section.group').exists()).toBe(false)
+    expect(wrapper.findAll('.done-items .name').map((name) => name.text())).toEqual(['Nägel'])
     expect(wrapper.find('h2').exists()).toBe(false)
     expect(wrapper.findAll('ul.open > li [data-sort-grip]')).toHaveLength(1)
+    // A flat list does not even ask for the categories.
+    expect(categoryFromName).not.toHaveBeenCalled()
   })
 })
 
