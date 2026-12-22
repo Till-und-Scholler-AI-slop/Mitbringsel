@@ -363,6 +363,12 @@ describe('needsOf', () => {
       want: [need('Zwiebeln', { quantity: 2, unit: 'piece' })],
     },
     {
+      // Stored as 0.167, which adds up to 1.002.
+      name: 'six times a sixth is 1',
+      ingredients: Array.from({ length: 6 }, () => ing('Melone', 0.167, 'piece')),
+      want: [need('Melone', { quantity: 1, unit: 'piece' })],
+    },
+    {
       name: 'three times two thirds, 25 times as much',
       ingredients: Array.from({ length: 3 }, () => ing('Zwiebeln', 0.667, 'piece')),
       servings: { from: 1, to: 25 },
@@ -498,6 +504,30 @@ describe('mergeNeeds', () => {
       items: [open('Öl', 1, 'l')],
       ingredients: [ing('Öl', 2, 'tbsp')],
       want: ['covered by Öl-id'],
+    },
+    {
+      name: 'cloves and slices are covered',
+      items: [open('Knoblauch'), open('Käse', 200, 'g')],
+      ingredients: [ing('Knoblauch', 2, 'clove'), ing('Käse', 2, 'slice')],
+      want: ['covered by Knoblauch-id', 'covered by Käse-id'],
+    },
+    {
+      name: 'cans and bunches are not',
+      items: [open('Tomaten'), open('Petersilie')],
+      ingredients: [ing('Tomaten', 2, 'can'), ing('Petersilie', 1, 'bunch')],
+      want: ['new: null null, beside Tomaten', 'new: null null, beside Petersilie'],
+    },
+    {
+      name: 'covered by the first of two items',
+      items: [open('Salz', null, null, { id: 'one' }), open('Salz', 1, 'pack', { id: 'two' })],
+      ingredients: [ing('Salz')],
+      want: ['covered by one'],
+    },
+    {
+      name: 'beside the first of two items',
+      items: [open('Salz', 1, 'pack'), open('SALZ')],
+      ingredients: [ing('Salz', 100, 'g')],
+      want: ['new: 100 g, beside Salz'],
     },
     {
       name: 'no amount is covered by none',
