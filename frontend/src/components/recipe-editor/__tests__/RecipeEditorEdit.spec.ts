@@ -522,7 +522,7 @@ describe('RecipeEditor, editing a saved recipe', () => {
       await click(byText('Rezept löschen'))
       expect(textOf(dialog()?.querySelector('h2'))).toBe('„Linsencurry“ löschen?')
       expect(textOf(dialog()?.querySelector('.message-text'))).toBe(
-        'Auch weg für alle in WG Kaiserstraße. Das lässt sich nicht rückgängig machen.',
+        'Auch weg für alle in WG Kaiserstraße, auch wenn sie es gemerkt haben. Das lässt sich nicht rückgängig machen.',
       )
       await click(dialog()!.querySelector<HTMLButtonElement>('.confirm')!)
 

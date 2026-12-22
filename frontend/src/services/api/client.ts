@@ -167,8 +167,8 @@ export async function apiPatchJson<T>(path: string, body: unknown): Promise<T> {
   return request(path, jsonInit('PATCH', body), readJson<T>)
 }
 
-/** PUTs `body` as JSON. Resolves without a value (204 No Content). */
-export async function apiPut(path: string, body: unknown): Promise<void> {
+/** PUTs `body` as JSON, if there is one. Resolves without a value (204 No Content). */
+export async function apiPut(path: string, body?: unknown): Promise<void> {
   return request(path, jsonInit('PUT', body), noBody)
 }
 

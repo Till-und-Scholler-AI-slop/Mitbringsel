@@ -127,4 +127,26 @@ describe('recipesService', () => {
     await expect(recipesService.remove(ID)).resolves.toBeUndefined()
     expect(fetch).toHaveBeenCalledWith(`/api/v1/recipes/${ID}`, withSignal({ method: 'DELETE' }))
   })
+
+  it('bookmarks a recipe and takes the bookmark away, without a body', async () => {
+    stubFetch(() => new Response(null, { status: 204 }))
+
+    await expect(recipesService.save(ID)).resolves.toBeUndefined()
+    await expect(recipesService.unsave(ID)).resolves.toBeUndefined()
+
+    const path = `/api/v1/recipes/${ID}/save`
+    expect(vi.mocked(fetch).mock.calls).toEqual([
+      [path, withSignal({ method: 'PUT' })],
+      [path, withSignal({ method: 'DELETE' })],
+    ])
+  })
+
+  it('passes the limit of bookmarks on with its status', async () => {
+    stubFetch(() => Response.json({ error: { code: 'TOO_MANY_RECIPE_SAVES' } }, { status: 409 }))
+
+    await expect(recipesService.save(ID)).rejects.toMatchObject({
+      code: 'TOO_MANY_RECIPE_SAVES',
+      status: 409,
+    })
+  })
 })

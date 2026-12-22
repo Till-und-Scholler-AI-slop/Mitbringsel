@@ -147,7 +147,8 @@ useViewportChange(update, () => [props.titleElement])
    top scrolls with the page, as in the recipe editor. */
 @media (max-height: 32rem) {
   .top {
-    position: static;
+    /* Not static: a message of the actions hangs from it (RecipeSaveButton). */
+    position: relative;
   }
 
   .top::before {

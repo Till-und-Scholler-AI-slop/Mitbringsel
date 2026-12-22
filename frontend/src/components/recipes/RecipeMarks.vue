@@ -62,20 +62,7 @@ const author = computed(() => (props.entry.mine ? null : props.entry.author))
     </span>
   </span>
   <span v-if="entry.saved" class="bookmark">
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      :width="BOOKMARK_SIZE"
-      :height="BOOKMARK_SIZE"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      stroke="currentColor"
-      stroke-width="2.5"
-      stroke-linejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
-    </svg>
+    <BaseIcon name="bookmark" :size="BOOKMARK_SIZE" filled />
     <span class="sr-only">{{ t('recipes.tile.saved') }}</span>
   </span>
 </template>

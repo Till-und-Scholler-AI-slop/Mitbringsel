@@ -1811,6 +1811,222 @@ describe('recipes store', () => {
     })
   })
 
+  describe('bookmarks', () => {
+    const BEN = { id: 'u2', displayName: 'Ben', avatarUrl: null }
+    const H1 = '0190a8c4-0000-7000-8000-0000000000f1'
+    const S1 = '0190a8c4-0000-7000-8000-0000000000f2'
+    const SAVED_AT = '2026-01-05T10:00:00Z'
+    // Of a household, with and without a bookmark; S1 is only bookmarked.
+    const household = () => summary(recipe({ id: H1, author: BEN }), ['household'])
+    const householdSaved = () => ({
+      ...summary(recipe({ id: H1, author: BEN, saved: true }), ['household', 'saved']),
+      savedAt: SAVED_AT,
+    })
+    const onlySaved = () => ({
+      ...summary(recipe({ id: S1, author: BEN, saved: true }), ['saved']),
+      savedAt: SAVED_AT,
+    })
+
+    async function synced(...summaries: RecipeSummary[]) {
+      const context = setup()
+      context.services.recipes.save.mockResolvedValue(undefined)
+      context.services.recipes.unsave.mockResolvedValue(undefined)
+      context.services.recipes.collection.mockResolvedValueOnce(summaries)
+      await context.stores.recipes.sync()
+      return context
+    }
+
+    it('bookmarks a recipe: in the collection at once, then as the server says', async () => {
+      const { stores, services } = await synced(household())
+      const next = deferred<RecipeSummary[]>()
+      services.recipes.collection.mockReturnValueOnce(next.promise)
+
+      await expect(stores.recipes.setSaved(H1, true)).resolves.toBe(true)
+
+      expect(services.recipes.save).toHaveBeenCalledWith(H1)
+      expect(services.recipes.collection).toHaveBeenCalledTimes(2)
+      expect(stores.recipes.collection).toEqual([
+        { ...householdSaved(), savedAt: expect.any(String) },
+      ])
+      next.resolve([householdSaved()])
+      await flushPromises()
+      expect(stores.recipes.collection).toEqual([householdSaved()])
+    })
+
+    it('takes a bookmark away: a recipe there only for it leaves, another one stays', async () => {
+      const { stores, services } = await synced(householdSaved(), onlySaved())
+      services.recipes.collection.mockReturnValue(deferred<RecipeSummary[]>().promise)
+
+      await stores.recipes.setSaved(H1, false)
+      await stores.recipes.setSaved(S1, false)
+
+      expect(services.recipes.unsave.mock.calls).toEqual([[H1], [S1]])
+      expect(stores.recipes.collection).toEqual([household()])
+    })
+
+    it('does not let the older answer of a running sync undo it, and asks once more', async () => {
+      const { stores, services } = await synced(householdSaved(), onlySaved())
+      const running = deferred<RecipeSummary[]>()
+      const followUp = deferred<RecipeSummary[]>()
+      services.recipes.collection
+        .mockReturnValueOnce(running.promise)
+        .mockReturnValueOnce(followUp.promise)
+      const syncing = stores.recipes.sync()
+      await stores.recipes.setSaved(S1, false)
+      await stores.recipes.setSaved(H1, false)
+
+      running.resolve([householdSaved(), onlySaved()])
+      await syncing
+      await flushPromises()
+
+      expect(stores.recipes.collection).toEqual([household()])
+      expect(services.recipes.collection).toHaveBeenCalledTimes(3)
+
+      // Asked afterwards: the server is right, e.g. bookmarked on another device.
+      followUp.resolve([householdSaved()])
+      await flushPromises()
+      expect(stores.recipes.collection).toEqual([householdSaved()])
+      expect(services.recipes.collection).toHaveBeenCalledTimes(3)
+    })
+
+    it('does not sync before the first sync', async () => {
+      const { stores, services } = setup()
+      services.recipes.save.mockResolvedValue(undefined)
+
+      await expect(stores.recipes.setSaved(H1, true)).resolves.toBe(true)
+      await flushPromises()
+
+      expect(services.recipes.collection).not.toHaveBeenCalled()
+    })
+
+    it('sends requests for the same recipe one after the other', async () => {
+      const { stores, services } = await synced(household())
+      services.recipes.collection.mockResolvedValue([household()])
+      const saving = deferred<void>()
+      services.recipes.save.mockReturnValueOnce(saving.promise)
+
+      const first = stores.recipes.setSaved(H1, true)
+      const second = stores.recipes.setSaved(H1, false)
+      await flushPromises()
+      expect(services.recipes.unsave).not.toHaveBeenCalled()
+
+      // Also after a failure.
+      saving.reject(apiError('INTERNAL', 500))
+      await expect(first).rejects.toMatchObject({ code: 'INTERNAL' })
+      await expect(second).resolves.toBe(true)
+      expect(services.recipes.unsave).toHaveBeenCalledTimes(1)
+    })
+
+    it('loads a recipe only after its running request, so the answer has it', async () => {
+      const { stores, services } = await synced(household())
+      const saving = deferred<void>()
+      services.recipes.save.mockReturnValueOnce(saving.promise)
+      services.recipes.collection.mockResolvedValue([householdSaved()])
+      services.recipes.get.mockResolvedValue(recipe({ id: H1, author: BEN, saved: true }))
+      const done = stores.recipes.setSaved(H1, true)
+
+      const fetched = stores.recipes.fetch(H1)
+      await flushPromises()
+      expect(services.recipes.get).not.toHaveBeenCalled()
+
+      saving.resolve()
+      await done
+      await expect(fetched).resolves.toMatchObject({ id: H1, saved: true })
+    })
+
+    it('changes nothing when it fails', async () => {
+      const { stores, services } = await synced(household())
+      services.recipes.save.mockRejectedValue(apiError('TOO_MANY_RECIPE_SAVES', 409))
+
+      await expect(stores.recipes.setSaved(H1, true)).rejects.toMatchObject({
+        code: 'TOO_MANY_RECIPE_SAVES',
+      })
+      await flushPromises()
+
+      expect(stores.recipes.collection).toEqual([household()])
+      expect(services.recipes.collection).toHaveBeenCalledTimes(1)
+    })
+
+    it('syncs when the recipe is gone, so it leaves the collection', async () => {
+      const { stores, services } = await synced(household())
+      services.recipes.save.mockRejectedValue(apiError('RECIPE_NOT_FOUND', 404))
+      services.recipes.collection.mockResolvedValueOnce([])
+
+      await expect(stores.recipes.setSaved(H1, true)).rejects.toMatchObject({
+        code: 'RECIPE_NOT_FOUND',
+      })
+      await flushPromises()
+
+      expect(stores.recipes.collection).toEqual([])
+    })
+
+    it('asks again at the next chance when the answer got lost: it may have arrived', async () => {
+      const { stores, services } = await synced(household())
+      services.recipes.save.mockRejectedValue(offline())
+      services.recipes.collection.mockResolvedValueOnce([householdSaved()])
+
+      await expect(stores.recipes.setSaved(H1, true)).rejects.toMatchObject({
+        code: ERROR_CODE_NETWORK,
+      })
+      // Within the minute, where it would not ask otherwise.
+      await stores.recipes.syncIfStale()
+
+      expect(stores.recipes.collection).toEqual([householdSaved()])
+    })
+
+    it('asks once more when the answer got lost while a sync ran', async () => {
+      const { stores, services } = await synced(household())
+      const running = deferred<RecipeSummary[]>()
+      services.recipes.save.mockRejectedValue(offline())
+      services.recipes.collection
+        .mockReturnValueOnce(running.promise)
+        .mockResolvedValueOnce([householdSaved()])
+      const syncing = stores.recipes.sync()
+
+      await expect(stores.recipes.setSaved(H1, true)).rejects.toMatchObject({
+        code: ERROR_CODE_NETWORK,
+      })
+      expect(services.recipes.collection).toHaveBeenCalledTimes(2)
+
+      // Asked before the bookmark arrived.
+      running.resolve([household()])
+      await syncing
+      await flushPromises()
+
+      expect(services.recipes.collection).toHaveBeenCalledTimes(3)
+      expect(stores.recipes.collection).toEqual([householdSaved()])
+    })
+
+    it.each(['resolves', 'rejects'] as const)(
+      'leaves the next user alone when the request %s late',
+      async (how) => {
+        const user = ref<string | null>(ME)
+        const { stores, services } = setup(() => user.value)
+        services.recipes.collection.mockResolvedValue([household()])
+        await stores.recipes.sync()
+        const saving = deferred<void>()
+        services.recipes.save.mockReturnValueOnce(saving.promise)
+        const first = stores.recipes.setSaved(H1, true)
+        const queued = stores.recipes.setSaved(H1, false)
+        await flushPromises()
+
+        user.value = 'u3'
+        await flushPromises()
+        await stores.recipes.sync()
+        if (how === 'resolves') saving.resolve()
+        else saving.reject(apiError('UNAUTHORIZED', 401))
+
+        await expect(first).resolves.toBe(false)
+        await expect(queued).resolves.toBe(false)
+        await flushPromises()
+        // Not sent in the name of the next user.
+        expect(services.recipes.unsave).not.toHaveBeenCalled()
+        expect(stores.recipes.collection).toEqual([household()])
+        expect(services.recipes.collection).toHaveBeenCalledTimes(2)
+      },
+    )
+  })
+
   describe('loadLocal', () => {
     it('reads the stored recipes and drafts without the network', async () => {
       const { stores, services, storage } = setup()
@@ -2049,6 +2265,8 @@ describe('recipes store: after a reload', () => {
       getMany: vi.fn(() => Promise.resolve([])),
       collection: vi.fn(() => Promise.resolve([])),
       remove: vi.fn(() => Promise.resolve()),
+      save: vi.fn(() => Promise.resolve()),
+      unsave: vi.fn(() => Promise.resolve()),
     }
     return {
       service,

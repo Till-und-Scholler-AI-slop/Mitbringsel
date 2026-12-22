@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import RecipeMoreMenu from '@/components/recipes/RecipeMoreMenu.vue'
+import { useFocusThroughMove } from '@/composables/useFocusThroughMove'
 
 // What one can do with an own recipe on its page: "Bearbeiten" and "⋯".
 // It stands where it is used, as round buttons (the top of the page on the
@@ -21,21 +22,13 @@ const { t } = useI18n()
 const root = ref<HTMLElement | null>(null)
 const menu = ref<InstanceType<typeof RecipeMoreMenu> | null>(null)
 
-// An element that moves in the document loses the focus and leaves the top
-// layer. The watcher runs before the move, the rest after it: the menu
-// first, as a hidden entry takes no focus. It closes when "⋯" is out of
-// sight now and has the focus on "⋯" then.
-watch(
+// The menu first, as a hidden entry takes no focus: a move takes it out of
+// the top layer. It closes when "⋯" is out of sight now and has the focus
+// on "⋯" then.
+useFocusThroughMove(
+  root,
   () => props.place,
-  async () => {
-    const focused = document.activeElement
-    await nextTick()
-    menu.value?.moved()
-    const lost = document.activeElement === document.body
-    if (lost && focused instanceof HTMLElement && root.value?.contains(focused)) {
-      focused.focus({ preventScroll: true })
-    }
-  },
+  () => menu.value?.moved(),
 )
 </script>
 

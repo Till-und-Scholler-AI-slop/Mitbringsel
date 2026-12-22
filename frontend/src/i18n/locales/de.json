@@ -882,7 +882,7 @@
         "households": "Noch keine Rezepte aus deinen Haushalten",
         "householdsText": "Teilt jemand aus deinen Haushalten ein Rezept, steht es hier.",
         "saved": "Noch nichts gemerkt",
-        "savedText": "Merken kommt mit der Rezeptansicht."
+        "savedText": "Öffne ein Rezept aus deinen Haushalten und tippe auf das Lesezeichen."
       },
       "loadingOthers": {
         "households": "Eigene da · Haushalte laden …",
@@ -929,9 +929,18 @@
       "scaledServings": "für {chosen} statt {count} Portion | für {chosen} statt {count} Portionen",
       "total": "Summe"
     },
+    "bookmark": {
+      "save": "Merken",
+      "added": "Gemerkt",
+      "removed": "Nicht mehr gemerkt",
+      "offline": "Offline. Merken geht wieder mit Verbindung.",
+      "addFailed": "„{title}“ wurde nicht gemerkt.",
+      "removeFailed": "„{title}“ ist weiter gemerkt.",
+      "unclear": "Unklar, ob „{title}“ gemerkt ist."
+    },
     "delete": {
       "title": "„{title}“ löschen?",
-      "households": "Auch weg für alle in {names}. Das lässt sich nicht rückgängig machen.",
+      "households": "Auch weg für alle in {names}, auch wenn sie es gemerkt haben. Das lässt sich nicht rückgängig machen.",
       "final": "Das lässt sich nicht rückgängig machen.",
       "keep": "Behalten",
       "confirm": "Löschen",

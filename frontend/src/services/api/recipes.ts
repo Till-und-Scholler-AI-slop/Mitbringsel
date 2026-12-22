@@ -8,7 +8,7 @@ import type {
   ReplaceRecipeRequest,
 } from '@/types/api'
 
-import { apiDelete, apiGet, apiPostJson, apiPutJson } from './client'
+import { apiDelete, apiGet, apiPostJson, apiPut, apiPutJson } from './client'
 
 /** What the recipes store needs from the backend; tests replace it with a fake. */
 export interface RecipesService {
@@ -35,6 +35,14 @@ export interface RecipesService {
   replace(id: string, baseSeq: number, content: RecipeContent): Promise<Recipe>
   /** Deletes an own recipe. */
   remove(id: string): Promise<void>
+  /**
+   * Bookmarks someone else's recipe ("Merken"); again is fine.
+   * RECIPE_NOT_FOUND (404) if it is gone or not readable,
+   * TOO_MANY_RECIPE_SAVES (409) at the limit.
+   */
+  save(id: string): Promise<void>
+  /** Takes the bookmark away; fine without one and for a recipe that is gone. */
+  unsave(id: string): Promise<void>
 }
 
 /** The most IDs one getMany() call may send (api/openapi.yaml, getRecipes). */
@@ -43,6 +51,7 @@ export const MAX_RECIPES_PER_GET = 50
 const RECIPES_PATH = '/recipes'
 const COLLECTION_PATH = '/me/recipes'
 const recipePath = (id: string) => `${RECIPES_PATH}/${id}`
+const savePath = (id: string) => `${recipePath(id)}/save`
 // The contract sends the IDs as one comma-separated parameter (style form,
 // explode false). UUIDs need no encoding, the comma stays a comma.
 const manyPath = (ids: string[]) => `${RECIPES_PATH}?ids=${ids.join(',')}`
@@ -58,4 +67,6 @@ export const recipesService: RecipesService = {
     return apiPutJson<Recipe>(recipePath(id), body)
   },
   remove: (id) => apiDelete(recipePath(id)),
+  save: (id) => apiPut(savePath(id)),
+  unsave: (id) => apiDelete(savePath(id)),
 }

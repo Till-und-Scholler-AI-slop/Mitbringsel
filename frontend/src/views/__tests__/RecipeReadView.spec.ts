@@ -427,16 +427,6 @@ describe('RecipeReadView', () => {
       }
     })
 
-    it('leaves the row of actions out for a recipe of someone else', async () => {
-      stubMatchMedia(true)
-      fake.services.recipes.get.mockResolvedValue(curry({ author: SOMEONE }))
-
-      const { wrapper } = await mountView()
-
-      expect(wrapper.find('a.edit').exists()).toBe(false)
-      expect(wrapper.find('.actions-place').exists()).toBe(false)
-    })
-
     it('asks before it deletes', async () => {
       stubMatchMedia(true)
       fake.services.recipes.get.mockResolvedValue(curry())
@@ -581,7 +571,7 @@ describe('RecipeReadView', () => {
 
       expect(textOf(dialog()?.querySelector('h2'))).toBe('„Linsencurry“ löschen?')
       expect(textOf(dialog()?.querySelector('.message-text'))).toBe(
-        'Auch weg für alle in WG Kaiserstraße und Familie. Das lässt sich nicht rückgängig machen.',
+        'Auch weg für alle in WG Kaiserstraße und Familie, auch wenn sie es gemerkt haben. Das lässt sich nicht rückgängig machen.',
       )
 
       dialog()!.querySelector<HTMLButtonElement>('.confirm')!.click()
