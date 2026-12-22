@@ -122,7 +122,8 @@ defineExpose({
   position: fixed;
   inset: auto;
   margin: 0;
-  width: 19.75rem;
+  /* The note under "Kopieren und anpassen" fits on one line. */
+  width: 20.5rem;
   /* 8px from both window edges, also at 200 % font size. */
   max-width: calc(100vw - 2 * var(--space-2));
   box-sizing: border-box;
