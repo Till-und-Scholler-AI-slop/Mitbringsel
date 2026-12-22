@@ -365,7 +365,7 @@ onUnmounted(() => clearTimeout(announceTimer))
 
       <main class="content">
         <template v-if="notice">
-          <RecipeAreaNotice :state="notice" :area="area" />
+          <RecipeAreaNotice :state="notice" :area="area" :collection-known="collectionKnown" />
           <RecipeNoResults
             v-if="empty && otherHits.length > 0"
             :query="searchTerm"

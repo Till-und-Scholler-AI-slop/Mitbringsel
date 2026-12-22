@@ -839,6 +839,8 @@ describe('RecipesView', () => {
       // Offline the collection is not loaded: households may have recipes.
       expect(w.get('.empty-state h2').text()).toBe('Noch kein eigenes Rezept')
       expect(w.get('a.new').attributes('href')).toBe('/recipes/new')
+      // Nor that one could copy a recipe: "Haushalte" does not open now.
+      expect(w.get('.empty-state').text()).not.toContain('kopieren')
     })
 
     it.each([
