@@ -396,6 +396,25 @@ describe('RecipeReadView', () => {
       await flushPromises()
 
       expect(wrapper.get('.servings').text()).toBe('für 4 Portionen')
+
+      // Back: the choice for the first one is gone too.
+      await wrapper.setProps({ id: 'r1' })
+      await flushPromises()
+      expect(wrapper.get('.servings').text()).toBe('für 4 Portionen')
+    })
+
+    it('has the servings of a recipe the store knows in its first render', async () => {
+      fake.storage.readRecipes.mockResolvedValue([curry({ servings: 6 })])
+      fake.services.recipes.get.mockReturnValue(deferred<Recipe>().promise)
+      await fake.stores.recipes.loadLocal()
+
+      const wrapper = mount(RecipeReadView, {
+        props: { id: 'r1' },
+        global: { plugins: [createAppI18n(['de'], null), createTestRouter(), fake.pinia] },
+      })
+
+      expect(wrapper.get('.servings').text()).toBe('für 6 Portionen')
+      wrapper.unmount()
     })
   })
 

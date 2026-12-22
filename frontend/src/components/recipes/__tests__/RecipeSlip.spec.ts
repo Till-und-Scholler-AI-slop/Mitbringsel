@@ -20,11 +20,19 @@ function ing(name: string, more: Partial<RecipeIngredient> = {}): RecipeIngredie
   }
 }
 
+// Starts with the servings of the recipe and keeps what the slip chooses, as
+// the page does.
 function mountSlip(recipe: Partial<Recipe>, locale: Locale = 'de') {
-  return mount(RecipeSlip, {
-    props: { recipe: makeRecipe(recipe) },
+  const full = makeRecipe(recipe)
+  const wrapper = mount(RecipeSlip, {
+    props: {
+      recipe: full,
+      servings: full.servings,
+      'onUpdate:servings': (servings: number) => wrapper.setProps({ servings }),
+    },
     global: { plugins: [createAppI18n([locale], null)] },
   })
+  return wrapper
 }
 
 const spoken = (w: VueWrapper) => w.findAll('.spoken').map((s) => s.text())
@@ -165,9 +173,31 @@ describe('RecipeSlip', () => {
     await press(wrapper, 'Eine Portion weniger')
     expect(wrapper.get('.servings').text()).toBe('für 1 Portion')
 
-    await wrapper.setProps({ recipe: makeRecipe({ servings: 100, ingredients: [ing('Ei')] }) })
+    await wrapper.setProps({
+      recipe: makeRecipe({ servings: 100, ingredients: [ing('Ei')] }),
+      servings: 100,
+    })
     await press(wrapper, 'Eine Portion mehr')
     expect(wrapper.get('.servings').text()).toBe('für 100 Portionen')
+  })
+
+  it('shows the amounts for the servings the page says and only asks for others', async () => {
+    const wrapper = mount(RecipeSlip, {
+      props: {
+        recipe: makeRecipe({ servings: 4, ingredients: [ing('Linsen', { quantity: 250 })] }),
+        servings: 8,
+        // A page that does not follow: the slip has no number of its own.
+        'onUpdate:servings': () => {},
+      },
+      global: { plugins: [createAppI18n(['de'], null)] },
+    })
+    expect(amounts(wrapper)).toEqual(['500'])
+    expect(wrapper.get('.servings').text()).toBe('für 8 statt 4 Portionen')
+
+    await press(wrapper, 'Eine Portion mehr')
+
+    expect(wrapper.emitted('update:servings')).toEqual([[9]])
+    expect(amounts(wrapper)).toEqual(['500'])
   })
 
   it('shows a range as the amount and scales both ends', async () => {
