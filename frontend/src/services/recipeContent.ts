@@ -30,6 +30,11 @@ export interface RecipeDraft {
   id: string
   /** The serverSeq the change started from; null for a recipe never saved. */
   baseSeq: number | null
+  /**
+   * The recipe this one is a copy of ("Kopieren und anpassen"), sent when it
+   * is created. Drafts stored before copying existed do not have it.
+   */
+  copiedFromId?: string
   content: RecipeContent
   /**
    * Free state of the editor (e.g. the step the user was at). The store

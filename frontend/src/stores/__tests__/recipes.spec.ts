@@ -246,6 +246,106 @@ describe('recipes store', () => {
     })
   })
 
+  describe('copy', () => {
+    const original = recipe({
+      id: R2,
+      author: { id: 'u2', displayName: 'Sophie', avatarUrl: null },
+      title: 'Lasagne',
+      servings: 6,
+      visibility: 'households',
+      diets: ['vegetarian'],
+      steps: ['Schichten.'],
+    })
+
+    it('starts a private draft with the content, stored on the device at once', async () => {
+      const { stores, services, storage } = setup()
+
+      const copy = stores.recipes.startCopy(original)
+      await flushPromises()
+
+      expect(copy.id).toMatch(UUIDV7)
+      expect(copy).toMatchObject({
+        baseSeq: null,
+        copiedFromId: R2,
+        content: { ...contentOf(original), visibility: 'private' },
+        editor: null,
+      })
+      expect(storage.writeRecipeDraft.mock.calls).toEqual([[ME, copy]])
+      expect(stores.recipes.mine).toEqual([{ id: copy.id, recipe: null, draft: copy }])
+      expect(services.recipes.create).not.toHaveBeenCalled()
+    })
+
+    it('starts another copy each time, beside the draft of a new recipe', () => {
+      const { stores } = setup()
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('Pfannkuchen'))
+
+      const first = stores.recipes.startCopy(original)
+      stores.recipes.updateDraft(first.id, content('Lasagne mit Spinat'))
+      const second = stores.recipes.startCopy(original)
+
+      expect(new Set([id, first.id, second.id]).size).toBe(3)
+      expect(stores.recipes.draft(id)?.content.title).toBe('Pfannkuchen')
+      expect(stores.recipes.draft(first.id)?.content.title).toBe('Lasagne mit Spinat')
+      expect(stores.recipes.draft(second.id)?.content.title).toBe('Lasagne')
+    })
+
+    it('names the original when it is created, also again after a failure', async () => {
+      const { stores, services } = setup()
+      const { id } = stores.recipes.startCopy(original)
+      stores.recipes.updateDraft(id, content('Lasagne mit Spinat'))
+      const request = { id, copiedFromId: R2, recipe: content('Lasagne mit Spinat') }
+      services.recipes.create.mockRejectedValueOnce(offline())
+
+      await expect(stores.recipes.saveDraft(id)).resolves.toEqual({ kind: 'offline' })
+      expect(stores.recipes.draft(id)?.copiedFromId).toBe(R2)
+
+      const answer = stored(id, content('Lasagne mit Spinat'), 5)
+      services.recipes.create.mockResolvedValueOnce(answer)
+      await expect(stores.recipes.saveDraft(id)).resolves.toEqual({ kind: 'saved', recipe: answer })
+      expect(services.recipes.create.mock.calls).toEqual([[request], [request]])
+    })
+
+    it('is thrown away like any draft, here and on the device', async () => {
+      const { stores, storage } = setup()
+      const { id } = stores.recipes.startCopy(original)
+
+      stores.recipes.discardDraft(id)
+      await flushPromises()
+
+      expect(stores.recipes.mine).toEqual([])
+      expect(storage.removeRecipeDraft).toHaveBeenLastCalledWith(ME, id)
+    })
+
+    it('goes with the user', async () => {
+      const userId = ref<string | null>(ME)
+      const { stores, storage } = setup(() => userId.value)
+      stores.recipes.startCopy(original)
+
+      userId.value = 'u2'
+      await flushPromises()
+
+      expect(stores.recipes.mine).toEqual([])
+      expect(storage.writeRecipeDraft).not.toHaveBeenCalledWith('u2', expect.anything())
+    })
+
+    it('keeps its origin when a saved copy deleted elsewhere is created again', async () => {
+      const { stores, services, storage } = setup()
+      storage.readRecipes.mockResolvedValue([
+        recipe({ copiedFrom: { recipeId: R2, authorName: 'Sophie' } }),
+      ])
+      await stores.recipes.startEdit(R1)
+
+      const renamed = stores.recipes.keepAsNew(R1)!
+      services.recipes.create.mockResolvedValueOnce(stored(renamed.id, renamed.content, 5))
+      await stores.recipes.saveDraft(renamed.id)
+
+      expect(services.recipes.create).toHaveBeenCalledWith(
+        expect.objectContaining({ id: renamed.id, copiedFromId: R2 }),
+      )
+    })
+  })
+
   describe('editing', () => {
     async function withRecipe(r: Recipe = recipe({ serverSeq: 4 })) {
       const context = setup()
@@ -2325,6 +2425,34 @@ describe('recipes store: after a reload', () => {
   afterEach(() => {
     for (const store of opened.splice(0)) store.$dispose()
     vi.unstubAllGlobals()
+  })
+
+  it('keeps a copy as it was started, and its original after a lost answer', async () => {
+    const server = fakeServer()
+    const first = openApp(server.service)
+    const { id } = first.store.startCopy(recipe({ id: R2, title: 'Lasagne' }))
+    await written(first.data)
+
+    const second = openApp(server.service)
+    const draft = await second.store.startEdit(id)
+    expect(draft).toMatchObject({
+      baseSeq: null,
+      copiedFromId: R2,
+      content: { title: 'Lasagne', visibility: 'private' },
+    })
+    server.loseNextAnswer()
+    await expect(second.store.saveDraft(id)).resolves.toEqual({ kind: 'offline' })
+    await written(second.data)
+
+    const third = openApp(server.service)
+    await third.store.startEdit(id)
+    await expect(third.store.saveDraft(id)).resolves.toMatchObject({ kind: 'saved' })
+    await written(third.data)
+
+    const sent = vi.mocked(server.service.create).mock.calls.map(([req]) => req.copiedFromId)
+    expect(sent).toEqual([R2, R2])
+    expect(server.held.size).toBe(1)
+    await expect(third.data.readRecipeDrafts(ME)).resolves.toEqual([])
   })
 
   it('keeps the collection in memory only: nothing of it reaches IndexedDB', async () => {
