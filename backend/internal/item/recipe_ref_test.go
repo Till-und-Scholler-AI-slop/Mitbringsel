@@ -93,12 +93,28 @@ func TestItemRecipeReference(t *testing.T) {
 		}
 		requireRecipe(t, "ListForList", items[0], recipeID)
 
+		preloaded, err := svc.ListForGroup(ctx, anna, g.ID)
+		if err != nil || len(preloaded.Items) != 1 {
+			t.Fatalf("ListForGroup() = %+v, %v, want one item", preloaded, err)
+		}
+		requireRecipe(t, "ListForGroup", preloaded.Items[0], recipeID)
+
 		updated, err := svc.Update(ctx, anna, itemID, Change{Name: Some("Rote Linsen"), Checked: Some(true)},
 			mustHLC(t, at, 1, "anna"))
 		if err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 		requireRecipe(t, "Update", updated, recipeID)
+
+		other, err := lists.Create(ctx, anna, g.ID, "Baumarkt", "")
+		if err != nil {
+			t.Fatalf("create the other list: %v", err)
+		}
+		moved, err := svc.Update(ctx, anna, itemID, Change{ListID: Some(other.ID)}, mustHLC(t, at, 2, "anna"))
+		if err != nil || moved.ListID != other.ID {
+			t.Fatalf("Update() to the other list = %+v, %v", moved, err)
+		}
+		requireRecipe(t, "move", moved, recipeID)
 	})
 
 	t.Run("deleting the recipe keeps the item and its server_seq", func(t *testing.T) {

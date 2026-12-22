@@ -1329,7 +1329,8 @@ describe('items store: itemsChanged', () => {
         l9: store.itemsOf('l9'),
         l9Status: store.statusOf('l9'),
         pending: store.pendingCount,
-        stored: storage.items,
+        // A copy: the load below writes the list again.
+        stored: JSON.parse(JSON.stringify(storage.items)) as typeof storage.items,
         outbox: outbox.entries().map((entry) => entry.change),
         deleted: batch.map((i) => store.isDeleted(i.id)),
       }
