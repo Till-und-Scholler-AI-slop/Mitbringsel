@@ -1791,6 +1791,32 @@ describe('items store: addBatch', () => {
     expect(names(store.itemsOf('l1'))).toEqual(['Eier', 'Salz', 'Mehl'])
   })
 
+  // The server refuses the whole batch for one bad key, so one key past the
+  // end takes the others with it. After "dzzzy" there is room for one key.
+  it('sends the last key there is with a single row', async () => {
+    const { store, outbox } = setup(fakeService([{ ...flour, sortKey: 'dzzzy' }]))
+    await store.load('l1')
+
+    await store.addBatch('l1', LASAGNE, [newRow('Eier')])
+
+    expect(batchIn(outbox).creates).toMatchObject([{ name: 'Eier', sortKey: 'dzzzz' }])
+  })
+
+  it('sends no key at all when the keys run out within the batch', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { store, outbox } = setup(fakeService([{ ...flour, sortKey: 'dzzzy' }]))
+    await store.load('l1')
+
+    await store.addBatch('l1', LASAGNE, ROWS)
+
+    const { creates, updates } = batchIn(outbox)
+    const added = [...creates, ...updates.map((u) => u.fallback)]
+    expect(added.map((i) => i.name)).toEqual(['Eier', 'Salz', 'Mehl'])
+    for (const i of added) expect(i).not.toHaveProperty('sortKey')
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
   it('counts a batch once while it is being stored into the outbox', async () => {
     const outbox = createFakeOutbox()
     const storing = deferred<void>()
