@@ -1,4 +1,4 @@
-import { ApiError, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
+import { ApiError, ERROR_CODE_UNKNOWN, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
 import type { ItemsService } from '@/services/api/items'
 import type { LocalData } from '@/services/storage/localData'
 import { uuidv7 } from '@/services/sync/uuidv7'
@@ -170,8 +170,13 @@ type Verdict = 'retry' | 'stop' | 'reject'
 // What to do after a failed send. A network error (no status) or anything
 // that is not an ApiError at all (e.g. a broken answer body), a timeout,
 // too many requests and server errors pass; a missing session waits for the
-// next sign-in. Every other 4xx means the server will refuse the change
-// again, however often it is sent.
+// next sign-in. Every other 4xx with a code of the API means the server will
+// refuse the change again, however often it is sent.
+//
+// A 4xx without a code (the client makes it UNKNOWN) is not from the backend,
+// which puts a code in every error: while a deploy replaces the containers,
+// Traefik or nginx answers instead (#488). The backend never saw the change,
+// so it goes out again.
 //
 // Except for a batch whose route the server does not know: an older server
 // runs after a rollback. Refusing would lose the ingredients, so the batch
@@ -181,6 +186,7 @@ function verdictOf(err: unknown, change: OutboxChange): Verdict {
   if (!(err instanceof ApiError) || err.status === undefined) return 'retry'
   if (err.status === HTTP_STATUS_UNAUTHORIZED) return 'stop'
   if (err.status === 408 || err.status === 429 || err.status >= 500) return 'retry'
+  if (err.code === ERROR_CODE_UNKNOWN) return 'retry'
   if (change.kind === 'addBatch' && err.status === 404 && err.code === ERROR_CODE_NOT_FOUND) {
     return 'retry'
   }

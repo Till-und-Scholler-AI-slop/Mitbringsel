@@ -69,7 +69,7 @@ Auf dem VPS liegt je Umgebung ein Ordner (der Pfad steht als `DEPLOY_DIR` im Git
 - Das Frontend wird in der CI gebaut und als statische Dateien in das `web`-Image kopiert.
 - Konfiguration nur über Umgebungsvariablen und je Umgebung eine `.env` auf dem Server, die nie ins Repo kommt. Eine `.env.example` dokumentiert alle Variablen.
 - Healthcheck-Endpunkt `GET /api/v1/health` für Compose und das Deployment. Das distroless-Image hat kein `curl`, deshalb prüft der Container sich mit `/server -healthcheck` selbst; der Befehl ruft den Endpunkt auf und endet mit Exit-Code 0 oder 1. Beide Images bringen ihren `HEALTHCHECK` mit, sodass `docker compose up --wait` erst bei gesunden Containern zurückkehrt.
-- nginx im `web`-Image: SPA-Fallback auf `index.html` für Deep-Links, gehashte Dateien unter `/assets/` mit `Cache-Control: immutable`, alles andere mit `no-cache` (wichtig für den späteren Service Worker), gzip.
+- nginx im `web`-Image: `503` für `/api` (siehe [Während eines Deployments](#während-eines-deployments)), SPA-Fallback auf `index.html` für Deep-Links, gehashte Dateien unter `/assets/` mit `Cache-Control: immutable`, alles andere mit `no-cache` (wichtig für den späteren Service Worker), gzip.
 - `make docker-build` baut beide Images lokal (Tag `dev`, änderbar per `IMAGE_TAG`).
 - Tägliches Backup der Production-Datenbank per `pg_dump` mit Aufbewahrung von 14 Tagen (siehe [Backups](#backups)).
 - Für lokale Entwicklung gibt es eine eigene `docker-compose.dev.yml` (nur Postgres) und ein `Makefile` mit `make dev`, `make test`, `make seed`, `make migrate`, `make docker-build`. Der Seed-Befehl (`backend/cmd/seed`) ist nicht im Backend-Image, weil das Dockerfile nur `./cmd/server` baut; auf Staging und Production lässt er sich damit nicht starten.
@@ -108,6 +108,27 @@ Secrets liegen ausschließlich in den GitHub Environments `staging` und `product
 - startet mit `docker compose up --wait` und wartet bis zu 120 Sekunden auf gesunde Container,
 - stellt bei einem Fehler Compose-Dateien und Tag wieder her, startet den alten Stand und beendet sich mit Fehler (der Job wird rot); die letzten Log-Zeilen von `backend` und `web` stehen im Job-Log,
 - entfernt nach Erfolg alle Mitbringsel-Images, die kein Container mehr nutzt (Filter auf das Label `org.opencontainers.image.source`; Images anderer Projekte bleiben unberührt).
+
+### Während eines Deployments
+
+Compose ersetzt `backend` und `web` durch neue Container. Traefik kennt eine Route nur, solange ihr Container läuft und gesund ist. Einige Sekunden lang antwortet deshalb nicht das Backend auf `/api`:
+
+| Zustand | Wer antwortet | Antwort auf `/api` |
+| --- | --- | --- |
+| `backend` und `web` fehlen | Traefik (keine Route) | `404`, reiner Text |
+| `web` läuft, `backend` fehlt oder ist noch nicht gesund | nginx | `503`, HTML (`frontend/nginx.conf`) |
+
+Beides hat keinen Fehlercode der API. Daran erkennt die Outbox, dass das Backend die Änderung nie gesehen hat, und sendet sie erneut (siehe [Offline](sync/offline.md)). Das `503` hilft zusätzlich App-Versionen, die das noch nicht können; das `404` von Traefik verwirft bei ihnen weiterhin Änderungen. Ein `Retry-After` schickt nginx bewusst nicht: Alle Geräte kämen sonst gleichzeitig zurück.
+
+Prüfen lässt sich das lokal mit `deploy/docker-compose.yml` hinter einem eigenen Traefik oder nur für nginx:
+
+```sh
+docker run --rm -d --name nginx-api-check -p 127.0.0.1:18080:8080 \
+  -v "$PWD/frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro" nginxinc/nginx-unprivileged:1.30-alpine
+curl -i -X POST http://127.0.0.1:18080/api/v1/me   # 503
+curl -i http://127.0.0.1:18080/lists/123           # 200, index.html (SPA fallback)
+docker stop nginx-api-check
+```
 
 **Migrationen werden nicht zurückgerollt.** Nach einem fehlgeschlagenen Deployment läuft das alte Backend gegen das bereits migrierte Schema. Migrationen müssen deshalb abwärtskompatibel sein (siehe [Konventionen](conventions.md)).
 
