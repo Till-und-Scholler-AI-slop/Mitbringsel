@@ -202,9 +202,10 @@ defineExpose({
   addedInForm: (itemId: string) => void itemAdded(itemId, { afterDialog: !columnMode.value }),
 })
 
-// The form may be a modal dialog: the message would move into it, but "Zeigen"
-// cannot focus a row behind it. So opening the form closes the message, also
-// one that still waits for the last dialog to be gone.
+// The form may be a modal dialog, and "Zuordnen" always is one: the message
+// would move into it, but "Zeigen" cannot focus a row behind it. So opening
+// either closes the message, also one that still waits for the last dialog to
+// be gone.
 function openNewForm(name: string, quantity?: number, unit?: Unit) {
   dismiss()
   openNew(name, quantity, unit)
@@ -212,6 +213,10 @@ function openNewForm(name: string, quantity?: number, unit?: Unit) {
 function openEditForm(item: Item) {
   dismiss()
   startEdit(item)
+}
+function startAssigning() {
+  dismiss()
+  assigning.value = true
 }
 
 // "Zeigen" moves the focus to the row while the key may still be down: a held
@@ -281,7 +286,7 @@ const displayedOpen = computed(() => {
           :category="group.category"
           :heading="!onlyOther"
           :assignable="group.category === 'other' && unknown.length > 0"
-          @assign="assigning = true"
+          @assign="startAssigning"
         >
           <ItemRow
             v-for="item in group.items"
