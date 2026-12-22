@@ -22,6 +22,8 @@ import type { GroupMember, Item, List } from '@/types/api'
 // (activity feed and, with a second active list, the pinned list); one of the
 // two cards is collapsed to a bar.
 const props = defineProps<{ list: List; members: GroupMember[] }>()
+// added: a new item from the form is in the list, with its ID.
+const emit = defineEmits<{ added: [itemId: string] }>()
 
 // Destructured, so the template unwraps the refs: only refs at the top level
 // of <script setup> lose their .value there.
@@ -76,6 +78,7 @@ function setOverviewCard(instance: unknown) {
       :initial-name="newItemName"
       :initial-quantity="newItemQuantity"
       :initial-unit="newItemUnit"
+      @added="emit('added', $event)"
       @update:open="!$event && close()"
     />
     <ItemFormDialog
@@ -116,6 +119,7 @@ function setOverviewCard(instance: unknown) {
       :collapsed="!formExpanded"
       :collapsible="overviewAvailable"
       :move-targets="moveTargets"
+      @added="emit('added', $event)"
       @close="close"
       @remove="removeEditing"
       @move="moveEditing"

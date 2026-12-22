@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import BaseToast from '@/components/base/BaseToast.vue'
+import BaseToastHint from '@/components/base/BaseToastHint.vue'
 import { supportsPopover } from '@/composables/useAnchoredPopover'
 import { openAnchoredPopovers } from '@/composables/useTopLayerOrder'
 import { TOAST_DURATION_MS, useToastsStore } from '@/stores/toasts'
@@ -112,6 +113,7 @@ function onFocusOut(event: FocusEvent) {
         'toasts--sidebar': sidebar,
         'toasts--bottom-bar': bottomBar,
         'toasts--modal': Boolean(teleportTo),
+        'toasts--hint': toasts.toasts.some((toast) => toast.kind === 'hint'),
       }"
       role="status"
       aria-live="polite"
@@ -121,22 +123,32 @@ function onFocusOut(event: FocusEvent) {
       @focusout="onFocusOut"
     >
       <TransitionGroup name="toast">
-        <BaseToast
-          v-for="toast in toasts.toasts"
-          :key="toast.id"
-          :kind="toast.kind"
-          :text="toast.text"
-          :detail="toast.detail"
-          :icon="toast.icon"
-          :action-label="toast.actionLabel"
-          :timed="toast.timed"
-          :duration-ms="TOAST_DURATION_MS"
-          :elapsed-ms="toasts.elapsedOf(toast.id)"
-          :paused="toasts.paused"
-          :focus-action="toast.focusAction && !teleportTo"
-          @action="toasts.runAction(toast.id)"
-          @close="toasts.close(toast.id)"
-        />
+        <template v-for="toast in toasts.toasts" :key="toast.id">
+          <BaseToastHint
+            v-if="toast.kind === 'hint'"
+            :text="toast.text"
+            :detail="toast.detail"
+            :icon="toast.icon"
+            :action-label="toast.actionLabel"
+            :action-icon="toast.actionIcon"
+            @action="toasts.runAction(toast.id)"
+          />
+          <BaseToast
+            v-else
+            :kind="toast.kind"
+            :text="toast.text"
+            :detail="toast.detail"
+            :icon="toast.icon"
+            :action-label="toast.actionLabel"
+            :timed="toast.timed"
+            :duration-ms="TOAST_DURATION_MS"
+            :elapsed-ms="toasts.elapsedOf(toast.id)"
+            :paused="toasts.paused"
+            :focus-action="toast.focusAction && !teleportTo"
+            @action="toasts.runAction(toast.id)"
+            @close="toasts.close(toast.id)"
+          />
+        </template>
       </TransitionGroup>
     </div>
   </Teleport>
@@ -184,6 +196,11 @@ function onFocusOut(event: FocusEvent) {
   --toast-slide-dir: -1;
   top: calc(var(--space-3) + env(safe-area-inset-top));
   bottom: auto;
+}
+
+/* A hint is narrower than the stack: what lies next to it stays clickable. */
+.toasts--hint {
+  pointer-events: none;
 }
 
 /* Desktop: centered at the bottom of the content, right of the sidebar when

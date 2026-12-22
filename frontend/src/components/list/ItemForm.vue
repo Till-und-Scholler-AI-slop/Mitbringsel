@@ -42,6 +42,8 @@ const props = withDefaults(
 )
 // fromKeyboard: Delete was pressed with Enter or Space (see DoneSection).
 const emit = defineEmits<{
+  // A new item is in the list, with its ID.
+  added: [itemId: string]
   close: []
   remove: [fromKeyboard: boolean]
   // Whether the fields differ from what the form opened with.
@@ -71,6 +73,7 @@ const {
   initialQuantity: () => props.initialQuantity,
   initialUnit: () => props.initialUnit,
   item: () => props.item,
+  onAdded: (itemId) => emit('added', itemId),
 })
 
 watch(dirty, (now) => emit('dirty', now))

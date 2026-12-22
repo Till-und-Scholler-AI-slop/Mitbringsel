@@ -1277,9 +1277,11 @@ export function defineItemsStore(
     /**
      * Adds an item at the end of the list. It shows at once, with an ID, the
      * time from this device and the key after the last item, in a list the
-     * store holds; the answer of the server replaces it.
+     * store holds; the answer of the server replaces it. Returns the ID once
+     * the item is in the outbox, or null if nobody is signed in.
      */
-    async function create(listId: string, item: NewItem): Promise<void> {
+    async function create(listId: string, item: NewItem): Promise<string | null> {
+      const signedIn = outbox !== null
       const id = newId()
       const sortKey = appendKey(listId)
       await write({
@@ -1293,6 +1295,7 @@ export function defineItemsStore(
         quantity: item.quantity ?? null,
         unit: item.unit ?? null,
       })
+      return signedIn ? id : null
     }
 
     /**

@@ -397,6 +397,9 @@
     "groups": {
       "onlyOther": "Alles hier ist „Sonstiges“, darum gibt es keine Überschriften."
     },
+    "added": {
+      "show": "Zeigen"
+    },
     "done": {
       "title": "Erledigt ({count})",
       "remove": "Entfernen",

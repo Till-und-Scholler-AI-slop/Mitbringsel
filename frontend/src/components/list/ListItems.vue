@@ -10,6 +10,8 @@ import DoneSection from '@/components/list/DoneSection.vue'
 import ItemGroup from '@/components/list/ItemGroup.vue'
 import ItemRow from '@/components/list/ItemRow.vue'
 import QuickAddBar from '@/components/list/QuickAddBar.vue'
+import { useAddedItem } from '@/composables/useAddedItem'
+import { visibleArea } from '@/composables/useAnchoredPopover'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useItemCategories } from '@/composables/useItemCategories'
 import { useItemFormControl } from '@/composables/useItemFormControl'
@@ -96,6 +98,8 @@ watch(groups, async () => {
 // Sorting the open items with the keyboard and by dragging (issue #140); the
 // store finds the keys, this component only names the place.
 const openList = ref<HTMLElement | null>(null)
+const groupList = ref<HTMLElement | null>(null)
+const groupedRows = ref<InstanceType<typeof ItemRow>[]>([])
 const addBar = ref<ComponentPublicInstance | null>(null)
 const announcement = ref('')
 
@@ -119,22 +123,22 @@ const { onKeydown } = useSortKeyboard({
   onAnnounce: (itemId, place, count, edge) => void announce(itemId, place, count, edge),
 })
 
-// Where auto-scrolling starts at the bottom while a row is dragged. On the
-// phone the quick-add bar sticks to the bottom of the screen (or sits at the
-// end of a short list), below the items: the zone ends above it. On larger
-// screens it is above the list, so the screen edge counts. Telling the two
-// apart by the position of the bar (not by a media query) also covers the
-// bar lifted above the keyboard.
+// Down to where rows are in sight; while a row is dragged, auto-scrolling
+// starts there. On the phone the quick-add bar sticks to the bottom of the
+// screen (or sits at the end of a short list), below the items: the zone ends
+// above it. On larger screens it is above the list, so the screen edge counts.
+// Telling the two apart by the position of the bar (not by a media query) also
+// covers the bar lifted above the keyboard.
 function bottomEdge(): number {
   const viewport = window.visualViewport?.height ?? window.innerHeight
   const bar = (addBar.value?.$el as HTMLElement | undefined)?.getBoundingClientRect()
-  const list = openList.value?.getBoundingClientRect()
+  const list = (openList.value ?? groupList.value)?.getBoundingClientRect()
   if (!bar || !list || bar.top <= list.top) return viewport
   return Math.min(bar.top, viewport)
 }
 
-// Where auto-scrolling starts at the top: below the status bar, which the
-// app draws under in the iOS PWA (viewport-fit=cover, base.css).
+// The same at the top: below the status bar, which the app draws under in the
+// iOS PWA (viewport-fit=cover, base.css).
 function topEdge(): number {
   const inset = getComputedStyle(document.documentElement).getPropertyValue('--safe-area-top')
   return Number.parseFloat(inset) || 0
@@ -149,6 +153,23 @@ const { displayedIds, liftOf, styleOf, slot } = useSortDrag({
   onAnnounce: (itemId, place, count) => void announce(itemId, place, count, null),
 })
 
+// Where a new item went, in the grouped view.
+const { itemAdded, dismiss, shownId } = useAddedItem({
+  groups: () => groups.value,
+  rowOf(itemId) {
+    const row = groupedRows.value.find((r) => r.$props.item.id === itemId)
+    return row && { element: row.$el as HTMLElement, focus: row.focus }
+  },
+  area() {
+    const { top, bottom } = visibleArea()
+    return { top: Math.max(top, topEdge()), bottom: Math.min(bottom, bottomEdge()) }
+  },
+})
+defineExpose({
+  /** An item was added in the item form: a dialog, or the card in the column. */
+  addedInForm: (itemId: string) => void itemAdded(itemId, { afterDialog: !columnMode.value }),
+})
+
 // While a row is dragged, the rows keep the order of the lift; the drop
 // changes it in the store.
 const displayedOpen = computed(() => {
@@ -160,7 +181,9 @@ const displayedOpen = computed(() => {
 <template>
   <div class="list-items">
     <!-- First in the DOM and on the desktop, so it comes first for the
-       keyboard; on the phone CSS moves it to the bottom of the screen. -->
+       keyboard; on the phone CSS moves it to the bottom of the screen.
+       input: with the next item being typed, the message about the last one
+       would lie over the suggestions. -->
     <QuickAddBar
       ref="addBar"
       class="add-bar"
@@ -169,6 +192,8 @@ const displayedOpen = computed(() => {
       :opens-dialog="!columnMode"
       :pressed="columnMode ? formExpanded && editingId === null : undefined"
       @details="openNew"
+      @added="itemAdded"
+      @input="dismiss"
     />
 
     <p v-if="list.archivedAt" class="archived">
@@ -193,7 +218,7 @@ const displayedOpen = computed(() => {
     </BaseEmptyState>
 
     <template v-else>
-      <div v-if="groups && groups.length > 0" class="groups">
+      <div v-if="groups && groups.length > 0" ref="groupList" class="groups">
         <p v-if="onlyOther" class="only-other">{{ t('list.groups.onlyOther') }}</p>
         <!-- data-item-id: finds the row again in another group (rowControl). -->
         <ItemGroup
@@ -205,6 +230,7 @@ const displayedOpen = computed(() => {
           <ItemRow
             v-for="item in group.items"
             :key="item.id"
+            ref="groupedRows"
             :data-item-id="item.id"
             :item="item"
             :person="personOf(item)"
@@ -213,6 +239,7 @@ const displayedOpen = computed(() => {
             :pending="items.isPending(item.id)"
             :opens-dialog="!columnMode"
             :selectable="columnMode"
+            :shown="shownId === item.id"
             @toggle="toggle(item)"
             @edit="startEdit(item)"
           />

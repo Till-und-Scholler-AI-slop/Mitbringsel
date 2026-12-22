@@ -66,6 +66,29 @@ describe('AppToasts', () => {
     expect(store.toasts).toHaveLength(0)
   })
 
+  it('shows a hint as one button, and lets clicks next to it through', async () => {
+    const store = useToastsStore()
+    const ends: ToastEnd[] = []
+    const wrapper = mountToasts()
+    store.show({
+      kind: 'hint',
+      text: 'Butter',
+      detail: 'Chilled',
+      actionLabel: 'Show',
+      actionIcon: 'arrowUp',
+      onEnd: (r) => ends.push(r),
+    })
+    await nextTick()
+
+    expect(wrapper.get('.toasts').classes()).toContain('toasts--hint')
+    const buttons = wrapper.findAll('button')
+    expect(buttons.map((b) => b.text())).toEqual(['Butter, Chilled, Show'])
+
+    await buttons[0]!.trigger('click')
+    expect(ends).toEqual(['action'])
+    expect(wrapper.get('.toasts').classes()).not.toContain('toasts--hint')
+  })
+
   it('pauses while a mouse is over the stack, not for a finger', async () => {
     const store = useToastsStore()
     const wrapper = mountToasts()

@@ -31,6 +31,7 @@ const props = withDefaults(
 )
 // fromKeyboard: Delete was pressed with Enter or Space (see DoneSection).
 const emit = defineEmits<{
+  added: [itemId: string]
   remove: [fromKeyboard: boolean]
   move: [target: List, change: ItemChange]
 }>()
@@ -63,6 +64,7 @@ function onMove(listId: string) {
       :initial-unit="initialUnit"
       :item="item"
       :creator-name="creatorName"
+      @added="emit('added', $event)"
       @close="open = false"
       @remove="emit('remove', $event)"
     >

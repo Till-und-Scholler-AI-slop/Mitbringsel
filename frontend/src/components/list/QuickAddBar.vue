@@ -11,7 +11,7 @@ import { useQuantityText } from '@/composables/useQuantityText'
 import { ITEM_NAME_MAX_LENGTH } from '@/services/itemForm'
 import { decimalSeparatorFor, parseQuickAdd } from '@/services/quickAdd'
 import { deriveQuickAddQuery, resolveQuickAddSelection } from '@/services/suggestions'
-import { useItemsStore } from '@/stores/items'
+import { type NewItem, useItemsStore } from '@/stores/items'
 import type { ItemSuggestion, Unit } from '@/types/api'
 
 const DETECTED_ANNOUNCE_DELAY_MS = 500
@@ -39,7 +39,11 @@ const props = withDefaults(
   }>(),
   { groupId: undefined, opensDialog: true, pressed: undefined, compact: false, label: undefined },
 )
-const emit = defineEmits<{ details: [name: string, quantity?: number, unit?: Unit] }>()
+// added: the item is in the list, with its ID.
+const emit = defineEmits<{
+  details: [name: string, quantity?: number, unit?: Unit]
+  added: [itemId: string]
+}>()
 
 const { t, locale } = useI18n()
 const items = useItemsStore()
@@ -162,19 +166,24 @@ function keepAsName() {
   focus()
 }
 
+async function create(item: NewItem) {
+  const id = await items.create(props.listId, item)
+  if (id) emit('added', id)
+}
+
 function selectSuggestion(suggestion: ItemSuggestion) {
   clearAnnounceTimer()
   const resolved = resolveQuickAddSelection(suggestion, quickAddQuery.value)
   name.value = ''
   keptAsName.value = false
   if (resolved.quantity !== null) {
-    void items.create(props.listId, {
+    void create({
       name: resolved.name,
       quantity: resolved.quantity,
       unit: resolved.unit,
     })
   } else {
-    void items.create(props.listId, { name: resolved.name })
+    void create({ name: resolved.name })
   }
   focus()
 }
@@ -188,13 +197,13 @@ function add() {
   name.value = ''
   keptAsName.value = false
   if (recognized) {
-    void items.create(props.listId, {
+    void create({
       name: recognized.name,
       quantity: recognized.quantity,
       unit: recognized.unit ?? null,
     })
   } else {
-    void items.create(props.listId, { name: trimmed })
+    void create({ name: trimmed })
   }
 }
 </script>

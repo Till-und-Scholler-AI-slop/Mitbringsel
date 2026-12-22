@@ -5,10 +5,15 @@ import type { IconName } from '@/components/base/icons'
 
 /** How long a toast stays, unless it is an error or the stack is paused. */
 export const TOAST_DURATION_MS = 5000
-/** At most this many toasts are shown; a new one pushes out the oldest. */
+/** At most this many toasts are shown; a new one pushes out a hint, else the oldest. */
 export const MAX_TOASTS = 3
 
-export type ToastKind = 'success' | 'info' | 'error'
+/**
+ * hint: a small message that can be missed, one button as a whole
+ * (BaseToastHint). It needs an actionLabel, and it goes first when the stack
+ * is full, even if it is the newest: so it never pushes out an "Undo".
+ */
+export type ToastKind = 'success' | 'info' | 'error' | 'hint'
 
 /**
  * Why a toast went away: its time ran out, the user closed it, pressed its
@@ -19,12 +24,14 @@ export type ToastEnd = 'timeout' | 'closed' | 'action' | 'replaced'
 export interface ToastOptions {
   kind: ToastKind
   text: string
-  /** A second, smaller line. */
+  /** A second, smaller line; in a hint a muted word next to the text. */
   detail?: string
   /** The symbol on the badge; each kind has a default. */
   icon?: IconName
   /** The label of a button next to the text, e.g. "Undo". */
   actionLabel?: string
+  /** A symbol after the label; only a hint shows it. */
+  actionIcon?: IconName
   /**
    * Moves the focus to the action once the toast is shown. Only for a toast
    * started from the keyboard: the focus pauses the time.
@@ -42,6 +49,7 @@ export interface Toast {
   detail: string | null
   icon: IconName
   actionLabel: string | null
+  actionIcon: IconName | null
   focusAction: boolean
   /** False for errors: they stay until closed. */
   timed: boolean
@@ -51,6 +59,7 @@ const DEFAULT_ICONS: Record<ToastKind, IconName> = {
   success: 'check',
   info: 'info',
   error: 'alert',
+  hint: 'check',
 }
 
 // The clock of one timed toast. While running, `startedAt` says since when;
@@ -92,7 +101,7 @@ export const useToastsStore = defineStore('toasts', () => {
     clock.remaining -= Date.now() - clock.startedAt
   }
 
-  /** Shows a toast and returns its ID. */
+  /** Shows a toast and returns its ID. A hint is gone at once if the stack is full. */
   function show(options: ToastOptions): number {
     const id = ++nextId
     const timed = options.kind !== 'error'
@@ -103,6 +112,7 @@ export const useToastsStore = defineStore('toasts', () => {
       detail: options.detail ?? null,
       icon: options.icon ?? DEFAULT_ICONS[options.kind],
       actionLabel: options.actionLabel ?? null,
+      actionIcon: options.actionIcon ?? null,
       focusAction: options.focusAction ?? false,
       timed,
     })
@@ -117,7 +127,8 @@ export const useToastsStore = defineStore('toasts', () => {
       }
     }
     if (toasts.value.length > MAX_TOASTS) {
-      end(toasts.value[0]!.id, 'replaced')
+      const first = toasts.value.find((toast) => toast.kind === 'hint') ?? toasts.value[0]!
+      end(first.id, 'replaced')
     }
     return id
   }
