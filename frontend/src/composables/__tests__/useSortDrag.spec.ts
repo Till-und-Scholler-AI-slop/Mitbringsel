@@ -642,6 +642,71 @@ describe('useSortDrag: the measured layout', () => {
     expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 1)
   })
 
+  it.each([
+    { name: 'only held', y: 175 },
+    { name: 'moved, but not past a row', y: 185 },
+  ])('writes nothing when a row comes in above a row that is $name', async ({ y }) => {
+    const { ids, part, onDrop, onAnnounce } = setupResizable()
+    const grip = part('c', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 175)
+    pointer(grip, 'pointermove', y)
+    // Someone else unchecks x, which stands between b and c.
+    ids.value = ['a', 'b', 'x', 'c', 'd']
+    await nextTick()
+    pointer(grip, 'pointerup', y)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(onAnnounce).not.toHaveBeenCalled()
+  })
+
+  it('keeps a real move when the row it passed goes and another one comes', async () => {
+    const { ids, list, drag, row, part, resize, onDrop } = setupResizable()
+    const grip = part('c', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 175)
+    pointer(grip, 'pointermove', 120) // past b, right after a
+    ids.value = ['a', 'x', 'c', 'd']
+    row('b').remove()
+    addRow(list, 'x', { top: 232, height: 58 })
+    await nextTick()
+    resize(WITHOUT_B, 6)
+
+    // Without b this is the measured place of c, but x stands before it now.
+    expect(drag.slot.value).toEqual({ top: 64, height: 58 })
+    pointer(grip, 'pointermove', 121)
+    pointer(grip, 'pointerup', 121)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('c', 1)
+  })
+
+  it('keeps a real move when rows go and come back while the row settles', async () => {
+    const { ids, list, row, part, resize, onDrop } = setupResizable()
+    const grip = part('b', '[data-sort-grip]')
+    const a = row('a')
+
+    pointer(grip, 'pointerdown', 102)
+    ids.value = ['b', 'c', 'd']
+    a.remove()
+    await nextTick()
+    resize(
+      { b: { top: 0, height: 76 }, c: { top: 82, height: 58 }, d: { top: 146, height: 98 } },
+      6,
+    )
+    pointer(grip, 'pointermove', 112)
+    pointer(grip, 'pointerup', 112) // between c and d
+    // As many rows as at the release, but b is the second one again.
+    ids.value = ['a', 'b', 'c']
+    list.prepend(a)
+    row('d').remove()
+    await nextTick()
+    resize({ a: GEOMETRY.a!, b: GEOMETRY.b!, c: GEOMETRY.c! }, 6)
+
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('b', 2)
+  })
+
   it('measures again when a row goes and one of the same height comes', async () => {
     const { ids, list, drag, row, part } = setupResizable()
     const grip = part('c', '[data-sort-grip]')

@@ -14,11 +14,11 @@ import {
   autoScrollSpeed,
   clampOffset,
   isOutside,
+  moveInGroup,
   type RowBox,
   shiftOf,
   slotTop,
   targetIndex,
-  toIndexAfter,
 } from '@/services/sortDrag'
 
 /** How long a finger rests on a row before it lifts. */
@@ -27,7 +27,7 @@ export const SORT_LONG_PRESS_MS = 400
 export const SORT_LONG_PRESS_TOLERANCE_PX = 8
 /** The settling of a dropped row into its gap. */
 export const SORT_DROP_MS = 160
-/** Released further outside the open items, the row goes back. */
+/** Released further outside the rows of its group, the row goes back. */
 export const SORT_OUTSIDE_MARGIN_PX = 48
 /** Moved further after the lift, the row counts as moving. */
 const MOVE_THRESHOLD_PX = 4
@@ -41,10 +41,16 @@ export interface SortLift {
 }
 
 export interface SortDragOptions {
-  /** The <ul> of the open items. */
+  /** The element around the open rows: the <ul> of the flat list, or the
+   * element around all groups. The rows are measured relative to it, so it is
+   * positioned and nothing between it and a row is. */
   list: () => HTMLElement | null
   /** The IDs of the open items in the current order of the store. */
   openIds: () => string[]
+  /** The open items that sort with this one, in display order: those of its
+   * group in the grouped view (ADR 0020), each group in a <ul> of its own.
+   * Left out, the list is one group. */
+  groupOf?: (itemId: string) => readonly string[]
   /** The highest y (client coordinates) that is still visible below the
    * status bar: the auto-scroll zone at the top starts there. */
   topEdge: () => number
@@ -53,7 +59,7 @@ export interface SortDragOptions {
   bottomEdge: () => number
   /** Moves the item to `toIndex` (items.reorder). */
   onDrop: (itemId: string, toIndex: number) => void
-  /** Tells a screen reader the new place of the item (1-based). */
+  /** Tells a screen reader the new place of the item (1-based) in its group. */
   onAnnounce: (itemId: string, place: number, count: number) => void
 }
 
@@ -69,8 +75,11 @@ interface Drag {
   clientY: number
 }
 
-/** The open rows as laid out, without the transforms of the drag. */
+/** The rows of one group as laid out, without the transforms of the drag. In
+ * the flat list these are all open rows. */
 interface Layout {
+  /** The <ul> of these rows: only here the row lands. */
+  group: HTMLElement
   rows: RowBox[]
   /** The index of the lifted row in `rows`. */
   from: number
@@ -78,7 +87,7 @@ interface Layout {
   gap: number
   /** The top of the lifted row's old place on the page. */
   pageTop: number
-  /** The height of the whole list. */
+  /** The height of the whole list, with all groups. */
   listHeight: number
 }
 
@@ -93,15 +102,19 @@ interface Pending {
 
 /**
  * Sorting the open items by dragging a row (issue #140), with pointer events
- * on the <ul> (event delegation). The grip lifts the row at once, for every
- * pointer; a finger resting on the rest of the row lifts it after
- * SORT_LONG_PRESS_MS, a finger that moves before scrolls the page as always.
+ * on the element around the rows (event delegation). The grip lifts the row at
+ * once, for every pointer; a finger resting on the rest of the row lifts it
+ * after SORT_LONG_PRESS_MS, a finger that moves before scrolls the page as
+ * always.
  *
  * While a row is lifted, the list keeps the order of the lift
  * (`displayedIds`): the row follows the pointer with a transform, the others
  * move aside with a transform and a dashed gap (`slot`) shows the place. Only
  * the drop changes the order in the store. The release never checks the item
  * off: the click that follows is swallowed.
+ *
+ * In the grouped view a row only moves within its group (`groupOf`): only
+ * those rows are measured, make room and are places to drop.
  */
 export function useSortDrag(options: SortDragOptions): {
   displayedIds: (ids: string[]) => string[]
@@ -109,7 +122,9 @@ export function useSortDrag(options: SortDragOptions): {
   styleOf: (id: string) => StyleValue
   slot: Readonly<Ref<{ top: number; height: number } | null>>
   dragging: Readonly<Ref<boolean>>
+  liftedId: Readonly<Ref<string | null>>
 } {
+  const groupOf = options.groupOf ?? options.openIds
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 
   // What the template needs.
@@ -125,6 +140,9 @@ export function useSortDrag(options: SortDragOptions): {
   const settling = ref(false)
 
   let drag: Drag | null = null
+  // The row was dragged to another place, and only measuring again made that
+  // its own one: the row it had passed is gone.
+  let movedToOwnPlace = false
   let pending: Pending | null = null
   let dropTimer: ReturnType<typeof setTimeout> | null = null
   let scrollFrame = 0
@@ -135,6 +153,11 @@ export function useSortDrag(options: SortDragOptions): {
   // of another device comes or goes: all of them change the size of the list.
   const resizeObserver =
     typeof ResizeObserver === 'function' ? new ResizeObserver(remeasure) : undefined
+
+  // styleOf runs for every row on every move, so it must not search the rows.
+  const indexById = computed(
+    () => new Map(layout.value?.rows.map((row, index) => [row.id, index] as const)),
+  )
 
   const slot = computed(() => {
     // The refs first: a computed only updates on what it read.
@@ -151,42 +174,62 @@ export function useSortDrag(options: SortDragOptions): {
     return row && element?.contains(row) ? row : null
   }
 
+  function openRows(): HTMLElement[] {
+    return element ? Array.from(element.querySelectorAll<HTMLElement>('li[data-sort-id]')) : []
+  }
+
+  /** The <ul> the row of an item stands in now. */
+  function groupElementOf(itemId: string): HTMLElement | null {
+    return openRows().find((row) => row.dataset.sortId === itemId)?.parentElement ?? null
+  }
+
   // offsetTop and offsetHeight leave out transforms, so this also works in the
-  // middle of a drag. The gap comes from the style of the list, not from the
+  // middle of a drag. The gap comes from the style of the <ul>, not from the
   // distance of two rows: a row someone else just changed has a margin. Rows
   // that came after the lift stand last (displayedIds) and are no place to
   // drop, so they are left out.
   function measure(liftedId: string): Layout | null {
-    if (!element) return null
+    const group = groupElementOf(liftedId)
+    if (!element || !group) return null
     const known = frozen.value && new Set(frozen.value)
-    const rows = Array.from(element.querySelectorAll<HTMLElement>('li[data-sort-id]'), (row) => ({
-      id: row.dataset.sortId ?? '',
-      top: row.offsetTop,
-      height: row.offsetHeight,
-    })).filter((row) => !known || known.has(row.id))
+    const rows = openRows()
+      .filter((row) => row.parentElement === group)
+      .map((row) => ({
+        id: row.dataset.sortId ?? '',
+        top: row.offsetTop,
+        height: row.offsetHeight,
+      }))
+      .filter((row) => !known || known.has(row.id))
     const from = rows.findIndex((row) => row.id === liftedId)
     const lifted = rows[from]
     if (!lifted) return null
     const list = element.getBoundingClientRect()
     return {
+      group,
       rows,
       from,
-      gap: Number.parseFloat(getComputedStyle(element).rowGap) || 0,
+      gap: Number.parseFloat(getComputedStyle(group).rowGap) || 0,
       pageTop: list.top + window.scrollY + lifted.top,
       listHeight: list.height,
     }
   }
 
+  function sameRows(a: readonly RowBox[], b: readonly RowBox[]): boolean {
+    return a.length === b.length && a.every((row, index) => row.id === b[index]?.id)
+  }
+
   function remeasure() {
     const next = drag && measure(drag.id)
-    if (!next) return
+    if (!next || !layout.value) return
     if (phase.value !== 'drop') {
+      const elsewhere = to.value !== layout.value.from
       layout.value = next
       update()
       // Only held so far: the gap does not show yet, so rows that move under
       // the finger must not choose a new place.
       if (phase.value === 'lift') to.value = next.from
-    } else if (next.rows.length === layout.value?.rows.length) {
+      if (elsewhere && to.value === next.from) movedToOwnPlace = true
+    } else if (sameRows(next.rows, layout.value.rows)) {
       // The place is chosen: it only counts among the rows of the release.
       layout.value = next
       dy.value = settledOffset(next)
@@ -216,6 +259,9 @@ export function useSortDrag(options: SortDragOptions): {
       const press = pending
       if (!press) return
       cancelPending()
+      // It changed its group meanwhile: its new row is somewhere else, not
+      // under the finger.
+      if (!press.row.isConnected) return
       lift(press.pointerId, press.id, press.y, press.x)
       if (!drag) return
       navigator.vibrate?.(10)
@@ -250,6 +296,7 @@ export function useSortDrag(options: SortDragOptions): {
     phase.value = 'lift'
     dy.value = 0
     to.value = measured.from
+    movedToOwnPlace = false
     settling.value = false
     dragging.value = true
     document.documentElement.classList.add('sort-dragging')
@@ -278,16 +325,16 @@ export function useSortDrag(options: SortDragOptions): {
 
   function scrollStep() {
     scrollFrame = 0
-    if (!drag || phase.value !== 'move' || !element) return
+    if (!drag || phase.value !== 'move' || !layout.value) return
     const top = options.topEdge()
     const bottom = options.bottomEdge()
     const speed = autoScrollSpeed(drag.clientY, top, bottom)
     if (speed === 0) return
-    // Stop once the end of the list is in view: further on, the row could not
-    // follow and the release would land outside the list. The next pointer
-    // move starts the loop again.
-    const list = element.getBoundingClientRect()
-    if ((speed > 0 && list.bottom <= bottom) || (speed < 0 && list.top >= top)) return
+    // Stop once the end of the group is in view: further on, the row could not
+    // follow and the release would land outside of it. The next pointer move
+    // starts the loop again.
+    const group = layout.value.group.getBoundingClientRect()
+    if ((speed > 0 && group.bottom <= bottom) || (speed < 0 && group.top >= top)) return
     window.scrollBy(0, speed)
     update()
     scrollFrame = requestAnimationFrame(scrollStep)
@@ -314,9 +361,10 @@ export function useSortDrag(options: SortDragOptions): {
   }
 
   function release(event: PointerEvent) {
-    if (!drag || !layout.value || !element) return
+    if (!drag || !layout.value) return
     const point = { x: event.clientX, y: event.clientY }
-    if (isOutside(point, element.getBoundingClientRect(), SORT_OUTSIDE_MARGIN_PX)) {
+    const group = layout.value.group.getBoundingClientRect()
+    if (isOutside(point, group, SORT_OUTSIDE_MARGIN_PX)) {
       cancel()
       return
     }
@@ -335,19 +383,24 @@ export function useSortDrag(options: SortDragOptions): {
     dropTimer = null
     const current = drag
     if (!current || !layout.value) return
+    // Released at its own place: nothing to write, even if rows that came after
+    // the lift stand between it and its neighbour above by now.
+    if (to.value === layout.value.from && !movedToOwnPlace) {
+      reset()
+      return
+    }
     const others = layout.value.rows.map((r) => r.id).filter((id) => id !== current.id)
     const beforeId = others[to.value - 1] ?? null
     const afterId = others[to.value] ?? null
-    const ids = options.openIds()
-    const toIndex = toIndexAfter(ids, current.id, beforeId, afterId)
-    const index = ids.indexOf(current.id)
+    const group = groupOf(current.id)
+    const move = moveInGroup(options.openIds(), group, current.id, beforeId, afterId)
     reset()
-    if (toIndex === null || index < 0 || toIndex === index) return
+    if (!move) return
     // The store shows the new order at once; keep the transforms from
     // gliding back for the frame in which the rows move in the DOM.
     settle()
-    options.onDrop(current.id, toIndex)
-    options.onAnnounce(current.id, toIndex + 1, ids.length)
+    options.onDrop(current.id, move.toIndex)
+    options.onAnnounce(current.id, move.place + 1, group.length)
   }
 
   function settle() {
@@ -502,21 +555,35 @@ export function useSortDrag(options: SortDragOptions): {
     { immediate: true, flush: 'post' },
   )
 
-  // Checked off, deleted or moved elsewhere meanwhile: nothing left to drop.
-  // Another row came or went: measure once the rows are in the DOM.
-  const stopIdsWatch = watch(
-    () => options.openIds(),
-    (ids) => {
-      // cancel, not reset: the row that moves up under the finger must not
-      // get the click of the release.
+  // Another row came or went, or changed its group: look again once the rows
+  // are in the DOM. A dragged row that changes its group is built anew in
+  // another <ul>, and the places it was dragged over are not its own any more.
+  function rowsChanged() {
+    if (!drag || !layout.value) return
+    if (groupElementOf(drag.id) !== layout.value.group) cancel()
+    else remeasureSameSize()
+  }
+
+  const stopRowsWatch = watch(
+    // A new array each time, so this runs whenever something in it changes.
+    // Asking for the group of any one item is enough to notice another
+    // grouping: a name that gets another category leaves openIds() as it is.
+    () => {
+      const ids = options.openIds()
+      return [ids, groupOf(ids[0] ?? '')] as const
+    },
+    ([ids]) => {
+      // Checked off, deleted or moved elsewhere meanwhile: nothing left to
+      // drop. cancel, not reset: the row that moves up under the finger must
+      // not get the click of the release.
       if (drag && !ids.includes(drag.id)) cancel()
-      else if (drag) void nextTick(remeasureSameSize)
+      else if (drag) void nextTick(rowsChanged)
     },
   )
 
   onScopeDispose(() => {
     stopWatch()
-    stopIdsWatch()
+    stopRowsWatch()
     if (element) detach(element)
     element = null
     cancelPending()
@@ -526,9 +593,11 @@ export function useSortDrag(options: SortDragOptions): {
 
   // --- What the template reads ---
 
+  /** The order to show the rows of one group in (all of them, if flat). */
   function displayedIds(ids: string[]): string[] {
     const order = frozen.value
-    if (!order) return ids
+    // Only the group of the lifted row stands still.
+    if (!order || !liftedId.value || !ids.includes(liftedId.value)) return ids
     // New rows (from another device) come last, so they do not move the
     // measured ones; gone rows drop out.
     const present = new Set(ids)
@@ -560,11 +629,11 @@ export function useSortDrag(options: SortDragOptions): {
       }
     }
     const { rows, from, gap } = layout.value
-    const index = rows.findIndex((r) => r.id === id)
+    const index = indexById.value.get(id)
     const height = rows[from]?.height ?? 0
-    const shift = index < 0 ? 0 : shiftOf(index, from, to.value, height + gap)
+    const shift = index === undefined ? 0 : shiftOf(index, from, to.value, height + gap)
     return { transform: shift === 0 ? undefined : `translateY(${shift}px)`, '--sort-move': motion }
   }
 
-  return { displayedIds, liftOf, styleOf, slot, dragging }
+  return { displayedIds, liftOf, styleOf, slot, dragging, liftedId }
 }

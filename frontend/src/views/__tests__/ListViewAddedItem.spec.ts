@@ -135,7 +135,7 @@ async function setup({ wide = false, reducedMotion = false, locale = 'de' as 'de
     await nextTick()
   }
   const idOf = (name: string) => fake.stores.items.itemsOf('l1').find((i) => i.name === name)!.id
-  const row = (name: string) => wrapper.get(`[data-item-id="${idOf(name)}"]`)
+  const row = (name: string) => wrapper.get(`[data-sort-id="${idOf(name)}"]`)
   const itemForm = () => wrapper.findAll('form').find((form) => form.find('.name-field').exists())!
   return { wrapper, itemForm, router, input, settle, add, messages, press, idOf, row }
 }
@@ -493,7 +493,7 @@ describe('the item form', () => {
   // Behind a modal dialog "Zeigen" could scroll, but not focus the row.
   it.each([
     ['the button beside the input', '.add-bar .details'],
-    ['"…" of another item', '[data-item-id="1"] .edit'],
+    ['"…" of another item', '[data-sort-id="1"] .edit'],
   ])('dialog: opening it with %s closes the message', async (_, button) => {
     places.Butter = ABOVE
     const { wrapper, settle, add, messages } = await setup()

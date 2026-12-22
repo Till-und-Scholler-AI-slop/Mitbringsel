@@ -1,5 +1,5 @@
-/** Marks a row whose element is built anew when it moves to another list. */
-const ROW_SELECTOR = '[data-item-id]'
+/** The row of an open item (ItemRow). */
+const ROW_SELECTOR = '[data-sort-id]'
 
 /**
  * The control of a row (its checkbox, its edit button …) as it stands in the
@@ -14,7 +14,7 @@ export function rowControlNow(control: HTMLElement): HTMLElement | null {
   const oldRow = control.closest<HTMLElement>(ROW_SELECTOR)
   if (!oldRow) return null
   const row = Array.from(document.querySelectorAll<HTMLElement>(ROW_SELECTOR)).find(
-    (candidate) => candidate.dataset.itemId === oldRow.dataset.itemId,
+    (candidate) => candidate.dataset.sortId === oldRow.dataset.sortId,
   )
   const index = Array.from(oldRow.querySelectorAll('button')).findIndex((b) => b === control)
   return row?.querySelectorAll('button')[index] ?? null

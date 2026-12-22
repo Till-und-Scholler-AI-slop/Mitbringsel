@@ -392,7 +392,12 @@
       "grip": "Move {name}",
       "place": "{name}, position {place} of {count}",
       "atTop": "{name}, position 1 of {count}, already at the top",
-      "atBottom": "{name}, position {count} of {count}, already at the bottom"
+      "atBottom": "{name}, position {count} of {count}, already at the bottom",
+      "inGroup": {
+        "place": "{name}, {group}, position {place} of {count}",
+        "atTop": "{name}, position 1 of {count}, already at the top of {group}",
+        "atBottom": "{name}, position {count} of {count}, already at the bottom of {group}"
+      }
     },
     "groups": {
       "onlyOther": "Everything here is “Other”, so there are no headings.",

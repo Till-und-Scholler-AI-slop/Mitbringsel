@@ -74,11 +74,14 @@ function toggle(item: Item) {
 }
 
 // The grouped view (ADR 0020), remembered per list on this device. null: the
-// list is flat, and nothing asks for a category. Sorting is off in the groups.
+// list is flat, and nothing asks for a category.
 const { categoryOf } = useItemCategories(() => props.list.groupId)
 const grouped = computed(() => isGrouped(props.list.id))
 const groups = computed(() =>
   grouped.value ? groupItems(open.value, (name) => categoryOf(name).category) : null,
+)
+const groupByItem = computed(
+  () => new Map(groups.value?.flatMap((group) => group.items.map((i) => [i.id, group] as const))),
 )
 // Headings tell nothing if every item is in "other"; a sentence says why.
 const onlyOther = computed(
@@ -128,17 +131,26 @@ watch(groups, async () => {
 })
 
 // Sorting the open items with the keyboard and by dragging (issue #140); the
-// store finds the keys, this component only names the place.
+// store finds the keys, this component only names the place. In the grouped
+// view an item only moves within its group.
 const openList = ref<HTMLElement | null>(null)
 const groupList = ref<HTMLElement | null>(null)
 const groupedRows = ref<InstanceType<typeof ItemRow>[]>([])
+const sortArea = () => openList.value ?? groupList.value
+const openIds = () => open.value.map((i) => i.id)
+const groupOf = (itemId: string) =>
+  groups.value ? (groupByItem.value.get(itemId)?.items.map((i) => i.id) ?? []) : openIds()
 const addBar = ref<ComponentPublicInstance | null>(null)
 const announcement = ref('')
 
 async function announce(itemId: string, place: number, count: number, edge: SortEdge) {
   const name = open.value.find((i) => i.id === itemId)?.name ?? ''
   const key = edge === 'top' ? 'atTop' : edge === 'bottom' ? 'atBottom' : 'place'
-  const text = t(`list.sort.${key}`, { name, place, count })
+  // Without a heading there is no group to name.
+  const category = onlyOther.value ? undefined : groupByItem.value.get(itemId)?.category
+  const text = category
+    ? t(`list.sort.inGroup.${key}`, { name, place, count, group: t(`itemCategories.${category}`) })
+    : t(`list.sort.${key}`, { name, place, count })
   // A screen reader only speaks a change: the same text again (a second key
   // at the edge) needs the region empty in between.
   if (text === announcement.value) {
@@ -149,8 +161,9 @@ async function announce(itemId: string, place: number, count: number, edge: Sort
 }
 
 const { onKeydown } = useSortKeyboard({
-  list: () => openList.value,
-  openIds: () => open.value.map((i) => i.id),
+  list: sortArea,
+  openIds,
+  groupOf,
   onMove: (itemId, toIndex) => items.reorder(props.list.id, itemId, toIndex),
   onAnnounce: (itemId, place, count, edge) => void announce(itemId, place, count, edge),
 })
@@ -164,7 +177,7 @@ const { onKeydown } = useSortKeyboard({
 function bottomEdge(): number {
   const viewport = window.visualViewport?.height ?? window.innerHeight
   const bar = (addBar.value?.$el as HTMLElement | undefined)?.getBoundingClientRect()
-  const list = (openList.value ?? groupList.value)?.getBoundingClientRect()
+  const list = sortArea()?.getBoundingClientRect()
   if (!bar || !list || bar.top <= list.top) return viewport
   return Math.min(bar.top, viewport)
 }
@@ -176,9 +189,10 @@ function topEdge(): number {
   return Number.parseFloat(inset) || 0
 }
 
-const { displayedIds, liftOf, styleOf, slot } = useSortDrag({
-  list: () => openList.value,
-  openIds: () => open.value.map((i) => i.id),
+const { displayedIds, liftOf, styleOf, slot, liftedId } = useSortDrag({
+  list: sortArea,
+  openIds,
+  groupOf,
   topEdge,
   bottomEdge,
   onDrop: (itemId, toIndex) => void items.reorder(props.list.id, itemId, toIndex),
@@ -227,10 +241,18 @@ function onHeldEnter(event: KeyboardEvent) {
 
 // While a row is dragged, the rows keep the order of the lift; the drop
 // changes it in the store.
-const displayedOpen = computed(() => {
-  const byId = new Map(open.value.map((i) => [i.id, i]))
-  return displayedIds(open.value.map((i) => i.id)).flatMap((id) => byId.get(id) ?? [])
-})
+function displayed(rows: Item[]): Item[] {
+  const byId = new Map(rows.map((i) => [i.id, i]))
+  return displayedIds(rows.map((i) => i.id)).flatMap((id) => byId.get(id) ?? [])
+}
+const displayedOpen = computed(() => displayed(open.value))
+const displayedGroups = computed(() =>
+  groups.value?.map(({ category, items: rows }) => ({ category, items: displayed(rows) })),
+)
+/** The category the dragged row stands in; its gap shows there. */
+const liftedCategory = computed(() =>
+  liftedId.value === null ? undefined : groupByItem.value.get(liftedId.value)?.category,
+)
 </script>
 
 <template>
@@ -274,25 +296,31 @@ const displayedOpen = computed(() => {
 
     <template v-else>
       <div
-        v-if="groups && groups.length > 0"
+        v-if="displayedGroups && displayedGroups.length > 0"
         ref="groupList"
         class="groups"
+        @keydown="onKeydown"
         @keydown.enter="onHeldEnter"
       >
-        <!-- data-item-id: finds the row again in another group (rowControl). -->
         <ItemGroup
-          v-for="group in groups"
+          v-for="group in displayedGroups"
           :key="group.category"
           :category="group.category"
           :heading="!onlyOther"
           :assignable="group.category === 'other' && unknown.length > 0"
           @assign="startAssigning"
         >
+          <!-- As in the flat list below; placed relative to .groups. -->
+          <li
+            v-if="slot && liftedCategory === group.category"
+            class="sort-slot"
+            aria-hidden="true"
+            :style="{ top: `${slot.top}px`, height: `${slot.height}px` }"
+          />
           <ItemRow
             v-for="item in group.items"
             :key="item.id"
             ref="groupedRows"
-            :data-item-id="item.id"
             :item="item"
             :person="personOf(item)"
             :recent="recentOf(item)"
@@ -301,6 +329,9 @@ const displayedOpen = computed(() => {
             :opens-dialog="!columnMode"
             :selectable="columnMode"
             :shown="shownId === item.id"
+            sortable
+            :lift="liftOf(item.id)"
+            :style="styleOf(item.id)"
             @toggle="toggle(item)"
             @edit="openEditForm(item)"
           />
@@ -394,6 +425,9 @@ const displayedOpen = computed(() => {
 }
 
 .groups {
+  /* As .open: the rows of all groups are measured relative to it, so nothing
+     in between is positioned (ItemGroup). */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 1.125rem;

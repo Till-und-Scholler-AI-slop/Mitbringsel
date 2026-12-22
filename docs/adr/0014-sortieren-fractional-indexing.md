@@ -40,3 +40,9 @@ Verworfene Alternativen:
   - Ein altes Backend hängt beim Verschieben nicht an: Der Artikel behält den Schlüssel aus der alten Liste und landet irgendwo in der Zielliste.
   - Ein altes Backend setzt beim Verschieben nur die Uhr von `listId`. Kommt danach ein Verschieben mit eigenem `sortKey` und älterer Uhr, verliert es `listId`; den Schlüssel verwirft der Server dann auch, sonst stünde der Artikel mit einem Schlüssel aus der Zielliste irgendwo in seiner Liste.
   - Die Down-Migration entfernt neben der Spalte auch die `sortKey`-Uhren aus `field_clocks`, damit ein späteres Up nicht frische Schlüssel mit Uhren alter Umsortierungen verbindet.
+
+**Nachtrag [#139](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/139) (Kategorien, [ADR 0020](0020-kategorien-aus-dem-namen.md)):** In der gruppierten Ansicht lässt sich ein Artikel in seiner Gruppe sortieren. Eine Gruppe ist ein Ausschnitt der einen gemeinsamen Reihenfolge, einen eigenen Schlüssel je Gruppe gibt es nicht. Beispiel: Die Liste ist Milch, Brot, Joghurt, Nudeln, Butter, und Kühlregal zeigt Milch, Joghurt, Butter.
+
+- **Die Nachbarn kommen nur aus der Gruppe.** Der Artikel steht danach direkt hinter dem Nachbarn darüber, ganz oben in der Gruppe direkt vor dem darunter. Butter an der Spitze ergibt Butter, Milch, Brot, Joghurt, Nudeln; Milch am Ende ergibt Brot, Joghurt, Nudeln, Butter, Milch. Alle anderen Artikel behalten ihre Reihenfolge.
+- **Verglichen wird der Platz in der Gruppe.** Wer Butter anhebt und am selben Platz loslässt, schreibt nichts. Sonst stünde sie bei den anderen plötzlich vor den Nudeln.
+- Ziehen und Pfeiltasten rechnen in beiden Ansichten mit derselben Funktion (`moveInGroup`); die flache Liste ist eine Gruppe mit allen offenen Artikeln.

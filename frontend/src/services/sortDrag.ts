@@ -129,3 +129,40 @@ export function toIndexAfter(
   if (after >= 0) return after
   return null
 }
+
+/** Where a move ends, in the whole list and in the group of the item. */
+export interface GroupMove {
+  /** The toIndex for reorder(), among all open items. */
+  toIndex: number
+  /** The new index in the group, for the eye and the screen reader. */
+  place: number
+}
+
+/**
+ * The move of an item to between two neighbours of its group (ADR 0014). A
+ * group is a part of the one shared order: `group` are the open items that
+ * sort with this one, in display order, and `openIds` all of them. In the
+ * flat list both are the same.
+ *
+ * The neighbours only come from the group: at its top `beforeId` is null, not
+ * the last item of the group above. null if the item keeps its place in the
+ * group, even if another place in the whole list would show the same: the
+ * others, who may see the list flat, must not see it jump. Also null if no
+ * neighbour is left in the group.
+ */
+export function moveInGroup(
+  openIds: readonly string[],
+  group: readonly string[],
+  itemId: string,
+  beforeId: string | null,
+  afterId: string | null,
+): GroupMove | null {
+  const from = group.indexOf(itemId)
+  const place = toIndexAfter(group, itemId, beforeId, afterId)
+  if (from < 0 || place === null || place === from) return null
+  // A neighbour that has left the group meanwhile is still among the open
+  // items, but no longer a place to go to.
+  const inGroup = (id: string | null) => (id !== null && group.includes(id) ? id : null)
+  const toIndex = toIndexAfter(openIds, itemId, inGroup(beforeId), inGroup(afterId))
+  return toIndex === null ? null : { toIndex, place }
+}

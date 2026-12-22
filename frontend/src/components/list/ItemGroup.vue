@@ -125,7 +125,8 @@ const { t } = useI18n()
   cursor: pointer;
 }
 
-/* As the flat list (ListItems). */
+/* As the flat list (ListItems), but not positioned: the rows are measured
+   relative to the element around all groups. */
 .rows {
   display: flex;
   flex-direction: column;
