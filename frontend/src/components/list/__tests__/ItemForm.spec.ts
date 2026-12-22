@@ -42,6 +42,31 @@ describe('ItemForm', () => {
     expect(mountForm({ initialName: 'Eier', grouped: true }).text()).toContain('Kategorie')
   })
 
+  it('drops an unsaved category when the list is no longer grouped', async () => {
+    const wrapper = mountForm({ initialName: 'Eier', grouped: true })
+    await wrapper.get('button[aria-expanded]').trigger('click')
+    await wrapper
+      .findAll('[aria-pressed]')
+      .find((b) => b.text() === 'Vorrat')!
+      .trigger('click')
+
+    await wrapper.setProps({ grouped: false })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(itemsService.create).toHaveBeenCalledOnce()
+    expect(ctx.services.suggestions.setCategory).not.toHaveBeenCalled()
+  })
+
+  it('names the item in the field "Kategorie" as someone else renamed it', async () => {
+    const wrapper = mountForm({ item: item('i1', 'Tomaten'), grouped: true })
+    await wrapper.setProps({ item: item('i1', 'Dosentomaten') })
+    await wrapper.get('button[aria-expanded]').trigger('click')
+
+    expect((wrapper.get('input').element as HTMLInputElement).value).toBe('Tomaten')
+    expect(wrapper.text()).toContain('Gilt für „Dosentomaten“')
+  })
+
   it('empties the category and closes its choices after "Hinzufügen"', async () => {
     ctx.services.suggestions.setCategory.mockImplementation((_groupId, request) =>
       Promise.resolve(

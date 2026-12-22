@@ -589,7 +589,8 @@
         "choose": "Choose a category",
         "automaticOption": "Automatic: {category}",
         "scope": "Applies to “{name}” for everyone in the household, next time too.",
-        "reset": "Back to automatic ({category})"
+        "reset": "Back to automatic ({category})",
+        "resetNoName": "Back to automatic"
       },
       "quantity": "Quantity",
       "unit": "Unit",

@@ -589,7 +589,8 @@
         "choose": "Kategorie wählen",
         "automaticOption": "Automatisch: {category}",
         "scope": "Gilt für „{name}“ bei allen im Haushalt, auch beim nächsten Einkauf.",
-        "reset": "Wieder automatisch ({category})"
+        "reset": "Wieder automatisch ({category})",
+        "resetNoName": "Wieder automatisch"
       },
       "quantity": "Menge",
       "unit": "Einheit",

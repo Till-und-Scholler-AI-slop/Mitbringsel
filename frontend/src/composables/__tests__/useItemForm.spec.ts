@@ -307,6 +307,30 @@ describe('useItemForm', () => {
       expect(sent()).toEqual(['update', ['g1', 'Dosentomaten', 'pantry']])
     })
 
+    it('counts for the new name when someone else renamed the item meanwhile', async () => {
+      const { form, item } = setupForm({ item: makeItem() })
+      item.value = makeItem({ name: 'Dosentomaten' })
+      form.category.value = 'pantry'
+      // For the field and for a move.
+      expect(form.nameAfterSaving.value).toBe('Dosentomaten')
+      expect(form.changedCategory.value).toEqual({ name: 'Dosentomaten', category: 'pantry' })
+
+      await form.submit()
+
+      expect(sent()).toEqual([['g1', 'Dosentomaten', 'pantry']])
+    })
+
+    it('counts for the typed name when both renamed the item', async () => {
+      const { form, item } = setupForm({ item: makeItem() })
+      form.category.value = 'pantry'
+      form.name.value = 'Passierte Tomaten'
+      item.value = makeItem({ name: 'Dosentomaten' })
+
+      await form.submit()
+
+      expect(sent()).toEqual(['update', ['g1', 'Passierte Tomaten', 'pantry']])
+    })
+
     it('starts the item and the category in the same moment', () => {
       const { form } = setupForm({ item: makeItem() })
       form.category.value = 'pantry'

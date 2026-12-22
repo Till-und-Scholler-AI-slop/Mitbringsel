@@ -14,7 +14,7 @@ import {
 // The category of the item name in the item form (design "kat-form-*"). It
 // follows the name while typing. The button opens the choices in place, below
 // itself. A choice belongs to the name, for the whole household, and is only
-// saved with the form.
+// saved with the form. `name` is the one the item has after saving.
 const props = defineProps<{ name: string; groupId: string }>()
 /** undefined = not touched, null = back to automatic. */
 const choice = defineModel<CategoryChoice>()
@@ -75,8 +75,12 @@ function close() {
   button.value?.focus()
 }
 
+// Automatic is a choice only against an assignment by hand. Otherwise it takes
+// back a choice: null would delete what someone else assigns before saving, or
+// the assignment of a name typed afterwards.
 function pick(category: ItemCategory | null) {
-  choice.value = category
+  const nothingToUndo = category === null && categoryOf(trimmedName.value).source !== 'hand'
+  choice.value = nothingToUndo ? undefined : category
   close()
 }
 
@@ -151,7 +155,11 @@ function onEscape(event: KeyboardEvent) {
       {{ t('list.itemForm.category.scope', { name: trimmedName }) }}
     </p>
     <button v-if="byHand && !open" type="button" class="reset" @click="pick(null)">
-      {{ t('list.itemForm.category.reset', { category: label(automatic.category) }) }}
+      {{
+        trimmedName === ''
+          ? t('list.itemForm.category.resetNoName')
+          : t('list.itemForm.category.reset', { category: label(automatic.category) })
+      }}
     </button>
   </div>
 </template>

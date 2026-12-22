@@ -61,6 +61,7 @@ const {
   note,
   category,
   changedCategory,
+  nameAfterSaving,
   resets,
   nameError,
   quantityError,
@@ -74,7 +75,8 @@ const {
 } = useItemForm({
   open: () => props.open,
   listId: () => props.listId,
-  groupId: () => props.groupId,
+  // Without the field nobody sees a picked category, so it is not saved either.
+  groupId: () => (props.grouped ? props.groupId : undefined),
   initialName: () => props.initialName,
   initialQuantity: () => props.initialQuantity,
   initialUnit: () => props.initialUnit,
@@ -175,7 +177,7 @@ defineExpose({ focusName, editChanges, changedCategory })
       v-if="grouped && groupId"
       :key="resets"
       v-model="category"
-      :name="name"
+      :name="nameAfterSaving"
       :group-id="groupId"
     />
     <QuantityStepper

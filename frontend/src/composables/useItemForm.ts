@@ -67,7 +67,7 @@ export function useItemForm(options: UseItemFormOptions) {
   const unit = ref<Unit | null>(DEFAULT_UNIT)
   const note = ref('')
   // Belongs to the name, not to the item, so it is not among the fields. It
-  // counts for the name as it is when saving.
+  // counts for the name the item has after saving (nameAfterSaving).
   const category = ref<CategoryChoice>(undefined)
   // How often the form started afresh: a key for parts with a state of their own.
   const resets = ref(0)
@@ -162,15 +162,23 @@ export function useItemForm(options: UseItemFormOptions) {
   })
   const noteError = computed(() => (noteTooLong.value ? errorText(LIMIT_ERRORS.note) : null))
 
+  // The name the item has once the form is saved: what is typed, but an
+  // untouched name is not sent (changes()), so then the name of the item as it
+  // is now, which someone else may have changed since the opening.
+  const nameAfterSaving = computed(() => {
+    const typed = name.value.trim()
+    const current = options.item?.()?.name
+    return current !== undefined && typed === opened.name ? current : typed
+  })
+
   // The picked category, if saving it changes something for the household.
   // Picking what is assigned already (perhaps by someone else meanwhile)
   // needs no request.
   const changedCategory = computed((): NamedCategory | undefined => {
     const group = options.groupId?.()
-    const trimmed = name.value.trim()
     if (!group || category.value === undefined) return undefined
-    if (!wouldChange(group, trimmed, category.value)) return undefined
-    return { name: trimmed, category: category.value }
+    if (!wouldChange(group, nameAfterSaving.value, category.value)) return undefined
+    return { name: nameAfterSaving.value, category: category.value }
   })
 
   // Whether the fields differ from the opening: an edit with something to
@@ -272,6 +280,7 @@ export function useItemForm(options: UseItemFormOptions) {
     note,
     category,
     changedCategory,
+    nameAfterSaving,
     resets,
     nameError,
     quantityError,

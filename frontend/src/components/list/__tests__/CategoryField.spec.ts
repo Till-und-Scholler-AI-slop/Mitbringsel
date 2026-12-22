@@ -129,11 +129,40 @@ describe('CategoryField', () => {
   })
 
   it('says nothing about others when going back changes nothing', async () => {
-    mountField('Eier', 'pantry')
+    const field = mountField('Eier', 'pantry')
     await wrapper.get('.reset').trigger('click')
 
+    // Not null: that would delete what someone assigns until the form is saved.
+    expect(field.emitted('update:modelValue')).toEqual([[undefined]])
     expect(button().text()).toBe('Kühlregal · automatisch')
     expect(wrapper.text()).not.toContain('Gilt für')
+  })
+
+  it('follows an assignment by someone else after the choice was taken back', async () => {
+    mountField('Eier', 'pantry')
+    await wrapper.get('.reset').trigger('click')
+    assigned('Eier', 'snacks')
+    await flushPromises()
+
+    expect(button().text()).toBe('Süßes & Snacks · von Hand')
+  })
+
+  it('chooses nothing by pressing "Automatisch" without a name', async () => {
+    assigned('Butter', 'snacks')
+    const field = mountField('')
+    await pick('Automatisch')
+    expect(choices()).toHaveLength(0)
+
+    await field.setProps({ name: 'Butter' })
+    expect(button().text()).toBe('Süßes & Snacks · von Hand')
+  })
+
+  it('names no automatic category while there is no name', async () => {
+    const field = mountField('Eier', 'pantry')
+    expect(wrapper.get('.reset').text()).toBe('Wieder automatisch (Kühlregal)')
+
+    await field.setProps({ name: ' ' })
+    expect(wrapper.get('.reset').text()).toBe('Wieder automatisch')
   })
 
   it('follows an assignment by someone else, but not over an own choice', async () => {
@@ -184,5 +213,16 @@ describe('CategoryField', () => {
       'Kategorie',
       'Kühlregal · automatisch',
     ])
+  })
+
+  it('has whom a choice affects as its description', async () => {
+    mountField('Eier')
+    expect(button().attributes('aria-describedby')).toBeUndefined()
+
+    await pick('Vorrat')
+    const description = document.getElementById(button().attributes('aria-describedby')!)
+    expect(description!.textContent!.trim()).toBe(
+      'Gilt für „Eier“ bei allen im Haushalt, auch beim nächsten Einkauf.',
+    )
   })
 })
