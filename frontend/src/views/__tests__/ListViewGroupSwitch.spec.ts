@@ -149,6 +149,8 @@ describe('the switch in the head of the list', () => {
 
   it('counts for one list, and is still on when it opens again', async () => {
     const { theSwitch, flip, headings, open, main } = await setup()
+    // Already there, so the switch does not go away in between.
+    await fake.stores.items.load('l2')
     await flip()
     expect(main().find('.group-switch .hint').exists()).toBe(true)
 
