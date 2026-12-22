@@ -615,7 +615,7 @@ func validateNew(n NewItem) (NewItem, error) {
 		return NewItem{}, ErrInvalidID
 	}
 	var err error
-	if n.Name, err = normalizeName(n.Name); err != nil {
+	if n.Name, err = NormalizeName(n.Name); err != nil {
 		return NewItem{}, err
 	}
 	if n.Quantity, err = checkQuantity(n.Quantity); err != nil {
@@ -639,7 +639,7 @@ func validateNew(n NewItem) (NewItem, error) {
 func validateChange(c Change) (Change, error) {
 	var err error
 	if c.Name.Set {
-		if c.Name.Value, err = normalizeName(c.Name.Value); err != nil {
+		if c.Name.Value, err = NormalizeName(c.Name.Value); err != nil {
 			return Change{}, err
 		}
 	}
@@ -684,10 +684,11 @@ func inHeadRange(key string) bool {
 	return key[0] >= MinSortKeyHead && key[0] <= MaxSortKeyHead
 }
 
-// normalizeName trims the name and checks its length in characters. It refuses
+// NormalizeName trims the name and checks its length in characters. It refuses
 // the NUL character, which JSON can carry as "\u0000": PostgreSQL cannot store
-// it.
-func normalizeName(name string) (string, error) {
+// it. Package itemcategory uses it, too: whatever names an item can be
+// assigned to a category.
+func NormalizeName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", fmt.Errorf("%w: name is empty", ErrInvalidName)
@@ -726,7 +727,7 @@ func checkUnit(u *Unit) (*Unit, error) {
 }
 
 // normalizeNote trims the note. An empty note is the same as none. Like
-// normalizeName, it refuses the NUL character.
+// NormalizeName, it refuses the NUL character.
 func normalizeNote(note *string) (*string, error) {
 	if note == nil {
 		return nil, nil

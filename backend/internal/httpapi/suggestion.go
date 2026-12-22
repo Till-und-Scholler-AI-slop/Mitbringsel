@@ -30,18 +30,25 @@ func newItemSuggestionResponse(s suggestion.Suggestion) apigen.ItemSuggestion {
 		u := apigen.Unit(*s.Unit)
 		unit = &u
 	}
+	var category *apigen.ItemCategory
+	if s.Category != nil {
+		c := apigen.ItemCategory(*s.Category)
+		category = &c
+	}
 	return apigen.ItemSuggestion{
-		ID:         s.ID,
-		Name:       s.Name,
-		Quantity:   s.Quantity,
-		Unit:       unit,
-		UseCount:   s.UseCount,
-		LastUsedAt: s.LastUsedAt.UTC(),
+		ID:            s.ID,
+		Name:          s.Name,
+		Quantity:      s.Quantity,
+		Unit:          unit,
+		UseCount:      s.UseCount,
+		LastUsedAt:    s.LastUsedAt.UTC(),
+		Category:      category,
+		CategoryClock: s.CategoryClock,
 	}
 }
 
-// listGroupSuggestionsHandler returns up to suggestion.MaxSuggestions
-// autocomplete entries for the group, most recently used first.
+// listGroupSuggestionsHandler returns the autocomplete entries of the group,
+// most recently used first (see suggestion.Service.ListForGroup).
 func listGroupSuggestionsHandler(suggestions SuggestionService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, groupID, ok := actorAndGroupFrom(w, r)

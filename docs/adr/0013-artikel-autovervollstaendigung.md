@@ -22,6 +22,8 @@ Beim Einkaufen wiederholen sich viele Artikel regelmäßig („Hafermilch“, �
 
 **Nachtrag #455 (Rezepte auf die Liste, [ADR 0017](0017-auf-die-liste.md)):** Ein Stapel aus einem Rezept (`item.Service.AddBatch`) zählt jeden neuen und jeden erhöhten Artikel einmal, merkt sich aber keine Menge: 137 g Mehl für einen Kuchen sind nicht das, was der Haushalt sonst kauft. Eine schon gemerkte Menge bleibt, ein neuer Eintrag hat keine. Alle Namen gehen in einer Anweisung in die Tabelle, nach Schlüssel sortiert, damit zwei Stapel mit denselben Zutaten sich nicht gegenseitig blockieren. Ein wiederholter Stapel zählt nicht noch einmal.
 
+**Nachtrag [#139](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/139) (Kategorien):** Die Historie hält auch die Kategorie, die der Haushalt einem Namen gegeben hat (`category`, `category_clock`, Migration `00016`). Deshalb liefert `GET /groups/{groupId}/suggestions` neben den 500 zuletzt genutzten Einträgen auch alle älteren mit Kategorie, es können also mehr als 500 sein. Für Zuordnungen gibt es ein Live-Ereignis (`itemCategoryChanged`), für die übrigen Vorschläge weiterhin keins. „Vergessen“ löscht die Zuordnung mit.
+
 Verworfene Alternativen:
 
 - **Direkte Aggregation auf `items`:** Tombstones werden nach 30 Tagen gelöscht, sodass häufige oder saisonale Artikel verschwinden würden; außerdem ließen sich einzelne Vorschläge nicht vergessen.

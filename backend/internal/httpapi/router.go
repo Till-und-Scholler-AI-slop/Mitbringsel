@@ -80,6 +80,7 @@ type Deps struct {
 	Items       ItemService
 	Activities  ActivityService
 	Suggestions SuggestionService
+	Categories  ItemCategoryService
 	Recipes     RecipeService
 	// ItemClock stamps the item changes that arrive over REST.
 	ItemClock ItemClock
@@ -166,6 +167,9 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 	r.handle(http.MethodGet, groupActivityPath, protect(listGroupActivityHandler(deps.Activities)))
 	r.handle(http.MethodGet, groupSuggestionsPath, protect(listGroupSuggestionsHandler(deps.Suggestions)))
 	r.handle(http.MethodDelete, groupSuggestionPath, protect(deleteGroupSuggestionHandler(deps.Suggestions)))
+	// Not rate limited, like changing items: the outbox of the client sends in
+	// order, so a 429 here would hold up the item changes behind it.
+	r.handle(http.MethodPut, groupItemCategoriesPath, protect(setItemCategoryHandler(deps.Categories)))
 	r.handle(http.MethodGet, listItemsPath, protect(listItemsHandler(deps.Items)))
 	r.handle(http.MethodPost, listItemsPath, protect(createItemHandler(deps.Items, deps.ItemClock)))
 	r.handle(http.MethodPost, removeCheckedPath, protect(removeCheckedItemsHandler(deps.Items)))

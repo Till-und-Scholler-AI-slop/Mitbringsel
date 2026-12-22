@@ -114,6 +114,7 @@ const (
 	ErrorCodeInvalidRole              ErrorCode = "INVALID_ROLE"
 	ErrorCodeInviteExpired            ErrorCode = "INVITE_EXPIRED"
 	ErrorCodeInviteNotFound           ErrorCode = "INVITE_NOT_FOUND"
+	ErrorCodeItemCategoryInvalid      ErrorCode = "ITEM_CATEGORY_INVALID"
 	ErrorCodeItemIDTaken              ErrorCode = "ITEM_ID_TAKEN"
 	ErrorCodeItemNameInvalid          ErrorCode = "ITEM_NAME_INVALID"
 	ErrorCodeItemNotFound             ErrorCode = "ITEM_NOT_FOUND"
@@ -176,6 +177,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeInviteExpired:
 		return true
 	case ErrorCodeInviteNotFound:
+		return true
+	case ErrorCodeItemCategoryInvalid:
 		return true
 	case ErrorCodeItemIDTaken:
 		return true
@@ -354,6 +357,66 @@ func (e IngredientUnit) Valid() bool {
 	case IngredientUnitTbsp:
 		return true
 	case IngredientUnitTsp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ItemCategory.
+const (
+	ItemCategoryBakery    ItemCategory = "bakery"
+	ItemCategoryChilled   ItemCategory = "chilled"
+	ItemCategoryDrinks    ItemCategory = "drinks"
+	ItemCategoryDrugstore ItemCategory = "drugstore"
+	ItemCategoryFrozen    ItemCategory = "frozen"
+	ItemCategoryHousehold ItemCategory = "household"
+	ItemCategoryMeat      ItemCategory = "meat"
+	ItemCategoryOther     ItemCategory = "other"
+	ItemCategoryPantry    ItemCategory = "pantry"
+	ItemCategoryProduce   ItemCategory = "produce"
+	ItemCategorySnacks    ItemCategory = "snacks"
+)
+
+// Valid indicates whether the value is a known member of the ItemCategory enum.
+func (e ItemCategory) Valid() bool {
+	switch e {
+	case ItemCategoryBakery:
+		return true
+	case ItemCategoryChilled:
+		return true
+	case ItemCategoryDrinks:
+		return true
+	case ItemCategoryDrugstore:
+		return true
+	case ItemCategoryFrozen:
+		return true
+	case ItemCategoryHousehold:
+		return true
+	case ItemCategoryMeat:
+		return true
+	case ItemCategoryOther:
+		return true
+	case ItemCategoryPantry:
+		return true
+	case ItemCategoryProduce:
+		return true
+	case ItemCategorySnacks:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ItemCategoryChangedMessageType.
+const (
+	ItemCategoryChangedMessageTypeItemCategoryChanged ItemCategoryChangedMessageType = "itemCategoryChanged"
+)
+
+// Valid indicates whether the value is a known member of the ItemCategoryChangedMessageType enum.
+func (e ItemCategoryChangedMessageType) Valid() bool {
+	switch e {
+	case ItemCategoryChangedMessageTypeItemCategoryChanged:
 		return true
 	default:
 		return false
@@ -1404,6 +1467,29 @@ type Item struct {
 	UpdatedBy *uuid.UUID `json:"updatedBy"`
 }
 
+// ItemCategory A part of the shop, in the order of a walk through it. The set is
+// fixed; the frontend translates it. `other` is an assignment like any
+// other, not the same as having none.
+type ItemCategory string
+
+// ItemCategoryChangedMessage Server to client: the household assigned an item name to a category, or went back to the computed one.
+type ItemCategoryChangedMessage struct {
+	// Payload The client applies the assignment only if `suggestion.categoryClock` is greater than the one it already has for this name; events can arrive out of order.
+	Payload ItemCategoryChangedPayload     `json:"payload"`
+	Type    ItemCategoryChangedMessageType `json:"type"`
+}
+
+// ItemCategoryChangedMessageType defines model for ItemCategoryChangedMessage.Type.
+type ItemCategoryChangedMessageType string
+
+// ItemCategoryChangedPayload The client applies the assignment only if `suggestion.categoryClock` is greater than the one it already has for this name; events can arrive out of order.
+type ItemCategoryChangedPayload struct {
+	// ActorID The user who made the change.
+	ActorID    uuid.UUID      `json:"actorId"`
+	GroupID    uuid.UUID      `json:"groupId"`
+	Suggestion ItemSuggestion `json:"suggestion"`
+}
+
 // ItemChangedMessage Server to client: an item was created or changed.
 type ItemChangedMessage struct {
 	// Payload The client applies the item only if `item.serverSeq` is greater than the one it already has; events can arrive out of order.
@@ -1470,7 +1556,15 @@ type ItemList struct {
 
 // ItemSuggestion defines model for ItemSuggestion.
 type ItemSuggestion struct {
-	ID uuid.UUID `json:"id"`
+	// Category The category the household assigned to this name. Left out if
+	// there is none; the client then computes it from the name.
+	Category *ItemCategory `json:"category,omitempty"`
+
+	// CategoryClock The hybrid logical clock (HLC) of the latest assignment. Left out
+	// if there never was one. Without a `category` it says that the
+	// household went back to the computed category.
+	CategoryClock *string   `json:"categoryClock,omitempty"`
+	ID            uuid.UUID `json:"id"`
 
 	// LastUsedAt Server time when this item was last added to a list.
 	LastUsedAt time.Time `json:"lastUsedAt"`
@@ -1924,6 +2018,23 @@ type SetDisplayNameRequest struct {
 	DisplayName string `json:"displayName"`
 }
 
+// SetItemCategoryRequest defines model for SetItemCategoryRequest.
+type SetItemCategoryRequest struct {
+	// Category `null` goes back to the computed category. Leaving it out is
+	// `INVALID_REQUEST`, an unknown value `ITEM_CATEGORY_INVALID`.
+	Category *ItemCategory `json:"category"`
+
+	// Clock The hybrid logical clock (HLC) of the assignment,
+	// `<wall>-<counter>-<node>` (docs/sync.md), from the device that
+	// made it. A clock more than 5 minutes ahead of the server is set
+	// to the server time. Otherwise `INVALID_REQUEST`.
+	Clock string `json:"clock"`
+
+	// Name 1 to 100 characters after trimming whitespace, otherwise
+	// `ITEM_NAME_INVALID`.
+	Name string `json:"name"`
+}
+
 // SetListArchivedRequest defines model for SetListArchivedRequest.
 type SetListArchivedRequest struct {
 	Archived bool `json:"archived"`
@@ -2073,6 +2184,9 @@ type CreateGroupJSONRequestBody = GroupNameRequest
 
 // UpdateGroupJSONRequestBody defines body for UpdateGroup for application/json ContentType.
 type UpdateGroupJSONRequestBody = GroupNameRequest
+
+// SetItemCategoryJSONRequestBody defines body for SetItemCategory for application/json ContentType.
+type SetItemCategoryJSONRequestBody = SetItemCategoryRequest
 
 // CreateListJSONRequestBody defines body for CreateList for application/json ContentType.
 type CreateListJSONRequestBody = ListRequest

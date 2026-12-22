@@ -23,6 +23,7 @@ import (
 	"tuolino/internal/group"
 	"tuolino/internal/httpapi"
 	"tuolino/internal/item"
+	"tuolino/internal/itemcategory"
 	"tuolino/internal/list"
 	"tuolino/internal/platform/db"
 	"tuolino/internal/platform/db/sqlcgen"
@@ -109,6 +110,7 @@ func run() error {
 	items := item.NewService(item.NewPostgresRepository(pool), lists, broadcaster)
 	activities := activity.NewService(activity.NewPostgresRepository(queries), groupRepo)
 	suggestions := suggestion.NewService(suggestion.NewPostgresRepository(queries), groupRepo)
+	categories := itemcategory.NewService(itemcategory.NewPostgresRepository(pool), groupRepo, broadcaster)
 	// Recipes send no live events, so their service needs no broadcaster.
 	recipes := recipe.NewService(recipe.NewPostgresRepository(pool))
 	itemClock, err := newItemClock()
@@ -142,6 +144,7 @@ func run() error {
 			Items:         items,
 			Activities:    activities,
 			Suggestions:   suggestions,
+			Categories:    categories,
 			Recipes:       recipes,
 			ItemClock:     itemClock,
 			Hub:           hub,

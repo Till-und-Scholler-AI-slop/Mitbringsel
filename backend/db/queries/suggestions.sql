@@ -73,14 +73,50 @@ WHERE group_id = sqlc.arg(group_id)
   AND normalized_name = item_history_key(sqlc.arg(display_name)::text)
   AND sqlc.narg(last_quantity)::numeric IS NOT NULL;
 
--- name: ListSuggestionsForGroup :many
--- Most recently used first, capped at max_rows (500). Client-side ranking
--- scores by frequency and recency.
-SELECT id, display_name, last_quantity, last_unit, use_count, last_used_at
+-- name: SetItemHistoryCategory :one
+-- Assigns a name to a category; NULL goes back to the computed one. Only a
+-- later clock wins, and an entry without a clock has never been assigned.
+-- No row means the stored assignment is as late or later: read it with
+-- GetItemHistoryByName. An entry that exists keeps its name, count and time,
+-- because assigning is not a use; a name without one gets a new entry.
+INSERT INTO item_history (group_id, normalized_name, display_name, last_used_at, category, category_clock)
+VALUES (
+    sqlc.arg(group_id),
+    item_history_key(sqlc.arg(display_name)::text),
+    sqlc.arg(display_name),
+    sqlc.arg(last_used_at),
+    sqlc.narg(category),
+    sqlc.arg(category_clock)::text
+)
+ON CONFLICT (group_id, normalized_name) DO UPDATE
+SET category       = EXCLUDED.category,
+    category_clock = EXCLUDED.category_clock
+WHERE item_history.category_clock IS NULL
+   OR item_history.category_clock < EXCLUDED.category_clock
+RETURNING id, display_name, last_quantity, last_unit, use_count, last_used_at, category, category_clock;
+
+-- name: GetItemHistoryByName :one
+SELECT id, display_name, last_quantity, last_unit, use_count, last_used_at, category, category_clock
 FROM item_history
 WHERE group_id = sqlc.arg(group_id)
-ORDER BY last_used_at DESC, id DESC
-LIMIT sqlc.arg(max_rows);
+  AND normalized_name = item_history_key(sqlc.arg(display_name)::text);
+
+-- name: ListSuggestionsForGroup :many
+-- Most recently used first: the max_rows (500) latest entries, plus every
+-- entry with a category, however old. Without those a device would forget
+-- what the household assigned. Client-side ranking scores by frequency and
+-- recency.
+SELECT h.id, h.display_name, h.last_quantity, h.last_unit, h.use_count, h.last_used_at, h.category, h.category_clock
+FROM item_history AS h
+WHERE h.group_id = sqlc.arg(group_id)
+  AND (h.category IS NOT NULL OR h.id IN (
+      SELECT latest.id
+      FROM item_history AS latest
+      WHERE latest.group_id = sqlc.arg(group_id)
+      ORDER BY latest.last_used_at DESC, latest.id DESC
+      LIMIT sqlc.arg(max_rows)
+  ))
+ORDER BY h.last_used_at DESC, h.id DESC;
 
 -- name: DeleteSuggestion :exec
 -- Forgets a single suggestion of the household. Idempotent: deleting an

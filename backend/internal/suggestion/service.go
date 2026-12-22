@@ -21,8 +21,9 @@ func NewService(repo Repository, members MemberLookup) *Service {
 	return &Service{repo: repo, members: members}
 }
 
-// ListForGroup returns up to MaxSuggestions item suggestions for the group,
-// most recently used first. Every member may read the household's suggestions.
+// ListForGroup returns the MaxSuggestions most recently used item suggestions
+// of the group plus every older one with a category, most recently used first.
+// Every member may read the household's suggestions.
 func (s *Service) ListForGroup(ctx context.Context, actor, groupID uuid.UUID) ([]Suggestion, error) {
 	if err := s.requireMember(ctx, actor, groupID); err != nil {
 		return nil, err

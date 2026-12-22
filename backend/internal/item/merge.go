@@ -81,7 +81,7 @@ func Merge(current, incoming Clocks, deleted bool, now time.Time) (Clocks, error
 		if !field.Valid() {
 			return nil, fmt.Errorf("%w: %q", ErrUnknownField, field)
 		}
-		clock, err := limitSkew(clock, now)
+		clock, err := LimitSkew(clock, now)
 		if err != nil {
 			return nil, fmt.Errorf("field %q: %w", field, err)
 		}
@@ -101,8 +101,11 @@ func Merge(current, incoming Clocks, deleted bool, now time.Time) (Clocks, error
 	return won, nil
 }
 
-// limitSkew replaces a clock that is too far ahead of now by one at now.
-func limitSkew(clock HLC, now time.Time) (HLC, error) {
+// LimitSkew replaces a clock more than MaxClockSkew ahead of now by one at
+// now; the counter and the node stay. It returns ErrInvalidHLC for an invalid
+// clock. Package itemcategory uses it, too, because its assignments follow
+// the same rule.
+func LimitSkew(clock HLC, now time.Time) (HLC, error) {
 	p, err := clock.parts()
 	if err != nil {
 		return "", err

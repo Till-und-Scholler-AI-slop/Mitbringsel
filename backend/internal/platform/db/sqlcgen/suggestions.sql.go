@@ -30,12 +30,57 @@ func (q *Queries) DeleteSuggestion(ctx context.Context, arg DeleteSuggestionPara
 	return err
 }
 
-const listSuggestionsForGroup = `-- name: ListSuggestionsForGroup :many
-SELECT id, display_name, last_quantity, last_unit, use_count, last_used_at
+const getItemHistoryByName = `-- name: GetItemHistoryByName :one
+SELECT id, display_name, last_quantity, last_unit, use_count, last_used_at, category, category_clock
 FROM item_history
 WHERE group_id = $1
-ORDER BY last_used_at DESC, id DESC
-LIMIT $2
+  AND normalized_name = item_history_key($2::text)
+`
+
+type GetItemHistoryByNameParams struct {
+	GroupID     uuid.UUID
+	DisplayName string
+}
+
+type GetItemHistoryByNameRow struct {
+	ID            uuid.UUID
+	DisplayName   string
+	LastQuantity  *float64
+	LastUnit      *string
+	UseCount      int32
+	LastUsedAt    time.Time
+	Category      *string
+	CategoryClock *string
+}
+
+func (q *Queries) GetItemHistoryByName(ctx context.Context, arg GetItemHistoryByNameParams) (GetItemHistoryByNameRow, error) {
+	row := q.db.QueryRow(ctx, getItemHistoryByName, arg.GroupID, arg.DisplayName)
+	var i GetItemHistoryByNameRow
+	err := row.Scan(
+		&i.ID,
+		&i.DisplayName,
+		&i.LastQuantity,
+		&i.LastUnit,
+		&i.UseCount,
+		&i.LastUsedAt,
+		&i.Category,
+		&i.CategoryClock,
+	)
+	return i, err
+}
+
+const listSuggestionsForGroup = `-- name: ListSuggestionsForGroup :many
+SELECT h.id, h.display_name, h.last_quantity, h.last_unit, h.use_count, h.last_used_at, h.category, h.category_clock
+FROM item_history AS h
+WHERE h.group_id = $1
+  AND (h.category IS NOT NULL OR h.id IN (
+      SELECT latest.id
+      FROM item_history AS latest
+      WHERE latest.group_id = $1
+      ORDER BY latest.last_used_at DESC, latest.id DESC
+      LIMIT $2
+  ))
+ORDER BY h.last_used_at DESC, h.id DESC
 `
 
 type ListSuggestionsForGroupParams struct {
@@ -44,16 +89,20 @@ type ListSuggestionsForGroupParams struct {
 }
 
 type ListSuggestionsForGroupRow struct {
-	ID           uuid.UUID
-	DisplayName  string
-	LastQuantity *float64
-	LastUnit     *string
-	UseCount     int32
-	LastUsedAt   time.Time
+	ID            uuid.UUID
+	DisplayName   string
+	LastQuantity  *float64
+	LastUnit      *string
+	UseCount      int32
+	LastUsedAt    time.Time
+	Category      *string
+	CategoryClock *string
 }
 
-// Most recently used first, capped at max_rows (500). Client-side ranking
-// scores by frequency and recency.
+// Most recently used first: the max_rows (500) latest entries, plus every
+// entry with a category, however old. Without those a device would forget
+// what the household assigned. Client-side ranking scores by frequency and
+// recency.
 func (q *Queries) ListSuggestionsForGroup(ctx context.Context, arg ListSuggestionsForGroupParams) ([]ListSuggestionsForGroupRow, error) {
 	rows, err := q.db.Query(ctx, listSuggestionsForGroup, arg.GroupID, arg.MaxRows)
 	if err != nil {
@@ -70,6 +119,8 @@ func (q *Queries) ListSuggestionsForGroup(ctx context.Context, arg ListSuggestio
 			&i.LastUnit,
 			&i.UseCount,
 			&i.LastUsedAt,
+			&i.Category,
+			&i.CategoryClock,
 		); err != nil {
 			return nil, err
 		}
@@ -79,6 +130,70 @@ func (q *Queries) ListSuggestionsForGroup(ctx context.Context, arg ListSuggestio
 		return nil, err
 	}
 	return items, nil
+}
+
+const setItemHistoryCategory = `-- name: SetItemHistoryCategory :one
+INSERT INTO item_history (group_id, normalized_name, display_name, last_used_at, category, category_clock)
+VALUES (
+    $1,
+    item_history_key($2::text),
+    $2,
+    $3,
+    $4,
+    $5::text
+)
+ON CONFLICT (group_id, normalized_name) DO UPDATE
+SET category       = EXCLUDED.category,
+    category_clock = EXCLUDED.category_clock
+WHERE item_history.category_clock IS NULL
+   OR item_history.category_clock < EXCLUDED.category_clock
+RETURNING id, display_name, last_quantity, last_unit, use_count, last_used_at, category, category_clock
+`
+
+type SetItemHistoryCategoryParams struct {
+	GroupID       uuid.UUID
+	DisplayName   string
+	LastUsedAt    time.Time
+	Category      *string
+	CategoryClock string
+}
+
+type SetItemHistoryCategoryRow struct {
+	ID            uuid.UUID
+	DisplayName   string
+	LastQuantity  *float64
+	LastUnit      *string
+	UseCount      int32
+	LastUsedAt    time.Time
+	Category      *string
+	CategoryClock *string
+}
+
+// Assigns a name to a category; NULL goes back to the computed one. Only a
+// later clock wins, and an entry without a clock has never been assigned.
+// No row means the stored assignment is as late or later: read it with
+// GetItemHistoryByName. An entry that exists keeps its name, count and time,
+// because assigning is not a use; a name without one gets a new entry.
+func (q *Queries) SetItemHistoryCategory(ctx context.Context, arg SetItemHistoryCategoryParams) (SetItemHistoryCategoryRow, error) {
+	row := q.db.QueryRow(ctx, setItemHistoryCategory,
+		arg.GroupID,
+		arg.DisplayName,
+		arg.LastUsedAt,
+		arg.Category,
+		arg.CategoryClock,
+	)
+	var i SetItemHistoryCategoryRow
+	err := row.Scan(
+		&i.ID,
+		&i.DisplayName,
+		&i.LastQuantity,
+		&i.LastUnit,
+		&i.UseCount,
+		&i.LastUsedAt,
+		&i.Category,
+		&i.CategoryClock,
+	)
+	return i, err
 }
 
 const updateItemHistoryQuantity = `-- name: UpdateItemHistoryQuantity :exec

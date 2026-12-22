@@ -467,10 +467,11 @@ export interface paths {
         };
         /**
          * List autocomplete suggestions of a group
-         * @description Item history of the household for autocomplete, capped at 500 most
-         *     recently used entries. Visible to all members. A group the user is
-         *     not a member of looks like a group that does not exist
-         *     (`GROUP_NOT_FOUND`).
+         * @description Item history of the household for autocomplete, most recently used
+         *     first: the 500 most recently used entries, plus every entry with a
+         *     `category`, however old. So there can be more than 500. Visible to
+         *     all members. A group the user is not a member of looks like a group
+         *     that does not exist (`GROUP_NOT_FOUND`).
          */
         get: operations["listGroupSuggestions"];
         put?: never;
@@ -501,6 +502,43 @@ export interface paths {
          *     204. A group the user is not a member of answers `GROUP_NOT_FOUND`.
          */
         delete: operations["deleteGroupSuggestion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/item-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Assign an item name to a category
+         * @description Every member may do this. The assignment holds for the name in the
+         *     whole household, not for a single item. Upper and lower case and
+         *     extra whitespace do not matter, as for suggestions. It is stored with
+         *     the suggestion of that name; a name without one gets a new
+         *     suggestion.
+         *
+         *     The later `clock` wins (docs/sync.md). An assignment that is not
+         *     later than the stored one changes nothing and is no error: the answer
+         *     is `200` with what is stored, so repeating a request is harmless.
+         *     The household gets one `itemCategoryChanged` event if something was
+         *     stored, and no activity entry.
+         *
+         *     Errors: `400` `ITEM_NAME_INVALID`, `400` `ITEM_CATEGORY_INVALID` for
+         *     an unknown category, `400` `INVALID_REQUEST` for a missing `category`
+         *     or a missing or invalid `clock`. A group the user is not a member of
+         *     answers `404` `GROUP_NOT_FOUND`.
+         */
+        put: operations["setItemCategory"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1723,6 +1761,43 @@ export interface components {
              * @description Server time when this item was last added to a list.
              */
             lastUsedAt: string;
+            /**
+             * @description The category the household assigned to this name. Left out if
+             *     there is none; the client then computes it from the name.
+             */
+            category?: components["schemas"]["ItemCategory"];
+            /**
+             * @description The hybrid logical clock (HLC) of the latest assignment. Left out
+             *     if there never was one. Without a `category` it says that the
+             *     household went back to the computed category.
+             */
+            categoryClock?: string;
+        };
+        /**
+         * @description A part of the shop, in the order of a walk through it. The set is
+         *     fixed; the frontend translates it. `other` is an assignment like any
+         *     other, not the same as having none.
+         * @enum {string}
+         */
+        ItemCategory: "produce" | "bakery" | "meat" | "chilled" | "pantry" | "snacks" | "drinks" | "drugstore" | "household" | "frozen" | "other";
+        SetItemCategoryRequest: {
+            /**
+             * @description 1 to 100 characters after trimming whitespace, otherwise
+             *     `ITEM_NAME_INVALID`.
+             */
+            name: string;
+            /**
+             * @description `null` goes back to the computed category. Leaving it out is
+             *     `INVALID_REQUEST`, an unknown value `ITEM_CATEGORY_INVALID`.
+             */
+            category: components["schemas"]["ItemCategory"] | null;
+            /**
+             * @description The hybrid logical clock (HLC) of the assignment,
+             *     `<wall>-<counter>-<node>` (docs/sync.md), from the device that
+             *     made it. A clock more than 5 minutes ahead of the server is set
+             *     to the server time. Otherwise `INVALID_REQUEST`.
+             */
+            clock: string;
         };
         ActivityEntry: {
             /** Format: uuid */
@@ -1854,7 +1929,7 @@ export interface components {
          * @description Machine-readable error; the frontend translates it.
          * @enum {string}
          */
-        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID" | "LIST_ORDER_FULL" | "DISPLAY_NAME_INVALID" | "RECIPE_NOT_FOUND" | "RECIPE_TITLE_INVALID" | "RECIPE_SERVINGS_INVALID" | "RECIPE_INGREDIENTS_INVALID" | "RECIPE_STEPS_INVALID" | "RECIPE_FIELD_INVALID" | "RECIPE_VISIBILITY_INVALID" | "RECIPE_PUBLIC_DISABLED" | "RECIPE_OUTDATED" | "RECIPE_ID_TAKEN" | "TOO_MANY_RECIPES" | "TOO_MANY_RECIPE_SAVES";
+        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID" | "LIST_ORDER_FULL" | "DISPLAY_NAME_INVALID" | "RECIPE_NOT_FOUND" | "RECIPE_TITLE_INVALID" | "RECIPE_SERVINGS_INVALID" | "RECIPE_INGREDIENTS_INVALID" | "RECIPE_STEPS_INVALID" | "RECIPE_FIELD_INVALID" | "RECIPE_VISIBILITY_INVALID" | "RECIPE_PUBLIC_DISABLED" | "RECIPE_OUTDATED" | "RECIPE_ID_TAKEN" | "TOO_MANY_RECIPES" | "TOO_MANY_RECIPE_SAVES" | "ITEM_CATEGORY_INVALID";
         /** @description Client to server: keeps the connection alive. Sent every 25 seconds; the server disconnects after 60 seconds of silence. */
         PingMessage: {
             /**
@@ -2082,6 +2157,26 @@ export interface components {
         ActivityCreatedPayload: {
             entry: components["schemas"]["ActivityEntry"];
         };
+        /** @description Server to client: the household assigned an item name to a category, or went back to the computed one. */
+        ItemCategoryChangedMessage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "itemCategoryChanged";
+            payload: components["schemas"]["ItemCategoryChangedPayload"];
+        };
+        /** @description The client applies the assignment only if `suggestion.categoryClock` is greater than the one it already has for this name; events can arrive out of order. */
+        ItemCategoryChangedPayload: {
+            /** Format: uuid */
+            groupId: string;
+            /**
+             * Format: uuid
+             * @description The user who made the change.
+             */
+            actorId: string;
+            suggestion: components["schemas"]["ItemSuggestion"];
+        };
         /** @description Server to client: the server cannot continue, e.g. the message was invalid. The server usually closes the connection afterwards. */
         SocketErrorMessage: {
             /**
@@ -2096,7 +2191,7 @@ export interface components {
             code: components["schemas"]["ErrorCode"];
         };
         /** @description Any message the server may send. */
-        ServerMessage: components["schemas"]["ReadyMessage"] | components["schemas"]["PongMessage"] | components["schemas"]["ItemChangedMessage"] | components["schemas"]["ItemsChangedMessage"] | components["schemas"]["ItemDeletedMessage"] | components["schemas"]["ItemsDeletedMessage"] | components["schemas"]["ListChangedMessage"] | components["schemas"]["ListDeletedMessage"] | components["schemas"]["GroupChangedMessage"] | components["schemas"]["GroupRemovedMessage"] | components["schemas"]["ActivityCreatedMessage"] | components["schemas"]["SocketErrorMessage"];
+        ServerMessage: components["schemas"]["ReadyMessage"] | components["schemas"]["PongMessage"] | components["schemas"]["ItemChangedMessage"] | components["schemas"]["ItemsChangedMessage"] | components["schemas"]["ItemDeletedMessage"] | components["schemas"]["ItemsDeletedMessage"] | components["schemas"]["ListChangedMessage"] | components["schemas"]["ListDeletedMessage"] | components["schemas"]["GroupChangedMessage"] | components["schemas"]["GroupRemovedMessage"] | components["schemas"]["ActivityCreatedMessage"] | components["schemas"]["ItemCategoryChangedMessage"] | components["schemas"]["SocketErrorMessage"];
     };
     responses: {
         /** @description The request failed; `error.code` says why. */
@@ -2860,6 +2955,37 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    setItemCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetItemCategoryRequest"];
+            };
+        };
+        responses: {
+            /** @description The suggestion as it is stored now, also if the assignment lost. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemSuggestion"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };

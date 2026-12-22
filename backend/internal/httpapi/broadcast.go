@@ -9,7 +9,9 @@ import (
 	"tuolino/internal/activity"
 	"tuolino/internal/httpapi/apigen"
 	"tuolino/internal/item"
+	"tuolino/internal/itemcategory"
 	"tuolino/internal/realtime"
+	"tuolino/internal/suggestion"
 )
 
 // broadcastHub is the part of *realtime.Hub the Broadcaster uses.
@@ -25,8 +27,9 @@ type broadcastHub interface {
 // hub. It is safe for concurrent use; it holds no state of its own.
 //
 // Its methods are named after the domain (Item…, List…, Group…, Member…) and
-// satisfy the Publisher interfaces of the item, list and group services. The
-// list and group methods live in broadcast_list.go and broadcast_group.go.
+// satisfy the Publisher interfaces of the item, itemcategory, list and group
+// services. The list and group methods live in broadcast_list.go and
+// broadcast_group.go.
 type Broadcaster struct {
 	hub broadcastHub
 }
@@ -37,9 +40,12 @@ func NewBroadcaster(hub *realtime.Hub) *Broadcaster {
 	return &Broadcaster{hub: hub}
 }
 
-// A compile-time check: if the methods of Broadcaster and item.Publisher
+// A compile-time check: if the methods of Broadcaster and these interfaces
 // drift apart, the build fails here and not at the call in main.
-var _ item.Publisher = (*Broadcaster)(nil)
+var (
+	_ item.Publisher         = (*Broadcaster)(nil)
+	_ itemcategory.Publisher = (*Broadcaster)(nil)
+)
 
 // ItemChanged tells the group that an item was created or changed. The actor
 // is included: the browser that made the change drops the event, because the
@@ -101,6 +107,20 @@ func (b *Broadcaster) ItemsDeleted(ctx context.Context, groupID, listID, actor u
 			GroupID: groupID,
 			ListID:  listID,
 			Items:   deleted,
+		},
+	})
+}
+
+// ItemCategoryChanged tells the group that a name was assigned to a category.
+// It carries the whole suggestion, because clients keep whole suggestions and
+// may not have this one yet.
+func (b *Broadcaster) ItemCategoryChanged(ctx context.Context, groupID, actor uuid.UUID, s suggestion.Suggestion) {
+	b.broadcast(ctx, groupID, apigen.ItemCategoryChangedMessage{
+		Type: apigen.ItemCategoryChangedMessageTypeItemCategoryChanged,
+		Payload: apigen.ItemCategoryChangedPayload{
+			ActorID:    actor,
+			GroupID:    groupID,
+			Suggestion: newItemSuggestionResponse(s),
 		},
 	})
 }

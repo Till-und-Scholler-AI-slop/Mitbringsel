@@ -258,6 +258,7 @@
     "ITEM_NOTE_INVALID": "Die Notiz darf höchstens 500 Zeichen lang sein.",
     "ITEM_QUANTITY_INVALID": "Die Menge muss größer als 0 und höchstens 100000 sein.",
     "ITEM_UNIT_INVALID": "Diese Einheit gibt es nicht.",
+    "ITEM_CATEGORY_INVALID": "Diese Kategorie gibt es nicht.",
     "ITEM_SORT_KEY_INVALID": "Der Artikel ließ sich an dieser Stelle nicht einsortieren.",
     "LIST_ORDER_FULL": "Ans Ende dieser Liste passt kein Artikel mehr. Sortiere die letzten Artikel um und versuch es noch einmal.",
     "DISPLAY_NAME_INVALID": "Dein Name muss 1 bis 40 Zeichen lang sein und darf keine unsichtbaren Zeichen enthalten.",
