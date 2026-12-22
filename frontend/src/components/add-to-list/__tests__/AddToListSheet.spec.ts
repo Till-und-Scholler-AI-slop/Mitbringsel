@@ -1,0 +1,534 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+import { flushPromises, type DOMWrapper } from '@vue/test-utils'
+
+import { ApiError } from '@/services/api/client'
+import { rememberTarget } from '@/services/recentTargets'
+import { makeGroup, makeItem, makeList, makeRecipe } from '@/test/fixtures'
+import { createTestRouter, deferred, openDialog, type DialogWrapper } from '@/test/helpers'
+import { createFakeStores, type FakeStoresContext } from '@/test/stores'
+import type { AddItemsBatchRequest, Item, List, Recipe, RecipeIngredient } from '@/types/api'
+
+import AddToListSheet from '../AddToListSheet.vue'
+
+let fake: FakeStoresContext
+
+const home = makeGroup({ id: 'g1', name: 'WG Kaiserstraße' })
+const market = makeList({ id: 'l1', groupId: 'g1', name: 'Supermarkt' })
+const drugstore = makeList({ id: 'l2', groupId: 'g1', name: 'Drogerie' })
+
+const ingredient = (name: string, overrides: Partial<RecipeIngredient> = {}): RecipeIngredient => ({
+  name,
+  quantity: null,
+  unit: null,
+  note: null,
+  optional: false,
+  section: null,
+  step: null,
+  ...overrides,
+})
+const grams = (name: string, quantity: number) => ingredient(name, { quantity, unit: 'g' })
+const lasagne = (...ingredients: RecipeIngredient[]): Recipe =>
+  makeRecipe({ id: 'r1', title: 'Lasagne', servings: 4, ingredients })
+
+const flourItem = (overrides: Partial<Item> = {}) =>
+  makeItem({ id: 'i1', listId: 'l1', name: 'Mehl', quantity: 500, unit: 'g', ...overrides })
+
+/** The server: one household with these lists, and these items on them. */
+function serve(items: Item[] = [], lists: List[] = [market, drugstore]) {
+  fake.services.groups.list.mockResolvedValue([home])
+  fake.services.lists.list.mockResolvedValue(lists)
+  fake.services.items.list.mockImplementation((listId) =>
+    Promise.resolve(items.filter((item) => item.listId === listId)),
+  )
+}
+
+function serverIsGone() {
+  fake.services.groups.list.mockRejectedValue(new ApiError('NETWORK'))
+  fake.services.lists.list.mockRejectedValue(new ApiError('NETWORK'))
+  fake.services.items.list.mockRejectedValue(new ApiError('NETWORK'))
+}
+
+function goOffline() {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+}
+
+async function openSheet(
+  recipe: Recipe = lasagne(grams('Mehl', 200)),
+  { servings = recipe.servings, locale = 'de' as 'de' | 'en', router = createTestRouter() } = {},
+) {
+  const onAdded = vi.fn()
+  const wrapper = await openDialog(AddToListSheet, {
+    locale,
+    router,
+    props: { recipe, servings, onAdded },
+  })
+  await flushPromises()
+  return { wrapper, onAdded, router }
+}
+
+const clean = (text: string) => text.replace(/\s+/g, ' ').trim()
+const submitButton = (wrapper: DialogWrapper) => wrapper.get('.submit')
+const isLocked = (wrapper: DialogWrapper) =>
+  submitButton(wrapper).attributes('aria-disabled') === 'true'
+const row = (wrapper: DialogWrapper, name: string): DOMWrapper<Element> =>
+  wrapper.findAll('.need').find((need) => need.get('.name').text() === name)!
+const box = (need: DOMWrapper<Element>) => need.get<HTMLInputElement>('input[type="checkbox"]')
+/** What one sees below the name. */
+const hints = (need: DOMWrapper<Element>) =>
+  need.findAll('.hints > :not(.sr-only)').map((hint) => clean(hint.text()))
+
+function batches(): AddItemsBatchRequest[] {
+  return fake.outbox
+    .changes()
+    .flatMap((change) => (change.kind === 'addBatch' ? [change.batch] : []))
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  fake = createFakeStores()
+  serve()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('AddToListSheet: double taps', () => {
+  it('adds once and says so once, however often the button is tapped', async () => {
+    const { wrapper, onAdded } = await openSheet()
+    const button = submitButton(wrapper)
+    void button.trigger('click')
+    void button.trigger('click')
+    await flushPromises()
+    void button.trigger('click')
+    await flushPromises()
+    expect(batches()).toHaveLength(1)
+    expect(onAdded).toHaveBeenCalledOnce()
+    expect(wrapper.props('open')).toBe(false)
+  })
+
+  it('does not open again within half a second', async () => {
+    let now = 10_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const { wrapper } = await openSheet()
+    await submitButton(wrapper).trigger('click')
+    await flushPromises()
+
+    now += 499
+    await wrapper.setProps({ open: true })
+    expect(wrapper.props('open')).toBe(false)
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+
+    now += 1
+    await wrapper.setProps({ open: true })
+    expect(wrapper.props('open')).toBe(true)
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
+  })
+})
+
+describe('AddToListSheet: started offline right on a recipe', () => {
+  // Nobody has loaded the household, its lists or the items yet.
+  it('reads the household, its lists and the items from the device', async () => {
+    goOffline()
+    serverIsGone()
+    fake.storage.readGroups.mockResolvedValue([home])
+    fake.storage.readLists.mockResolvedValue([market])
+    fake.storage.readItems.mockResolvedValue([flourItem()])
+    const { wrapper } = await openSheet()
+
+    expect(wrapper.get('.target .name').text()).toContain('Supermarkt')
+    expect(wrapper.get('.offline-notice').text()).toContain('Du bist offline.')
+    expect(hints(row(wrapper, 'Mehl'))).toContain('+200 g → 700 g')
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toMatchObject([{ updates: [{ itemId: 'i1', quantity: 700 }] }])
+  })
+
+  it('adds nothing to a list this device knows nothing about', async () => {
+    goOffline()
+    serverIsGone()
+    fake.storage.readGroups.mockResolvedValue([home])
+    fake.storage.readLists.mockResolvedValue([market, drugstore])
+    const { wrapper } = await openSheet()
+
+    expect(submitButton(wrapper).text()).toBe('Liste nicht geladen')
+    expect(isLocked(wrapper)).toBe(true)
+    expect(wrapper.get('.unknown').text()).toContain('Diese Liste konnte nicht geladen werden.')
+    // Not "neu": nobody knows.
+    expect(hints(row(wrapper, 'Mehl'))).toEqual([])
+    expect(row(wrapper, 'Mehl').find('.new').exists()).toBe(false)
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toEqual([])
+
+    // Another list can still be chosen, or this one tried again.
+    expect(wrapper.find('.target').exists()).toBe(true)
+    serve([flourItem()])
+    await wrapper.get('.retry').trigger('click')
+    await flushPromises()
+    expect(submitButton(wrapper).text()).toBe('1 Zutat hinzufügen')
+    expect(wrapper.find('.unknown').exists()).toBe(false)
+  })
+})
+
+describe('AddToListSheet: rows', () => {
+  it('says what each ingredient does to the list, and adds just that', async () => {
+    serve([
+      flourItem(),
+      makeItem({ id: 'i2', name: 'Eier', quantity: 6, unit: 'piece' }),
+      makeItem({ id: 'i3', name: 'Kartoffeln' }),
+      makeItem({ id: 'i4', name: 'Olivenöl' }),
+      makeItem({ id: 'i5', name: 'Milch', quantity: 1, unit: 'l', note: 'Bio' }),
+    ])
+    const { wrapper, onAdded } = await openSheet(
+      lasagne(
+        ingredient('Salz und Pfeffer'),
+        grams('Mehl', 200),
+        grams('Butter', 100),
+        ingredient('Eier', { quantity: 4 }),
+        grams('Kartoffeln', 300),
+        ingredient('Olivenöl', { quantity: 2, unit: 'tbsp' }),
+        ingredient('Milch', { quantity: 100, unit: 'ml' }),
+        ingredient('Thymian', { quantity: 1, unit: 'bunch', optional: true }),
+      ),
+    )
+    const seen = wrapper.findAll('.need').map((need) => ({
+      name: need
+        .findAll('.words > *')
+        .map((word) => word.text())
+        .join(' '),
+      amount: need.find('.pill, .rest').exists() ? need.get('.pill, .rest').text() : null,
+      chosen: box(need).element.checked,
+      hints: hints(need),
+    }))
+    expect(seen).toEqual([
+      { name: 'Salz und Pfeffer', amount: null, chosen: false, hints: ['meist im Vorrat'] },
+      {
+        name: 'Mehl',
+        amount: '200 g',
+        chosen: true,
+        hints: ['+200 g → 700 g', 'Notiz: 200 g für Lasagne'],
+      },
+      { name: 'Butter neu', amount: '100 g', chosen: true, hints: [] },
+      // The total as the item shows it, with its unit.
+      {
+        name: 'Eier',
+        amount: '4',
+        chosen: true,
+        hints: ['+4 → 10 Stück', 'Notiz: 4 für Lasagne'],
+      },
+      {
+        name: 'Kartoffeln',
+        amount: '300 g',
+        chosen: true,
+        hints: ['zusätzlich zu „Kartoffeln“'],
+      },
+      { name: 'Olivenöl', amount: '2 EL', chosen: false, hints: ['steht schon drauf'] },
+      {
+        name: 'Milch',
+        amount: '100 ml',
+        chosen: true,
+        hints: ['+100 ml → 1,1 l', 'Notiz: Bio · 100 ml für Lasagne'],
+      },
+      { name: 'Thymian', amount: '1 Bund', chosen: false, hints: ['optional'] },
+    ])
+    expect(clean(wrapper.get('.all').text())).toBe('Alle 5 von 8')
+    expect(clean(wrapper.get('.total').text())).toBe('Summe 5 Zutaten')
+    expect(submitButton(wrapper).text()).toBe('5 Zutaten hinzufügen')
+
+    await submitButton(wrapper).trigger('click')
+    await flushPromises()
+    const [batch] = batches()
+    expect(batch!.creates.map(({ name, quantity }) => [name, quantity])).toEqual([
+      ['Butter', 100],
+      ['Kartoffeln', 300],
+    ])
+    expect(
+      batch!.updates.map(({ itemId, quantity, note }) => [itemId, quantity, note?.to]),
+    ).toEqual([
+      ['i1', 700, '200 g für Lasagne'],
+      ['i2', 10, '4 für Lasagne'],
+      ['i5', 1.1, 'Bio · 100 ml für Lasagne'],
+    ])
+    expect(onAdded).toHaveBeenCalledExactlyOnceWith({
+      target: expect.objectContaining({ list: market, group: home }),
+      count: 5,
+      raised: 3,
+      servings: 4,
+    })
+  })
+
+  it('follows the list while it is open', async () => {
+    const { wrapper } = await openSheet()
+    expect(row(wrapper, 'Mehl').find('.new').exists()).toBe(true)
+    fake.events.emit({
+      type: 'itemChanged',
+      payload: { groupId: 'g1', actorId: 'u-ben', item: flourItem() },
+    })
+    await nextTick()
+    expect(hints(row(wrapper, 'Mehl'))).toContain('+200 g → 700 g')
+  })
+
+  it('names the box after the ingredient and describes it with the hints', async () => {
+    serve([flourItem()])
+    const { wrapper } = await openSheet(lasagne(grams('Mehl', 200), grams('Butter', 100)))
+    const describedBy = (name: string) => {
+      const need = row(wrapper, name)
+      return clean(need.get(`[id="${box(need).attributes('aria-describedby')}"]`).text())
+    }
+    // Without the arrow, which is hidden from screen readers.
+    expect(describedBy('Mehl')).toContain('200 g dazu, dann 700 g')
+    expect(row(wrapper, 'Mehl').get('.raise').attributes('aria-hidden')).toBe('true')
+    expect(describedBy('Butter')).toBe('neu')
+    expect(row(wrapper, 'Butter').get('.new').attributes('aria-hidden')).toBe('true')
+    expect(row(wrapper, 'Mehl').get('.name').attributes('lang')).toBe('de')
+  })
+
+  it('puts a covered ingredient next to the item when it is chosen anyway', async () => {
+    serve([makeItem({ name: 'Salz' })])
+    const { wrapper } = await openSheet(lasagne(ingredient('Salz')))
+    // On the list counts more than "usually at home".
+    expect(hints(row(wrapper, 'Salz'))).toEqual(['steht schon drauf'])
+    expect(submitButton(wrapper).text()).toBe('Keine Zutat ausgewählt')
+    expect(isLocked(wrapper)).toBe(true)
+
+    await box(row(wrapper, 'Salz')).setValue(true)
+    expect(hints(row(wrapper, 'Salz'))).toEqual(['zusätzlich zu „Salz“'])
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toMatchObject([{ creates: [{ name: 'Salz' }], updates: [] }])
+  })
+
+  it('shows spoons next to an amount until the note says them', async () => {
+    const recipe = lasagne(
+      grams('Butter', 150),
+      ingredient('Butter', { quantity: 1, unit: 'tbsp' }),
+    )
+    const { wrapper } = await openSheet(recipe)
+    expect(hints(row(wrapper, 'Butter'))).toEqual(['dazu 1 EL'])
+    fake.events.emit({
+      type: 'itemChanged',
+      payload: {
+        groupId: 'g1',
+        actorId: 'u-ben',
+        item: makeItem({ name: 'Butter', quantity: 250, unit: 'g' }),
+      },
+    })
+    await nextTick()
+    expect(hints(row(wrapper, 'Butter'))).toEqual([
+      '+150 g → 400 g',
+      'Notiz: 150 g + 1 EL für Lasagne',
+    ])
+  })
+
+  it('locks an amount that is too large', async () => {
+    const { wrapper } = await openSheet(
+      lasagne(ingredient('Reis', { quantity: 150_000, unit: 'kg' })),
+    )
+    const rice = row(wrapper, 'Reis')
+    expect(hints(rice)).toEqual(['Zu viel für einen Artikel. Ändere die Menge.'])
+    expect(box(rice).element.disabled).toBe(true)
+    expect(isLocked(wrapper)).toBe(true)
+  })
+
+  it('selects all and none', async () => {
+    const { wrapper } = await openSheet(lasagne(grams('Mehl', 200), ingredient('Salz')))
+    const all = wrapper.get<HTMLInputElement>('.all input')
+    expect(all.element.indeterminate).toBe(true)
+    await all.trigger('click')
+    expect(all.element.checked).toBe(false)
+    expect(submitButton(wrapper).text()).toBe('Keine Zutat ausgewählt')
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toEqual([])
+    await all.trigger('click')
+    expect(all.element.checked).toBe(true)
+    expect(submitButton(wrapper).text()).toBe('2 Zutaten hinzufügen')
+  })
+
+  it('speaks English', async () => {
+    serve([flourItem()])
+    const { wrapper } = await openSheet(undefined, { locale: 'en' })
+    expect(wrapper.get('h2').text()).toBe('Add to list')
+    expect(submitButton(wrapper).text()).toBe('Add 1 ingredient')
+    expect(hints(row(wrapper, 'Mehl'))[0]).toBe('+200 g → 700 g')
+  })
+})
+
+describe('AddToListSheet: the list', () => {
+  it('waits for the household, then for what is on the list', async () => {
+    const lists = deferred<List[]>()
+    const items = deferred<Item[]>()
+    fake.services.lists.list.mockReturnValue(lists.promise)
+    fake.services.items.list.mockReturnValue(items.promise)
+    const { wrapper } = await openSheet()
+    expect(wrapper.get('.footer').text()).toContain('Listen werden geladen …')
+    expect(wrapper.find('.target').exists()).toBe(false)
+    expect(row(wrapper, 'Mehl').get('.pill').text()).toBe('200 g')
+    expect(submitButton(wrapper).text()).toBe('Liste wird geladen …')
+
+    lists.resolve([market])
+    await flushPromises()
+    expect(wrapper.get('.target .name').text()).toContain('Supermarkt')
+    expect(submitButton(wrapper).text()).toBe('Liste wird geladen …')
+    expect(isLocked(wrapper)).toBe(true)
+
+    items.resolve([])
+    await flushPromises()
+    expect(submitButton(wrapper).text()).toBe('1 Zutat hinzufügen')
+    expect(isLocked(wrapper)).toBe(false)
+  })
+
+  it('starts with the list the last recipe went to', async () => {
+    rememberTarget('l2')
+    const { wrapper } = await openSheet()
+    expect(wrapper.get('.target .name').text()).toContain('Drogerie')
+  })
+
+  it('takes another list and keeps what was chosen', async () => {
+    serve([flourItem({ listId: 'l2' })])
+    const { wrapper } = await openSheet(lasagne(grams('Mehl', 200), grams('Butter', 100)))
+    await box(row(wrapper, 'Butter')).setValue(false)
+
+    await wrapper.get('.target').trigger('click')
+    const picker = wrapper.findAll('dialog')[1]!
+    expect(picker.attributes('open')).toBeDefined()
+    await picker
+      .findAll('.row')
+      .find((entry) => entry.text().includes('Drogerie'))!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.props('open')).toBe(true)
+    expect(picker.attributes('open')).toBeUndefined()
+    expect(wrapper.get('.target .name').text()).toContain('Drogerie')
+    expect(box(row(wrapper, 'Butter')).element.checked).toBe(false)
+    expect(hints(row(wrapper, 'Mehl'))[0]).toBe('+200 g → 700 g')
+    await submitButton(wrapper).trigger('click')
+    expect(fake.outbox.changes()).toMatchObject([{ kind: 'addBatch', listId: 'l2' }])
+  })
+
+  it('chooses no other list when the chosen one is deleted', async () => {
+    const { wrapper } = await openSheet()
+    fake.events.emit({
+      type: 'listDeleted',
+      payload: { groupId: 'g1', listId: 'l1', actorId: 'u-ben' },
+    })
+    await flushPromises()
+    expect(wrapper.get('.target').text()).toContain(
+      '„Supermarkt“ ist nicht mehr da. Wähle eine andere Liste.',
+    )
+    expect(submitButton(wrapper).text()).toBe('Keine Liste gewählt')
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toEqual([])
+  })
+
+  it('says the same of a list that was archived', async () => {
+    const { wrapper } = await openSheet()
+    fake.events.emit({
+      type: 'listChanged',
+      payload: {
+        actorId: 'u-ben',
+        list: { ...market, archivedAt: '2026-12-01T10:00:00Z', serverSeq: 9 },
+      },
+    })
+    await flushPromises()
+    expect(submitButton(wrapper).text()).toBe('Keine Liste gewählt')
+    expect(row(wrapper, 'Mehl').find('.new').exists()).toBe(false)
+  })
+
+  it.each([
+    ['no household', () => fake.services.groups.list.mockResolvedValue([]), 'Zur Startseite', '/'],
+    [
+      'a household without a list',
+      () => fake.services.lists.list.mockResolvedValue([]),
+      'Zu „WG Kaiserstraße“',
+      '/groups/g1',
+    ],
+  ])('leads on with %s', async (_what, prepare, link, path) => {
+    prepare()
+    const { wrapper, router } = await openSheet()
+    expect(wrapper.text()).toContain('Noch keine Liste')
+    expect(wrapper.find('.submit').exists()).toBe(false)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === link)!
+      .trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe(path)
+  })
+
+  it('tries again when the households cannot be loaded', async () => {
+    serverIsGone()
+    const { wrapper } = await openSheet()
+    expect(wrapper.text()).toContain('Die Listen konnten nicht geladen werden.')
+    serve()
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Nochmal versuchen')!
+      .trigger('click')
+    await flushPromises()
+    expect(submitButton(wrapper).text()).toBe('1 Zutat hinzufügen')
+  })
+})
+
+describe('AddToListSheet: open and close', () => {
+  it('stays as it is when the recipe changes meanwhile', async () => {
+    const { wrapper } = await openSheet()
+    const changed = { ...lasagne(grams('Zucker', 50)), title: 'Kuchen', servings: 2 }
+    await wrapper.setProps({ recipe: changed, servings: 2 })
+    expect(wrapper.get('.tag-title').text()).toBe('Lasagne')
+    expect(wrapper.get('.servings').text()).toBe('für 4 Portionen')
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toMatchObject([{ creates: [{ name: 'Mehl', quantity: 200 }] }])
+  })
+
+  it('starts over with the servings of the page', async () => {
+    let now = 10_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const { wrapper } = await openSheet(undefined, { servings: 8 })
+    expect(row(wrapper, 'Mehl').get('.pill').text()).toBe('400 g')
+    await box(row(wrapper, 'Mehl')).setValue(false)
+    await wrapper.get('.close').trigger('click')
+    expect(wrapper.props('open')).toBe(false)
+    expect(batches()).toEqual([])
+
+    now += 1000
+    await wrapper.setProps({ open: true, servings: 2 })
+    await flushPromises()
+    expect(row(wrapper, 'Mehl').get('.pill').text()).toBe('100 g')
+    expect(box(row(wrapper, 'Mehl')).element.checked).toBe(true)
+  })
+
+  it('stays open and says so when adding fails', async () => {
+    const { wrapper, onAdded } = await openSheet()
+    vi.spyOn(fake.stores.items, 'addBatch').mockRejectedValueOnce(new Error('quota'))
+    await submitButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(wrapper.props('open')).toBe(true)
+    expect(onAdded).not.toHaveBeenCalled()
+    expect(wrapper.get('.footer [role="alert"]').text()).toBe(
+      'Die Zutaten konnten nicht hinzugefügt werden.',
+    )
+    await submitButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(onAdded).toHaveBeenCalledOnce()
+  })
+
+  it('reads out the new number a second after a tap, but not changes of others', async () => {
+    const { wrapper } = await openSheet(lasagne(grams('Mehl', 200), grams('Butter', 100)))
+    vi.useFakeTimers()
+    const announced = () => wrapper.get('.announced').text()
+
+    fake.events.emit({
+      type: 'itemChanged',
+      payload: { groupId: 'g1', actorId: 'u-ben', item: flourItem() },
+    })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(announced()).toBe('')
+
+    await box(row(wrapper, 'Butter')).setValue(false)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(announced()).toBe('')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(announced()).toBe('1 Zutat hinzufügen')
+  })
+})

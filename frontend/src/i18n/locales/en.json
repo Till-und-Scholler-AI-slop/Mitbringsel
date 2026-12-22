@@ -976,6 +976,35 @@
       "share": "{amount} for {title}"
     },
     "addToList": {
+      "title": "Add to list",
+      "all": "All",
+      "allCount": "{count} of {total}",
+      "offline": "You are offline. The ingredients are on your list right away. The others see them once you are back online.",
+      "row": {
+        "new": "new",
+        "raise": "+{amount} → {total}",
+        "raiseSpoken": "{amount} more, then {total}",
+        "note": "Note: {note}",
+        "covered": "already on the list",
+        "beside": "in addition to “{name}”",
+        "staple": "usually at home",
+        "rest": "plus {amount}",
+        "tooLarge": "Too much for one item. Change the amount."
+      },
+      "target": {
+        "label": "Goes on",
+        "change": "Change",
+        "gone": "“{name}” is no longer there. Choose another list.",
+        "unknown": "This list could not be loaded."
+      },
+      "submit": {
+        "add": "Add {count} ingredient | Add {count} ingredients",
+        "nothing": "No ingredient selected",
+        "loading": "Loading list …",
+        "noTarget": "No list selected",
+        "unknown": "List not loaded",
+        "failed": "The ingredients could not be added."
+      },
       "noTarget": {
         "loading": "Loading lists …",
         "failed": "The lists could not be loaded.",

@@ -6,11 +6,13 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 // Explains what is unavailable (or still possible) while the browser is offline.
 // card: dashed box with the dark Offline badge for page-level notices (start,
 // settings, invite). inline: compact line with an icon for menus, empty states
-// and dialogs; onBrand switches it to light ink on the green sidebar.
+// and dialogs; onBrand switches it to light ink on the green sidebar. solid:
+// a dark card with icon and text, for something that works offline too and
+// only reaches the others later (sheet "Auf die Liste").
 withDefaults(
   defineProps<{
     text: string
-    variant?: 'card' | 'inline'
+    variant?: 'card' | 'inline' | 'solid'
     onBrand?: boolean
   }>(),
   { variant: 'card', onBrand: false },
@@ -32,7 +34,7 @@ const { t } = useI18n()
       <BaseIcon name="cloudOff" /> {{ t('offline.badge') }}
     </span>
     <BaseIcon v-else class="icon" name="cloudOff" :size="16" />
-    <span>{{ text }}</span>
+    <span class="text">{{ text }}</span>
   </p>
 </template>
 
@@ -75,6 +77,20 @@ const { t } = useI18n()
   line-height: 1.3;
 }
 
+.offline-notice--solid {
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.625rem var(--space-3);
+  border-radius: var(--radius-menu-item);
+  background: var(--color-offline-bg);
+  color: var(--color-offline-text);
+  /* An edge in the dark theme, where the card is as dark as the page. */
+  box-shadow: 0 0 0 1.5px var(--color-border);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.1875rem;
+}
+
 .offline-notice--on-brand {
   color: var(--color-on-brand);
 }
@@ -82,5 +98,9 @@ const { t } = useI18n()
 .icon {
   flex: none;
   margin-top: 2px;
+}
+
+.text {
+  min-width: 0;
 }
 </style>
