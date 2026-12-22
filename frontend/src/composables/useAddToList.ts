@@ -163,6 +163,7 @@ export function useAddToList(
     if (busy.value || !to || !recipe.value) return null
     // Read now, and no await before addBatch: a row holds the new total of
     // an item, and an old one would undo what someone else just changed.
+    // While the list is unknown no row has a result, so nothing is sent.
     const batch = chosenRows(currentRows.value)
     if (batch.length === 0) return null
     sent.value = currentRows.value

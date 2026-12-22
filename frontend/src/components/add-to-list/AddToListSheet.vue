@@ -160,8 +160,9 @@ async function submit() {
       />
       <template v-else>
         <div class="body">
+          <!-- Not for a list this device does not know: nothing gets on it. -->
           <BaseOfflineNotice
-            v-if="!online"
+            v-if="!online && listState !== 'failed'"
             class="offline"
             variant="solid"
             :text="t('recipes.addToList.offline')"

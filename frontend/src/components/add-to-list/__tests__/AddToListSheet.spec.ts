@@ -155,6 +155,8 @@ describe('AddToListSheet: started offline right on a recipe', () => {
     expect(submitButton(wrapper).text()).toBe('Liste nicht geladen')
     expect(isLocked(wrapper)).toBe(true)
     expect(wrapper.get('.unknown').text()).toContain('Diese Liste konnte nicht geladen werden.')
+    // It would promise that the ingredients are on the list right away.
+    expect(wrapper.find('.offline-notice--solid').exists()).toBe(false)
     // Not "neu": nobody knows.
     expect(hints(row(wrapper, 'Mehl'))).toEqual([])
     expect(row(wrapper, 'Mehl').find('.new').exists()).toBe(false)
