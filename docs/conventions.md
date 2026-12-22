@@ -70,7 +70,7 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 | `BaseLoadError` | Rote Box, wenn das Laden scheitert: Titel, Fehlertext und „Nochmal versuchen“ (Event `retry`, `role="alert"`) |
 | `BaseInlineError` | Rote Fehlerzeile mit Warn-Icon, wenn eine Aktion scheitert (`role="alert"`); `boxed` rahmt sie als rote Box. Schriftgröße und Platz im Layout setzt der Aufrufer per Klasse |
 | `BaseSyncButton` | Sync-Wolke: online, offline, ausstehende Änderungen, mit Erklär-Pop-up |
-| `BaseOfflineNotice` | Offline-Hinweis als gestrichelte Karte mit Badge (`card`) oder kompakte Zeile (`inline`, z.B. in Menüs und Dialogen) |
+| `BaseOfflineNotice` | Offline-Hinweis als gestrichelte Karte mit Badge (`card`) oder kompakte Zeile (`inline`, z.B. in Menüs und Dialogen); dunkle Karte (`solid`), wo es offline trotzdem geht und nur später bei den anderen ankommt |
 
 - Props und Emits sind mit TypeScript typisiert (`defineProps<…>()`, `defineEmits<…>()`).
 - Wiederverwendbare Logik liegt in Composables (z.B. `useOnlineStatus`, `useConfirm`). Sprache und Theme gehören als app-weiter Zustand in `stores/preferences.ts` (`usePreferencesStore`).

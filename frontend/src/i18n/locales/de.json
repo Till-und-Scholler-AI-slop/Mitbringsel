@@ -977,6 +977,35 @@
       "share": "{amount} für {title}"
     },
     "addToList": {
+      "title": "Auf die Liste",
+      "all": "Alle",
+      "allCount": "{count} von {total}",
+      "offline": "Du bist offline. Die Zutaten stehen gleich auf deiner Liste, die anderen sehen sie, sobald du wieder online bist.",
+      "row": {
+        "new": "neu",
+        "raise": "+{amount} → {total}",
+        "raiseSpoken": "{amount} dazu, dann {total}",
+        "note": "Notiz: {note}",
+        "covered": "steht schon drauf",
+        "beside": "zusätzlich zu „{name}“",
+        "staple": "meist im Vorrat",
+        "rest": "dazu {amount}",
+        "tooLarge": "Zu viel für einen Artikel. Ändere die Menge."
+      },
+      "target": {
+        "label": "Kommt auf",
+        "change": "Ändern",
+        "gone": "„{name}“ ist nicht mehr da. Wähle eine andere Liste.",
+        "unknown": "Diese Liste konnte nicht geladen werden."
+      },
+      "submit": {
+        "add": "{count} Zutat hinzufügen | {count} Zutaten hinzufügen",
+        "nothing": "Keine Zutat ausgewählt",
+        "loading": "Liste wird geladen …",
+        "noTarget": "Keine Liste gewählt",
+        "unknown": "Liste nicht geladen",
+        "failed": "Die Zutaten konnten nicht hinzugefügt werden."
+      },
       "noTarget": {
         "loading": "Listen werden geladen …",
         "failed": "Die Listen konnten nicht geladen werden.",

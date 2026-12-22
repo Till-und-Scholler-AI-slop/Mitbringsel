@@ -36,6 +36,15 @@ describe('BaseOfflineNotice', () => {
     expect(root.text()).toBe('Requires a connection.')
   })
 
+  it('shows a dark card without the badge', () => {
+    const wrapper = mountNotice({ text: 'The others see it later.', variant: 'solid' })
+
+    const root = wrapper.get('[role="status"]')
+    expect(root.classes()).toContain('offline-notice--solid')
+    expect(wrapper.find('.badge').exists()).toBe(false)
+    expect(root.text()).toBe('The others see it later.')
+  })
+
   it('switches to brand ink when placed on the green sidebar', () => {
     const wrapper = mountNotice({
       text: 'Creating a household requires a connection.',
