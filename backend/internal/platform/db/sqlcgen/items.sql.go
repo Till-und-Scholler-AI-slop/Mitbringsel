@@ -397,6 +397,58 @@ func (q *Queries) ListItemsForLists(ctx context.Context, listIds []uuid.UUID) ([
 	return items, nil
 }
 
+const listItemsInGroup = `-- name: ListItemsInGroup :many
+SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key, recipe_id FROM items
+WHERE id = ANY($1::uuid[])
+  AND list_id IN (SELECT l.id FROM lists l WHERE l.group_id = $2)
+`
+
+type ListItemsInGroupParams struct {
+	ItemIds []uuid.UUID
+	GroupID uuid.UUID
+}
+
+// Those of the given items that are in any list of the group, tombstones
+// included, without a lock.
+func (q *Queries) ListItemsInGroup(ctx context.Context, arg ListItemsInGroupParams) ([]Item, error) {
+	rows, err := q.db.Query(ctx, listItemsInGroup, arg.ItemIds, arg.GroupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Item
+	for rows.Next() {
+		var i Item
+		if err := rows.Scan(
+			&i.ID,
+			&i.ListID,
+			&i.Name,
+			&i.Quantity,
+			&i.Unit,
+			&i.Note,
+			&i.Checked,
+			&i.CheckedBy,
+			&i.CheckedAt,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.DeletedAt,
+			&i.FieldClocks,
+			&i.ServerSeq,
+			&i.UpdatedBy,
+			&i.UpdatedAt,
+			&i.SortKey,
+			&i.RecipeID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockItemsInGroup = `-- name: LockItemsInGroup :many
 SELECT id, list_id, name, quantity, unit, note, checked, checked_by, checked_at, created_by, created_at, deleted_at, field_clocks, server_seq, updated_by, updated_at, sort_key, recipe_id FROM items
 WHERE id = ANY($1::uuid[])

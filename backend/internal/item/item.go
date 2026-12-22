@@ -334,6 +334,12 @@ type Repository interface {
 	// the group, tombstones included, and locks them like GetForUpdate.
 	// Unknown IDs and items of other groups are skipped.
 	LockInGroup(ctx context.Context, groupID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error)
+	// ListInGroup is LockInGroup without the locks.
+	ListInGroup(ctx context.Context, groupID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error)
+	// HasBatch reports whether the group's activity has the batch with this
+	// clock, the one the device sent. Only meaningful after LockInGroup, see
+	// batchRun.write.
+	HasBatch(ctx context.Context, groupID uuid.UUID, clock HLC) (bool, error)
 	// LockList keeps the group and then its list from being deleted until
 	// the transaction ends. It returns ErrListNotFound if one of them is
 	// gone.

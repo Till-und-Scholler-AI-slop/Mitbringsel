@@ -147,7 +147,7 @@ func TestService_AddBatch(t *testing.T) {
 			t.Fatalf("%d activities, want 1", len(f.repo.activities))
 		}
 		entry := f.repo.activities[0]
-		wantDetail := &activity.Detail{Count: ptr(3), RecipeID: &f.recipeID, RecipeName: ptr("Lasagne")}
+		wantDetail := &activity.Detail{Count: ptr(3), RecipeID: &f.recipeID, RecipeName: ptr("Lasagne"), BatchClock: ptr(string(c))}
 		if entry.Kind != activity.KindRecipeAdded || entry.GroupID != fakeGroupID || entry.ListID != f.listID ||
 			!equalPtr(entry.ActorID, &f.member) || entry.ItemName != nil || entry.ListName != nil || !reflect.DeepEqual(entry.Detail, wantDetail) {
 			t.Errorf("activity = %+v, detail %+v", entry, entry.Detail)
@@ -453,7 +453,7 @@ func TestService_AddBatch_repeat(t *testing.T) {
 					clock := f.clock(t, c.minutes, "anna")
 					first := f.add(t, batch, clock)
 					// The server time has moved on when the batch arrives again.
-					f.svc.now = func() time.Time { return serverNow.Add(time.Minute) }
+					f.svc.now = func() time.Time { return serverNow.Add(time.Hour) }
 					tc.do(t, f, id)
 					f.pub.reset()
 					f.repo.activities, f.repo.historyUses = nil, nil
@@ -484,16 +484,61 @@ func TestService_AddBatch_repeat(t *testing.T) {
 		}
 	}
 
-	// The rule for the device clock far ahead must not swallow a new batch.
-	t.Run("a second recipe from a device with its clock far ahead is added", func(t *testing.T) {
+	// Recognising a repeat must not swallow a new batch, however similar.
+	for _, tc := range []struct {
+		name string
+		// minutes and counter make the clock of the second batch; the first
+		// one has 240 and 0.
+		minutes int
+		counter uint16
+		node    string
+	}{
+		{"the next batch of the same millisecond", 240, 1, "anna"},
+		{"a later batch", 241, 0, "anna"},
+		{"another device at the same moment", 240, 0, "ben"},
+	} {
+		t.Run("not a repeat: "+tc.name, func(t *testing.T) {
+			f := newBatchFixture()
+			flour := f.flour(t)
+			f.add(t, Batch{RecipeID: f.recipeID, Updates: []BatchUpdate{raise(flour.ID)}}, f.clock(t, 240, "anna"))
+			// Somebody takes the recipe's share back, so the second batch
+			// asks for the same total again.
+			f.svc.now = func() time.Time { return serverNow.Add(time.Minute) }
+			f.change(t, flour.ID, Change{Quantity: Some(ptr(500.0))}, mustHLC(t, serverNow.Add(time.Minute), 0, "clara"))
+			f.svc.now = func() time.Time { return serverNow.Add(2 * time.Minute) }
+
+			got := f.add(t, Batch{RecipeID: f.recipeID, Updates: []BatchUpdate{raise(flour.ID)}},
+				mustHLC(t, at.Add(time.Duration(tc.minutes)*time.Minute), tc.counter, tc.node))
+			requireAmount(t, got.Items[0], 700, ptr(UnitGram))
+			if len(f.repo.batches) != 2 {
+				t.Errorf("%d batches recorded, want 2", len(f.repo.batches))
+			}
+		})
+	}
+
+	// Without a change there is no entry, so the next attempt is a first one.
+	// Nothing can double: the batch is stored once at most.
+	t.Run("a batch that changed nothing is stored when it wins later, but only once", func(t *testing.T) {
 		f := newBatchFixture()
 		flour := f.flour(t)
-		f.add(t, Batch{RecipeID: f.recipeID, Updates: []BatchUpdate{raise(flour.ID)}}, f.clock(t, 240, "anna"))
-		f.svc.now = func() time.Time { return serverNow.Add(time.Minute) }
-		more := raise(flour.ID)
-		more.Quantity = 900
-		got := f.add(t, Batch{RecipeID: f.recipeID, Updates: []BatchUpdate{more}}, f.clock(t, 241, "anna"))
-		requireAmount(t, got.Items[0], 900, ptr(UnitGram))
+		// Ben's clock is a little ahead of the server, which is allowed.
+		f.change(t, flour.ID, Change{Quantity: Some(ptr(900.0))}, mustHLC(t, serverNow.Add(4*time.Minute), 0, "ben"))
+		f.pub.reset()
+		f.repo.activities = nil
+		batch, clock := Batch{RecipeID: f.recipeID, Updates: []BatchUpdate{raise(flour.ID)}}, f.clock(t, 240, "anna")
+
+		requireAmount(t, f.add(t, batch, clock).Items[0], 900, ptr(UnitGram))
+		f.requireNothingHappened(t)
+		if len(f.repo.batches) != 0 {
+			t.Errorf("%d batches recorded, want none", len(f.repo.batches))
+		}
+		for i := range 3 {
+			f.svc.now = func() time.Time { return serverNow.Add(time.Duration(10*(i+1)) * time.Minute) }
+			requireAmount(t, f.add(t, batch, clock).Items[0], 700, ptr(UnitGram))
+		}
+		if len(f.repo.activities) != 1 || len(f.pub.changed) != 1 || len(f.repo.historyUses) != 1 {
+			t.Errorf("%d activities, %d events, %d history writes; want one each", len(f.repo.activities), len(f.pub.changed), len(f.repo.historyUses))
+		}
 	})
 }
 
@@ -505,8 +550,7 @@ func TestService_AddBatch_recipe(t *testing.T) {
 		if !equalPtr(got.Items[0].RecipeID, &f.recipeID) {
 			t.Errorf("RecipeID = %v, want %v", got.Items[0].RecipeID, f.recipeID)
 		}
-		want := &activity.Detail{Count: ptr(1), RecipeID: &f.recipeID}
-		if d := f.repo.activities[0].Detail; !reflect.DeepEqual(d, want) {
+		if d := f.repo.activities[0].Detail; !equalPtr(d.Count, ptr(1)) || !equalPtr(d.RecipeID, &f.recipeID) || d.RecipeName != nil {
 			t.Errorf("detail = %+v, want no name", d)
 		}
 	})
@@ -517,7 +561,7 @@ func TestService_AddBatch_recipe(t *testing.T) {
 		if len(got.Items) != 1 || got.Items[0].RecipeID != nil {
 			t.Errorf("AddBatch() = %+v, want one item without a recipe", got)
 		}
-		if d := f.repo.activities[0].Detail; !reflect.DeepEqual(d, &activity.Detail{Count: ptr(1)}) {
+		if d := f.repo.activities[0].Detail; !equalPtr(d.Count, ptr(1)) || d.RecipeID != nil || d.RecipeName != nil {
 			t.Errorf("detail = %+v, want only the count", d)
 		}
 	})

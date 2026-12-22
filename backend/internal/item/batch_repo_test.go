@@ -350,14 +350,178 @@ func TestAddBatch_database(t *testing.T) {
 	})
 }
 
+// at returns the service at another server time, with the same database and
+// publisher.
+func (d batchDB) at(now time.Time) *Service {
+	s := NewService(d.repo, d.lists, d.pub)
+	s.now = func() time.Time { return now }
+	return s
+}
+
+// TestAddBatch_repeatedLater sends a batch again after the answer got lost,
+// with something happening in between. It must not matter how wrong the clock
+// of the device is or how long the second attempt takes.
+func TestAddBatch_repeatedLater(t *testing.T) {
+	d := newBatchDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), batchTimeout)
+	defer cancel()
+	anna, ben := newTestUser(t, d.pool, "anna"), newTestUser(t, d.pool, "ben")
+	start := time.Now()
+
+	// Ben is at the list 30 seconds after the first attempt, with a right
+	// clock.
+	bensTime := start.Add(30 * time.Second)
+	change := func(c Change) func(t *testing.T, listID uuid.UUID, flour Item) {
+		return func(t *testing.T, _ uuid.UUID, flour Item) {
+			t.Helper()
+			if _, err := d.at(bensTime).Update(ctx, ben, flour.ID, c, mustHLC(t, bensTime, 0, "ben")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	checks := change(Change{Checked: Some(true)})
+
+	for _, tc := range []struct {
+		name    string
+		ahead   time.Duration
+		between func(t *testing.T, listID uuid.UUID, flour Item)
+		later   time.Duration
+		// want is the amount of the flour in the end.
+		want float64
+	}{
+		{"10 min ahead, checked, again after 1 min", 10 * time.Minute, checks, time.Minute, 700},
+		{"10 min ahead, checked, again after 6 min", 10 * time.Minute, checks, 6 * time.Minute, 700},
+		{"6 min ahead, checked, again after 61 s", 6 * time.Minute, checks, 61 * time.Second, 700},
+		{"3 h ahead, checked, again after 4 h", 3 * time.Hour, checks, 4 * time.Hour, 700},
+		{"3 h ahead, changed and checked, again after 1 min", 3 * time.Hour,
+			change(Change{Quantity: Some(ptr(900.0)), Checked: Some(true)}), time.Minute, 900},
+		{"3 h ahead, raised by another recipe, again after 1 min", 3 * time.Hour,
+			func(t *testing.T, listID uuid.UUID, flour Item) {
+				t.Helper()
+				if _, err := d.at(bensTime).AddBatch(ctx, ben, listID, Batch{Updates: []BatchUpdate{raiseTo(t, flour, 900)}}, mustHLC(t, bensTime, 0, "ben")); err != nil {
+					t.Fatal(err)
+				}
+			}, time.Minute, 900},
+		{"right clock, checked, again after 6 min", 0, checks, 6 * time.Minute, 700},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			groupID, listID := d.household(t, anna, ben)
+			flour := d.create(t, anna, listID, "Mehl")
+			batch, clock := Batch{Updates: []BatchUpdate{raiseTo(t, flour, 700)}}, mustHLC(t, start.Add(tc.ahead), 0, "anna")
+			first, err := d.at(start).AddBatch(ctx, anna, listID, batch, clock)
+			if err != nil {
+				t.Fatalf("AddBatch() error = %v", err)
+			}
+			requireAmount(t, first.Items[0], 700, ptr(UnitGram))
+			tc.between(t, listID, flour)
+			before, err := d.repo.Get(ctx, flour.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, uses := d.entries(t, groupID), d.uses(t, groupID, "Mehl")
+			d.pub.take()
+
+			second, err := d.at(start.Add(tc.later)).AddBatch(ctx, anna, listID, batch, clock)
+
+			if err != nil || len(second.Items) != 1 || second.Items[0].ServerSeq != before.ServerSeq || len(second.Deleted) != 0 {
+				t.Fatalf("repeated AddBatch() = %+v, %v, want only the flour as it was", second, err)
+			}
+			requireAmount(t, second.Items[0], tc.want, ptr(UnitGram))
+			if n := d.count(t, `SELECT count(*) FROM items WHERE list_id = $1`, listID); n != 1 {
+				t.Errorf("%d items on the list, want only the flour", n)
+			}
+			if events, activities := d.pub.take(); len(events) != 0 || len(activities) != 0 || d.entries(t, groupID) != entries || d.uses(t, groupID, "Mehl") != uses {
+				t.Error("the repeat published, recorded or counted something")
+			}
+		})
+	}
+}
+
+// TestAddBatch_repeatedWhileWaiting lets the same batch arrive a second time
+// while the first request still waits for the flour. The second one reads the
+// flour before the first is done, which is the hard case: it must look for
+// the batch after it got the lock, and read the items again.
+func TestAddBatch_repeatedWhileWaiting(t *testing.T) {
+	d := newBatchDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*batchTimeout)
+	defer cancel()
+	anna := newTestUser(t, d.pool, "anna")
+
+	for _, tc := range []struct {
+		name    string
+		checked bool
+		// wantItems is what both answers name.
+		wantItems int
+	}{
+		{"the flour is raised", false, 1},
+		{"the flour is checked, so the fallback is created", true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			groupID, listID := d.household(t, anna)
+			flour := d.create(t, anna, listID, "Mehl")
+			if tc.checked {
+				if _, err := d.svc.Update(ctx, anna, flour.ID, Change{Checked: Some(true)}, mustHLC(t, time.Now(), 0, "anna")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d.pub.take()
+			start := time.Now()
+			batch, clock := Batch{Updates: []BatchUpdate{raiseTo(t, flour, 700)}}, mustHLC(t, start.Add(3*time.Hour), 0, "anna")
+
+			tx, err := d.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM items WHERE id = $1 FOR UPDATE`, flour.ID); err != nil {
+				t.Fatal(err)
+			}
+			var results [2]BatchResult
+			var errs [2]error
+			var wg sync.WaitGroup
+			for i := range 2 {
+				// The server time of the second request is later, so its
+				// replaced clock would win.
+				svc := d.at(start.Add(time.Duration(i) * time.Minute))
+				wg.Go(func() { results[i], errs[i] = svc.AddBatch(ctx, anna, listID, batch, clock) })
+				d.waitForLocks(t, i+1)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			wg.Wait()
+
+			for i := range 2 {
+				if errs[i] != nil || len(results[i].Items) != tc.wantItems {
+					t.Fatalf("answer %d = %+v, %v, want %d items", i, results[i], errs[i], tc.wantItems)
+				}
+			}
+			for i, it := range results[0].Items {
+				if other := results[1].Items[i]; it.ID != other.ID || it.ServerSeq != other.ServerSeq {
+					t.Errorf("item %d differs: %+v and %+v", i, it, other)
+				}
+			}
+			if events, activities := d.pub.take(); len(events) != 1 || len(activities) != 1 || d.entries(t, groupID) != 1 {
+				t.Errorf("%d events, %d activities, %d entries; want one each", len(events), len(activities), d.entries(t, groupID))
+			}
+		})
+	}
+}
+
 // waitForLock waits until some connection of the database is blocked by a
 // lock, so a test knows that the other transaction has reached it.
 func (d batchDB) waitForLock(t *testing.T) {
 	t.Helper()
+	d.waitForLocks(t, 1)
+}
+
+// waitForLocks waits until n connections are blocked.
+func (d batchDB) waitForLocks(t *testing.T, n int) {
+	t.Helper()
 	deadline := time.Now().Add(batchTimeout)
-	for d.count(t, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`) == 0 {
+	for d.count(t, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`) < n {
 		if time.Now().After(deadline) {
-			t.Fatal("no transaction is waiting for a lock")
+			t.Fatalf("fewer than %d transactions are waiting for a lock", n)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -382,11 +546,15 @@ func TestAddBatch_concurrent(t *testing.T) {
 			},
 			"updates":   func(flour, _ Item) Batch { return Batch{Updates: []BatchUpdate{raiseTo(t, flour, 700)}} },
 			"fallbacks": func(_, gone Item) Batch { return Batch{Updates: []BatchUpdate{raiseTo(t, gone, 700)}} },
+			// Nothing to lock: only the IDs of the new items stop the second.
+			"unknown items": func(_, _ Item) Batch {
+				return Batch{Updates: []BatchUpdate{raiseTo(t, Item{ID: newItemID(t), Name: "Hefe"}, 700)}}
+			},
 			"mixed": func(flour, gone Item) Batch {
 				return Batch{Creates: []NewItem{newBatchItem(t, "Eier")}, Updates: []BatchUpdate{raiseTo(t, gone, 700), raiseTo(t, flour, 700)}}
 			},
 		} {
-			for range rounds {
+			for round := range rounds {
 				flour, gone := d.create(t, anna, listID, "Mehl"), d.create(t, anna, listID, "Zucker")
 				if _, err := d.svc.Delete(ctx, anna, gone.ID); err != nil {
 					t.Fatal(err)
@@ -394,6 +562,11 @@ func TestAddBatch_concurrent(t *testing.T) {
 				d.pub.take()
 				entries := d.entries(t, groupID)
 				batch, clock := make(flour, gone), mustHLC(t, time.Now(), 0, "anna")
+				if round%2 == 1 {
+					// The server replaces this clock, by another time for each
+					// of the two requests.
+					clock = mustHLC(t, time.Now().Add(3*time.Hour), 0, "anna")
+				}
 				batch.RecipeID = recipeID
 
 				var results [2]BatchResult
@@ -461,12 +634,12 @@ func TestAddBatch_concurrent(t *testing.T) {
 				forward.Creates = append(forward.Creates, newBatchItem(t, names[i]))
 				backward.Creates = append(backward.Creates, newBatchItem(t, names[len(names)-1-i]))
 			}
-			clock := mustHLC(t, time.Now(), 0, "anna")
+			first, second := mustHLC(t, time.Now(), 0, "anna"), mustHLC(t, time.Now(), 0, "ben")
 
 			var errA, errB error
 			together(
-				func() { _, errA = d.svc.AddBatch(ctx, anna, listID, forward, clock) },
-				func() { _, errB = d.svc.AddBatch(ctx, ben, listID, backward, clock) },
+				func() { _, errA = d.svc.AddBatch(ctx, anna, listID, forward, first) },
+				func() { _, errB = d.svc.AddBatch(ctx, ben, listID, backward, second) },
 			)
 			if errA != nil || errB != nil {
 				t.Fatalf("AddBatch() errors = %v, %v", errA, errB)

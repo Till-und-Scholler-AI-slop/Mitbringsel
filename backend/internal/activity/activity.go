@@ -82,6 +82,10 @@ type Detail struct {
 	// them see the entry.
 	RecipeID   *uuid.UUID `json:"recipeId,omitempty"`
 	RecipeName *string    `json:"recipeName,omitempty"`
+	// BatchClock belongs to KindRecipeAdded, too: the clock of the batch as
+	// the device sent it. It recognises a batch that arrives again (ADR
+	// 0017) and stays on the server: no response and no event has it.
+	BatchClock *string `json:"batchClock,omitempty"`
 }
 
 // NewEntry is an activity entry to be stored inside a domain transaction.

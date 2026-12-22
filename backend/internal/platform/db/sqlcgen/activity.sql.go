@@ -115,6 +115,30 @@ func (q *Queries) DeleteOldActivityEntries(ctx context.Context, cutoff time.Time
 	return result.RowsAffected(), nil
 }
 
+const hasRecipeBatch = `-- name: HasRecipeBatch :one
+SELECT EXISTS (
+    SELECT 1 FROM activity_entries
+    WHERE group_id = $1
+      AND kind = 'recipeAdded'
+      AND detail ->> 'batchClock' = $2::text
+)
+`
+
+type HasRecipeBatchParams struct {
+	GroupID    uuid.UUID
+	BatchClock string
+}
+
+// Whether the group has the entry of the recipe batch with this clock
+// (ADR 0017). Reads the group's entries of 30 days via
+// activity_entries_group_created_idx; only a batch asks, once.
+func (q *Queries) HasRecipeBatch(ctx context.Context, arg HasRecipeBatchParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasRecipeBatch, arg.GroupID, arg.BatchClock)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listGroupActivity = `-- name: ListGroupActivity :many
 SELECT a.id, a.group_id, a.list_id, a.actor_id,
        u.display_name AS actor_name, u.avatar_url AS actor_avatar_url,

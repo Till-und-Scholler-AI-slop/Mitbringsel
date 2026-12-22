@@ -289,6 +289,29 @@ func TestBroadcaster_ActivityCreated(t *testing.T) {
 		requireUTCTimestamps(t, raw)
 	})
 
+	t.Run("recipeAdded without the clock of the batch", func(t *testing.T) {
+		hub := &fakeHub{}
+		b := &Broadcaster{hub: hub}
+		b.ActivityCreated(context.Background(), activity.Entry{
+			ID:      entryID,
+			GroupID: testGroupID,
+			ListID:  testListID,
+			Kind:    activity.KindRecipeAdded,
+			Detail: &activity.Detail{Count: ptr(3), RecipeID: ptr(testRecipeID), RecipeName: ptr("Linsensuppe"),
+				BatchClock: ptr("0000019a2b3c4d5e-0001-3f2a9c")},
+			CreatedAt: ts,
+		})
+
+		_, _, payload := requireOneBroadcast(t, hub)
+		var entry struct {
+			Detail map[string]json.RawMessage `json:"detail"`
+		}
+		if err := json.Unmarshal(payload["entry"], &entry); err != nil {
+			t.Fatalf("entry %s: %v", payload["entry"], err)
+		}
+		requireKeys(t, "detail", entry.Detail, "count", "recipeId", "recipeName")
+	})
+
 	t.Run("null serialization for added and checkedRemoved", func(t *testing.T) {
 		actorID := testMemberID
 		itemName := "Milch"

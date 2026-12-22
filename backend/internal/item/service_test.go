@@ -38,6 +38,9 @@ type fakeRepo struct {
 	cutoff time.Time
 	// activities collects the entries written via RecordActivity.
 	activities []activity.NewEntry
+	// batches has the group and the clock of every recorded batch. Unlike
+	// activities no test clears it.
+	batches []fakeBatch
 	// historyRecords collects the entries written via RecordHistory.
 	historyRecords []suggestion.Record
 	// historyRenames collects the entries written via RecordHistoryRename.
@@ -52,6 +55,11 @@ type fakeRepo struct {
 	goneLists map[uuid.UUID]bool
 	// recipes are the ones the actor may read.
 	recipes map[uuid.UUID]recipe.Source
+}
+
+type fakeBatch struct {
+	groupID uuid.UUID
+	clock   string
 }
 
 func newFakeRepo() *fakeRepo {
@@ -86,7 +94,18 @@ func (r *fakeRepo) LockList(_ context.Context, _, listID uuid.UUID) error {
 	return nil
 }
 
-func (r *fakeRepo) LockInGroup(_ context.Context, groupID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error) {
+func (r *fakeRepo) HasBatch(_ context.Context, groupID uuid.UUID, clock HLC) (bool, error) {
+	if r.fail {
+		return false, errRepo
+	}
+	return slices.Contains(r.batches, fakeBatch{groupID, string(clock)}), nil
+}
+
+func (r *fakeRepo) LockInGroup(ctx context.Context, groupID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error) {
+	return r.ListInGroup(ctx, groupID, itemIDs)
+}
+
+func (r *fakeRepo) ListInGroup(_ context.Context, groupID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error) {
 	if r.fail {
 		return nil, errRepo
 	}
@@ -298,6 +317,9 @@ func (r *fakeRepo) RecordActivity(_ context.Context, entry activity.NewEntry) (a
 		return activity.Entry{}, errRepo
 	}
 	r.activities = append(r.activities, entry)
+	if entry.Detail != nil && entry.Detail.BatchClock != nil {
+		r.batches = append(r.batches, fakeBatch{entry.GroupID, *entry.Detail.BatchClock})
+	}
 	return activity.Entry{
 		ID:             uuid.New(),
 		GroupID:        entry.GroupID,

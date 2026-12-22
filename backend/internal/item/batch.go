@@ -50,8 +50,8 @@ func (s *Service) AddBatch(ctx context.Context, actor, listID uuid.UUID, b Batch
 			listID:  listID,
 			actor:   actor,
 			batch:   b,
+			sent:    clock,
 			clocks:  clocks,
-			limited: clocks[FieldQuantity] != clock,
 			now:     now,
 		}
 		return run.write(ctx)
@@ -84,12 +84,13 @@ type batchRun struct {
 	listID  uuid.UUID
 	actor   uuid.UUID
 	batch   Batch
+	// sent is the clock of the batch as the device sent it. It is the same
+	// every time the batch arrives, so it recognises a repeat.
+	sent HLC
 	// clocks are the ones of a new item: every field has the clock of the
-	// batch. limited says that this clock ran too far ahead and the server
-	// replaced it (see Merge).
-	clocks  Clocks
-	limited bool
-	now     time.Time
+	// batch, or the server time if that clock ran too far ahead (see Merge).
+	clocks Clocks
+	now    time.Time
 
 	// recipeID is nil if the actor may not read the recipe (any more).
 	recipeID *uuid.UUID
@@ -126,11 +127,25 @@ func (r *batchRun) write(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("lock items: %w", err)
 	}
-	r.named = make(map[uuid.UUID]Item, len(stored))
-	for _, it := range stored {
-		r.named[it.ID] = it
+	r.setNamed(stored)
+	if r.knowsNewID() {
+		return nil
 	}
-	if r.repeated() {
+	// Only now, with the items locked: if the same batch is being stored by
+	// another request, LockInGroup has waited for it, and its entry is
+	// visible. If there was nothing to lock, both only create items, and the
+	// second one fails at their IDs (see AddBatch).
+	repeated, err := r.tx.HasBatch(ctx, r.groupID, r.sent)
+	if err != nil {
+		return fmt.Errorf("look for the batch: %w", err)
+	}
+	if repeated {
+		// Read again: LockInGroup may have started before the other request
+		// was done, and then it has missed the fallbacks that one created.
+		if stored, err = r.tx.ListInGroup(ctx, r.groupID, r.batch.ids()); err != nil {
+			return fmt.Errorf("read items again: %w", err)
+		}
+		r.setNamed(stored)
 		return nil
 	}
 
@@ -151,7 +166,7 @@ func (r *batchRun) write(ctx context.Context) error {
 		return nil
 	}
 
-	count := len(r.changed)
+	count, sent := len(r.changed), string(r.sent)
 	r.entry, err = r.tx.RecordActivity(ctx, activity.NewEntry{
 		GroupID: r.groupID,
 		ListID:  r.listID,
@@ -163,6 +178,7 @@ func (r *batchRun) write(ctx context.Context) error {
 			// nil unless every member may read the recipe, because all of
 			// them see the entry.
 			RecipeName: source.SharedTitle,
+			BatchClock: &sent,
 		},
 		CreatedAt: r.now,
 	})
@@ -180,11 +196,20 @@ func (r *batchRun) write(ctx context.Context) error {
 	return nil
 }
 
-// repeated reports whether the batch was stored before: one of the IDs the
-// client made up for it exists. A batch is stored as a whole, so one is
-// enough, wherever that item is now and even if it was deleted. A batch that
-// only changed existing items leaves no such ID; there the clocks tell.
-func (r *batchRun) repeated() bool {
+// setNamed takes over the items the batch names, as they are stored.
+func (r *batchRun) setNamed(stored []Item) {
+	r.named = make(map[uuid.UUID]Item, len(stored))
+	for _, it := range stored {
+		r.named[it.ID] = it
+	}
+}
+
+// knowsNewID reports whether one of the IDs the client made up for the batch
+// exists. Then the batch was stored before: that happens as a whole, so one
+// is enough, wherever that item is now and even if it was deleted. A batch
+// that only changed existing items leaves no such ID; the entry in the
+// activity tells there.
+func (r *batchRun) knowsNewID() bool {
 	for _, n := range r.batch.Creates {
 		if _, ok := r.named[n.ID]; ok {
 			return true
@@ -230,8 +255,7 @@ func (r *batchRun) create(ctx context.Context, n NewItem) error {
 // update gives an existing item its new total. What happened to the item
 // since the client read it decides:
 //   - Someone changed the amount later: theirs stays, like in every other
-//     conflict (ADR 0004). This also catches a batch that arrives twice,
-//     because its own clock is stored by then and equal clocks do not win.
+//     conflict (ADR 0004).
 //   - The item is no longer open on this list (deleted, checked, moved, or
 //     unknown): nobody would buy the ingredient, so the fallback becomes a
 //     new item. The old one stays as it is.
@@ -256,7 +280,7 @@ func (r *batchRun) update(ctx context.Context, u BatchUpdate) error {
 	// 700 kg.
 	_, quantityWon := won[FieldQuantity]
 	_, unitWon := won[FieldUnit]
-	if !quantityWon || !unitWon || r.appliedBefore(current, u) {
+	if !quantityWon || !unitWon {
 		return nil
 	}
 	if current.Deleted() || current.Checked || current.ListID != r.listID {
@@ -284,22 +308,6 @@ func (r *batchRun) update(ctx context.Context, u BatchUpdate) error {
 	}
 	r.store(updated)
 	return nil
-}
-
-// appliedBefore recognises an update that arrives a second time from a
-// device whose clock runs too far ahead. The server replaces such a clock by
-// its own time, so the second time it is newer than the stored one and would
-// win. Counter and node of the clock stay, though: the same ones together
-// with the same amount mean that this update is already stored. A new batch
-// of that device does not look like it, because it adds something and so
-// asks for another amount.
-func (r *batchRun) appliedBefore(current Item, u BatchUpdate) bool {
-	if !r.limited {
-		return false
-	}
-	stored, sent := current.Clocks[FieldQuantity], r.clocks[FieldQuantity]
-	return stored.Node() == sent.Node() && stored.Counter() == sent.Counter() &&
-		equalPtr(current.Quantity, &u.Quantity) && equalPtr(current.Unit, u.Unit)
 }
 
 // store remembers an item this run has written.

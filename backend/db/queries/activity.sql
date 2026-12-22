@@ -21,6 +21,17 @@ SELECT a.id, a.group_id, a.list_id, a.actor_id,
 FROM a
 LEFT JOIN users u ON u.id = a.actor_id;
 
+-- name: HasRecipeBatch :one
+-- Whether the group has the entry of the recipe batch with this clock
+-- (ADR 0017). Reads the group's entries of 30 days via
+-- activity_entries_group_created_idx; only a batch asks, once.
+SELECT EXISTS (
+    SELECT 1 FROM activity_entries
+    WHERE group_id = sqlc.arg(group_id)
+      AND kind = 'recipeAdded'
+      AND detail ->> 'batchClock' = sqlc.arg(batch_clock)::text
+);
+
 -- name: ListGroupActivity :many
 -- Newest first. Includes entries from archived lists and from before the
 -- caller joined. Deleting a list removes its earlier entries explicitly in the

@@ -20,6 +20,13 @@ SELECT * FROM items
 WHERE id = $1
 FOR UPDATE;
 
+-- name: ListItemsInGroup :many
+-- Those of the given items that are in any list of the group, tombstones
+-- included, without a lock.
+SELECT * FROM items
+WHERE id = ANY(sqlc.arg(item_ids)::uuid[])
+  AND list_id IN (SELECT l.id FROM lists l WHERE l.group_id = sqlc.arg(group_id));
+
 -- name: LockItemsInGroup :many
 -- Those of the given items that are in any list of the group, tombstones
 -- included, locked in ID order: two batches with the same items wait for

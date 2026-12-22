@@ -112,6 +112,21 @@ func (r *PostgresRepository) LockInGroup(ctx context.Context, groupID uuid.UUID,
 	return fromRows(rows)
 }
 
+func (r *PostgresRepository) ListInGroup(ctx context.Context, groupID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error) {
+	rows, err := r.q.ListItemsInGroup(ctx, sqlcgen.ListItemsInGroupParams{
+		ItemIds: itemIDs,
+		GroupID: groupID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return fromRows(rows)
+}
+
+func (r *PostgresRepository) HasBatch(ctx context.Context, groupID uuid.UUID, clock HLC) (bool, error) {
+	return activity.HasBatchIn(ctx, r.q, groupID, string(clock))
+}
+
 func (r *PostgresRepository) LockList(ctx context.Context, groupID, listID uuid.UUID) error {
 	// The group first: deleting it locks the group, then its lists, then
 	// their items. The other way round the two could wait for each other.
