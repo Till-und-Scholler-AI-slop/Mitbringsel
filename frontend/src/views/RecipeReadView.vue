@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 
@@ -7,6 +7,7 @@ import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeActions from '@/components/recipes/RecipeActions.vue'
+import RecipeAddToList from '@/components/recipes/RecipeAddToList.vue'
 import RecipeCopyButton from '@/components/recipes/RecipeCopyButton.vue'
 import RecipeCover from '@/components/recipes/RecipeCover.vue'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
@@ -35,7 +36,8 @@ import type { Recipe } from '@/types/api'
 // "rezepte-ansicht-d-*"): picture and title, the slip with the ingredients
 // for a chosen number of servings and the steps; changing and deleting an
 // own one, and a hint when this device holds unsaved changes; bookmarking
-// and copying someone else's (A11). One column on the phone and beside the
+// and copying someone else's (A11); putting any with ingredients on a list
+// (#460). One column on the phone and beside the
 // sidebar; from 68.75rem (1100px) on the slip stands right of the rest.
 // Every part exists once in all of them, so the chosen servings survive a
 // change of the window's width. It loads the
@@ -75,6 +77,9 @@ const head = ref<HTMLElement | null>(null)
 // in the bar at the top, which does not stay while the page scrolls.
 const desktop = useMediaQuery('(min-width: 48rem)')
 const actionsPlace = ref<HTMLElement | null>(null)
+// "Auf die Liste" has its own place there: moving in after the others, it
+// would stand behind them.
+const addPlace = ref<HTMLElement | null>(null)
 
 onMounted(open)
 watch(() => props.id, open)
@@ -154,6 +159,10 @@ const foreign = computed(
     recipe.value !== null &&
     recipe.value.author.id !== auth.user.id,
 )
+// What can go on a list; own, saved or not does not matter.
+const addable = computed(() =>
+  !leaving.value && recipe.value && recipe.value.ingredients.length > 0 ? recipe.value : null,
+)
 // Only a draft that changes the recipe: one opened and left as it was is
 // no unsaved change.
 const draft = computed(() => {
@@ -171,6 +180,14 @@ function askDelete() {
   deleting.value = true
 }
 
+// The sheet gives the focus back to its button. If the recipe went away
+// meanwhile, there is none: the focus goes to the only thing left to do.
+const wayOut = ref<ComponentPublicInstance | null>(null)
+function focusWayOut() {
+  const link: unknown = wayOut.value?.$el
+  if (link instanceof HTMLElement) link.focus()
+}
+
 function toList() {
   rememberDeletedRecipe(props.id)
   void backOrReplace(router, { name: 'recipes' })
@@ -178,7 +195,7 @@ function toList() {
 </script>
 
 <template>
-  <AppFrame section="recipes">
+  <AppFrame section="recipes" :bottom-bar="addable !== null">
     <div class="read">
       <RecipeTopBar :title="recipe?.title ?? ''" :title-element="desktop ? null : head">
         <RecipeActions
@@ -213,7 +230,10 @@ function toList() {
               </div>
               <RecipeFacts :recipe="recipe" :own="own" />
               <!-- Where the actions in the bar at the top stand on the desktop. -->
-              <div v-if="own || foreign" ref="actionsPlace" class="actions-place" />
+              <div v-if="own || foreign || addable" class="actions-place">
+                <div ref="addPlace" class="place" />
+                <div ref="actionsPlace" class="place" />
+              </div>
             </template>
 
             <RecipeDraftHint v-if="draft" :recipe-id="id" />
@@ -240,10 +260,21 @@ function toList() {
 
           <div v-else class="missing" role="alert">
             <p>{{ failedCode ? t('recipes.read.unavailable') : t('recipes.read.gone') }}</p>
-            <RouterLink :to="{ name: 'recipes' }">{{ t('recipes.read.toList') }}</RouterLink>
+            <RouterLink ref="wayOut" :to="{ name: 'recipes' }">
+              {{ t('recipes.read.toList') }}
+            </RouterLink>
           </div>
         </template>
       </main>
+
+      <!-- Always there, also once the recipe is gone: its sheet may be open. -->
+      <RecipeAddToList
+        v-model:servings="servings"
+        :key="id"
+        :recipe="addable"
+        :place="desktop ? addPlace : null"
+        @closed="focusWayOut"
+      />
     </div>
     <RecipeDeleteDialog
       v-if="toDelete"
@@ -284,9 +315,10 @@ function toList() {
   display: none;
 }
 
-/* What gets the focus stays clear of the bar at the top. */
+/* What gets the focus stays clear of the bars at the top and the bottom. */
 .content :deep(:is(a, button)) {
   scroll-margin-top: calc(5rem + env(safe-area-inset-top));
+  scroll-margin-bottom: calc(var(--size-quick-add-bar) + env(safe-area-inset-bottom));
 }
 
 .head {
@@ -339,9 +371,9 @@ function toList() {
     padding-bottom: max(3.5rem, env(safe-area-inset-bottom));
   }
 
-  /* Nothing stays at the top that could hide it. */
+  /* Nothing stays there that could hide it. */
   .content :deep(:is(a, button)) {
-    scroll-margin-top: var(--space-4);
+    scroll-margin-block: var(--space-4);
   }
 
   .intro {
@@ -364,6 +396,11 @@ function toList() {
     align-items: center;
     gap: var(--space-3);
     padding: 0 var(--space-1);
+  }
+
+  /* One row: the buttons wrap as if they stood in it directly. */
+  .place {
+    display: contents;
   }
 }
 
