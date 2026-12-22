@@ -72,7 +72,13 @@ const noteShown = computed(() => Boolean(props.item.note) && !props.done)
       </span>
     </span>
     <span v-if="quantity" class="quantity quantity--side">{{ quantity }}</span>
-    <BaseAvatar v-if="person" :name="person.name" :src="person.avatarUrl" :size="avatarSize" />
+    <BaseAvatar
+      v-if="person"
+      class="person"
+      :name="person.name"
+      :src="person.avatarUrl"
+      :size="avatarSize"
+    />
   </span>
 </template>
 
@@ -211,13 +217,20 @@ const noteShown = computed(() => Boolean(props.item.note) && !props.done)
 
 /* A narrow row (ItemRow wraps its line there): the name and the note take
    the whole width below the box, the quantity and the avatar. */
-@container item-row (width < 15rem) {
+@container item-row (width < 16rem) {
   .text {
     order: 1;
     flex-basis: 100%;
   }
 
-  /* "2 Packungen" may wrap so the chip stays in its column. */
+  /* The edit button of an open item (2.75rem wide) lies right of the avatar,
+     over the padding of the row's button (ItemRow). */
+  .body:not(.body--done) .person {
+    margin-right: calc(2.75rem - var(--space-3));
+  }
+
+  /* A long quantity ("99.999 Packungen") may wrap so the chip stays in its
+     column. */
   .quantity--below {
     max-width: 100%;
     white-space: normal;
