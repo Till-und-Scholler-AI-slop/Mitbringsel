@@ -301,11 +301,12 @@ onUnmounted(() => clearTimeout(announceTimer))
            holds the way back and the bar below names the area. -->
       <header class="head">
         <div class="head-row">
-          <RouterLink class="back" :to="{ name: 'home' }">
+          <!-- The label keeps the name where only the arrow shows. -->
+          <RouterLink class="back" :to="{ name: 'home' }" :aria-label="t('recipes.area.start')">
             <span class="back-circle" aria-hidden="true">
               <BaseIcon name="arrowLeft" :size="18" :stroke-width="2.75" />
             </span>
-            {{ t('recipes.area.start') }}
+            <span class="back-word">{{ t('recipes.area.start') }}</span>
           </RouterLink>
           <!-- One heading, one visible name: the other one is display: none. -->
           <h1 class="title">
@@ -426,6 +427,7 @@ onUnmounted(() => clearTimeout(announceTimer))
   /* Above the search row's cover of the safe area (.search::before). */
   position: relative;
   z-index: 3;
+  container-type: inline-size;
   padding: calc(10px + env(safe-area-inset-top)) var(--space-3) var(--space-4);
   border-radius: 0 0 var(--radius-xl) var(--radius-xl);
   background: var(--color-brand);
@@ -467,6 +469,19 @@ onUnmounted(() => clearTimeout(announceTimer))
   box-sizing: border-box;
   border: var(--border-width-sm) solid currentColor;
   border-radius: var(--radius-full);
+}
+
+/* A narrow header, as with a very large font on a small phone: the word
+   would run under "Neu", so only the arrow stays. A 390 px phone at 200 %
+   (10.7rem) has room for both. */
+@container (width < 10.5rem) {
+  .back {
+    padding: 0 var(--space-1);
+  }
+
+  .back-word {
+    display: none;
+  }
 }
 
 .title {

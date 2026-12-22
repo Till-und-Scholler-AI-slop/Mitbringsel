@@ -151,6 +151,8 @@ describe('RecipesView', () => {
       expect(headings(w)).toEqual(['My recipes', 'Recipes'])
       const back = w.get('a.back')
       expect(back.text()).toBe('Start')
+      // Its name, also where CSS hides the word (very large font).
+      expect(back.attributes('aria-label')).toBe('Start')
       expect(back.attributes('href')).toBe('/')
       const add = w.get('a.new')
       expect(add.attributes('href')).toBe('/recipes/new')
