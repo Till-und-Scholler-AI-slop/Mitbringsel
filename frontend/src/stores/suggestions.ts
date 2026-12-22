@@ -374,21 +374,19 @@ export function defineSuggestionsStore(
       const key = suggestionHistoryKey(suggestion.name)
       const entry = ensure(groupId)
       const list = toRaw(entry.suggestions)
-      const index = list.findIndex((s) => suggestionHistoryKey(s.name) === key)
-      const held = list[index]
-      if (held) {
-        const updated = withLaterCategory(held, suggestion)
-        if (updated === held) {
-          return
-        }
-        const next = [...list]
-        next[index] = updated
-        entry.suggestions = next
-      } else {
-        entry.suggestions = [suggestion, ...list]
+      const held = list.find((s) => suggestionHistoryKey(s.name) === key)
+      const updated = held ? withLaterCategory(held, suggestion) : suggestion
+      if (updated === held && held.categoryClock !== suggestion.categoryClock) {
+        return
       }
+      // Also for a category already held: it may come from the device or from
+      // another load, and a load on its way may not know it.
       const takenAt = categoryTakenAt.get(groupId) ?? new Map<string, number>()
       categoryTakenAt.set(groupId, takenAt.set(key, ++clock))
+      if (updated === held) {
+        return
+      }
+      entry.suggestions = held ? list.map((s) => (s === held ? updated : s)) : [updated, ...list]
       persist(groupId)
     }
 

@@ -361,6 +361,18 @@ describe('loading the suggestions', () => {
     expect(fake.storage.writeSuggestions).toHaveBeenLastCalledWith('u1', GROUP, [stored])
   })
 
+  it('keeps a category from another load that an event confirmed meanwhile', async () => {
+    const fake = setup()
+    const first = loading(fake)
+    const second = loading(fake)
+    const stored = eggs({ category: 'pantry', categoryClock: at(-1) })
+    await first([stored])
+    fake.events.emit(categoryChanged(stored))
+    // The server read this answer before the assignment.
+    await second([eggs()])
+    expect(fake.stores.suggestions.suggestionsOf(GROUP)).toEqual([stored])
+  })
+
   it('takes a later category from the answer', async () => {
     const fake = setup()
     const answer = loading(fake)
