@@ -386,4 +386,24 @@ describe('useSortDrag: the groups change during a drag', () => {
     expect(onDrop).toHaveBeenCalledExactlyOnceWith('m3', 1)
     expect(onAnnounce).toHaveBeenCalledExactlyOnceWith('m3', 2, 3)
   })
+
+  it('does not lift a row that changes its group during the long press', async () => {
+    const { drag, part, regroup, toggled } = setup()
+    const held = part('m2', '.toggle')
+
+    pointer(held, 'pointerdown', 211)
+    vi.advanceTimersByTime(SORT_LONG_PRESS_MS - 100)
+    await regroup({ bakery: ['b1'], chilled: ['m1', 'm3'], pantry: ['m2', 'p1'] })
+    vi.advanceTimersByTime(100)
+
+    // Its new row is somewhere else, not under the finger.
+    expect(drag.dragging.value).toBe(false)
+    // The next tap counts, however soon it comes.
+    pointer(held, 'pointerup', 211)
+    const next = part('m3', '.toggle')
+    pointer(next, 'pointerdown', 211)
+    pointer(next, 'pointerup', 211)
+    next.click()
+    expect(toggled).toHaveBeenCalledExactlyOnceWith('m3')
+  })
 })

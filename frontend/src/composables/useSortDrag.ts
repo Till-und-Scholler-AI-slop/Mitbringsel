@@ -259,6 +259,9 @@ export function useSortDrag(options: SortDragOptions): {
       const press = pending
       if (!press) return
       cancelPending()
+      // It changed its group meanwhile: its new row is somewhere else, not
+      // under the finger.
+      if (!press.row.isConnected) return
       lift(press.pointerId, press.id, press.y, press.x)
       if (!drag) return
       navigator.vibrate?.(10)
