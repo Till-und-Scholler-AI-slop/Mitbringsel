@@ -662,7 +662,8 @@ export interface paths {
          *     Errors: `404` `LIST_NOT_FOUND` if the list is gone or belongs to a
          *     household the user is not a member of. `400` `INVALID_REQUEST` for no
          *     or more than 100 entries, an ID that appears twice, a missing or
-         *     invalid `clock`, a missing required field or a body above 512 KiB.
+         *     invalid `clock`, a missing `id`, `recipeId`, `creates` or `updates`,
+         *     a `note` without `from` or `to`, or a body above 512 KiB.
          *     `409` `ITEM_ID_TAKEN` if a new ID belongs to an item of another
          *     household, `409` `LIST_ORDER_FULL` if there is no room at the end of
          *     the list for an item without `sortKey`. A user can send 30 batches
