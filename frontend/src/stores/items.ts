@@ -412,6 +412,8 @@ export function defineItemsStore(
           return (
             b.kind === 'removeChecked' && queued.hold !== undefined && a.itemIds[0] === b.itemIds[0]
           )
+        case 'addBatch':
+          return b.kind === 'addBatch' && a.batch.clock === b.batch.clock
       }
     }
 
@@ -429,10 +431,25 @@ export function defineItemsStore(
       local.value.filter((queued) => !stored.value.some((entry) => matchesEntry(queued, entry))),
     )
 
+    // The items of the server by ID, for foldPending. Only a pending batch
+    // asks for them, so without one this is never computed. A batch names up
+    // to 100 items; looking each up with locate() would be slow.
+    const serverItems = computed(
+      () =>
+        new Map(
+          Object.values(byList.value).flatMap((entry) =>
+            entry.items.map((item): [string, Item] => [item.id, item]),
+          ),
+        ),
+    )
+
     // The pending changes per item. Entries this tab is done with or undid
     // no longer count, even if the newest read still lists them.
     const pending = computed(() =>
-      foldPending([...activeStored.value, ...local.value], currentUserId()),
+      foldPending([...activeStored.value, ...local.value], currentUserId(), {
+        get: (itemId) => serverItems.value.get(itemId),
+        isTombstoned: (itemId) => tombstones.has(itemId) || missingFrom.has(itemId),
+      }),
     )
 
     /**
@@ -998,7 +1015,9 @@ export function defineItemsStore(
     // whatever else it changed, as the server refuses the whole request).
     // Only checked set: the checkbox; only sortKey: a reorder; any other
     // field: an edit.
-    function rejectionKindOf(change: OutboxChange): ItemRejectionKind {
+    function rejectionKindOf(
+      change: Exclude<OutboxChange, { kind: 'addBatch' }>,
+    ): ItemRejectionKind {
       switch (change.kind) {
         case 'create':
           return 'create'
@@ -1020,6 +1039,12 @@ export function defineItemsStore(
     // show the state of the server again, and the listeners say why.
     function takeRejection(entry: OutboxEntry, error: ApiError) {
       const change = entry.change
+      // Nothing puts a batch into the outbox yet: the action that does brings
+      // the message for a refused one along (#481).
+      if (change.kind === 'addBatch') {
+        settle(entry.seq)
+        return
+      }
       if (change.kind === 'removeChecked') {
         settle(entry.seq)
         // The list was deleted or the user lost access; forgetList cleans up.

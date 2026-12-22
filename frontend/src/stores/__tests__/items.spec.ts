@@ -87,6 +87,7 @@ function fakeService(
           .map((i) => ({ itemId: i.id, serverSeq: 10 })),
       ),
     ),
+    addBatch: vi.fn(() => Promise.resolve({ items: [], deleted: [] })),
   }
 }
 
@@ -1462,6 +1463,97 @@ describe('items store: other tabs and reload', () => {
 
     expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Kaffee'])
     expect(store.byId('i1')?.checked).toBe(true)
+  })
+})
+
+describe('items store: a pending recipe batch', () => {
+  const SEEN = formatHLC(NOW - 1000, 0, 'server')
+  const BATCH = formatHLC(NOW, 0, 'other')
+  const stored = (base: Item, clock = SEEN): Item => ({
+    ...base,
+    clocks: { name: SEEN, quantity: clock, unit: clock, note: SEEN, checked: SEEN },
+  })
+  const flour = stored({ ...item('flour', 'Mehl'), quantity: 500, unit: 'g' })
+  const batch: OutboxChange = {
+    kind: 'addBatch',
+    listId: 'l1',
+    recipeTitle: 'Lasagne',
+    batch: {
+      recipeId: 'r1',
+      clock: BATCH,
+      creates: [{ id: 'eggs', name: 'Eier', sortKey: 'a1' }],
+      updates: [
+        {
+          itemId: 'flour',
+          quantity: 700,
+          unit: 'g',
+          fallback: { id: 'more-flour', name: 'Mehl', quantity: 200, unit: 'g', sortKey: 'a2' },
+        },
+      ],
+    },
+  }
+  const rows = (items: Item[]) => items.map((i) => `${i.id} ${i.quantity}`)
+
+  // Another tab adds the batch, so the store only has to show it.
+  async function withBatch(server: Item) {
+    const all = setup(fakeService([server]))
+    await all.store.load('l1')
+    all.outbox.fromOtherTab(batch)
+    await flushPromises()
+    return all
+  }
+
+  it('shows the raised and the new items as not sent', async () => {
+    const { store } = await withBatch(flour)
+
+    expect(rows(store.itemsOf('l1'))).toEqual(['flour 700', 'eggs null'])
+    expect(store.pendingCount).toBe(1)
+    expect(['flour', 'eggs', 'more-flour'].map((id) => store.isPending(id))).toEqual([
+      true,
+      true,
+      false,
+    ])
+  })
+
+  it('keeps the raised item when the user checks it, and not a second one', async () => {
+    const { store } = await withBatch(flour)
+
+    await store.setChecked('flour', true)
+
+    expect(rows(store.openItems('l1'))).toEqual(['eggs null'])
+    expect(rows(store.checkedItems('l1'))).toEqual(['flour 700'])
+  })
+
+  it('shows the fallback once someone else checks or deletes the item', async () => {
+    const { store, events } = await withBatch(flour)
+
+    events.emit(changed(later(flour, 5, { checked: true })))
+    expect(rows(store.openItems('l1'))).toEqual(['eggs null', 'more-flour 200'])
+    events.emit(deleted('l1', 'flour', 6))
+    expect(rows(store.itemsOf('l1'))).toEqual(['eggs null', 'more-flour 200'])
+  })
+
+  it.each<[string, Item, string[]]>([
+    ['raised', flour, ['flour 700', 'eggs null']],
+    ['replaced', { ...flour, checked: true }, ['flour 500', 'eggs null', 'more-flour 200']],
+  ])('shows nothing twice when the event comes first: %s', async (_, server, expected) => {
+    const { store, events, outbox } = await withBatch(server)
+    expect(rows(store.itemsOf('l1'))).toEqual(expected)
+
+    const eggs = { ...item('eggs', 'Eier'), sortKey: 'a1', recipeId: 'r1' }
+    const flourNow = server.checked
+      ? stored({ ...item('more-flour', 'Mehl'), quantity: 200, unit: 'g', sortKey: 'a2' }, BATCH)
+      : later(stored(flour, BATCH), 5, { quantity: 700 })
+    events.emit(bulkChanged(eggs, flourNow))
+    expect(rows(store.itemsOf('l1'))).toEqual(expected)
+
+    // Someone checks the item before the entry has left the outbox.
+    events.emit(changed(later(flourNow, 6, { checked: true })))
+    expect(rows(store.itemsOf('l1'))).toEqual(expected)
+
+    outbox.leaveFromOtherTab()
+    await flushPromises()
+    expect(rows(store.itemsOf('l1'))).toEqual(expected)
   })
 })
 

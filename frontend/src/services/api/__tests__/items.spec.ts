@@ -68,6 +68,27 @@ describe('itemsService', () => {
     expect(fetch).toHaveBeenCalledWith('/api/v1/items/i1', withSignal({ method: 'DELETE' }))
   })
 
+  it('adds the ingredients of a recipe in one request', async () => {
+    const answer = { items: [item('i1', 'Milch')], deleted: [{ itemId: 'i2', serverSeq: 7 }] }
+    stubFetch(() => Response.json(answer))
+    const batch = {
+      recipeId: 'r1',
+      clock: '0000019a2b3c4d5e-0000-3f2a9c',
+      creates: [{ id: 'i1', name: 'Milch' }],
+      updates: [],
+    }
+
+    await expect(itemsService.addBatch('l1', batch)).resolves.toEqual(answer)
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/lists/l1/items/batch',
+      withSignal({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(batch),
+      }),
+    )
+  })
+
   it('removes checked items and answers what was deleted', async () => {
     const deleted = [{ itemId: 'i1', serverSeq: 7 }]
     stubFetch(() => Response.json({ items: deleted }))

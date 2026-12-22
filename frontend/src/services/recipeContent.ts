@@ -84,8 +84,8 @@ export function trimSpace(s: string): string {
   return s.slice(start, end)
 }
 
-// Trimmed text, or null if nothing is left.
-function optionalText(s: string | null | undefined): string | null {
+/** Trimmed text, or null if nothing is left. */
+export function optionalText(s: string | null | undefined): string | null {
   if (s === null || s === undefined) return null
   const t = trimSpace(s)
   return t === '' ? null : t

@@ -87,7 +87,11 @@ export const LOCAL_DATA_DB_NAME = 'mitbringsel'
 // 2: added the outbox store.
 // 3: added the suggestions store.
 // 4: added the recipes and recipeDrafts stores.
-export const LOCAL_DATA_DB_VERSION = 4
+// 5: no new store, but the outbox may hold an addBatch. A tab that still runs
+//    an older app version does not know that kind and would drop the entry
+//    unsent. The newer version closes its connection (blocking) and keeps it
+//    from opening another one, so it cannot reach the entry.
+export const LOCAL_DATA_DB_VERSION = 5
 const ME_KEY = 'me'
 // The single key of the groups store: the user has one list of households.
 const GROUPS_KEY = 'all'
@@ -191,14 +195,18 @@ function plain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-export function createLocalData(name = LOCAL_DATA_DB_NAME): LocalData {
+// `version` is for tests, which open the database like an older app version.
+export function createLocalData(
+  name = LOCAL_DATA_DB_NAME,
+  version = LOCAL_DATA_DB_VERSION,
+): LocalData {
   // The open connection, shared by all calls. null after a failure or when
   // the browser closed it, so the next call tries again.
   let opening: Promise<DB> | null = null
 
   function db(): Promise<DB> {
     if (opening) return opening
-    const p = openDB<Schema>(name, LOCAL_DATA_DB_VERSION, {
+    const p = openDB<Schema>(name, version, {
       // Runs for a new database (oldVersion 0) and for one of an older app
       // version. Each step adds what its version brought, so an upgrade
       // keeps the data of the steps before.

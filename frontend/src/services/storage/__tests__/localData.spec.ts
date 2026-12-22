@@ -18,9 +18,14 @@ import type { Group, Item, ItemSuggestion, List, MeResponse, Recipe } from '@/ty
 
 import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 
-import type { OutboxChange } from '@/services/sync/outbox'
+import { createOutbox, type OutboxChange } from '@/services/sync/outbox'
 
-import { createLocalData, LOCAL_DATA_DB_VERSION, type LocalData } from '../localData'
+import {
+  createLocalData,
+  LOCAL_DATA_DB_NAME,
+  LOCAL_DATA_DB_VERSION,
+  type LocalData,
+} from '../localData'
 
 const ANNA = '0190a8c4-0000-7000-8000-00000000000a'
 const BEN = '0190a8c4-0000-7000-8000-00000000000b'
@@ -602,6 +607,68 @@ describe('localData', () => {
     await data.writeRecipeDraft(ANNA, draft(OTHER_RECIPE, 'Soup'))
     expect(await data.readRecipes(ANNA)).toEqual([recipe(RECIPE, 'Pancakes')])
     expect(await data.readRecipeDrafts(ANNA)).toEqual([draft(OTHER_RECIPE, 'Soup')])
+  })
+
+  describe('next to a tab of the app version before recipe batches', () => {
+    const batch: OutboxChange = {
+      kind: 'addBatch',
+      listId: LIST,
+      recipeTitle: 'Lasagne',
+      batch: {
+        recipeId: RECIPE,
+        clock: '0000019a2b3c4d5e-0000-3f2a9c',
+        creates: [{ id: '0190a8c4-0000-7000-8000-0000000000c9', name: 'Eggs' }],
+        updates: [],
+      },
+    }
+    let oldTab: LocalData
+
+    // The old tab was open first and stored something of every kind.
+    beforeEach(async () => {
+      oldTab = createLocalData(LOCAL_DATA_DB_NAME, 4)
+      const current = data
+      data = oldTab
+      await fillForAnna()
+      data = current
+    })
+
+    it('upgrades its database and keeps all data', async () => {
+      expect(await data.readMe()).toEqual(me(ANNA))
+      expect(await data.readGroups(ANNA)).toEqual([group('Home')])
+      expect(await data.readLists(ANNA, GROUP)).toEqual([list('Weekly')])
+      expect(await data.readItems(ANNA, LIST)).toEqual([item('Milk')])
+      expect(await data.readSuggestions(ANNA, GROUP)).toEqual([suggestion('Milk')])
+      expect(await data.readRecipes(ANNA)).toEqual([recipe(RECIPE, 'Pancakes')])
+      expect(await data.readRecipeDrafts(ANNA)).toEqual([draft(OTHER_RECIPE, 'Soup')])
+      expect(await data.readOutbox(ANNA)).toEqual([
+        { seq: 1, change: removal('a'), queuedAt: 1000 },
+      ])
+    })
+
+    // The outbox of an old tab drops what it does not know, so the only
+    // protection is that it never sees the entry.
+    it('keeps a batch out of its reach, and it sends its own changes from memory', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await data.addOutbox(ANNA, batch, 2000)
+
+      const remove = vi.fn(async () => {})
+      const addBatch = vi.fn(async () => ({ items: [], deleted: [] }))
+      const outbox = createOutbox({
+        storage: oldTab,
+        items: { create: vi.fn(), update: vi.fn(), removeChecked: vi.fn(), remove, addBatch },
+        userId: () => ANNA,
+        locks: (_name, fn) => fn(),
+      })
+      await outbox.enqueue(removal('b'))
+      await vi.waitFor(async () => expect(await outbox.entries()).toEqual([]))
+      outbox.stop()
+
+      expect(remove.mock.calls).toEqual([['b']])
+      expect(addBatch).not.toHaveBeenCalled()
+      await oldTab.removeOutbox(ANNA, 2)
+      await oldTab.clear()
+      expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a'), batch])
+    })
   })
 
   it('closes its connection when a newer version waits, and opens again', async () => {
