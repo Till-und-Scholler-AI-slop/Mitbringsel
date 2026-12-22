@@ -102,9 +102,10 @@ interface Pending {
 
 /**
  * Sorting the open items by dragging a row (issue #140), with pointer events
- * on the element around the rows (event delegation). The grip lifts the row at once, for every
- * pointer; a finger resting on the rest of the row lifts it after
- * SORT_LONG_PRESS_MS, a finger that moves before scrolls the page as always.
+ * on the element around the rows (event delegation). The grip lifts the row at
+ * once, for every pointer; a finger resting on the rest of the row lifts it
+ * after SORT_LONG_PRESS_MS, a finger that moves before scrolls the page as
+ * always.
  *
  * While a row is lifted, the list keeps the order of the lift
  * (`displayedIds`): the row follows the pointer with a transform, the others
