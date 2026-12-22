@@ -281,6 +281,8 @@ describe('scaledAmount', () => {
       want: ['1,2–1,8 kg', null],
     },
     { name: 'a fraction', quantity: 1.5, note: '1 1/2–2', want: ['3–4', null] },
+    { name: 'a fraction at the end', quantity: 2, note: '2–3 1/2', want: ['4–7', null] },
+    { name: 'both fractions', quantity: 1.5, note: '1½-2½, mild', want: ['3–5', 'mild'] },
     {
       name: 'g across 10',
       quantity: 15,
@@ -322,6 +324,8 @@ describe('scaledAmount', () => {
     { name: 'a decimal size', quantity: 2, note: '2–3,5 cm dick', want: ['4', '2–3,5 cm dick'] },
     { name: 'a size after it', quantity: 2, note: '2–3, 5 cm dick', want: ['4–6', '5 cm dick'] },
     { name: 'a range later on', quantity: 2, note: 'etwa 2–3', want: ['4', 'etwa 2–3'] },
+    { name: 'a fractional size', quantity: 2, note: '2–3½ cm dick', want: ['4', '2–3½ cm dick'] },
+    { name: 'a fraction below the start', quantity: 2, note: '2-3/4', want: ['4', '2-3/4'] },
     { name: 'an end of 0', quantity: 2, note: '2–0', want: ['4', '2–0'] },
   ])(
     '$name: $quantity, "$note"',
@@ -347,7 +351,22 @@ describe('scaledAmount', () => {
     ['2-3 Äpfel, geschält', '4–6', 'geschält'],
     ['1/2 - 1 Dose Mais', '1–2 Dosen', null],
     ['1.000-1.500 g Mehl', '2000–3000 g', null],
+    ['1½-2½ Dosen Mais', '3–5 Dosen', null],
+    ['1/2-3/4 TL Salz', '1–1½ TL', null],
+    ['1/3 – 2/3 l Milch', '⅔–1⅓ l', null],
+    ['1 1/2 - 2 1/2 EL Öl, mild', '3–5 EL', 'mild'],
+    ['2-3 1/2-Liter-Flaschen Wasser', '4–6', null],
   ])('reads the range of the line "%s"', (line, text, note) => {
     expect(scaledAmount(parseIngredientLine(line, ',')!, 2, 4, de)).toEqual({ text, note })
+  })
+
+  it.each([
+    ['1½-2½ Dosen Mais', 4, '1½–2½ Dosen'],
+    ['1/3-2/3 l Milch', 4, '⅓–⅔ l'],
+    // Cans are counted, so a scaled range of them is whole from 1 on.
+    ['1½-2½ Dosen Mais', 3, '1–2 Dosen'],
+    ['1/2-3/4 TL Salz', 2, '¼–0,38 TL'],
+  ])('shows "%s", written for 4, for %i as "%s"', (line, to, text) => {
+    expect(scaledAmount(parseIngredientLine(line, ',')!, 4, to, de).text).toBe(text)
   })
 })

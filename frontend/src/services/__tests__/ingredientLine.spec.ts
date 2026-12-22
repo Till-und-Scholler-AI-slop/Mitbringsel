@@ -188,6 +188,62 @@ describe('parseIngredientLine', () => {
       want: { name: 'Sahne', quantity: 200, unit: 'ml', note: '200–250, kalt' },
     },
     {
+      name: 'a range between glyph fractions',
+      line: '1½-2½ Dosen Mais',
+      want: { name: 'Mais', quantity: 1.5, unit: 'can', note: '1½–2½' },
+    },
+    {
+      name: 'a range between slash fractions',
+      line: '1/2-3/4 TL Salz',
+      want: { name: 'Salz', quantity: 0.5, unit: 'tsp', note: '1/2–3/4' },
+    },
+    {
+      name: 'a range between whole numbers with slash fractions',
+      line: '1 1/2 - 2 1/2 EL Öl, mild',
+      want: { name: 'Öl', quantity: 1.5, unit: 'tbsp', note: '1 1/2–2 1/2, mild' },
+    },
+    {
+      name: 'a range with an en dash and a fraction only at the end',
+      line: '2 – 3 ½ cups flour',
+      sep: '.',
+      want: { name: 'cups flour', quantity: 2, unit: 'piece', note: '2–3 ½' },
+    },
+    {
+      name: 'a unit glued to the fraction at the end of a range',
+      line: '¼–½TL Zimt',
+      want: { name: 'Zimt', quantity: 0.25, unit: 'tsp', note: '¼–½' },
+    },
+    {
+      name: 'a range from a fraction to a plain number',
+      line: '1/2-1 TL Salz',
+      want: { name: 'Salz', quantity: 0.5, unit: 'tsp', note: '1/2–1' },
+    },
+    {
+      name: 'a falling range of plain numbers',
+      line: '3-2 Eier',
+      want: { name: 'Eier', quantity: 3, unit: 'piece', note: '3–2' },
+    },
+    {
+      name: 'a fraction below the start is no end of a range',
+      line: '3-2 1/2 Zitronen',
+      want: { name: '1/2 Zitronen', quantity: 3, unit: 'piece', note: '3–2' },
+    },
+    {
+      name: 'a slash fraction that belongs to the next word',
+      line: '2-3 1/2-Liter-Flaschen Wasser',
+      want: { name: '1/2-Liter-Flaschen Wasser', quantity: 2, unit: 'piece', note: '2–3' },
+    },
+    {
+      name: 'a glyph fraction that belongs to the next word',
+      line: '2-3 ½-Liter-Flaschen Wasser',
+      want: { name: '½-Liter-Flaschen Wasser', quantity: 2, unit: 'piece', note: '2–3' },
+    },
+    {
+      name: 'a size after the comma stays a note',
+      line: '2 Steaks, 2–3½ cm dick',
+      want: { name: 'Steaks', quantity: 2, unit: 'piece', note: '2–3½ cm dick' },
+    },
+    {
       name: 'a note after a comma',
       line: '1 Ingwer, daumengroß',
       want: { name: 'Ingwer', quantity: 1, unit: 'piece', note: 'daumengroß', optional: false },
@@ -252,6 +308,21 @@ describe('parseIngredientLine', () => {
     expect(compared).toEqual(want)
   })
 
+  it.each([
+    // American for 2¾ and 1½, not a range that falls.
+    '2-3/4 cups flour',
+    '1-1/2 cups flour',
+    '1-½ TL Salz',
+    '1/2-1/2 TL Salz',
+    '1/2-1/0 TL Salz',
+    '7-Up',
+    '2026-12-22 Brot',
+    '24.12.-26.12. Kekse',
+    '1/2-3/4/2026 Brot',
+  ])('leaves "%s" the name as written', (line) => {
+    expect(parseIngredientLine(line, ',')).toMatchObject({ name: line, quantity: null, note: null })
+  })
+
   it('always fills every field it knows', () => {
     expect(parseIngredientLine('Salz', ',')).toEqual({
       name: 'Salz',
@@ -284,6 +355,9 @@ describe('parseIngredientLine with long pasted lines', () => {
     { name: 'spaces', line: `1 Zwiebel${' '.repeat(100_000)}x` },
     { name: 'NEL', line: `1 Zwiebel${'\u0085'.repeat(100_000)}x` },
     { name: 'digits', line: `${'1'.repeat(100_000)} g Mehl` },
+    { name: 'digits at the end of a range', line: `1-${'1'.repeat(100_000)}/x` },
+    { name: 'NEL in a range', line: `1${'\u0085'.repeat(100_000)}-2 1/x` },
+    { name: 'no-break spaces in a range', line: `1-2${'\u00a0'.repeat(100_000)}1/x` },
   ])('$name', ({ line }) => {
     const start = performance.now()
     parseIngredientLine(line, ',')
@@ -395,6 +469,8 @@ describe('ingredientLine', () => {
     { locale: 'de', line: '2,4 kg Kartoffeln, festkochend' },
     { locale: 'de', line: '½ TL Salz, optional' },
     { locale: 'de', line: '2 Zwiebeln, 2–3' },
+    { locale: 'de', line: '1½ Dosen Mais, 1½–2½' },
+    { locale: 'de', line: '½ TL Salz, 1/2–3/4, fein' },
     { locale: 'de', line: '0,333 l Sahne' },
     { locale: 'de', line: 'Pfeffer' },
     { locale: 'en', line: '2.4 kg potatoes' },
@@ -411,6 +487,21 @@ describe('ingredientLine', () => {
 
     expect(written).toBe(line)
     expect(second).toEqual(first)
+  })
+})
+
+describe('ingredientLine of a range', () => {
+  // The editor writes the start as the quantity and the range as the note.
+  it.each([
+    ['1½-2½ Dosen Mais', '1½ Dosen Mais, 1½–2½'],
+    ['1/2-3/4 TL Salz', '½ TL Salz, 1/2–3/4'],
+    ['1 1/2 - 2 1/2 EL Öl, mild', '1½ EL Öl, 1 1/2–2 1/2, mild'],
+  ])('writes "%s" back as "%s"', (line, want) => {
+    const first = parseIngredientLine(line, ',')!
+    const written = ingredientLine(first, de)
+
+    expect(written).toBe(want)
+    expect(parseIngredientLine(written, ',')).toEqual(first)
   })
 })
 
