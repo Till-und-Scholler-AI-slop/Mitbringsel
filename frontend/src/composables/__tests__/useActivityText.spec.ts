@@ -265,15 +265,67 @@ describe('useActivityText', () => {
     )
   })
 
-  it('shows recipeAdded with the neutral text, whatever its detail says', () => {
-    const de = setupText('de', 'u1')
-    const detail = { count: 8, recipeId: 'r1', recipeName: 'Linsensuppe' }
-    expect(de.plain(entry({ kind: 'recipeAdded', itemName: null, detail }))).toBe(
-      'Ben hat etwas geändert',
-    )
-    expect(de.plain(entry({ kind: 'recipeAdded', itemName: null, detail: null }))).toBe(
-      'Ben hat etwas geändert',
-    )
+  describe('recipeAdded', () => {
+    const added = (detail: ActivityEntry['detail'], overrides: Partial<ActivityEntry> = {}) =>
+      entry({ kind: 'recipeAdded', itemName: null, detail, ...overrides })
+    const self = { actorId: 'u1', actorName: 'Anna' }
+
+    it.each<{ name: string; detail: ActivityEntry['detail']; de: string; en: string }>([
+      {
+        name: 'the recipe name',
+        detail: { count: 9, recipeId: 'r1', recipeName: 'Lasagne' },
+        de: '9 Zutaten aus „Lasagne“ auf die Liste gesetzt',
+        en: 'added 9 ingredients from “Lasagne”',
+      },
+      {
+        name: 'one ingredient',
+        detail: { count: 1, recipeId: 'r1', recipeName: 'Lasagne' },
+        de: '1 Zutat aus „Lasagne“ auf die Liste gesetzt',
+        en: 'added 1 ingredient from “Lasagne”',
+      },
+      {
+        // Not everyone in the household may read it.
+        name: 'no name',
+        detail: { count: 9, recipeId: 'r1' },
+        de: '9 Zutaten aus einem Rezept auf die Liste gesetzt',
+        en: 'added 9 ingredients from a recipe',
+      },
+      {
+        // The recipe was gone before the batch arrived.
+        name: 'neither name nor ID',
+        detail: { count: 1 },
+        de: '1 Zutat aus einem Rezept auf die Liste gesetzt',
+        en: 'added 1 ingredient from a recipe',
+      },
+    ])('says what happened with $name', ({ detail, de, en }) => {
+      const german = setupText('de', 'u1')
+      expect(german.plain(added(detail))).toBe(`Ben hat ${de}`)
+      expect(german.plain(added(detail, self))).toBe(`Du hast ${de}`)
+
+      const english = setupText('en', 'u1')
+      expect(english.plain(added(detail))).toBe(`Ben ${en}`)
+      expect(english.plain(added(detail, self))).toBe(`You ${en}`)
+    })
+
+    it('passes the name on only if the server sent one', () => {
+      const { format } = setupText('de', 'u1')
+
+      expect(format(added({ count: 9, recipeId: 'r1', recipeName: 'Lasagne' }))).toEqual({
+        keypath: 'list.context.activity.kinds.recipeAdded.other',
+        params: { name: 'Ben', item: '9 Zutaten', recipe: 'Lasagne' },
+      })
+      expect(format(added({ count: 9, recipeId: 'r1' }))).toEqual({
+        keypath: 'list.context.activity.kinds.recipeAddedUnnamed.other',
+        params: { name: 'Ben', item: '9 Zutaten' },
+      })
+    })
+
+    it('stays neutral without a number', () => {
+      const { plain } = setupText('de', 'u1')
+
+      expect(plain(added(null))).toBe('Ben hat etwas geändert')
+      expect(plain(added({ recipeName: 'Lasagne' }))).toBe('Ben hat etwas geändert')
+    })
   })
 
   it('falls back to a neutral text for unknown future kinds', () => {

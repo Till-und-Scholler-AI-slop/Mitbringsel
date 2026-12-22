@@ -172,6 +172,11 @@
       "cancel": "Abbrechen"
     }
   },
+  "unsentRecipes": {
+    "named": "Darunter sind die Zutaten aus {names}.",
+    "many": "Darunter sind die Zutaten aus {count} Rezepten.",
+    "name": "„{name}“"
+  },
   "language": {
     "label": "Sprache"
   },
@@ -453,6 +458,7 @@
         "deletedAccount": "Gelöschtes Konto",
         "you": "Du",
         "items": "{count} Artikel",
+        "ingredients": "{count} Zutat | {count} Zutaten",
         "kinds": {
           "added": {
             "other": "{name} hat {item} eingetragen",
@@ -505,6 +511,14 @@
           "checkedRemoved": {
             "other": "{name} hat {item} aus Erledigt entfernt",
             "self": "{name} hast {item} aus Erledigt entfernt"
+          },
+          "recipeAdded": {
+            "other": "{name} hat {item} aus „{recipe}“ auf die Liste gesetzt",
+            "self": "{name} hast {item} aus „{recipe}“ auf die Liste gesetzt"
+          },
+          "recipeAddedUnnamed": {
+            "other": "{name} hat {item} aus einem Rezept auf die Liste gesetzt",
+            "self": "{name} hast {item} aus einem Rezept auf die Liste gesetzt"
           },
           "listCreated": {
             "other": "{name} hat die Liste {item} angelegt",

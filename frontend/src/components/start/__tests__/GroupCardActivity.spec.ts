@@ -45,6 +45,13 @@ describe('GroupCardActivity', () => {
     expect(wrapper.attributes('aria-hidden')).toBe('true')
   })
 
+  it('fills in the ingredients and the recipe', () => {
+    const detail = { count: 9, recipeId: 'r1', recipeName: 'Lasagne' }
+    const wrapper = mountRow(entry({ kind: 'recipeAdded', itemName: null, detail }), at(4))
+
+    expect(wrapper.get('.sentence').text()).toBe('Mehmet added 9 ingredients from “Lasagne”')
+  })
+
   it('shows the current name and picture of a member who renamed themselves', () => {
     const group = makeGroup({
       id: 'g1',

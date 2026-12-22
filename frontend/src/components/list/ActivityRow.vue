@@ -44,6 +44,9 @@ const when = computed(() => entryTime(new Date(props.entry.createdAt), props.now
         }}</template>
         <template v-if="text.params.list !== undefined" #list>{{ text.params.list }}</template>
         <template v-if="text.params.from !== undefined" #from>{{ text.params.from }}</template>
+        <template v-if="text.params.recipe !== undefined" #recipe>{{
+          text.params.recipe
+        }}</template>
       </i18n-t>
       <div class="meta">
         <span v-if="list" class="list-chip">

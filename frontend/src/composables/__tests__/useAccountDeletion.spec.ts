@@ -6,6 +6,7 @@ import { createAppI18n } from '@/i18n'
 import type { AccountDeletionService } from '@/services/api/accountDeletion'
 import { ApiError } from '@/services/api/client'
 import { contentOf, type RecipeDraft } from '@/services/recipeContent'
+import type { OutboxEntry } from '@/services/sync/outbox'
 import type { UnsentReader } from '@/services/unsentData'
 import { useAuthStore } from '@/stores/auth'
 import { makeMember, makeRecipe, makeUser } from '@/test/fixtures'
@@ -60,13 +61,17 @@ function draftOf(recipe: Recipe, title: string): RecipeDraft {
   }
 }
 
+function entry(seq: number): OutboxEntry {
+  return { seq, queuedAt: 1, change: { kind: 'remove', itemId: `i${seq}` } }
+}
+
 function setOnline(value: boolean) {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)
 }
 
 async function setup(
   previews: AccountDeletionPreview[] = [WITH_GROUPS],
-  pending = 0,
+  outbox: OutboxEntry[] = [],
   local: { recipes?: Recipe[]; drafts?: RecipeDraft[] } = {},
 ) {
   const queue = [...previews]
@@ -76,9 +81,7 @@ async function setup(
     ),
   }
   const storage: UnsentReader = {
-    readOutbox: vi
-      .fn<UnsentReader['readOutbox']>()
-      .mockResolvedValue(Array.from({ length: pending }, (_, seq) => ({ seq }) as never)),
+    readOutbox: vi.fn<UnsentReader['readOutbox']>().mockResolvedValue(outbox),
     readRecipes: vi.fn<UnsentReader['readRecipes']>().mockResolvedValue(local.recipes ?? null),
     readRecipeDrafts: vi
       .fn<UnsentReader['readRecipeDrafts']>()
@@ -126,7 +129,13 @@ describe('useAccountDeletion', () => {
 
   // What counts, and what an unreadable part does: unsentData.spec.ts.
   it('counts the unsent changes and unsaved drafts of the signed-in user', async () => {
-    const { d, storage } = await setup([WITH_GROUPS], 3, {
+    const request = { recipeId: 'r2', clock: 'clock-3', creates: [], updates: [] }
+    const lasagne: OutboxEntry = {
+      seq: 3,
+      queuedAt: 1,
+      change: { kind: 'addBatch', listId: 'l1', batch: request, recipeTitle: 'Lasagne' },
+    }
+    const { d, storage } = await setup([WITH_GROUPS], [entry(1), entry(2), lasagne], {
       recipes: [SAVED],
       drafts: [draftOf(SAVED, 'Pfannkuchen mit Apfel')],
     })
@@ -136,7 +145,11 @@ describe('useAccountDeletion', () => {
 
     expect(storage.readOutbox).toHaveBeenCalledWith('u1')
     expect(d.pendingCount.value).toBe(3)
+    expect(d.unsentRecipes.value).toEqual(['Lasagne'])
     expect(d.unsavedDrafts.value).toBe(1)
+
+    d.close()
+    expect(d.unsentRecipes.value).toEqual([])
   })
 
   it('shows a load error and loads again on retry', async () => {

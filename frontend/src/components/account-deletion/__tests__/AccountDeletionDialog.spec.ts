@@ -3,6 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 
 import { ApiError } from '@/services/api/client'
 import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
+import type { OutboxEntry } from '@/services/sync/outbox'
 import { useAuthStore } from '@/stores/auth'
 import { makeMember, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred, mountDialog } from '@/test/helpers'
@@ -63,6 +64,10 @@ function newDraft(id: string): RecipeDraft {
     createdAt: '2026-01-02T10:00:00Z',
     updatedAt: '2026-01-02T10:00:00Z',
   }
+}
+
+function change(seq: number): OutboxEntry {
+  return { seq, queuedAt: 1, change: { kind: 'remove', itemId: `i${seq}` } }
 }
 
 function setOnline(value: boolean) {
@@ -165,7 +170,7 @@ describe('AccountDeletionDialog', () => {
   })
 
   it('warns about unsent changes', async () => {
-    readOutbox.mockResolvedValue([{ seq: 1 }, { seq: 2 }, { seq: 3 }])
+    readOutbox.mockResolvedValue([change(1), change(2), change(3)])
 
     const { wrapper } = await openDialog()
 
@@ -184,7 +189,7 @@ describe('AccountDeletionDialog', () => {
   })
 
   it('names unsent changes and unsaved drafts together', async () => {
-    readOutbox.mockResolvedValue([{ seq: 1 }])
+    readOutbox.mockResolvedValue([change(1)])
     readRecipeDrafts.mockResolvedValue([newDraft('r8'), newDraft('r9')])
 
     const { wrapper } = await openDialog()
@@ -193,6 +198,28 @@ describe('AccountDeletionDialog', () => {
     expect(box).toContain('1 change has not been sent yet')
     expect(box).toContain('All synced')
     expect(box).toContain('2 unsaved recipe drafts on this device are deleted too.')
+  })
+
+  it('names the recipes among the unsent changes, before the hint and the drafts', async () => {
+    const request = { recipeId: 'r1', clock: 'clock-2', creates: [], updates: [] }
+    readOutbox.mockResolvedValue([
+      change(1),
+      {
+        seq: 2,
+        queuedAt: 1,
+        change: { kind: 'addBatch', listId: 'l1', batch: request, recipeTitle: 'Lasagne' },
+      } satisfies OutboxEntry,
+    ])
+    readRecipeDrafts.mockResolvedValue([newDraft('r9')])
+
+    const { wrapper } = await openDialog()
+
+    expect(wrapper.findAll('.outbox-text > *').map((line) => line.text())).toEqual([
+      '2 changes have not been sent yet and will be lost.',
+      'This includes the ingredients of “Lasagne”.',
+      'If you want to keep them, wait until “All synced” is shown.',
+      '1 unsaved recipe draft on this device is deleted too.',
+    ])
   })
 
   it('has no outbox warning when everything is sent', async () => {

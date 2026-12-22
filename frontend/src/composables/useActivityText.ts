@@ -13,6 +13,7 @@ export interface ActivityTextParams {
   quantity?: string
   list?: string
   from?: string
+  recipe?: string
 }
 
 export interface ActivityText {
@@ -34,6 +35,8 @@ type KindVariant =
   | 'movedUnknown'
   | 'deleted'
   | 'checkedRemoved'
+  | 'recipeAdded'
+  | 'recipeAddedUnnamed'
   | 'listCreated'
   | 'listRenamed'
   | 'listArchived'
@@ -103,6 +106,7 @@ export function useActivityText() {
     let quantity: string | undefined
     let list: string | undefined
     let from: string | undefined
+    let recipe: string | undefined
 
     switch (entry.kind) {
       case 'added':
@@ -132,6 +136,20 @@ export function useActivityText() {
         item = t('list.context.activity.items', entry.detail?.count ?? 0)
         break
       }
+      case 'recipeAdded': {
+        const count = entry.detail?.count
+        if (!count) {
+          variant = 'unknown'
+          break
+        }
+        item = t('list.context.activity.ingredients', count)
+        // The server names the recipe only if the whole household may read it
+        // (ADR 0017). Without a name it stays "a recipe", also where this
+        // device could look the name up by recipeId.
+        recipe = entry.detail?.recipeName || undefined
+        variant = recipe === undefined ? 'recipeAddedUnnamed' : 'recipeAdded'
+        break
+      }
       case 'listCreated':
       case 'listArchived':
       case 'listUnarchived':
@@ -157,6 +175,7 @@ export function useActivityText() {
     if (quantity !== undefined) params.quantity = quantity
     if (list !== undefined) params.list = list
     if (from !== undefined) params.from = from
+    if (recipe !== undefined) params.recipe = recipe
 
     return {
       keypath: `list.context.activity.kinds.${variant}.${actor}`,

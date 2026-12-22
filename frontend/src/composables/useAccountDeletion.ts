@@ -41,8 +41,9 @@ export type AccountDeletionPhase = 'loading' | 'loadError' | 'ready' | 'sending'
  * loads by itself once the browser is back online) and deleting is blocked.
  *
  * What would be lost on this device is read from local data, so other tabs
- * count too: unsent changes (`pendingCount`) and recipe drafts that change
- * something (`unsavedDrafts`).
+ * count too: unsent changes (`pendingCount`), the recipes whose ingredients
+ * are among them (`unsentRecipes`) and recipe drafts that change something
+ * (`unsavedDrafts`).
  */
 export function useAccountDeletion(
   service: AccountDeletionService = accountDeletionService,
@@ -64,6 +65,7 @@ export function useAccountDeletion(
   const changedGroupIds = ref<ReadonlySet<string>>(new Set())
   const pendingCount = ref(0)
   const unsavedDrafts = ref(0)
+  const unsentRecipes = ref<string[]>([])
   const sendFailed = ref(false)
   const isOpen = ref(false)
 
@@ -94,7 +96,7 @@ export function useAccountDeletion(
       const userId = auth.user?.id
       const [fresh, unsent] = await Promise.all([
         service.getPreview(),
-        userId ? readUnsentData(storage, userId) : { pending: 0, drafts: 0 },
+        userId ? readUnsentData(storage, userId) : { pending: 0, drafts: 0, recipes: [] },
       ])
       if (run !== loadRun) return false
       if (stale) {
@@ -110,6 +112,7 @@ export function useAccountDeletion(
       preview.value = fresh
       pendingCount.value = unsent.pending
       unsavedDrafts.value = unsent.drafts
+      unsentRecipes.value = unsent.recipes
       phase.value = 'ready'
       return true
     } catch (err) {
@@ -131,6 +134,7 @@ export function useAccountDeletion(
     changedGroupIds.value = new Set()
     pendingCount.value = 0
     unsavedDrafts.value = 0
+    unsentRecipes.value = []
     sendFailed.value = false
     stale = null
     phase.value = 'loading'
@@ -200,6 +204,7 @@ export function useAccountDeletion(
     changedGroupIds,
     pendingCount,
     unsavedDrafts,
+    unsentRecipes,
     online,
     sendError,
     open,

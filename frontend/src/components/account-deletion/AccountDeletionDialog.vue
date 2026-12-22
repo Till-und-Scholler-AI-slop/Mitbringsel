@@ -14,6 +14,7 @@ import BaseInput from '@/components/base/BaseInput.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import BaseSpinner from '@/components/base/BaseSpinner.vue'
 import { useAccountDeletion } from '@/composables/useAccountDeletion'
+import { useUnsentRecipesText } from '@/composables/useUnsentRecipesText'
 import type { PreviewChange } from '@/services/accountDeletion'
 
 // Deleting the own account. Opens over the settings, loads what happens to
@@ -23,6 +24,7 @@ const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
 const d = useAccountDeletion()
+const recipesText = useUnsentRecipesText()
 
 watch(open, (isOpen) => {
   if (isOpen) d.open()
@@ -159,6 +161,9 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
           <span class="outbox-text">
             <template v-if="d.pendingCount.value > 0">
               <strong>{{ t('accountDeletion.outbox.title', d.pendingCount.value) }}</strong>
+              <span v-if="d.unsentRecipes.value.length > 0">{{
+                recipesText(d.unsentRecipes.value)
+              }}</span>
               <span>{{ t('accountDeletion.outbox.hint') }}</span>
             </template>
             <strong v-if="d.unsavedDrafts.value > 0" class="drafts">
@@ -225,6 +230,7 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
 
 <style scoped>
 .body {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -350,6 +356,16 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* The name of a recipe can be one long word. */
+  overflow-wrap: anywhere;
+}
+
+/* A narrow dialog, as with a large font on the phone: the icon stands above
+   the text, at the same limit as in ConfirmDialog. */
+@container (width < 14rem) {
+  .outbox {
+    flex-direction: column;
+  }
 }
 
 .outbox-text strong {
