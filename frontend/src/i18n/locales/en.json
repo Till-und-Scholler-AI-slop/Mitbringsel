@@ -2,6 +2,7 @@
   "common": {
     "close": "Close",
     "retry": "Try again",
+    "clearSearch": "Clear search",
     "groupNameTooLong": "The name can have at most {max} characters. Please shorten it by one character. | The name can have at most {max} characters. Please shorten it by {n} characters.",
     "groupNameEmpty": "Give your household a name."
   },
@@ -945,6 +946,26 @@
     },
     "merge": {
       "share": "{amount} for {title}"
+    },
+    "addToList": {
+      "noTarget": {
+        "loading": "Loading lists …",
+        "failed": "The lists could not be loaded.",
+        "title": "No list yet",
+        "noGroup": "Shopping lists belong to a household.",
+        "toStart": "Go to start",
+        "noList": "Create one first.",
+        "toGroup": "Go to “{name}”"
+      },
+      "picker": {
+        "title": "Choose a list",
+        "close": "Close selection",
+        "search": "List or household",
+        "recent": "Recently used",
+        "open": "empty | {count} open | {count} open",
+        "hits": "{count} list | {count} lists",
+        "noHits": "No list or household with this name."
+      }
     },
     "delete": {
       "title": "Delete “{title}”?",
