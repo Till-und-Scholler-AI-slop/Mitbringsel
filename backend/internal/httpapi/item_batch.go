@@ -14,9 +14,9 @@ const (
 
 	// maxItemsBatchBodyBytes leaves room for item.MaxBatchItems entries with
 	// every text at its limit: an update has up to 1,600 characters (two
-	// notes, and the name and note of the fallback), which is about 3.5 KiB
-	// with two bytes each. Only a batch full of such texts in characters of
-	// three or four bytes, like emoji, would not fit.
+	// notes, and the name and note of the fallback), which is about 5 KiB
+	// with three bytes each. Only a batch full of such texts in characters of
+	// four bytes, like emoji, would not fit.
 	maxItemsBatchBodyBytes = 512 << 10 // 512 KiB
 )
 

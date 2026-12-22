@@ -684,11 +684,16 @@ func inHeadRange(key string) bool {
 	return key[0] >= MinSortKeyHead && key[0] <= MaxSortKeyHead
 }
 
-// normalizeName trims the name and checks its length in characters.
+// normalizeName trims the name and checks its length in characters. It refuses
+// the NUL character, which JSON can carry as "\u0000": PostgreSQL cannot store
+// it.
 func normalizeName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", fmt.Errorf("%w: name is empty", ErrInvalidName)
+	}
+	if strings.ContainsRune(name, 0) {
+		return "", fmt.Errorf("%w: name has a NUL character", ErrInvalidName)
 	}
 	if utf8.RuneCountInString(name) > MaxNameLength {
 		return "", fmt.Errorf("%w: name is longer than %d characters", ErrInvalidName, MaxNameLength)
@@ -720,7 +725,8 @@ func checkUnit(u *Unit) (*Unit, error) {
 	return &v, nil
 }
 
-// normalizeNote trims the note. An empty note is the same as none.
+// normalizeNote trims the note. An empty note is the same as none. Like
+// normalizeName, it refuses the NUL character.
 func normalizeNote(note *string) (*string, error) {
 	if note == nil {
 		return nil, nil
@@ -728,6 +734,9 @@ func normalizeNote(note *string) (*string, error) {
 	trimmed := strings.TrimSpace(*note)
 	if trimmed == "" {
 		return nil, nil
+	}
+	if strings.ContainsRune(trimmed, 0) {
+		return nil, fmt.Errorf("%w: note has a NUL character", ErrInvalidNote)
 	}
 	if utf8.RuneCountInString(trimmed) > MaxNoteLength {
 		return nil, fmt.Errorf("%w: note is longer than %d characters", ErrInvalidNote, MaxNoteLength)
