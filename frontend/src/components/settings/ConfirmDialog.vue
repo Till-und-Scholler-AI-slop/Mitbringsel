@@ -83,6 +83,7 @@ const blockedOffline = computed(() => props.requireOnline && !online.value)
 
 <style scoped>
 .body {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -125,6 +126,16 @@ const blockedOffline = computed(() => props.requireOnline && !online.value)
   font-weight: var(--font-weight-semibold);
   line-height: 1.3125rem;
   overflow-wrap: anywhere;
+}
+
+/* A narrow dialog, as with a large font on the phone: the sign stands above
+   the text, which gets the whole width and so wraps between words. The same
+   limit as the title of BaseDialog, so both stack together. The body is its
+   own container, because the dialog can sit in a card that is one. */
+@container (width < 14rem) {
+  .message {
+    flex-direction: column;
+  }
 }
 
 .buttons {
