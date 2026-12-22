@@ -174,6 +174,26 @@ describe('a new item out of sight in the grouped view', () => {
     expect(row('Butter').classes()).not.toContain('row--shown')
   })
 
+  it('tints the second row for the full time, too', async () => {
+    places = { Butter: ABOVE, Bier: ABOVE }
+    const { settle, add, press, row } = await setup()
+    await add('Butter')
+    await settle()
+    await press()
+
+    await vi.advanceTimersByTimeAsync(SHOWN_ROW_MS / 2)
+    await add('Bier')
+    await settle()
+    await press()
+    expect(row('Butter').classes()).not.toContain('row--shown')
+
+    // By now the time of the first row is over.
+    await vi.advanceTimersByTimeAsync(SHOWN_ROW_MS - 1)
+    expect(row('Bier').classes()).toContain('row--shown')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(row('Bier').classes()).not.toContain('row--shown')
+  })
+
   it('does not check the item off if Enter is held on "Zeigen"', async () => {
     places.Butter = ABOVE
     const { settle, add, press, row } = await setup()
@@ -420,6 +440,14 @@ describe('the item meanwhile', () => {
   it('is on a list that is no longer open: the message goes', async () => {
     const { router, messages } = await withMessage()
     await router.push('/groups/g1/lists/l2')
+    await flushPromises()
+
+    expect(messages()).toEqual([])
+  })
+
+  it('is on a page that was left: the message goes', async () => {
+    const { router, messages } = await withMessage()
+    await router.push('/')
     await flushPromises()
 
     expect(messages()).toEqual([])
