@@ -1,6 +1,7 @@
 // The quantities of a recipe for another number of servings than it was
-// written for (#285, A8). Only for reading a recipe: the result is rounded
-// to what one can measure in a kitchen and is never saved.
+// written for (#285, A8), rounded to what one can measure in a kitchen. For
+// reading a recipe and for putting it on a list (recipeMerge.ts); the recipe
+// itself is never saved with them.
 //
 // ⅓ and ⅔ are written here and not in formatQuantity: the editor uses that
 // one too, and its parser does not read them back.
@@ -10,8 +11,8 @@ import type { IngredientUnit, RecipeIngredientInput } from '@/types/api'
 import { formatQuantity, type LineFormat, noteRange, withUnitWord } from './ingredientLine'
 import { QUANTITY_DECIMALS } from './itemForm'
 
-// Decimals of a scaled quantity.
-const SCALED_DECIMALS = 2
+/** Decimals of a scaled quantity. */
+export const SCALED_DECIMALS = 2
 // Grams and millilitres are whole numbers from this quantity on: no kitchen
 // scale shows 333.33 g.
 const WHOLE_FROM = 10
@@ -151,6 +152,15 @@ function scaleExactly(quantity: number, from: number, to: number): number {
   return thirds === null ? (quantity * to) / from : (thirds * to) / (3 * from)
 }
 
+/**
+ * The quantity that was typed: a stored 0.333 is ⅓ again. For adding up,
+ * where three times 0.667 must be 2 and not 2.001.
+ */
+export function exactQuantity(quantity: number): number {
+  const thirds = countThirds(quantity)
+  return thirds === null ? quantity : thirds / 3
+}
+
 // How many thirds the value is (4 for 1⅓), or null if it does not end in ⅓
 // or ⅔; whole numbers do not.
 function countThirds(value: number): number | null {
@@ -168,9 +178,11 @@ function isWholeInRange(quantity: number, unit: IngredientUnit | null | undefine
   return isWhole(quantity, unit) || ((!unit || COUNTED_UNITS.has(unit)) && quantity >= 1)
 }
 
-// Rounds a quantity above 0; what would become 0 is the smallest step
-// instead (0.01 with 2 decimals).
-function roundAboveZero(value: number, decimals: number): number {
+/**
+ * Rounds a quantity above 0; what would become 0 is the smallest step
+ * instead (0.01 with 2 decimals).
+ */
+export function roundAboveZero(value: number, decimals: number): number {
   const factor = 10 ** decimals
   const steps = Math.round(Number((value * factor).toPrecision(SIGNIFICANT_DIGITS)))
   return Math.max(steps, 1) / factor

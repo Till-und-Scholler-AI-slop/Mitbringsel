@@ -1,0 +1,357 @@
+// What putting a recipe on a shopping list does to it (#461, A15 of #285):
+// which items are new, which open items grow and which are on it already.
+// Two steps, because the user may change the needs in between: needsOf adds
+// up the recipe, mergeNeeds compares that with the list.
+//
+// Pure: no store, no clock, no randomness. The store gives the new items
+// their IDs and sort keys, and one clock to the whole batch (ADR 0017).
+
+import type { IngredientUnit, Item, RecipeIngredientInput, Unit } from '@/types/api'
+
+import { type LineFormat, noteRange } from './ingredientLine'
+import { isItemNoteTooLong, ITEM_QUANTITY_MAX, QUANTITY_DECIMALS } from './itemForm'
+import { trimSpace } from './recipeContent'
+import {
+  exactQuantity,
+  roundAboveZero,
+  SCALED_DECIMALS,
+  scaledQuantityText,
+  scaleQuantity,
+} from './recipeScale'
+import { suggestionHistoryKey } from './suggestions'
+
+/** What a need takes from an ingredient; its limits are those of the server. */
+export type NeedIngredient = Pick<
+  RecipeIngredientInput,
+  'name' | 'quantity' | 'unit' | 'note' | 'optional'
+>
+
+/** The servings a recipe was written for and the ones to buy for. */
+export interface Servings {
+  from: number
+  to: number
+}
+
+/** One thing to buy: the same ingredient added up over the recipe. */
+export interface Need {
+  name: string
+  /** Only if every ingredient in it is. */
+  optional: boolean
+  /** May be above the limit of an item; mergeNeeds answers `tooLarge` then. */
+  quantity: number | null
+  /** null without a quantity, or for a count without a unit. */
+  unit: Unit | null
+  /** Amounts in units no item has: "1 EL", "2 Dosen", "1 Dose + 2 EL". */
+  rest: string | null
+  /** `rest` has cans or bunches: an open item of the name does not cover it. */
+  restIsBought: boolean
+}
+
+/** What merging reads of an open item. */
+export type MergeItem = Pick<Item, 'id' | 'name' | 'quantity' | 'unit' | 'note'> & {
+  /** The recipe the item was created from. */
+  recipeId: string | null
+}
+
+export interface MergeRecipe {
+  id: string
+  /** null unless everyone in the household may read the recipe (readableByAll). */
+  title: string | null
+}
+
+/** What the notes need from the current language. */
+export interface MergeText extends LineFormat {
+  /** "200 g für Lasagne", or "200 g für ein Rezept" without a title. */
+  share(amount: string, title: string | null): string
+}
+
+/** The fields of an item to create. */
+export type NewItemFields = Pick<Item, 'name' | 'quantity' | 'unit' | 'note'>
+
+/** What happens to one need on the list. */
+export type MergeRow = { need: Need } & (
+  | {
+      kind: 'create'
+      item: NewItemFields
+      /** An open item of the same name that it could not be added to. */
+      beside: string | null
+    }
+  | {
+      kind: 'update'
+      itemId: string
+      /** The new total, in the unit of the item (or the next larger one). */
+      quantity: number
+      unit: Unit | null
+      /** null leaves the note alone; `from` is the note that was seen. */
+      note: { from: string | null; to: string } | null
+      /** The item to create if this one is gone when the batch arrives. */
+      fallback: NewItemFields
+    }
+  /** On the list already; `item` is for a user who wants it anyway. */
+  | { kind: 'covered'; itemId: string; item: NewItemFields }
+  /** More than an item can say, even in the next larger unit. */
+  | { kind: 'tooLarge' }
+)
+
+interface Amount {
+  quantity: number
+  unit: Unit | null
+}
+
+// Units that measure the same thing convert into each other by their size.
+// Pieces and packs are counted, so one buys whole ones.
+interface Measure {
+  kind: 'mass' | 'volume' | 'piece' | 'pack'
+  size: number
+  counted: boolean
+}
+const MEASURES: Record<Unit, Measure> = {
+  g: { kind: 'mass', size: 1, counted: false },
+  kg: { kind: 'mass', size: 1000, counted: false },
+  ml: { kind: 'volume', size: 1, counted: false },
+  l: { kind: 'volume', size: 1000, counted: false },
+  piece: { kind: 'piece', size: 1, counted: true },
+  pack: { kind: 'pack', size: 1, counted: true },
+}
+const LARGER_UNIT: Partial<Record<Unit, Unit>> = { g: 'kg', ml: 'l' }
+
+// Units of a recipe that no item has but that one buys: "2 Dosen" are not
+// covered by the tomatoes on the list. The others (EL, Prise, Zehe …) are a
+// little of what one has or buys anyway.
+const BOUGHT_UNITS: ReadonlySet<IngredientUnit> = new Set<IngredientUnit>(['can', 'bunch'])
+
+const AMOUNT_SEPARATOR = ' + '
+// One line: the row of an item shows a line break only as a space.
+const NOTE_SEPARATOR = ' · '
+
+/**
+ * What to buy for `servings.to`, in the order of the recipe: ingredients of
+ * the same name added up, whatever their notes say, with g and kg (ml and l)
+ * as one amount. Of a range the end counts, so it is enough. Pieces and
+ * packs are rounded up after adding up, everything else reads as in the
+ * recipe. What does not add up ("100 g" and "2" onions) gives two needs;
+ * spoons and ingredients without an amount join the first one.
+ */
+export function needsOf(
+  ingredients: readonly NeedIngredient[],
+  servings: Servings,
+  format: LineFormat,
+): Need[] {
+  return [...groupBy(ingredients, (i) => suggestionHistoryKey(i.name)).values()].flatMap((same) =>
+    needsOfName(same, servings, format),
+  )
+}
+
+/**
+ * What each need does to the list, one row per need in the same order. A
+ * need is added to the first open item (`openItems` in the order of the
+ * list) of the same name that has a quantity in a matching unit, but never
+ * two needs to one item. Every item and note in the rows fits the limits of
+ * the server, which would refuse the whole batch otherwise.
+ */
+export function mergeNeeds(
+  needs: readonly Need[],
+  openItems: readonly MergeItem[],
+  recipe: MergeRecipe,
+  text: MergeText,
+): MergeRow[] {
+  const itemsByName = groupBy(openItems, (item) => suggestionHistoryKey(item.name))
+  // needsOf gives no two needs that fit the same item, but a unit changed by
+  // hand can. A batch may name an item only once.
+  const taken = new Set<string>()
+  return needs.map((need) => {
+    const sameName = itemsByName.get(suggestionHistoryKey(need.name)) ?? []
+    const row = mergeNeed(need, sameName, taken, recipe, text)
+    if (row.kind === 'update') taken.add(row.itemId)
+    return row
+  })
+}
+
+function mergeNeed(
+  need: Need,
+  sameName: readonly MergeItem[],
+  taken: ReadonlySet<string>,
+  recipe: MergeRecipe,
+  text: MergeText,
+): MergeRow {
+  const first = sameName[0]
+  if (need.quantity === null) {
+    const item = newItem(need, null)
+    if (first && !need.restIsBought) return { need, kind: 'covered', itemId: first.id, item }
+    return { need, kind: 'create', item, beside: first?.name ?? null }
+  }
+
+  const amount = withinLimit({ quantity: need.quantity, unit: need.unit })
+  if (!amount) return { need, kind: 'tooLarge' }
+  const item = newItem(need, amount)
+  for (const open of sameName) {
+    if (open.quantity === null || taken.has(open.id)) continue
+    if (measureOf(open.unit).kind !== measureOf(amount.unit).kind) continue
+    const total = withinLimit({
+      quantity: round(open.quantity + convert(amount, open.unit)),
+      unit: open.unit,
+    })
+    // Only the sum is too large: a new item next to it.
+    if (!total) break
+    const note = noteWithShare(open, need, amount, recipe, text)
+    return { need, kind: 'update', itemId: open.id, ...total, note, fallback: item }
+  }
+  return { need, kind: 'create', item, beside: first?.name ?? null }
+}
+
+// The need as an item of its own. Its note says nothing about the recipe:
+// all of the item is for it, which its recipeId says.
+function newItem(need: Need, amount: Amount | null): NewItemFields {
+  return {
+    name: need.name,
+    quantity: amount?.quantity ?? null,
+    unit: amount?.unit ?? null,
+    note: need.rest && amount ? `+ ${need.rest}` : need.rest,
+  }
+}
+
+// The note of an item with the share of the recipe at its end; null to leave
+// it alone. The app only ever appends and never reads the text back, so a
+// note written by hand stays as it is.
+function noteWithShare(
+  item: MergeItem,
+  need: Need,
+  amount: Amount,
+  recipe: MergeRecipe,
+  text: MergeText,
+): { from: string | null; to: string } | null {
+  // All of it is for this recipe already.
+  if (item.recipeId === recipe.id) return null
+  // For the same servings: the need is scaled already.
+  const number = scaledQuantityText(amount, 1, 1, text)
+  const share = text.share(joinAmounts([number, need.rest]), recipe.title)
+  const to = item.note ? `${item.note}${NOTE_SEPARATOR}${share}` : share
+  return isItemNoteTooLong(to) ? null : { from: item.note, to }
+}
+
+// The needs of one name: one per kind of amount, in the order of the recipe.
+function needsOfName(
+  same: readonly NeedIngredient[],
+  servings: Servings,
+  format: LineFormat,
+): Need[] {
+  const bought = groupBy(
+    same.filter((i) => buyingKind(i) !== null),
+    buyingKind,
+  )
+  const little = same.filter((i) => buyingKind(i) === null)
+  const [first = [], ...others] = bought.values()
+  return [[...first, ...little], ...others].map((parts) => ({
+    name: trimSpace(same[0]!.name),
+    optional: parts.every((i) => i.optional ?? false),
+    ...totalOf(parts.filter(hasItemUnit), servings, format),
+    rest: restOf(
+      parts.filter((i) => !hasItemUnit(i)),
+      servings,
+      format,
+    ),
+    restIsBought: parts.some((i) => buyingKind(i) === 'other'),
+  }))
+}
+
+// What adds up to one need: a kind of measure, or everything one buys in
+// units no item has. null for what does not need an item of its own.
+function buyingKind(ingredient: NeedIngredient): Measure['kind'] | 'other' | null {
+  if (hasItemUnit(ingredient)) return measureOf(ingredient.unit).kind
+  return ingredient.unit && BOUGHT_UNITS.has(ingredient.unit) ? 'other' : null
+}
+
+type MeasuredIngredient = NeedIngredient & { quantity: number; unit?: Unit | null }
+
+// Whether an item can say the amount. Without a unit it is a count.
+function hasItemUnit(ingredient: NeedIngredient): ingredient is MeasuredIngredient {
+  const { quantity, unit } = ingredient
+  return typeof quantity === 'number' && (!unit || unit in MEASURES)
+}
+
+function totalOf(
+  parts: readonly MeasuredIngredient[],
+  servings: Servings,
+  format: LineFormat,
+): Pick<Need, 'quantity' | 'unit'> {
+  if (parts.length === 0) return { quantity: null, unit: null }
+  // The smallest unit of them, so scaling rounds no 5 g away next to 1 kg.
+  const unit = parts
+    .map((i) => i.unit ?? null)
+    .reduce((a, b) => (measureOf(b).size < measureOf(a).size ? b : a))
+  const sum = parts.reduce(
+    (n, i) => n + convert({ quantity: enoughOf(i, format), unit: i.unit ?? null }, unit),
+    0,
+  )
+  const scaled = scaleQuantity(sum, unit, servings.from, servings.to) ?? sum
+  const quantity = measureOf(unit).counted
+    ? // Rounded first: 2.001 onions are 2, not 3.
+      Math.ceil(roundAboveZero(scaled, SCALED_DECIMALS))
+    : round(scaled)
+  return withinLimit({ quantity, unit }) ?? { quantity, unit }
+}
+
+// The amounts in units no item has, one per unit: "1 Dose + 2 EL".
+function restOf(
+  parts: readonly NeedIngredient[],
+  servings: Servings,
+  format: LineFormat,
+): string | null {
+  const texts = [...groupBy(parts, (i) => i.unit ?? null)].map(([unit, same]) => {
+    const amounts = same.flatMap((i) =>
+      typeof i.quantity === 'number' ? [enoughOf({ ...i, quantity: i.quantity }, format)] : [],
+    )
+    if (amounts.length === 0) return null
+    const quantity = amounts.reduce((a, b) => a + b)
+    return scaledQuantityText({ quantity, unit }, servings.from, servings.to, format)
+  })
+  return joinAmounts(texts) || null
+}
+
+// The quantity of an ingredient, the end of a range such as "2–3".
+function enoughOf(
+  ingredient: Pick<NeedIngredient, 'note'> & { quantity: number },
+  format: LineFormat,
+): number {
+  const { quantity, note } = ingredient
+  const end = noteRange(note, quantity, format.decimalSeparator)?.end ?? quantity
+  return exactQuantity(Math.max(quantity, end))
+}
+
+function joinAmounts(texts: readonly (string | null)[]): string {
+  return texts.filter(Boolean).join(AMOUNT_SEPARATOR)
+}
+
+function measureOf(unit: Unit | null | undefined): Measure {
+  return MEASURES[unit ?? 'piece']
+}
+
+// The quantity in another unit of the same kind.
+function convert(amount: Amount, to: Unit | null): number {
+  return (amount.quantity * measureOf(amount.unit).size) / measureOf(to).size
+}
+
+// The amount if an item can say it, if need be in kg or l; otherwise null.
+function withinLimit(amount: Amount): Amount | null {
+  if (amount.quantity <= ITEM_QUANTITY_MAX) return amount
+  const unit = amount.unit && LARGER_UNIT[amount.unit]
+  if (!unit) return null
+  const quantity = round(convert(amount, unit))
+  return quantity <= ITEM_QUANTITY_MAX ? { quantity, unit } : null
+}
+
+function round(quantity: number): number {
+  return roundAboveZero(quantity, QUANTITY_DECIMALS)
+}
+
+// The values by key, in the order each key came first.
+function groupBy<T, K>(values: Iterable<T>, keyOf: (value: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>()
+  for (const value of values) {
+    const key = keyOf(value)
+    const group = groups.get(key)
+    if (group) group.push(value)
+    else groups.set(key, [value])
+  }
+  return groups
+}

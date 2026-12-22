@@ -4,7 +4,7 @@ import { createAppI18n } from '@/i18n'
 import type { IngredientUnit } from '@/types/api'
 
 import { type LineFormat, parseIngredientLine } from '../ingredientLine'
-import { scaledAmount, scaledQuantityText, scaleQuantity } from '../recipeScale'
+import { exactQuantity, scaledAmount, scaledQuantityText, scaleQuantity } from '../recipeScale'
 
 // The line format of a language as useLineFormat builds it from vue-i18n.
 function formatFor(locale: 'de' | 'en'): LineFormat {
@@ -63,6 +63,18 @@ describe('scaleQuantity', () => {
     for (const quantity of [0.0001, 0.333, 1.005, 12.345, 100_000]) {
       expect(scaleQuantity(quantity, 'g', servings, servings)).toBe(quantity)
     }
+  })
+})
+
+describe('exactQuantity', () => {
+  it.each([
+    { quantity: 0.333, want: 1 / 3 },
+    { quantity: 1.667, want: 5 / 3 },
+    { quantity: 0.33, want: 0.33 },
+    { quantity: 0.25, want: 0.25 },
+    { quantity: 3, want: 3 },
+  ])('$quantity', ({ quantity, want }) => {
+    expect(exactQuantity(quantity)).toBe(want)
   })
 })
 

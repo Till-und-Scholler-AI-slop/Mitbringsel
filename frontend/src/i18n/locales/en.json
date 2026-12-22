@@ -942,6 +942,10 @@
       "removeFailed": "“{title}” is still saved.",
       "unclear": "Not sure whether “{title}” is saved."
     },
+    "merge": {
+      "share": "{amount} for {title}",
+      "shareUnnamed": "{amount} for a recipe"
+    },
     "delete": {
       "title": "Delete “{title}”?",
       "households": "It will also be gone for everyone in {names}, even if they saved it. Copies others made will stay. This cannot be undone.",
