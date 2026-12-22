@@ -36,6 +36,14 @@ describe('DoneSection', () => {
     expect(names(wrapper)).toEqual(['Milch', 'Brot'])
   })
 
+  it('has a heading only in the grouped view', async () => {
+    const wrapper = mountSection([item('i1', 'Milch')])
+    expect(wrapper.find('h2').exists()).toBe(false)
+
+    await wrapper.setProps({ heading: true })
+    expect(wrapper.get('h2 > .done-toggle').attributes('aria-expanded')).toBe('true')
+  })
+
   it('folds the items away and keeps "Remove" in reach', async () => {
     const wrapper = mountSection([item('i1', 'Milch')])
 

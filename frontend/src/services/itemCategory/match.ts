@@ -80,9 +80,19 @@ export function splitEntries(text: string): string[] {
     .filter((entry) => entry !== '')
 }
 
-for (const category of ITEM_CATEGORIES) {
-  for (const entry of splitEntries(GERMAN_WORDS[category])) addEntry(entry, category, false)
-  for (const entry of splitEntries(ENGLISH_WORDS[category])) addEntry(entry, category, true)
+let tablesBuilt = false
+
+/**
+ * Fills the tables on the first question, not when the app starts: that takes
+ * a few milliseconds, and without a grouped list nobody asks.
+ */
+function buildTables() {
+  if (tablesBuilt) return
+  tablesBuilt = true
+  for (const category of ITEM_CATEGORIES) {
+    for (const entry of splitEntries(GERMAN_WORDS[category])) addEntry(entry, category, false)
+    for (const entry of splitEntries(ENGLISH_WORDS[category])) addEntry(entry, category, true)
+  }
 }
 
 /** How a word was changed before looking it up; strict entries allow less with each step. */
@@ -176,12 +186,9 @@ function categoriesOf(words: string[][]): Set<ItemCategory> {
   return found
 }
 
-/**
- * The category the word list finds for an item name, German and English at
- * once. null: the list does not know the name, or two words disagree.
- * 'other' is a real answer: a word the list knows to fit no category.
- */
-export function categoryFromName(name: string): ItemCategory | null {
+/** The rules without the memory; see categoryFromName. */
+function findCategory(name: string): ItemCategory | null {
+  buildTables()
   const text = normalize(name)
   const cut = text.search(CUT_RE)
   const what = cut === -1 ? text : text.slice(0, cut)
@@ -200,4 +207,28 @@ export function categoryFromName(name: string): ItemCategory | null {
   const [category] = found
   const preserved = category === 'produce' && says(PRESERVED_WORDS, PRESERVED_STEMS)
   return preserved ? 'pantry' : category!
+}
+
+/**
+ * How many answers are remembered: more than the names of the longest lists,
+ * but not every half-typed name of a long session.
+ */
+const MAX_REMEMBERED = 5000
+const remembered = new Map<string, ItemCategory | null>()
+
+/**
+ * The category the word list finds for an item name, German and English at
+ * once. null: the list does not know the name, or two words disagree.
+ * 'other' is a real answer: a word the list knows to fit no category.
+ *
+ * The answer to a name never changes, so it is remembered: a grouped list asks
+ * for all its names again after every change.
+ */
+export function categoryFromName(name: string): ItemCategory | null {
+  const known = remembered.get(name)
+  if (known !== undefined) return known
+  const category = findCategory(name)
+  if (remembered.size >= MAX_REMEMBERED) remembered.clear()
+  remembered.set(name, category)
+  return category
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type ComponentPublicInstance, computed, nextTick, ref } from 'vue'
+import { type ComponentPublicInstance, computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseEmptyState from '@/components/base/BaseEmptyState.vue'
@@ -7,13 +7,18 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import DoneSection from '@/components/list/DoneSection.vue'
+import ItemGroup from '@/components/list/ItemGroup.vue'
 import ItemRow from '@/components/list/ItemRow.vue'
 import QuickAddBar from '@/components/list/QuickAddBar.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
+import { useItemCategories } from '@/composables/useItemCategories'
 import { useItemFormControl } from '@/composables/useItemFormControl'
 import { useRemoveItems } from '@/composables/useRemoveItems'
 import { useSortDrag } from '@/composables/useSortDrag'
 import { type SortEdge, useSortKeyboard } from '@/composables/useSortKeyboard'
+import { isGrouped } from '@/services/groupedLists'
+import { groupItems } from '@/services/itemCategory/grouping'
+import { rowControlNow } from '@/services/rowControl'
 import { useItemsStore } from '@/stores/items'
 import { useRecentChangesStore } from '@/stores/recentChanges'
 import type { GroupMember, Item, List } from '@/types/api'
@@ -64,6 +69,29 @@ function recentOf(item: Item) {
 function toggle(item: Item) {
   void items.setChecked(item.id, !item.checked)
 }
+
+// The grouped view (ADR 0020), remembered per list on this device. null: the
+// list is flat, and nothing asks for a category. Sorting is off in the groups.
+const { categoryOf } = useItemCategories(() => props.list.groupId)
+const grouped = computed(() => isGrouped(props.list.id))
+const groups = computed(() =>
+  grouped.value ? groupItems(open.value, (name) => categoryOf(name).category) : null,
+)
+// Headings tell nothing if every item is in "other"; a sentence says why.
+const onlyOther = computed(
+  () => groups.value?.length === 1 && groups.value[0]?.category === 'other',
+)
+
+// A row that changes its group (renamed, or its name assigned here or by
+// someone else) is built anew in the other <ul>, and the browser drops the
+// focus of the old one: give it to the same button of the new row. The page
+// does not scroll after it. The watcher runs before the rows change.
+watch(groups, async () => {
+  const focused = document.activeElement
+  await nextTick()
+  if (document.activeElement !== document.body || !(focused instanceof HTMLElement)) return
+  if (!focused.isConnected) rowControlNow(focused)?.focus({ preventScroll: true })
+})
 
 // Sorting the open items with the keyboard and by dragging (issue #140); the
 // store finds the keys, this component only names the place.
@@ -165,7 +193,33 @@ const displayedOpen = computed(() => {
     </BaseEmptyState>
 
     <template v-else>
-      <ul v-if="open.length > 0" ref="openList" class="open" @keydown="onKeydown">
+      <div v-if="groups && groups.length > 0" class="groups">
+        <p v-if="onlyOther" class="only-other">{{ t('list.groups.onlyOther') }}</p>
+        <!-- data-item-id: finds the row again in another group (rowControl). -->
+        <ItemGroup
+          v-for="group in groups"
+          :key="group.category"
+          :category="group.category"
+          :heading="!onlyOther"
+        >
+          <ItemRow
+            v-for="item in group.items"
+            :key="item.id"
+            :data-item-id="item.id"
+            :item="item"
+            :person="personOf(item)"
+            :recent="recentOf(item)"
+            :editing="columnMode && editingId === item.id"
+            :pending="items.isPending(item.id)"
+            :opens-dialog="!columnMode"
+            :selectable="columnMode"
+            @toggle="toggle(item)"
+            @edit="startEdit(item)"
+          />
+        </ItemGroup>
+      </div>
+
+      <ul v-else-if="open.length > 0" ref="openList" class="open" @keydown="onKeydown">
         <!-- Where the dragged row lands; first in the DOM, so the rows sliding
            over it paint above it. It only shows once the row moves, after
            the hint is gone, so the hint's :first-child rule in ItemRow still
@@ -198,6 +252,7 @@ const displayedOpen = computed(() => {
         v-if="done.length > 0"
         :items="done"
         :person-of="personOf"
+        :heading="grouped"
         @toggle="toggle"
         @remove="removeChecked(list.id, $event)"
       />
@@ -241,6 +296,21 @@ const displayedOpen = computed(() => {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+}
+
+.only-other {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.25rem;
 }
 
 /* The dashed gap where the dragged row lands (design "sortieren-ziehen"). */

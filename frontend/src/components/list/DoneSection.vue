@@ -11,9 +11,13 @@ type Person = { name: string; avatarUrl: string | null }
 // The checked items of a list, below the open ones (design
 // "markt2-erledigt-entfernen"). The head folds the items away and offers
 // "Remove", which stays in reach while they are folded.
+// heading: the head is a heading, as those of the groups above it in the
+// grouped view. Otherwise a screen reader would count the section to the last
+// group.
 defineProps<{
   items: Item[]
   personOf: (item: Item) => Person | null
+  heading?: boolean
 }>()
 const emit = defineEmits<{
   toggle: [item: Item]
@@ -35,16 +39,18 @@ function onRemove(event: MouseEvent) {
 <template>
   <section class="done" :aria-label="t('list.done.title', { count: items.length })">
     <div class="head">
-      <button
-        type="button"
-        class="done-toggle"
-        :aria-expanded="open"
-        aria-controls="done-items"
-        @click="open = !open"
-      >
-        <BaseIcon :name="open ? 'chevronUp' : 'chevronDown'" :size="20" />
-        {{ t('list.done.title', { count: items.length }) }}
-      </button>
+      <component :is="heading ? 'h2' : 'div'" class="title">
+        <button
+          type="button"
+          class="done-toggle"
+          :aria-expanded="open"
+          aria-controls="done-items"
+          @click="open = !open"
+        >
+          <BaseIcon :name="open ? 'chevronUp' : 'chevronDown'" :size="20" />
+          {{ t('list.done.title', { count: items.length }) }}
+        </button>
+      </component>
       <span class="divider" aria-hidden="true"></span>
       <button
         type="button"
@@ -86,6 +92,18 @@ function onRemove(event: MouseEvent) {
   align-items: center;
   min-height: 3.25rem;
   padding: 0 var(--space-1) 0 2px;
+}
+
+/* Without a heading the box is not there for the layout. */
+.title {
+  display: contents;
+}
+
+h2.title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  margin: 0;
 }
 
 .done-toggle {

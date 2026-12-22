@@ -96,6 +96,17 @@ Immer ist genau eine Karte offen. Sie nimmt die restliche Höhe ein und scrollt 
 - Ein Listenwechsel beim Bearbeiten schaltet auf „Neuer Artikel“ mit leerem Formular. Ein Klick auf einen anderen Artikel übernimmt dessen Werte; ungespeicherte Eingaben gehen ohne Rückfrage verloren.
 - Die Aktivität sehen alle Mitglieder, auch Einträge aus archivierten Listen; sie reicht 30 Tage zurück.
 
+## Liste nach Kategorien
+
+Entwurf: Canvas „Tuolino · Kategorien“ (Boards `kat-*`), Regeln in [ADR 0020](adr/0020-kategorien-aus-dem-namen.md). Die Ansicht zeigt sich nur bei einer Liste, die dieses Gerät als gruppiert kennt (`services/groupedLists.ts`); einen Schalter gibt es noch nicht ([#139](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/139)).
+
+- **Gruppen:** je Kategorie mit offenen Artikeln ein `<section>` mit `<h2>` (Symbol und Wort, ohne Farbe und Anzahl) und eigener `<ul>` (`ItemGroup`), in der Reihenfolge durch den Laden, „Sonstiges“ am Ende. In der Gruppe gilt die gemeinsame Reihenfolge weiter. Leere Gruppen fehlen.
+- **„Erledigt“** bleibt ein Block am Ende. Gruppiert ist sein Kopf auch ein `<h2>`, sonst zählte ihn ein Screenreader zur letzten Gruppe.
+- **Alles „Sonstiges“:** keine Überschrift, ein Satz erklärt es.
+- **Sortieren** (Griff, Ziehen, Pfeiltasten) gibt es in den Gruppen noch nicht. Die Zeilen haben deshalb keinen Griff.
+- **Eine Zeile wechselt die Gruppe,** wenn jemand den Artikel umbenennt oder seinen Namen zuordnet. Sie entsteht dann neu; der Fokus geht auf denselben Knopf der neuen Zeile, ohne dass die Seite scrollt. Auch das Formular in der Kontextspalte gibt ihn dorthin zurück. Beim Abhaken folgt er nicht, wie in der flachen Liste: Mit Tab geht es beim nächsten Artikel weiter.
+- **Die zweite Liste** auf dem Desktop bleibt flach.
+
 ## Rezepte und Editor
 
 Rezepte ([#285](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/285), [ADR 0016](adr/0016-rezepte-neben-den-haushalten.md)) sind seit dem Release (v0.7.0) auf allen Umgebungen sichtbar. Den Ausschlag gibt weiter `features.recipes` in `GET /me`, das das Backend jetzt immer auf `true` setzt; das Feld bleibt im Vertrag, weil Clients von vor dem Release Rezepte nur damit zeigen. Ohne das Feld (ein auf dem Gerät gespeichertes älteres Profil) fehlen Karte und Eintrag, und die Routen mit `meta.requiresRecipes` leiten auf die Startseite um. Offline gilt das gespeicherte Profil, bis das nächste `GET /me` es ersetzt.
