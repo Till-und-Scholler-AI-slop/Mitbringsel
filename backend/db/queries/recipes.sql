@@ -142,6 +142,13 @@ WHERE id = sqlc.arg(id)
 DELETE FROM recipes
 WHERE id = $1 AND author_id = $2;
 
+-- name: DeleteRecipesByAuthor :exec
+-- All recipes of an account that is about to be deleted. Items that came
+-- from them lose the reference here, before DeleteUser changes their authors
+-- (see account.Service.Delete). No row is fine: most users have no recipe.
+DELETE FROM recipes
+WHERE author_id = $1;
+
 -- name: InsertRecipeSave :execrows
 -- 0 rows: the user saved the recipe already. Uses the primary key.
 INSERT INTO recipe_saves (user_id, recipe_id)

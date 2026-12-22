@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -10,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"tuolino/internal/group"
+	"tuolino/internal/item"
+	"tuolino/internal/list"
 	"tuolino/internal/platform/db/dbtest"
 	"tuolino/internal/platform/db/sqlcgen"
 )
@@ -404,4 +407,146 @@ func TestPostgresRepository(t *testing.T) {
 			t.Errorf("results: %d ok, %d not found, want one of each", ok, notFound)
 		}
 	})
+}
+
+// TestDelete_recipeItems deletes accounts whose recipes are the origin of
+// items on a list, written by item.AddBatch like in the app. PostgreSQL
+// refused that while the recipes only went with the user row, see
+// Service.Delete.
+func TestDelete_recipeItems(t *testing.T) {
+	pool := dbtest.NewPool(t)
+	ctx := context.Background()
+	svc := NewService(NewPostgresRepository(pool), nil)
+	lists := list.NewService(list.NewPostgresRepository(pool), group.NewPostgresRepository(pool), nil)
+	items := item.NewService(item.NewPostgresRepository(pool), lists, nil)
+
+	newRecipe := func(t *testing.T, author uuid.UUID, visibility string) uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		err := pool.QueryRow(ctx, `INSERT INTO recipes (author_id, visibility, title, servings, locale)
+			VALUES ($1, $2, 'Lasagne', 4, 'de') RETURNING id`, author, visibility).Scan(&id)
+		if err != nil {
+			t.Fatalf("create recipe: %v", err)
+		}
+		return id
+	}
+	newID := func(t *testing.T) uuid.UUID {
+		t.Helper()
+		id, err := uuid.NewV7()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	clock := func(t *testing.T) item.HLC {
+		t.Helper()
+		c, err := item.NewHLC(time.Now(), 0, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	// addBatch puts eggs from the recipe on the list and returns their ID.
+	// The reference is checked: without it the test would prove nothing.
+	addBatch := func(t *testing.T, actor, listID, recipeID uuid.UUID) uuid.UUID {
+		t.Helper()
+		got, err := items.AddBatch(ctx, actor, listID, item.Batch{
+			RecipeID: recipeID,
+			Creates:  []item.NewItem{{ID: newID(t), Name: "Eier"}},
+		}, clock(t))
+		if err != nil {
+			t.Fatalf("AddBatch() error = %v", err)
+		}
+		if len(got.Items) != 1 || got.Items[0].RecipeID == nil || *got.Items[0].RecipeID != recipeID {
+			t.Fatalf("AddBatch() = %+v, want one item from the recipe", got)
+		}
+		return got.Items[0].ID
+	}
+	check := func(t *testing.T, actor, itemID uuid.UUID) {
+		t.Helper()
+		if _, err := items.Update(ctx, actor, itemID, item.Change{Checked: item.Some(true)}, clock(t)); err != nil {
+			t.Fatalf("check item: %v", err)
+		}
+	}
+
+	tests := []struct {
+		name       string
+		visibility string
+		// put adds the recipe to the list and touches the item.
+		put func(t *testing.T, anna, ben, listID, recipeID uuid.UUID) uuid.UUID
+		// benIsAuthor says whether the item still names ben afterwards.
+		benIsAuthor bool
+	}{
+		{
+			name: "own recipe in somebody else's household", visibility: "households",
+			put: func(t *testing.T, anna, _, listID, recipeID uuid.UUID) uuid.UUID {
+				return addBatch(t, anna, listID, recipeID)
+			},
+		},
+		{
+			name: "private recipe", visibility: "private",
+			put: func(t *testing.T, anna, _, listID, recipeID uuid.UUID) uuid.UUID {
+				return addBatch(t, anna, listID, recipeID)
+			},
+		},
+		{
+			name: "all three authors", visibility: "households",
+			put: func(t *testing.T, anna, _, listID, recipeID uuid.UUID) uuid.UUID {
+				id := addBatch(t, anna, listID, recipeID)
+				check(t, anna, id)
+				return id
+			},
+		},
+		{
+			name: "put on the list by somebody else, checked by the user", visibility: "households",
+			put: func(t *testing.T, anna, ben, listID, recipeID uuid.UUID) uuid.UUID {
+				id := addBatch(t, ben, listID, recipeID)
+				check(t, anna, id)
+				return id
+			},
+			benIsAuthor: true,
+		},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t, pool, fmt.Sprintf("recipe-items-%d", i))
+			listID := newList(t, pool, f.bens, "Supermarkt", false)
+			recipeID := newRecipe(t, f.anna, tt.visibility)
+			itemID := tt.put(t, f.anna, f.ben, listID, recipeID)
+			// The same recipe in the household that goes with the account.
+			addBatch(t, f.anna, f.listSolo, recipeID)
+			bensRecipe := newRecipe(t, f.ben, "households")
+
+			err := svc.Delete(ctx, f.anna, Request{
+				Successors:     []Successor{{GroupID: f.wg, UserID: f.ben}},
+				DeleteGroupIDs: []uuid.UUID{f.solo},
+			})
+			if err != nil {
+				t.Fatalf("Delete() error = %v", err)
+			}
+
+			if n := count(t, pool, `SELECT count(*) FROM users WHERE id = $1`, f.anna); n != 0 {
+				t.Error("user still exists")
+			}
+			if n := count(t, pool, `SELECT count(*) FROM recipes WHERE id = $1`, recipeID); n != 0 {
+				t.Error("the user's recipe still exists")
+			}
+			if n := count(t, pool, `SELECT count(*) FROM recipes WHERE id = $1`, bensRecipe); n != 1 {
+				t.Error("somebody else's recipe is gone")
+			}
+			// The item stays and loses the references only.
+			var createdBy, updatedBy, checkedBy, itemRecipe *uuid.UUID
+			err = pool.QueryRow(ctx, `SELECT created_by, updated_by, checked_by, recipe_id FROM items WHERE id = $1`, itemID).
+				Scan(&createdBy, &updatedBy, &checkedBy, &itemRecipe)
+			if err != nil {
+				t.Fatalf("read item: %v", err)
+			}
+			if updatedBy != nil || checkedBy != nil || itemRecipe != nil {
+				t.Errorf("updated_by = %v, checked_by = %v, recipe_id = %v, want all NULL", updatedBy, checkedBy, itemRecipe)
+			}
+			if tt.benIsAuthor != (createdBy != nil && *createdBy == f.ben) || (!tt.benIsAuthor && createdBy != nil) {
+				t.Errorf("created_by = %v, want ben: %v", createdBy, tt.benIsAuthor)
+			}
+		})
+	}
 }

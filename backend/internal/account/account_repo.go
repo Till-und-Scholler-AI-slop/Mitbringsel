@@ -130,6 +130,10 @@ func (r *PostgresRepository) DeleteGroup(ctx context.Context, groupID uuid.UUID)
 	return errIfNone(n, err, "delete group")
 }
 
+func (r *PostgresRepository) DeleteRecipes(ctx context.Context, userID uuid.UUID) error {
+	return r.q.DeleteRecipesByAuthor(ctx, userID)
+}
+
 func (r *PostgresRepository) DeleteUser(ctx context.Context, userID uuid.UUID) error {
 	n, err := r.q.DeleteUser(ctx, userID)
 	return errIfNone(n, err, "delete user")

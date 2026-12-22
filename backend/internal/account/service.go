@@ -86,9 +86,18 @@ func (s *Service) Delete(ctx context.Context, userID uuid.UUID, req Request) err
 				return fmt.Errorf("delete group: %w", err)
 			}
 		}
-		// Sessions, the memberships of the groups the user leaves, the
-		// user's recipes (with other people's saves of them) and the user's
-		// own saves go with the user; authors become NULL.
+		// The recipes (with other people's saves of them) go in a statement
+		// of their own, although they would also go with the user: deleting
+		// the user sets created_by, updated_by and checked_by of an item to
+		// NULL one after the other, and PostgreSQL checks all foreign keys
+		// of a row that changes a second time in one transaction. If the
+		// recipe went in the same statement, it would be gone by then while
+		// the item still pointed to it, and the deletion would fail.
+		if err := tx.DeleteRecipes(ctx, userID); err != nil {
+			return fmt.Errorf("delete recipes: %w", err)
+		}
+		// Sessions, the memberships of the groups the user leaves and the
+		// user's own saves go with the user; authors become NULL.
 		if err := tx.DeleteUser(ctx, userID); err != nil {
 			return fmt.Errorf("delete user: %w", err)
 		}

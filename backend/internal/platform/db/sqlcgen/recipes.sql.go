@@ -97,6 +97,19 @@ func (q *Queries) DeleteRecipeSave(ctx context.Context, arg DeleteRecipeSavePara
 	return err
 }
 
+const deleteRecipesByAuthor = `-- name: DeleteRecipesByAuthor :exec
+DELETE FROM recipes
+WHERE author_id = $1
+`
+
+// All recipes of an account that is about to be deleted. Items that came
+// from them lose the reference here, before DeleteUser changes their authors
+// (see account.Service.Delete). No row is fine: most users have no recipe.
+func (q *Queries) DeleteRecipesByAuthor(ctx context.Context, authorID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRecipesByAuthor, authorID)
+	return err
+}
+
 const getReadableRecipeAuthor = `-- name: GetReadableRecipeAuthor :one
 SELECT author_id FROM recipes
 WHERE id = $1
