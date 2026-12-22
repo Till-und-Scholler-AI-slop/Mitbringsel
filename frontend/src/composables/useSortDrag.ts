@@ -170,6 +170,9 @@ export function useSortDrag(options: SortDragOptions): {
     if (phase.value !== 'drop') {
       layout.value = next
       update()
+      // Only held so far: the gap does not show yet, so rows that move under
+      // the finger must not choose a new place.
+      if (phase.value === 'lift') to.value = next.from
     } else if (next.rows.length === layout.value?.rows.length) {
       // The place is chosen: it only counts among the rows of the release.
       layout.value = next

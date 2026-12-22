@@ -552,6 +552,33 @@ describe('useSortDrag: the measured layout', () => {
     expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 1)
   })
 
+  // The list a–d without b: the rows below it move up by 82px.
+  const WITHOUT_B: Geometry = {
+    a: { top: 0, height: 58 },
+    c: { top: 64, height: 58 },
+    d: { top: 128, height: 98 },
+  }
+
+  it('does not sort a row that is only held while a row above it goes', async () => {
+    const { ids, drag, row, part, resize, onDrop } = setupResizable()
+    const grip = part('c', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 175)
+    ids.value = ['a', 'c', 'd']
+    row('b').remove()
+    await nextTick()
+    resize(WITHOUT_B, 6)
+
+    // Still at the finger, 82px below its place, where d would be passed.
+    expect(drag.styleOf('c')).toMatchObject({
+      transform: 'translateY(82px) scale(1.03) rotate(-1.5deg)',
+    })
+    expect(drag.styleOf('d')).toMatchObject({ transform: undefined })
+    pointer(grip, 'pointerup', 175)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
   it('watches the size of the list only during a drag', () => {
     const { list, part, observed } = setupResizable()
     const grip = part('a', '[data-sort-grip]')
