@@ -370,6 +370,51 @@ describe('ListItems: sorting inside a group', () => {
       expect(wrapper.find('.sort-slot').exists()).toBe(false)
     })
 
+    it('keeps the group as it is while someone else sorts in it', async () => {
+      const { shown, button, events } = await setupSorting()
+      stubLayout()
+      const grip = button('butter', '[data-sort-grip]')
+
+      pointer(grip, 'pointerdown', 289)
+      pointer(grip, 'pointermove', 280)
+      events.emit({
+        type: 'itemChanged',
+        payload: {
+          groupId: 'g1',
+          actorId: 'ben',
+          item: { ...item('milk', 'Milch', 'a6'), serverSeq: 2 },
+        },
+      })
+      await flushPromises()
+      expect(shown()[1]).toEqual(['Kühlregal', 'Milch', 'Eier', 'Butter'])
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await flushPromises()
+      expect(shown()[1]).toEqual(['Kühlregal', 'Eier', 'Butter', 'Milch'])
+    })
+
+    it('scrolls near the quick-add bar at the bottom, not only at the screen edge', async () => {
+      const { button } = await setupSorting()
+      stubLayout()
+      // The list goes on below the bar, which sticks to the bottom.
+      const barTop = window.innerHeight - 100
+      vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        const top = this.classList.contains('add-bar') ? barTop : 0
+        return { left: 0, top, right: 390, bottom: 3000, height: 3000 - top } as DOMRect
+      })
+      const scrollBy = vi.fn<(x: number, y: number) => void>()
+      vi.stubGlobal('scrollBy', scrollBy)
+      const grip = button('milk', '[data-sort-grip]')
+
+      pointer(grip, 'pointerdown', 161)
+      pointer(grip, 'pointermove', barTop - 10)
+
+      await vi.waitFor(() => expect(scrollBy).toHaveBeenCalled())
+      expect(scrollBy.mock.calls[0]![1]).toBeGreaterThan(0)
+    })
+
     it('stops when someone else assigns the dragged item to another group', async () => {
       const { wrapper, shown, button, assign, outbox } = await setupSorting()
       stubLayout()
