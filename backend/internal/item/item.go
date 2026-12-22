@@ -334,9 +334,10 @@ type Repository interface {
 	// the group, tombstones included, and locks them like GetForUpdate.
 	// Unknown IDs and items of other groups are skipped.
 	LockInGroup(ctx context.Context, groupID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error)
-	// LockList keeps the list from being deleted until the transaction ends.
-	// It returns ErrListNotFound if the list is gone.
-	LockList(ctx context.Context, listID uuid.UUID) error
+	// LockList keeps the group and then its list from being deleted until
+	// the transaction ends. It returns ErrListNotFound if one of them is
+	// gone.
+	LockList(ctx context.Context, groupID, listID uuid.UUID) error
 	// RecipeSource returns the recipe as the origin of items on a list of
 	// the group and keeps it from being deleted until the transaction ends.
 	// It returns recipe.ErrNotFound if it does not exist or viewer may not

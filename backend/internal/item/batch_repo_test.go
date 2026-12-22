@@ -264,6 +264,53 @@ func TestAddBatch_database(t *testing.T) {
 		}
 	})
 
+	// PostgreSQL refuses a deletion that changes an item twice while its
+	// recipe goes in the same statement (account.Service.Delete works around
+	// that). Nothing else that can be deleted does so.
+	t.Run("the recipe, the list and the household can be deleted afterwards", func(t *testing.T) {
+		groups := group.NewService(d.groups, nil)
+		groupID, listID := d.household(t, anna, ben)
+		recipeID := d.recipe(t, ben, "households", "Lasagne")
+		// ben is every author of the items, and the author of the recipe.
+		put := func(listID uuid.UUID) Item {
+			t.Helper()
+			batch := Batch{RecipeID: recipeID, Creates: []NewItem{newBatchItem(t, "Eier")}, Updates: []BatchUpdate{raiseTo(t, d.create(t, ben, listID, "Mehl"), 700)}}
+			got, err := d.svc.AddBatch(ctx, ben, listID, batch, now(t))
+			if err != nil || len(got.Items) != 2 {
+				t.Fatalf("AddBatch() = %+v, %v", got, err)
+			}
+			checked, err := d.svc.Update(ctx, ben, got.Items[0].ID, Change{Checked: Some(true)}, now(t))
+			if err != nil || !equalPtr(checked.RecipeID, &recipeID) {
+				t.Fatalf("check eggs = %+v, %v", checked, err)
+			}
+			return checked
+		}
+
+		other, err := d.lists.Create(ctx, anna, groupID, "Baumarkt", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(other.ID)
+		if err := d.lists.Delete(ctx, anna, other.ID); err != nil {
+			t.Errorf("delete list: %v", err)
+		}
+		eggs := put(listID)
+		if err := groups.RemoveMember(ctx, ben, groupID, ben); err != nil {
+			t.Errorf("leave household: %v", err)
+		}
+		d.exec(t, `DELETE FROM recipes WHERE id = $1`, recipeID)
+		if stored, err := d.repo.Get(ctx, eggs.ID); err != nil || stored.RecipeID != nil || !equalPtr(stored.CreatedBy, &ben) {
+			t.Errorf("eggs = %+v, %v, want them without a recipe", stored, err)
+		}
+
+		groupID, listID = d.household(t, ben)
+		recipeID = d.recipe(t, ben, "private", "Lasagne")
+		put(listID)
+		if err := groups.Delete(ctx, ben, groupID); err != nil {
+			t.Errorf("delete household: %v", err)
+		}
+	})
+
 	t.Run("an item moved while the batch waits for it is still found", func(t *testing.T) {
 		groupID, listID := d.household(t, anna)
 		other, err := d.lists.Create(ctx, anna, groupID, "Baumarkt", "")
@@ -482,6 +529,36 @@ func TestAddBatch_concurrent(t *testing.T) {
 			}
 			if n := d.count(t, `SELECT count(*) FROM activity_entries WHERE list_id = $1 AND kind = 'recipeAdded'`, l.ID); n != 0 {
 				t.Fatalf("%d entries of the deleted list are left", n)
+			}
+		}
+	})
+
+	// Many items, so that the deletion really falls into the batch and not
+	// before or after it.
+	t.Run("the household is deleted at the same time", func(t *testing.T) {
+		groups := group.NewService(d.groups, nil)
+		for range rounds {
+			groupID, listID := d.household(t, anna, ben)
+			batch := Batch{RecipeID: d.recipe(t, anna, "households", "Lasagne")}
+			for range 20 {
+				batch.Updates = append(batch.Updates, raiseTo(t, d.create(t, anna, listID, "Mehl"), 700))
+				batch.Creates = append(batch.Creates, newBatchItem(t, "Eier"))
+			}
+			clock := mustHLC(t, time.Now(), 0, "anna")
+
+			var errBatch, errDelete error
+			together(
+				func() { _, errBatch = d.svc.AddBatch(ctx, ben, listID, batch, clock) },
+				func() {
+					time.Sleep(3 * time.Millisecond)
+					errDelete = groups.Delete(ctx, anna, groupID)
+				},
+			)
+			if errDelete != nil || (errBatch != nil && !errors.Is(errBatch, ErrListNotFound)) {
+				t.Fatalf("AddBatch() error = %v, delete error = %v", errBatch, errDelete)
+			}
+			if n := d.count(t, `SELECT count(*) FROM items WHERE list_id = $1`, listID); n != 0 {
+				t.Fatalf("%d items of the deleted household are left", n)
 			}
 		}
 	})

@@ -112,8 +112,13 @@ func (r *PostgresRepository) LockInGroup(ctx context.Context, groupID uuid.UUID,
 	return fromRows(rows)
 }
 
-func (r *PostgresRepository) LockList(ctx context.Context, listID uuid.UUID) error {
-	_, err := r.q.LockList(ctx, listID)
+func (r *PostgresRepository) LockList(ctx context.Context, groupID, listID uuid.UUID) error {
+	// The group first: deleting it locks the group, then its lists, then
+	// their items. The other way round the two could wait for each other.
+	_, err := r.q.KeepGroup(ctx, groupID)
+	if err == nil {
+		_, err = r.q.LockList(ctx, listID)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrListNotFound
 	}

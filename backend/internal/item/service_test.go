@@ -76,7 +76,7 @@ func (r *fakeRepo) InTx(_ context.Context, fn func(tx Repository) error) error {
 	return err
 }
 
-func (r *fakeRepo) LockList(_ context.Context, listID uuid.UUID) error {
+func (r *fakeRepo) LockList(_ context.Context, _, listID uuid.UUID) error {
 	if r.fail {
 		return errRepo
 	}
