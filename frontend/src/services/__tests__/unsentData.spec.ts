@@ -59,9 +59,9 @@ describe('readUnsentData', () => {
 
     await readUnsentData(storage, 'u1')
 
-    expect(storage.readOutbox).toHaveBeenCalledWith('u1')
-    expect(storage.readRecipes).toHaveBeenCalledWith('u1')
-    expect(storage.readRecipeDrafts).toHaveBeenCalledWith('u1')
+    expect(storage.readOutbox).toHaveBeenCalledWith('u1', { anyVersion: true })
+    expect(storage.readRecipes).toHaveBeenCalledWith('u1', { anyVersion: true })
+    expect(storage.readRecipeDrafts).toHaveBeenCalledWith('u1', { anyVersion: true })
   })
 
   it.each<{ name: string; draft: RecipeDraft; drafts: number }>([

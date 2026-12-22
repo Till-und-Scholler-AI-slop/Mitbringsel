@@ -19,6 +19,7 @@ import type { Group, Item, ItemSuggestion, List, MeResponse, Recipe } from '@/ty
 import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 
 import { createOutbox, type OutboxChange } from '@/services/sync/outbox'
+import { readUnsentData } from '@/services/unsentData'
 
 import {
   createLocalData,
@@ -684,7 +685,6 @@ describe('localData', () => {
       expect(addBatch).not.toHaveBeenCalled()
       expect(setCategory).not.toHaveBeenCalled()
       await oldTab.removeOutbox(ANNA, 2)
-      await oldTab.clear()
       expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a'), change])
     })
   })
@@ -708,6 +708,78 @@ describe('localData', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(await data.readMe()).toBeNull()
     expect(warn).toHaveBeenCalledWith('local data: read me failed', expect.anything())
+  })
+
+  // An old tab next to a new one, or the app after a rollback (#483).
+  describe('when a newer app version has upgraded the database', () => {
+    const NEWER_VERSION = LOCAL_DATA_DB_VERSION + 1
+    let newerTab: IDBDatabase
+
+    // The newer tab brings a store this version does not know. It keeps its
+    // connection open and does not close it for anyone.
+    beforeEach(async () => {
+      await fillForAnna()
+      const req = indexedDB.open(LOCAL_DATA_DB_NAME, NEWER_VERSION)
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore('future').put('secret', 'key')
+      }
+      newerTab = await new Promise((resolve, reject) => {
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      })
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+    })
+
+    afterEach(() => newerTab.close())
+
+    // The names of the stores that hold anything, read by the newer tab.
+    async function filledStores(): Promise<string[]> {
+      const names = [...newerTab.objectStoreNames]
+      const tx = newerTab.transaction(names)
+      const counts = await Promise.all(
+        names.map(
+          (name) =>
+            new Promise<number>((resolve, reject) => {
+              const req = tx.objectStore(name).count()
+              req.onsuccess = () => resolve(req.result)
+              req.onerror = () => reject(req.error)
+            }),
+        ),
+      )
+      return names.filter((_name, i) => counts[i]! > 0)
+    }
+
+    it('clear removes everything, also from stores it does not know', async () => {
+      await data.clear()
+
+      expect(await filledStores()).toEqual([])
+      // Emptied, not deleted: the newer tab goes on with its connection.
+      expect(newerTab.version).toBe(NEWER_VERSION)
+    })
+
+    it('counts the unsent changes and drafts that signing out would delete', async () => {
+      expect(await readUnsentData(data, ANNA)).toEqual({ pending: 1, drafts: 1, recipes: [] })
+      expect(await readUnsentData(data, BEN)).toEqual({ pending: 0, drafts: 0, recipes: [] })
+    })
+
+    it('removes everything when another user claims, and does not become theirs', async () => {
+      await data.claim(me(BEN))
+
+      expect(await filledStores()).toEqual([])
+    })
+
+    it('keeps everything while nobody else signs in, and stays out of reach', async () => {
+      const before = await filledStores()
+
+      await data.claim(me(ANNA))
+      await data.writeGroups(ANNA, [])
+      await data.removeOutbox(ANNA, 1)
+
+      expect(await data.readMe()).toBeNull()
+      expect(await data.readOutbox(ANNA)).toBeNull()
+      expect(before).toHaveLength(newerTab.objectStoreNames.length)
+      expect(await filledStores()).toEqual(before)
+    })
   })
 
   describe('without IndexedDB', () => {
