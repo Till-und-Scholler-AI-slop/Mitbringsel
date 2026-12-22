@@ -46,6 +46,7 @@ const props = withDefaults(
 )
 // fromKeyboard: Delete was pressed with Enter or Space (see DoneSection).
 const emit = defineEmits<{
+  added: [itemId: string]
   close: []
   remove: [fromKeyboard: boolean]
   move: [target: List, change: ItemChange, category?: NamedCategory]
@@ -135,6 +136,7 @@ defineExpose({ focusName })
       hide-meta
       stay-after-add
       :autofocus="false"
+      @added="emit('added', $event)"
       @close="emit('close')"
       @remove="emit('remove', $event)"
       @dirty="dirty = $event"

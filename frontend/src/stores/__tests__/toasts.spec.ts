@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-import { MAX_TOASTS, TOAST_DURATION_MS, type ToastEnd, useToastsStore } from '../toasts'
+import {
+  MAX_TOASTS,
+  TOAST_DURATION_MS,
+  type ToastEnd,
+  type ToastKind,
+  useToastsStore,
+} from '../toasts'
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -13,7 +19,7 @@ afterEach(() => {
 })
 
 /** Shows a toast and records how it ended. */
-function showRecorded(kind: 'success' | 'info' | 'error' = 'success') {
+function showRecorded(kind: ToastKind = 'success') {
   const store = useToastsStore()
   const ends: ToastEnd[] = []
   const id = store.show({ kind, text: 'Milch entfernt', onEnd: (reason) => ends.push(reason) })
@@ -87,6 +93,21 @@ describe('toasts store', () => {
     expect(oldest.ends).toEqual(['replaced'])
     expect(oldest.store.toasts).toHaveLength(MAX_TOASTS)
     expect(oldest.store.toasts[MAX_TOASTS - 1]?.text).toBe('Newest')
+  })
+
+  it('lets a hint go first, whether it is older or the newest', () => {
+    const oldest = showRecorded()
+    const hint = showRecorded('hint')
+    for (let i = 2; i < MAX_TOASTS; i++) showRecorded()
+    expect(hint.store.toasts).toMatchObject([{}, { kind: 'hint', icon: 'check', timed: true }, {}])
+
+    showRecorded()
+    expect(hint.ends).toEqual(['replaced'])
+
+    const late = showRecorded('hint')
+    expect(late.ends).toEqual(['replaced'])
+    expect(oldest.ends).toEqual([])
+    expect(oldest.store.toasts).toHaveLength(MAX_TOASTS)
   })
 
   it('pauses every clock and lets it run on with the time that was left', () => {

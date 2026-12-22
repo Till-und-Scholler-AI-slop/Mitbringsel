@@ -467,8 +467,8 @@ describe('suggestions store', () => {
         await stores.lists.load(GROUP)
         await stores.items.load(LIST)
 
-        await expect(stores.items.create(LIST, { name: 'Eier' })).resolves.toBeUndefined()
-        expect(stores.items.itemsOf(LIST).some((i) => i.name === 'Eier')).toBe(true)
+        const id = await stores.items.create(LIST, { name: 'Eier' })
+        expect(stores.items.itemsOf(LIST).find((i) => i.name === 'Eier')?.id).toBe(id)
 
         await expect(stores.items.update('i1', { quantity: 2, unit: 'l' })).resolves.toBeUndefined()
         expect(stores.items.byId('i1')?.quantity).toBe(2)

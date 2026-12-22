@@ -519,6 +519,17 @@ describe('items store: outbox lifecycle', () => {
 })
 
 describe('items store: create', () => {
+  it('returns the ID of the new item, or null without a signed-in user', async () => {
+    const { store } = setup(fakeService())
+    await store.load('l1')
+    const id = await store.create('l1', { name: 'Brot' })
+    expect(store.byId(id!)?.name).toBe('Brot')
+
+    setActivePinia(createPinia())
+    const signedOut = setup(fakeService(), null).store
+    expect(await signedOut.create('l1', { name: 'Brot' })).toBeNull()
+  })
+
   it('enqueues with client ID and clock, shows at once and replaces with the answer', async () => {
     const { store, outbox } = setup(fakeService([item('i1', 'Milch')]))
     await store.load('l1')

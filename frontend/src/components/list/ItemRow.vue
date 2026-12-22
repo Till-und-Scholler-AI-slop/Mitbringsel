@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -27,6 +27,8 @@ const AVATAR_SIZE_SELECTABLE = 28
 // sortable: the row is in the open items of the list and gets a grip at the
 // left to sort it (issue #140); done items never do. The <li> then carries
 // data-sort-id for the list's sort handlers (useSortKeyboard, useSortDrag).
+// shown: the user asked where this new item is ("Zeigen", useAddedItem), so the
+// row is tinted for a moment.
 // lift: the row is being dragged (useSortDrag). The list sets the transforms
 // as style.
 const props = withDefaults(
@@ -39,6 +41,7 @@ const props = withDefaults(
     opensDialog?: boolean
     selectable?: boolean
     sortable?: boolean
+    shown?: boolean
     lift?: SortLift | null
   }>(),
   {
@@ -48,6 +51,7 @@ const props = withDefaults(
     opensDialog: true,
     selectable: false,
     sortable: false,
+    shown: false,
     lift: null,
   },
 )
@@ -95,6 +99,10 @@ const label = computed(
   () => `${details.value} – ${t(done.value ? 'list.row.uncheck' : 'list.row.check')}`,
 )
 const openLabel = computed(() => t('list.row.openLabel', { details: details.value }))
+
+// The button that says everything about the item.
+const mainButton = ref<HTMLButtonElement | null>(null)
+defineExpose({ focus: (options?: FocusOptions) => mainButton.value?.focus(options) })
 </script>
 
 <template>
@@ -108,6 +116,7 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
         'row--editing': editingShown,
         'row--selectable': selectableShown,
         'row--sortable': sortableShown,
+        'row--shown': shown,
         'row--lifted': lifted,
       },
     ]"
@@ -122,7 +131,13 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
       >
         <span class="box" aria-hidden="true" />
       </button>
-      <button type="button" class="open" :aria-label="openLabel" @click="$emit('edit')">
+      <button
+        ref="mainButton"
+        type="button"
+        class="open"
+        :aria-label="openLabel"
+        @click="$emit('edit')"
+      >
         <ItemRowBody
           :item="item"
           :quantity="quantity"
@@ -137,7 +152,13 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
       </button>
     </template>
     <template v-else>
-      <button type="button" class="toggle" :aria-label="label" @click="$emit('toggle')">
+      <button
+        ref="mainButton"
+        type="button"
+        class="toggle"
+        :aria-label="label"
+        @click="$emit('toggle')"
+      >
         <span class="box" aria-hidden="true">
           <BaseIcon v-if="done" name="check" :size="16" :stroke-width="3.5" />
         </span>
@@ -185,6 +206,11 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
     box-shadow 0.4s ease-out,
     margin 0.4s ease-out,
     transform var(--sort-move, 0s) ease-out;
+}
+
+/* Looked for with "Zeigen" (design "kat-neu-gezeigt"). */
+.row--shown {
+  background: var(--color-recent-bg);
 }
 
 /* Another member just changed it: lifted out of the list with a ring. */

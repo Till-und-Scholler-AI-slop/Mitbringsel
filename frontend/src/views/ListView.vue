@@ -41,6 +41,8 @@ provideSuggestionsBoundary(computed(() => (header.value?.$el as HTMLElement | un
 
 // The list dialogs; opened through their exposed functions.
 const dialogs = ref<InstanceType<typeof ListDialogs> | null>(null)
+// Shows where an item added in the form went.
+const listItems = ref<InstanceType<typeof ListItems> | null>(null)
 // Empty while there is no listId in the URL.
 const listKey = computed(() => props.listId ?? '')
 
@@ -161,7 +163,7 @@ useLeaveRemovedGroup(() => props.groupId)
 
         <ListChips v-if="chipsShown && columnMode" v-bind="chipProps" v-on="chipListeners" />
 
-        <ListItems v-if="list" :list="list" :members="members" />
+        <ListItems v-if="list" ref="listItems" :list="list" :members="members" />
         <ListStateNotice
           v-else-if="state !== 'ready'"
           :state="state"
@@ -170,7 +172,12 @@ useLeaveRemovedGroup(() => props.groupId)
         />
       </main>
       <!-- On a wide screen the context column next to the list. -->
-      <ItemFormHost v-if="list" :list="list" :members="members" />
+      <ItemFormHost
+        v-if="list"
+        :list="list"
+        :members="members"
+        @added="listItems?.addedInForm($event)"
+      />
 
       <ListDialogs ref="dialogs" :group-id="groupId" :current-id="listKey" />
     </div>

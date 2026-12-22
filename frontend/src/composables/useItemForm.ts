@@ -48,6 +48,8 @@ export interface UseItemFormOptions {
   initialQuantity?: () => number | undefined
   initialUnit?: () => Unit | undefined
   item?: () => Item | undefined
+  /** Called with the ID of a new item once it is in the list. */
+  onAdded?: (itemId: string) => void
 }
 
 /**
@@ -219,12 +221,13 @@ export function useItemForm(options: UseItemFormOptions) {
       if (Object.keys(change).length > 0) await items.update(current.id, change)
       return
     }
-    await items.create(options.listId(), {
+    const id = await items.create(options.listId(), {
       name: name.value.trim(),
       quantity: quantityValue,
       unit: quantityValue === null ? null : unit.value,
       note: note.value.trim() || null,
     })
+    if (id) options.onAdded?.(id)
   }
 
   async function saveCategory() {

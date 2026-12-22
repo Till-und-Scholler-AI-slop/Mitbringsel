@@ -397,6 +397,9 @@
     "groups": {
       "onlyOther": "Everything here is “Other”, so there are no headings."
     },
+    "added": {
+      "show": "Show"
+    },
     "done": {
       "title": "Done ({count})",
       "remove": "Remove",
