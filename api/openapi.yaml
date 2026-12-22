@@ -858,6 +858,9 @@ paths:
         The later `clock` wins (docs/sync.md). An assignment that is not
         later than the stored one changes nothing and is no error: the answer
         is `200` with what is stored, so repeating a request is harmless.
+        The exception is a `clock` more than 5 minutes ahead of the server:
+        each repeat gets the server's time, so it can win over a change in
+        between.
         The household gets one `itemCategoryChanged` event if something was
         stored, and no activity entry.
 
