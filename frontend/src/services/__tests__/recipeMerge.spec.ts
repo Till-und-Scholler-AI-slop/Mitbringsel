@@ -65,7 +65,7 @@ function merge(
   ingredients: NeedIngredient[],
   { servings = same, recipe = lasagne, text = de } = {},
 ): MergeRow[] {
-  return mergeNeeds(needsOf(ingredients, servings, text), items, recipe, text)
+  return mergeNeeds(needsOf(ingredients, servings, text, 'de'), items, recipe, text)
 }
 
 // Rows without their need, for comparing.
@@ -524,7 +524,29 @@ describe('needsOf', () => {
       ],
     },
   ])('$name', ({ ingredients, servings = same, want }) => {
-    expect(needsOf(ingredients, servings, de)).toEqual(want)
+    expect(needsOf(ingredients, servings, de, 'de')).toEqual(want)
+  })
+
+  // Read in the language of the recipe, whatever that of the app (#473).
+  it.each<{ locale: 'de' | 'en'; small: string; large: string }>([
+    { locale: 'de', small: '1–1,250', large: '500–1.000' },
+    { locale: 'en', small: '1–1.250', large: '500–1,000' },
+  ])('ranges of a recipe in $locale: $small kg, $large g', ({ locale, small, large }) => {
+    const ingredients = [
+      ing('Mehl', 1, 'kg', { note: small }),
+      ing('Linsen', 500, 'g', { note: large }),
+    ]
+    for (const format of [de, en]) {
+      expect(needsOf(ingredients, same, format, locale)).toMatchObject([
+        { name: 'Mehl', quantity: 1.25, unit: 'kg' },
+        { name: 'Linsen', quantity: 1000, unit: 'g' },
+      ])
+    }
+  })
+
+  it('writes the end of a range in the language of the app', () => {
+    const ingredients = [ing('Öl', 1, 'tbsp', { note: '1–1,2' })]
+    expect(needsOf(ingredients, same, en, 'de')).toMatchObject([{ rest: '1.2 tbsp' }])
   })
 })
 
@@ -696,14 +718,14 @@ describe('mergeNeeds', () => {
   })
 
   it('keeps each need with its row', () => {
-    const needs = needsOf([ing('Salz'), ing('Mehl', 1, 'kg')], same, de)
+    const needs = needsOf([ing('Salz'), ing('Mehl', 1, 'kg')], same, de, 'de')
     const rows = mergeNeeds(needs, [open('Salz')], lasagne, de)
     expect(rows.map((row) => row.need)).toEqual(needs)
   })
 
   describe('needs changed by hand', () => {
     it('adds the amount given to spoons', () => {
-      const [oil] = needsOf([ing('Öl', 2, 'tbsp')], same, de)
+      const [oil] = needsOf([ing('Öl', 2, 'tbsp')], same, de, 'de')
       const rows = mergeNeeds(
         [{ ...oil!, quantity: 1, unit: 'l' }],
         [open('Öl', 1, 'l')],
@@ -714,7 +736,7 @@ describe('mergeNeeds', () => {
     })
 
     it('covers a need whose amount was cleared', () => {
-      const [flour] = needsOf([ing('Mehl', 200, 'g')], same, de)
+      const [flour] = needsOf([ing('Mehl', 200, 'g')], same, de, 'de')
       const rows = mergeNeeds([{ ...flour!, quantity: null }], [open('Mehl', 1, 'kg')], lasagne, de)
       expect(results(rows)).toEqual([{ kind: 'covered', itemId: 'Mehl-id', item: fields('Mehl') }])
     })
@@ -724,6 +746,7 @@ describe('mergeNeeds', () => {
         [ing('Zwiebeln', 2, 'piece'), ing('Zwiebeln', 100, 'g')],
         same,
         de,
+        'de',
       )
       const rows = mergeNeeds(
         [{ ...pieces!, quantity: 300, unit: 'g' }, grams!],
@@ -848,7 +871,7 @@ describe('any recipe on any list', () => {
       )
       const text = pick([de, en])
       // Some amounts are changed by hand, as the sheet allows.
-      const needs = needsOf(ingredients, { from: 1 + int(100), to: 1 + int(100) }, text).map(
+      const needs = needsOf(ingredients, { from: 1 + int(100), to: 1 + int(100) }, text, 'de').map(
         (need) =>
           random() < 0.2 ? { ...need, quantity: quantity(), unit: pick(itemUnits) } : need,
       )

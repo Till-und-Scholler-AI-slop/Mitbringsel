@@ -6,10 +6,11 @@
 // ⅓ and ⅔ are written here and not in formatQuantity: the editor uses that
 // one too, and its parser does not read them back.
 
-import type { IngredientUnit, RecipeIngredientInput } from '@/types/api'
+import type { IngredientUnit, Recipe, RecipeIngredientInput } from '@/types/api'
 
 import { formatQuantity, type LineFormat, noteRange, withUnitWord } from './ingredientLine'
 import { QUANTITY_DECIMALS } from './itemForm'
+import { decimalSeparatorFor } from './quickAdd'
 
 /** Decimals of a scaled quantity. */
 export const SCALED_DECIMALS = 2
@@ -131,17 +132,21 @@ export interface ScaledAmount {
  * leaves the note, so the two never contradict each other. A range is only
  * a rough amount, so its scaled ends are whole numbers for what one counts,
  * from 1 on: "3–5" and not "3⅓–5". A single amount keeps its thirds.
+ *
+ * The range is read in the language of the recipe (`recipeLocale`) and
+ * written in that of the app (`format`).
  */
 export function scaledAmount(
   ingredient: Pick<RecipeIngredientInput, 'quantity' | 'unit' | 'note'>,
   from: number,
   to: number,
   format: LineFormat,
+  recipeLocale: Recipe['locale'],
 ): ScaledAmount {
   const { quantity, unit } = ingredient
   const note = ingredient.note || null
   if (quantity === null || quantity === undefined) return { text: '', note }
-  const range = noteRange(note, quantity, format.decimalSeparator)
+  const range = noteRange(note, quantity, decimalSeparatorFor(recipeLocale))
   if (!range) return { text: scaledQuantityText(ingredient, from, to, format), note }
 
   const start = scaledNumber(quantity, unit, from, to, format, isWholeInRange)

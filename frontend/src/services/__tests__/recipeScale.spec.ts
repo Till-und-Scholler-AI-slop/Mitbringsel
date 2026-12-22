@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { createAppI18n } from '@/i18n'
+import { createAppI18n, type Locale } from '@/i18n'
 import type { IngredientUnit } from '@/types/api'
 
 import { type LineFormat, parseIngredientLine } from '../ingredientLine'
@@ -226,6 +226,8 @@ describe('scaledAmount', () => {
   it.each<{
     name: string
     format?: LineFormat
+    /** The language of the recipe. */
+    locale?: Locale
     quantity: number | null
     unit?: IngredientUnit | null
     note: string | null
@@ -317,6 +319,7 @@ describe('scaledAmount', () => {
     {
       name: 'decimals of the other language',
       format: en,
+      locale: 'en',
       quantity: 1.2,
       unit: 'kg',
       note: '1,2–1,4',
@@ -325,10 +328,81 @@ describe('scaledAmount', () => {
     {
       name: 'thousands of the other language',
       format: en,
+      locale: 'en',
       quantity: 1000,
       unit: 'g',
       note: '1.000–1.500',
       want: ['2000–3000 g', null],
+    },
+
+    // Read in the language of the recipe, written in that of the app (#473).
+    {
+      name: 'three decimals of a German recipe in the English app',
+      format: en,
+      quantity: 1,
+      unit: 'kg',
+      note: '1–1,250',
+      want: ['2–2½ kg', null],
+    },
+    {
+      name: 'three decimals of an English recipe in the German app',
+      locale: 'en',
+      quantity: 1,
+      unit: 'kg',
+      note: '1–1.250',
+      want: ['2–2½ kg', null],
+    },
+    {
+      name: 'thousands only at the end, German recipe in the English app',
+      format: en,
+      quantity: 500,
+      unit: 'g',
+      note: '500–1.000',
+      want: ['1000–2000 g', null],
+    },
+    {
+      name: 'thousands only at the end, English recipe in the German app',
+      locale: 'en',
+      quantity: 500,
+      unit: 'g',
+      note: '500–1,000',
+      want: ['1000–2000 g', null],
+    },
+    {
+      name: 'thousands of a German recipe in the English app',
+      format: en,
+      quantity: 1000,
+      unit: 'g',
+      note: '1.000–1.500, gesiebt',
+      want: ['2000–3000 g', 'gesiebt'],
+    },
+    {
+      name: 'a fraction of a German recipe in the English app',
+      format: en,
+      quantity: 1.5,
+      unit: 'l',
+      note: '1½–2,125',
+      from: 4,
+      to: 4,
+      want: ['1½–2.125 l', null],
+    },
+    {
+      name: 'the same servings, German recipe in the English app',
+      format: en,
+      quantity: 1.125,
+      unit: 'kg',
+      note: '1,125–1,250',
+      from: 4,
+      to: 4,
+      want: ['1.125–1¼ kg', null],
+    },
+    {
+      // The start tells: 1.250 is not 1250, so the sign is the English one.
+      name: 'a German recipe with English numbers',
+      quantity: 1.25,
+      unit: 'kg',
+      note: '1.250–1.500',
+      want: ['2½–3 kg', null],
     },
 
     { name: 'another first value', quantity: 2, note: '3–4', want: ['4', '3–4'] },
@@ -341,8 +415,9 @@ describe('scaledAmount', () => {
     { name: 'an end of 0', quantity: 2, note: '2–0', want: ['4', '2–0'] },
   ])(
     '$name: $quantity, "$note"',
-    ({ format, quantity, unit = 'piece', note, from = 2, to = 4, want }) => {
-      const { text, note: rest } = scaledAmount({ quantity, unit, note }, from, to, format ?? de)
+    ({ format = de, locale = 'de', quantity, unit = 'piece', note, from = 2, to = 4, want }) => {
+      const ingredient = { quantity, unit, note }
+      const { text, note: rest } = scaledAmount(ingredient, from, to, format, locale)
       expect([text, rest]).toEqual(want)
     },
   )
@@ -350,9 +425,9 @@ describe('scaledAmount', () => {
   it.each<IngredientUnit>(['piece', 'clove', 'slice', 'can', 'pack', 'bunch', 'pinch'])(
     'rounds only a range of %s to whole numbers',
     (unit) => {
-      const range = scaledAmount({ quantity: 2, unit, note: '2–3' }, 3, 5, de)
+      const range = scaledAmount({ quantity: 2, unit, note: '2–3' }, 3, 5, de, 'de')
       expect(range.text).toMatch(/^3–5( |$)/)
-      const single = scaledAmount({ quantity: 2, unit, note: null }, 3, 5, de)
+      const single = scaledAmount({ quantity: 2, unit, note: null }, 3, 5, de, 'de')
       expect(single.text).toMatch(/^3⅓( |$)/)
     },
   )
@@ -369,7 +444,7 @@ describe('scaledAmount', () => {
     ['1 1/2 - 2 1/2 EL Öl, mild', '3–5 EL', 'mild'],
     ['2-3 1/2-Liter-Flaschen Wasser', '4–6', null],
   ])('reads the range of the line "%s"', (line, text, note) => {
-    expect(scaledAmount(parseIngredientLine(line, ',')!, 2, 4, de)).toEqual({ text, note })
+    expect(scaledAmount(parseIngredientLine(line, ',')!, 2, 4, de, 'de')).toEqual({ text, note })
   })
 
   it.each([
@@ -379,6 +454,6 @@ describe('scaledAmount', () => {
     ['1½-2½ Dosen Mais', 3, '1–2 Dosen'],
     ['1/2-3/4 TL Salz', 2, '¼–0,38 TL'],
   ])('shows "%s", written for 4, for %i as "%s"', (line, to, text) => {
-    expect(scaledAmount(parseIngredientLine(line, ',')!, 4, to, de).text).toBe(text)
+    expect(scaledAmount(parseIngredientLine(line, ',')!, 4, to, de, 'de').text).toBe(text)
   })
 })

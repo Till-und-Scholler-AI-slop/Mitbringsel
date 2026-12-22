@@ -39,6 +39,7 @@ const rows = computed(() =>
       props.recipe.servings,
       servings.value,
       format.value,
+      props.recipe.locale,
     )
     const optional = ingredient.optional ? t('recipes.editor.ingredient.optional') : null
     return {

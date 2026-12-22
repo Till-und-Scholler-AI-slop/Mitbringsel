@@ -10,6 +10,7 @@ import type { IngredientUnit, Item, Recipe, RecipeIngredientInput, Unit } from '
 
 import { type LineFormat, noteRange } from './ingredientLine'
 import { isItemNoteTooLong, ITEM_QUANTITY_MAX, QUANTITY_DECIMALS } from './itemForm'
+import { decimalSeparatorFor, type DecimalSeparator } from './quickAdd'
 import { trimSpace } from './recipeContent'
 import {
   type AmountPart,
@@ -99,6 +100,12 @@ export type MergeRow = { need: Need } & (
 /** A row that can go on the list (addBatch in stores/items.ts). */
 export type AddableRow = Exclude<MergeRow, { kind: 'tooLarge' }>
 
+// How the amounts of a recipe are read and written: a range in a note with
+// the decimal sign of the recipe's language, the texts in the app's.
+interface RecipeFormat extends LineFormat {
+  recipeSeparator: DecimalSeparator
+}
+
 interface Amount {
   quantity: number
   unit: Unit | null
@@ -137,14 +144,19 @@ const NOTE_SEPARATOR = ' · '
  * and packs are rounded up after adding up, everything else reads as in the
  * recipe. What does not add up ("100 g" and "2" onions) gives two needs;
  * spoons and ingredients without an amount join the first one.
+ *
+ * `recipeLocale` is the language of the recipe, in which its ranges are
+ * read; `format` is that of the app, for the texts.
  */
 export function needsOf(
   ingredients: readonly NeedIngredient[],
   servings: Servings,
   format: LineFormat,
+  recipeLocale: Recipe['locale'],
 ): Need[] {
+  const recipeFormat = { ...format, recipeSeparator: decimalSeparatorFor(recipeLocale) }
   return [...groupBy(ingredients, (i) => suggestionHistoryKey(i.name)).values()].flatMap((same) =>
-    needsOfName(same, servings, format),
+    needsOfName(same, servings, recipeFormat),
   )
 }
 
@@ -239,7 +251,7 @@ function noteWithShare(
 function needsOfName(
   same: readonly NeedIngredient[],
   servings: Servings,
-  format: LineFormat,
+  format: RecipeFormat,
 ): Need[] {
   const bought = groupBy(
     same.filter((i) => buyingKind(i) !== null),
@@ -286,7 +298,7 @@ function hasItemUnit(ingredient: NeedIngredient): ingredient is MeasuredIngredie
 function totalOf(
   parts: readonly MeasuredIngredient[],
   servings: Servings,
-  format: LineFormat,
+  format: RecipeFormat,
 ): Pick<Need, 'quantity' | 'unit'> {
   if (parts.length === 0) return { quantity: null, unit: null }
   // The smallest unit of them, so scaling rounds no 5 g away next to 1 kg.
@@ -304,7 +316,7 @@ function countedTotal(
   parts: readonly MeasuredIngredient[],
   unit: Unit | null,
   servings: Servings,
-  format: LineFormat,
+  format: RecipeFormat,
 ): number {
   const amounts = parts.map((i) => enoughOf(i, format))
   const sum = scaledSum(amounts, unit, servings.from, servings.to)
@@ -317,7 +329,7 @@ function measuredTotal(
   parts: readonly MeasuredIngredient[],
   unit: Unit | null,
   servings: Servings,
-  format: LineFormat,
+  format: RecipeFormat,
 ): number {
   const sum = parts.reduce((n, i) => {
     const quantity = exactQuantity(enoughOf(i, format).quantity)
@@ -333,7 +345,7 @@ function measuredTotal(
 function restOf(
   parts: readonly NeedIngredient[],
   servings: Servings,
-  format: LineFormat,
+  format: RecipeFormat,
 ): string | null {
   const texts = [...groupBy(parts, (i) => i.unit ?? null)].map(([unit, same]) => {
     const amounts = same.flatMap((i) =>
@@ -348,10 +360,10 @@ function restOf(
 // The quantity of an ingredient, the end of a range such as "2–3".
 function enoughOf(
   ingredient: Pick<NeedIngredient, 'note'> & { quantity: number },
-  format: LineFormat,
+  format: RecipeFormat,
 ): AmountPart {
   const { quantity, note } = ingredient
-  const range = noteRange(note, quantity, format.decimalSeparator)
+  const range = noteRange(note, quantity, format.recipeSeparator)
   return { quantity: Math.max(quantity, range?.end ?? 0), inRange: range !== null }
 }
 
