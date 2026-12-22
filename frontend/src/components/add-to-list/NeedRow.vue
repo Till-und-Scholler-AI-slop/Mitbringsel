@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, nextTick, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseCheckbox from '@/components/base/BaseCheckbox.vue'
@@ -9,17 +9,24 @@ import type { Need } from '@/services/recipeMerge'
 import { scaledQuantityText } from '@/services/recipeScale'
 import type { SheetRow } from '@/services/recipeToList'
 
+import NeedAmountEditor from './NeedAmountEditor.vue'
+
 // One ingredient of the sheet "Auf die Liste" (board
-// "rezepte-liste2-z-haupt-hell"): the box, the amount and what the
-// ingredient does to the list.
+// "rezepte-liste2-z-haupt-hell"): the box, the amount, which opens its editor,
+// and what the ingredient does to the list.
 const props = defineProps<{
   row: SheetRow
   /** The language of the recipe. */
   lang: string
+  /** Its amount is being changed. */
+  editing: boolean
 }>()
 
 const emit = defineEmits<{
   choose: [chosen: boolean]
+  edit: [editing: boolean]
+  amount: [quantity: number]
+  reset: []
 }>()
 
 const { t } = useI18n()
@@ -80,12 +87,29 @@ const extras = computed(() => {
   if (beside.value !== null) {
     texts.push(t('recipes.addToList.row.beside', { name: beside.value }))
   }
+  if (row.changed) {
+    texts.push(t('recipes.addToList.row.changed', { amount: amountText(row.need) }))
+  }
   return texts.join(' · ')
 })
+
+const line = useTemplateRef<HTMLLIElement>('line')
+const amountButton = useTemplateRef<HTMLButtonElement>('amountButton')
+
+// The focus was in the editor (Enter, "Fertig", Escape): back to the amount.
+watch(
+  () => props.editing,
+  async (now) => {
+    const held = line.value?.querySelector('.editor')?.contains(document.activeElement)
+    if (now || !held) return
+    await nextTick()
+    amountButton.value?.focus()
+  },
+)
 </script>
 
 <template>
-  <li :class="['need', { 'need--off': !row.chosen, 'need--locked': tooLarge }]">
+  <li ref="line" :class="['need', { 'need--off': !row.chosen, 'need--locked': tooLarge }]">
     <div class="line">
       <BaseCheckbox
         class="what"
@@ -103,11 +127,31 @@ const extras = computed(() => {
         </span>
         <span v-if="amount || row.need.rest" class="dots" aria-hidden="true" />
       </BaseCheckbox>
-      <span v-if="row.editable" class="amount">
-        <span class="pill">{{ amount }}</span>
-      </span>
+      <button
+        v-if="row.editable"
+        ref="amountButton"
+        type="button"
+        class="amount"
+        :aria-label="t('recipes.addToList.amount.change', { name: row.need.name, amount })"
+        :aria-expanded="editing"
+        @click="emit('edit', !editing)"
+      >
+        <span :class="['pill', { 'pill--changed': row.changed }]">{{ amount }}</span>
+      </button>
       <span v-else-if="row.need.rest" class="rest">{{ row.need.rest }}</span>
     </div>
+
+    <NeedAmountEditor
+      v-if="editing && row.editable && row.wanted.quantity !== null"
+      :name="row.need.name"
+      :quantity="row.wanted.quantity"
+      :unit="row.wanted.unit"
+      :recipe-amount="amountText(row.need)"
+      :changed="row.changed"
+      @change="emit('amount', $event)"
+      @reset="emit('reset')"
+      @done="emit('edit', false)"
+    />
 
     <div :id="hintsId" class="hints">
       <span v-if="isNew" class="sr-only">{{ t('recipes.addToList.row.new') }}</span>
@@ -187,6 +231,7 @@ const extras = computed(() => {
   transform: translateY(6px);
 }
 
+/* The button is as large as a finger, its pill only as large as the text. */
 .amount {
   flex: none;
   display: grid;
@@ -196,6 +241,12 @@ const extras = computed(() => {
   min-width: 44px;
   min-height: var(--size-touch);
   margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .pill {
@@ -213,6 +264,17 @@ const extras = computed(() => {
   line-height: 1.25rem;
 }
 
+.amount:active .pill {
+  box-shadow: none;
+  transform: translateY(2px);
+}
+
+.pill--changed {
+  border-color: var(--color-on-accent);
+  background: var(--color-accent-sun);
+  color: var(--color-on-accent);
+}
+
 /* Not on the list: quiet. Except when the amount is what keeps it off. */
 .need--off:not(.need--locked) .pill {
   border-color: var(--color-dotted-line);
@@ -221,7 +283,7 @@ const extras = computed(() => {
   box-shadow: none;
 }
 
-/* An amount no item can say ("2 EL") is plain text. */
+/* An amount no item can say ("2 EL") is text and no button. */
 .rest {
   min-width: 0;
   margin-left: auto;

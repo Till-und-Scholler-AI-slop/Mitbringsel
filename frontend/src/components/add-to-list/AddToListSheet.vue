@@ -6,6 +6,7 @@ import BaseDialog from '@/components/base/BaseDialog.vue'
 import BaseOfflineNotice from '@/components/base/BaseOfflineNotice.vue'
 import { useAddToList, type AddedResult } from '@/composables/useAddToList'
 import { useDelayedAnnouncement } from '@/composables/useDelayedAnnouncement'
+import { useKeyboardOpen } from '@/composables/useKeyboardInset'
 import { useListTargets, type ListTarget } from '@/composables/useListTargets'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import type { Recipe } from '@/types/api'
@@ -39,6 +40,7 @@ const REOPEN_AFTER_MS = 500
 
 const { t } = useI18n()
 const { online } = useOnlineStatus()
+const keyboardOpen = useKeyboardOpen()
 const { state, targets, preselect, load } = useListTargets()
 
 // `open` as asked for, `shown` as it is: opening too early is refused.
@@ -48,6 +50,7 @@ let closedAt = -Infinity
 // The recipe as it was when the sheet opened.
 const opened = shallowRef<Recipe | null>(null)
 const servings = ref(props.servings)
+const editing = ref<string | null>(null)
 const picking = ref(false)
 
 // The list never changes on its own, also when it is gone: the recipe might
@@ -67,7 +70,7 @@ const goneText = computed(() =>
 )
 
 const adding = useAddToList(opened, servings, target)
-const { rows, listState, chosen, busy, failed } = adding
+const { rows, listState, chosen, staleCount, busy, failed } = adding
 
 const count = computed(() => rows.value.filter((row) => row.chosen).length)
 
@@ -99,6 +102,7 @@ watch(
 function start() {
   opened.value = props.recipe
   servings.value = props.servings
+  editing.value = null
   adding.reset()
   load()
   shown.value = true
@@ -153,6 +157,14 @@ async function submit() {
   emit('added', { ...result, servings: sentServings })
   open.value = false
 }
+
+// Escape (or "back" on Android) first closes only the amount, or everything
+// that was chosen would be gone.
+function onCancel(event: Event) {
+  if (editing.value === null) return
+  event.preventDefault()
+  editing.value = null
+}
 </script>
 
 <template>
@@ -164,6 +176,7 @@ async function submit() {
     autofocus-close
     inner-scroll
     @update:open="open = $event"
+    @cancel="onCancel"
   >
     <template v-if="opened" #subtitle>
       <span class="tag">
@@ -193,13 +206,20 @@ async function submit() {
           />
           <NeedSlip
             v-model:servings="servings"
+            v-model:editing="editing"
             :recipe="opened"
             :rows="rows"
+            :stale-count="staleCount"
             @choose="adding.choose"
             @toggle-all="adding.toggleAll"
+            @amount="adding.setAmount"
+            @reset="adding.resetAmount"
+            @recalculate="adding.recalculate"
           />
         </div>
+        <!-- Above the keyboard there is only room for the ingredient. -->
         <AddToListFooter
+          v-if="!keyboardOpen"
           :target="target"
           :loading="state === 'loading'"
           :gone-text="goneText"
@@ -221,6 +241,11 @@ async function submit() {
 </template>
 
 <style scoped>
+/* Above the keyboard on iOS (useKeyboardInset): the sheet gets less room. */
+.add-to-list[open] {
+  padding-bottom: var(--keyboard-inset, 0);
+}
+
 /* The page's color, so the paper stands out; almost up to the top. */
 .add-to-list :deep(.panel--inner-scroll) {
   max-height: calc(100% - 2.5rem);
@@ -316,6 +341,10 @@ async function submit() {
 }
 
 @media (min-width: 48rem) {
+  .add-to-list[open] {
+    padding-bottom: max(var(--space-6), var(--keyboard-inset, 0px));
+  }
+
   .add-to-list :deep(.panel--inner-scroll) {
     max-height: 100%;
   }
