@@ -280,13 +280,20 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
   }
 }
 
-/* A narrow row, as with a large font on the phone: the name and the note get
-   a line of their own with the whole width (ItemRowBody), below the box and
-   the avatar, so the name wraps between words, not after every letter. A
-   320 px phone at 100 % (about 18.5rem) keeps the one line. */
-@container item-row (width < 15rem) {
-  .toggle,
-  .open {
+/* The grip takes the place of the left padding (design "sortieren-ruhe"). */
+.row--sortable .toggle {
+  padding-left: 2px;
+}
+
+/* A narrow row, as with a large font on the phone: the button takes the whole
+   row, with the name and the note in a line of their own below the box and
+   the avatar (ItemRowBody), so the name wraps between words, not after every
+   letter. The grip and the edit button lie over the first line of the button,
+   at its corners; the text starts below them (0.5 + 1.75 + 0.5rem).
+   Measured: at 16rem "Spaghetti" and "Passierte" stay whole at every font
+   size. A 320px phone at 100 % (18.5rem) keeps the one line. */
+@container item-row (width < 16rem) {
+  .toggle {
     flex-wrap: wrap;
     row-gap: var(--space-2);
   }
@@ -294,11 +301,38 @@ const openLabel = computed(() => t('list.row.openLabel', { details: details.valu
   .toggle .box {
     margin-right: auto;
   }
-}
 
-/* The grip takes the place of the left padding (design "sortieren-ruhe"). */
-.row--sortable .toggle {
-  padding-left: 2px;
+  .row:not(.row--done) .toggle {
+    column-gap: var(--space-1-5);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+  }
+
+  /* The focus is drawn inside the row, as on the grip. */
+  .row:not(.row--done) .toggle:focus-visible {
+    outline-offset: calc(-1 * var(--border-width-lg));
+  }
+
+  .row .grip,
+  .row .edit {
+    position: absolute;
+    top: 0;
+    height: 2.75rem;
+    margin: 0;
+  }
+
+  .row .grip {
+    left: 0;
+  }
+
+  .row .edit {
+    right: 0;
+  }
+
+  /* Room for the grip (2rem wide), less the padding of the button. */
+  .row--sortable .box {
+    margin-left: calc(2rem - var(--space-3));
+  }
 }
 
 /* A finger resting on the row lifts it (useSortDrag): no text selection or

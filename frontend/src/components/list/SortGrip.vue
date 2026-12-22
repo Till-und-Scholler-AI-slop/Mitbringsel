@@ -30,7 +30,8 @@ const { t } = useI18n()
 </template>
 
 <style scoped>
-/* Full row height, 32px wide; the focus ring is the global one. */
+/* Full row height, 32px wide; the focus ring is the global one. In a narrow row
+   it is only as high as the first line (ItemRow). */
 .grip {
   flex: none;
   align-self: stretch;
