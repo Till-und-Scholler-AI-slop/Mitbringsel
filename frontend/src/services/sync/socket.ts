@@ -80,6 +80,7 @@ const SERVER_MESSAGE_TYPES = {
   groupChanged: true,
   groupRemoved: true,
   activityCreated: true,
+  itemCategoryChanged: true,
   error: true,
 } as const satisfies Record<ServerMessageType, true>
 

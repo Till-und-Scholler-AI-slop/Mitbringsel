@@ -259,6 +259,7 @@
     "ITEM_NOTE_INVALID": "The note can be at most 500 characters long.",
     "ITEM_QUANTITY_INVALID": "The quantity must be above 0 and at most 100000.",
     "ITEM_UNIT_INVALID": "This unit does not exist.",
+    "ITEM_CATEGORY_INVALID": "This category does not exist.",
     "ITEM_SORT_KEY_INVALID": "The item could not be placed there.",
     "LIST_ORDER_FULL": "No more items fit at the end of this list. Reorder the last items and try again.",
     "DISPLAY_NAME_INVALID": "Your name must be 1 to 40 characters long and must not contain invisible characters.",

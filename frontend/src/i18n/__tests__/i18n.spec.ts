@@ -77,6 +77,7 @@ const API_ERROR_CODES: Record<ApiErrorCode, true> = {
   RECIPE_ID_TAKEN: true,
   TOO_MANY_RECIPES: true,
   TOO_MANY_RECIPE_SAVES: true,
+  ITEM_CATEGORY_INVALID: true,
 }
 
 describe('error messages', () => {

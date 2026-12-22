@@ -2,9 +2,11 @@ package suggestion
 
 import (
 	"context"
+	"errors"
 	"math"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"tuolino/internal/platform/db/sqlcgen"
 )
@@ -66,6 +68,37 @@ func UpdateQuantityIn(ctx context.Context, q *sqlcgen.Queries, upd QuantityUpdat
 	})
 }
 
+// SetCategoryIn stores an assignment on q if its clock is later than the
+// stored one. It returns the entry as it is stored afterwards; changed is
+// false if the stored assignment stays.
+//
+// q must be bound to a transaction: the first statement locks the entry even
+// if it changes nothing, so the second one finds it. Without a transaction
+// someone could forget the entry in between.
+func SetCategoryIn(ctx context.Context, q *sqlcgen.Queries, upd CategoryUpdate) (s Suggestion, changed bool, err error) {
+	row, err := q.SetItemHistoryCategory(ctx, sqlcgen.SetItemHistoryCategoryParams{
+		GroupID:       upd.GroupID,
+		DisplayName:   upd.Name,
+		LastUsedAt:    upd.SetAt,
+		Category:      upd.Category,
+		CategoryClock: upd.Clock,
+	})
+	if err == nil {
+		return fromRow(sqlcgen.ListSuggestionsForGroupRow(row)), true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Suggestion{}, false, err
+	}
+	stored, err := q.GetItemHistoryByName(ctx, sqlcgen.GetItemHistoryByNameParams{
+		GroupID:     upd.GroupID,
+		DisplayName: upd.Name,
+	})
+	if err != nil {
+		return Suggestion{}, false, err
+	}
+	return fromRow(sqlcgen.ListSuggestionsForGroupRow(stored)), false, nil
+}
+
 func (r *PostgresRepository) ListForGroup(ctx context.Context, groupID uuid.UUID, limit int) ([]Suggestion, error) {
 	if limit > math.MaxInt32 {
 		limit = math.MaxInt32
@@ -79,16 +112,24 @@ func (r *PostgresRepository) ListForGroup(ctx context.Context, groupID uuid.UUID
 	}
 	out := make([]Suggestion, len(rows))
 	for i, row := range rows {
-		out[i] = Suggestion{
-			ID:         row.ID,
-			Name:       row.DisplayName,
-			Quantity:   row.LastQuantity,
-			Unit:       row.LastUnit,
-			UseCount:   int(row.UseCount),
-			LastUsedAt: row.LastUsedAt,
-		}
+		out[i] = fromRow(row)
 	}
 	return out, nil
+}
+
+// fromRow translates a row into the domain type. sqlc generates one row type
+// per query; those with the same fields convert to this one.
+func fromRow(row sqlcgen.ListSuggestionsForGroupRow) Suggestion {
+	return Suggestion{
+		ID:            row.ID,
+		Name:          row.DisplayName,
+		Quantity:      row.LastQuantity,
+		Unit:          row.LastUnit,
+		UseCount:      int(row.UseCount),
+		LastUsedAt:    row.LastUsedAt,
+		Category:      row.Category,
+		CategoryClock: row.CategoryClock,
+	}
 }
 
 func (r *PostgresRepository) Delete(ctx context.Context, groupID, suggestionID uuid.UUID) error {

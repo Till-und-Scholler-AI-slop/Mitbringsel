@@ -77,6 +77,8 @@ type ItemHistory struct {
 	LastUnit       *string
 	UseCount       int32
 	LastUsedAt     time.Time
+	Category       *string
+	CategoryClock  *string
 }
 
 type List struct {

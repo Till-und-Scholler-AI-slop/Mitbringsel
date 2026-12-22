@@ -792,10 +792,11 @@ paths:
       operationId: listGroupSuggestions
       summary: List autocomplete suggestions of a group
       description: |
-        Item history of the household for autocomplete, capped at 500 most
-        recently used entries. Visible to all members. A group the user is
-        not a member of looks like a group that does not exist
-        (`GROUP_NOT_FOUND`).
+        Item history of the household for autocomplete, most recently used
+        first: the 500 most recently used entries, plus every entry with a
+        `category`, however old. So there can be more than 500. Visible to
+        all members. A group the user is not a member of looks like a group
+        that does not exist (`GROUP_NOT_FOUND`).
       tags: [suggestions]
       security:
         - sessionCookie: []
@@ -835,6 +836,59 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+
+  /groups/{groupId}/item-categories:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    put:
+      operationId: setItemCategory
+      summary: Assign an item name to a category
+      description: |
+        Every member may do this. The assignment holds for the name in the
+        whole household, not for a single item. Upper and lower case and
+        extra whitespace do not matter, as for suggestions. It is stored with
+        the suggestion of that name; a name without one gets a new
+        suggestion.
+
+        The later `clock` wins (docs/sync.md). An assignment that is not
+        later than the stored one changes nothing and is no error: the answer
+        is `200` with what is stored, so repeating a request is harmless.
+        The exception is a `clock` more than 5 minutes ahead of the server:
+        each repeat gets the server's time, so it can win over a change in
+        between.
+        The household gets one `itemCategoryChanged` event if something was
+        stored, and no activity entry.
+
+        Errors: `400` `ITEM_NAME_INVALID`, `400` `ITEM_CATEGORY_INVALID` for
+        an unknown category, `400` `INVALID_REQUEST` for a missing `category`
+        or a missing or invalid `clock`. A group the user is not a member of
+        answers `404` `GROUP_NOT_FOUND`.
+      tags: [suggestions]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetItemCategoryRequest"
+      responses:
+        "200":
+          description: The suggestion as it is stored now, also if the assignment lost.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemSuggestion"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
@@ -3126,6 +3180,61 @@ components:
           type: string
           format: date-time
           description: Server time when this item was last added to a list.
+        category:
+          allOf:
+            - $ref: "#/components/schemas/ItemCategory"
+          description: |
+            The category the household assigned to this name. Left out if
+            there is none; the client then computes it from the name.
+        categoryClock:
+          type: string
+          description: |
+            The hybrid logical clock (HLC) of the latest assignment. Left out
+            if there never was one. Without a `category` it says that the
+            household went back to the computed category.
+
+    ItemCategory:
+      type: string
+      description: |
+        A part of the shop, in the order of a walk through it. The set is
+        fixed; the frontend translates it. `other` is an assignment like any
+        other, not the same as having none.
+      enum:
+        - produce
+        - bakery
+        - meat
+        - chilled
+        - pantry
+        - snacks
+        - drinks
+        - drugstore
+        - household
+        - frozen
+        - other
+
+    SetItemCategoryRequest:
+      type: object
+      required: [name, category, clock]
+      properties:
+        name:
+          type: string
+          description: |
+            1 to 100 characters after trimming whitespace, otherwise
+            `ITEM_NAME_INVALID`.
+        category:
+          allOf:
+            - $ref: "#/components/schemas/ItemCategory"
+          nullable: true
+          description: |
+            `null` goes back to the computed category. Leaving it out is
+            `INVALID_REQUEST`, an unknown value `ITEM_CATEGORY_INVALID`.
+        clock:
+          type: string
+          description: |
+            The hybrid logical clock (HLC) of the assignment,
+            `<wall>-<counter>-<node>` (docs/sync.md), from the device that
+            made it. A clock more than 5 minutes ahead of the server is set
+            to the server time. Otherwise `INVALID_REQUEST`.
 
     ActivityEntry:
       type: object
@@ -3488,6 +3597,7 @@ components:
         - RECIPE_ID_TAKEN
         - TOO_MANY_RECIPES
         - TOO_MANY_RECIPE_SAVES
+        - ITEM_CATEGORY_INVALID
       # Go constant names; without them oapi-codegen would turn NOT_FOUND
       # into NOTFOUND.
       x-enum-varnames:
@@ -3536,6 +3646,7 @@ components:
         - RecipeIDTaken
         - TooManyRecipes
         - TooManyRecipeSaves
+        - ItemCategoryInvalid
 
     # WebSocket messages (see GET /ws). Every message has a `type` with a
     # single allowed value, so the TypeScript types narrow on it and the
@@ -3900,6 +4011,38 @@ components:
         entry:
           $ref: "#/components/schemas/ActivityEntry"
 
+    ItemCategoryChangedMessage:
+      type: object
+      description: "Server to client: the household assigned an item name to a category, or went back to the computed one."
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [itemCategoryChanged]
+        payload:
+          $ref: "#/components/schemas/ItemCategoryChangedPayload"
+
+    ItemCategoryChangedPayload:
+      type: object
+      description: The client applies the assignment only if `suggestion.categoryClock` is greater than the one it already has for this name; events can arrive out of order.
+      required: [groupId, actorId, suggestion]
+      properties:
+        groupId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        actorId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: The user who made the change.
+        suggestion:
+          $ref: "#/components/schemas/ItemSuggestion"
+
     SocketErrorMessage:
       type: object
       description: "Server to client: the server cannot continue, e.g. the message was invalid. The server usually closes the connection afterwards."
@@ -3933,6 +4076,7 @@ components:
         - $ref: "#/components/schemas/GroupChangedMessage"
         - $ref: "#/components/schemas/GroupRemovedMessage"
         - $ref: "#/components/schemas/ActivityCreatedMessage"
+        - $ref: "#/components/schemas/ItemCategoryChangedMessage"
         - $ref: "#/components/schemas/SocketErrorMessage"
       discriminator:
         propertyName: type
@@ -3948,4 +4092,5 @@ components:
           groupChanged: "#/components/schemas/GroupChangedMessage"
           groupRemoved: "#/components/schemas/GroupRemovedMessage"
           activityCreated: "#/components/schemas/ActivityCreatedMessage"
+          itemCategoryChanged: "#/components/schemas/ItemCategoryChangedMessage"
           error: "#/components/schemas/SocketErrorMessage"
