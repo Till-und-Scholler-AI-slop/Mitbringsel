@@ -106,6 +106,10 @@ Entwurf: Canvas „Tuolino · Kategorien“ (Boards `kat-*`), Regeln in [ADR 002
 - **Sortieren** (Griff, Ziehen, Pfeiltasten) gibt es in den Gruppen noch nicht. Die Zeilen haben deshalb keinen Griff.
 - **Eine Zeile wechselt die Gruppe,** wenn jemand den Artikel umbenennt oder seinen Namen zuordnet. Sie entsteht dann neu; der Fokus geht auf denselben Knopf der neuen Zeile, ohne dass die Seite scrollt. Auch das Formular in der Kontextspalte gibt ihn dorthin zurück. Beim Abhaken folgt er nicht, wie in der flachen Liste: Mit Tab geht es beim nächsten Artikel weiter.
 - **Die zweite Liste** auf dem Desktop bleibt flach.
+- **Neuer Artikel außer Sicht** (`useAddedItem`, Boards `kat-neu-*`): Die Liste scrollt nicht von selbst, sonst verlöre man beim Eintippen mehrerer Artikel jedes Mal die Stelle. Stattdessen sagt ein kleines Schild im Stapel der Toasts, wo er gelandet ist: „Butter Kühlregal Zeigen ↑“ (Pfeil zur Zeile; ohne Überschriften fehlt die Kategorie). Bis dahin bleibt der Fokus in der Eingabe und die Tastatur offen.
+  - **Wann:** nur für einzelne, selbst hinzugefügte Artikel, über die Eingabe oder das Formular. Nicht für Zutaten eines Rezepts, „Rückgängig“ oder Artikel anderer. „In Sicht“ heißt, die ganze Zeile steht zwischen dem oberen Rand und der Eingabeleiste bzw. der Tastatur; Toasts darüber zählen nicht.
+  - **„Zeigen“** scrollt die Zeile in die Mitte (mit `prefers-reduced-motion` ohne Gleiten), setzt den Fokus auf ihren Knopf mit allen Angaben und tönt sie 3 Sekunden lang.
+  - **Ende:** nach 5 Sekunden, mit dem nächsten Artikel, sobald man weitertippt (sonst läge es über den Vorschlägen) und sobald es nichts mehr zu zeigen gibt (gelöscht, abgehakt, verschoben, andere Liste).
 
 ## Rezepte und Editor
 

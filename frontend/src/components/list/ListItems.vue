@@ -170,6 +170,12 @@ defineExpose({
   addedInForm: (itemId: string) => void itemAdded(itemId, { afterDialog: !columnMode.value }),
 })
 
+// "Zeigen" moves the focus to the row while the key may still be down: a held
+// Enter would go on pressing there and check the item off.
+function onHeldEnter(event: KeyboardEvent) {
+  if (event.repeat) event.preventDefault()
+}
+
 // While a row is dragged, the rows keep the order of the lift; the drop
 // changes it in the store.
 const displayedOpen = computed(() => {
@@ -218,7 +224,12 @@ const displayedOpen = computed(() => {
     </BaseEmptyState>
 
     <template v-else>
-      <div v-if="groups && groups.length > 0" ref="groupList" class="groups">
+      <div
+        v-if="groups && groups.length > 0"
+        ref="groupList"
+        class="groups"
+        @keydown.enter="onHeldEnter"
+      >
         <p v-if="onlyOther" class="only-other">{{ t('list.groups.onlyOther') }}</p>
         <!-- data-item-id: finds the row again in another group (rowControl). -->
         <ItemGroup

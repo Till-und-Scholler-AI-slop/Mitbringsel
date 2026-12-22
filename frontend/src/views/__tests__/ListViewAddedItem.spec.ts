@@ -174,6 +174,28 @@ describe('a new item out of sight in the grouped view', () => {
     expect(row('Butter').classes()).not.toContain('row--shown')
   })
 
+  it('does not check the item off if Enter is held on "Zeigen"', async () => {
+    places.Butter = ABOVE
+    const { settle, add, press, row } = await setup()
+    await add('Butter')
+    await settle()
+    await press()
+
+    // The browser presses a button on keydown, unless that is prevented.
+    const keydown = (repeat: boolean) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        repeat,
+        bubbles: true,
+        cancelable: true,
+      })
+      row('Butter').get('.toggle').element.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(keydown(true)).toBe(true)
+    expect(keydown(false)).toBe(false)
+  })
+
   it('jumps there with reduced motion', async () => {
     places.Butter = ABOVE
     const { settle, add, press } = await setup({ reducedMotion: true })
