@@ -23,8 +23,9 @@ import type { Recipe } from '@/types/api'
 // Online only. Offline and while a request runs it is locked with
 // aria-disabled, so it keeps the focus. What went wrong and why it is locked
 // stand beside it on the desktop. On the phone they hang below the buttons
-// at the top, which stay while the page scrolls, until the next tap; the
-// reason only once one taps the locked button (a screen reader always has it).
+// at the top, which stay while the page scrolls, until the next tap or until
+// the focus moves on; the reason only once one taps the locked button (a
+// screen reader always has it).
 //
 // One instance per recipe: the page gives it the ID as its key.
 const props = defineProps<{ recipe: Recipe; place: HTMLElement | null }>()
@@ -64,6 +65,12 @@ function dismiss() {
   reasonAsked.value = false
 }
 
+// Without an answer the change may have arrived all the same.
+function failedText(code: string, saved: boolean, title: string) {
+  if (code === ERROR_CODE_NETWORK) return t('recipes.bookmark.unclear', { title })
+  return t(saved ? 'recipes.bookmark.addFailed' : 'recipes.bookmark.removeFailed', { title })
+}
+
 async function press() {
   if (busy.value) return
   dismiss()
@@ -84,10 +91,7 @@ async function press() {
     if (onPage) {
       errorCode.value = code
     } else {
-      const text = t(saved ? 'recipes.bookmark.addFailed' : 'recipes.bookmark.removeFailed', {
-        title,
-      })
-      toasts.show({ kind: 'error', text, detail: errorText(code) })
+      toasts.show({ kind: 'error', text: failedText(code, saved, title), detail: errorText(code) })
     }
   } finally {
     busy.value = false
@@ -100,14 +104,20 @@ watch(online, (now) => {
 })
 
 // pointerup, not pointerdown: a finger that scrolls ends with pointercancel,
-// so scrolling does not take the message away.
+// so scrolling does not take the message away. focusin, as the message may
+// cover what gets the focus; when the button moves (Teleport) the focus is
+// lost for a moment, but nothing else gets it.
 watch(messageHangs, (hangs, _before, onCleanup) => {
   if (!hangs) return
-  const onTap = (event: PointerEvent) => {
+  const onElsewhere = (event: Event) => {
     if (!(event.target instanceof Node && root.value?.contains(event.target))) dismiss()
   }
-  document.addEventListener('pointerup', onTap)
-  onCleanup(() => document.removeEventListener('pointerup', onTap))
+  document.addEventListener('pointerup', onElsewhere)
+  document.addEventListener('focusin', onElsewhere)
+  onCleanup(() => {
+    document.removeEventListener('pointerup', onElsewhere)
+    document.removeEventListener('focusin', onElsewhere)
+  })
 })
 
 function onEscape(event: KeyboardEvent) {
@@ -234,16 +244,19 @@ function onEscape(event: KeyboardEvent) {
 }
 
 /* Below the row of buttons at the top of the page (RecipeTopBar), which is
-   what it is placed by. */
+   what it is placed by. It is as wide as the page: beside the card one taps
+   the page. */
 .message--hangs {
   position: absolute;
   top: 100%;
   right: var(--space-3);
   left: var(--space-3);
   align-items: flex-end;
+  pointer-events: none;
 }
 
 .message--hangs > * {
+  pointer-events: auto;
   max-width: 22rem;
   box-sizing: border-box;
   box-shadow: var(--shadow-menu);

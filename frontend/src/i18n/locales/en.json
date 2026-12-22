@@ -935,7 +935,8 @@
       "removed": "No longer saved",
       "offline": "Offline. Saving works again with a connection.",
       "addFailed": "“{title}” was not saved.",
-      "removeFailed": "“{title}” is still saved."
+      "removeFailed": "“{title}” is still saved.",
+      "unclear": "Not sure whether “{title}” is saved."
     },
     "delete": {
       "title": "Delete “{title}”?",

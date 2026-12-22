@@ -935,7 +935,8 @@
       "removed": "Nicht mehr gemerkt",
       "offline": "Offline. Merken geht wieder mit Verbindung.",
       "addFailed": "„{title}“ wurde nicht gemerkt.",
-      "removeFailed": "„{title}“ ist weiter gemerkt."
+      "removeFailed": "„{title}“ ist weiter gemerkt.",
+      "unclear": "Unklar, ob „{title}“ gemerkt ist."
     },
     "delete": {
       "title": "„{title}“ löschen?",

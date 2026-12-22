@@ -16,6 +16,8 @@ import RecipeReadView from '../RecipeReadView.vue'
 
 const ME = 'u1'
 const OFFLINE = 'Offline. Merken geht wieder mit Verbindung.'
+const SERVER_ERROR = 'Etwas ist schiefgelaufen.'
+const UNREACHABLE = 'Der Server ist nicht erreichbar.'
 
 function curry(overrides: Partial<Recipe> = {}): Recipe {
   return makeRecipe({
@@ -130,6 +132,21 @@ describe('RecipeReadView, saving', () => {
     expect(w.find('button[aria-pressed]').exists()).toBe(false)
   })
 
+  it('is not there for an own recipe while signing out', async () => {
+    fake.services.recipes.get.mockResolvedValue(
+      curry({ author: { id: ME, displayName: 'Lena', avatarUrl: null } }),
+    )
+    const w = await mountView()
+
+    // Both stores are empty before the login page is there.
+    await fake.stores.recipes.remove('r1')
+    fake.stores.auth.user = null
+    await flushPromises()
+
+    expect(w.get('h1').text()).toBe('Linsencurry')
+    expect(w.find('button[aria-pressed]').exists()).toBe(false)
+  })
+
   it('sends one request for two quick taps and keeps the focus', async () => {
     const answer = deferred<void>()
     fake.services.recipes.save.mockReturnValue(answer.promise)
@@ -189,6 +206,45 @@ describe('RecipeReadView, saving', () => {
     expect(error(w).exists()).toBe(false)
   })
 
+  it('leaves the error on the phone while one scrolls', async () => {
+    fake.services.recipes.save.mockRejectedValue(new ApiError('INTERNAL', 500))
+    const w = await mountView()
+    await press(w)
+
+    // What a finger that scrolls ends with.
+    await w.get('h1').trigger('pointerdown')
+    await w.get('h1').trigger('pointercancel')
+
+    expect(error(w).exists()).toBe(true)
+  })
+
+  it('takes the message on the phone away when the focus moves on', async () => {
+    fake.services.recipes.save.mockRejectedValue(new ApiError('INTERNAL', 500))
+    const w = await mountView()
+    const elsewhere = w.get<HTMLAnchorElement>('header a.back').element
+    button(w).element.focus()
+    await press(w)
+    expect(error(w).exists()).toBe(true)
+
+    // The focus is lost, but nothing else has it (the window, a move).
+    button(w).element.blur()
+    button(w).element.focus()
+    await flushPromises()
+    expect(error(w).exists()).toBe(true)
+
+    elsewhere.focus()
+    await flushPromises()
+    expect(error(w).exists()).toBe(false)
+
+    await setOnline(false)
+    button(w).element.focus()
+    await press(w)
+    expect(w.get('.save .reason').isVisible()).toBe(true)
+    elsewhere.focus()
+    await flushPromises()
+    expect(w.get('.save .reason').isVisible()).toBe(false)
+  })
+
   it('is locked offline, with the reason, and works again with the connection', async () => {
     const w = await mountView()
     button(w).element.focus()
@@ -225,25 +281,29 @@ describe('RecipeReadView, saving', () => {
     expect(error(w).exists()).toBe(false)
   })
 
+  // Without an answer it may have worked all the same.
   it.each([
-    [false, '„Linsencurry“ wurde nicht gemerkt.'],
-    [true, '„Linsencurry“ ist weiter gemerkt.'],
-  ])('says in a toast that it failed when the page is left (saved: %s)', async (saved, text) => {
-    const answer = deferred<void>()
-    fake.services.recipes.save.mockReturnValue(answer.promise)
-    fake.services.recipes.unsave.mockReturnValue(answer.promise)
-    fake.services.recipes.get.mockResolvedValue(curry({ saved }))
-    const w = await mountView()
-    await press(w)
+    [false, 'INTERNAL', '„Linsencurry“ wurde nicht gemerkt.', SERVER_ERROR],
+    [true, 'INTERNAL', '„Linsencurry“ ist weiter gemerkt.', SERVER_ERROR],
+    [false, ERROR_CODE_NETWORK, 'Unklar, ob „Linsencurry“ gemerkt ist.', UNREACHABLE],
+    [true, ERROR_CODE_NETWORK, 'Unklar, ob „Linsencurry“ gemerkt ist.', UNREACHABLE],
+  ])(
+    'says in a toast that it failed when the page is left (saved: %s, %s)',
+    async (saved, code, text, detail) => {
+      const answer = deferred<void>()
+      fake.services.recipes.save.mockReturnValue(answer.promise)
+      fake.services.recipes.unsave.mockReturnValue(answer.promise)
+      fake.services.recipes.get.mockResolvedValue(curry({ saved }))
+      const w = await mountView()
+      await press(w)
 
-    w.unmount()
-    answer.reject(new ApiError(ERROR_CODE_NETWORK))
-    await flushPromises()
+      w.unmount()
+      answer.reject(new ApiError(code))
+      await flushPromises()
 
-    expect(toasts().map((x) => [x.kind, x.text, x.detail])).toEqual([
-      ['error', text, 'Der Server ist nicht erreichbar.'],
-    ])
-  })
+      expect(toasts().map((x) => [x.kind, x.text, x.detail])).toEqual([['error', text, detail]])
+    },
+  )
 
   it('starts over with another recipe, also back to the one still on its way', async () => {
     const answer = deferred<void>()

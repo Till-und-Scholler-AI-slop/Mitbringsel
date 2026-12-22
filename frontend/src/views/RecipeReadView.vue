@@ -131,9 +131,14 @@ const recipe = computed(() => {
 // Only an own recipe can be changed; the store holds only those.
 const own = computed(() => recipes.get(props.id) !== null)
 // Only someone else's recipe can be bookmarked. Not just "not own": an own
-// one deleted here leaves the store a moment before the page moves on.
+// one deleted here leaves the store a moment before the page moves on, and
+// after signing out the store is empty before the login page is there.
 const canSave = computed(
-  () => !own.value && recipe.value !== null && recipe.value.author.id !== auth.user?.id,
+  () =>
+    !own.value &&
+    auth.user !== null &&
+    recipe.value !== null &&
+    recipe.value.author.id !== auth.user.id,
 )
 // Only a draft that changes the recipe: one opened and left as it was is
 // no unsaved change.
