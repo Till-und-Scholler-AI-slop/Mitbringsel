@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nextTick, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -10,13 +11,13 @@ import type { ListTarget } from '@/composables/useListTargets'
 // The lower part of the sheet "Auf die Liste": the list the ingredients go
 // on, what went wrong, and the button. A locked button keeps the focus and
 // its text says why (`label`).
-defineProps<{
+const props = defineProps<{
   /** null: still loading, or gone since it was chosen. */
   target: ListTarget | null
   /** The lists are loading: there is none to show or to change yet. */
   loading: boolean
-  /** The name of the chosen list that is gone, or null. */
-  goneName: string | null
+  /** Says that the chosen list is gone, or null. The sheet reads it out. */
+  goneText: string | null
   /** What is on the list could not be loaded. */
   unknown: boolean
   /** Adding failed. */
@@ -28,6 +29,19 @@ defineProps<{
 const emit = defineEmits<{ change: []; retry: []; submit: [] }>()
 
 const { t } = useI18n()
+
+// "Nochmal versuchen" goes away with the error, also when the list loads on
+// its own meanwhile: the focus moves to the list it was about.
+const targetButton = useTemplateRef<HTMLButtonElement>('targetButton')
+const unknownBox = useTemplateRef<HTMLDivElement>('unknownBox')
+watch(
+  () => props.unknown,
+  async () => {
+    const held = unknownBox.value?.contains(document.activeElement)
+    await nextTick()
+    if (held && document.activeElement === document.body) targetButton.value?.focus()
+  },
+)
 </script>
 
 <template>
@@ -36,6 +50,7 @@ const { t } = useI18n()
     <!-- One button for both, so the focus stays on it if the list goes. -->
     <button
       v-else
+      ref="targetButton"
       type="button"
       class="target press-sticker"
       aria-haspopup="dialog"
@@ -49,10 +64,9 @@ const { t } = useI18n()
         >
         <span class="group"><span class="sr-only">, </span>{{ target.group.name }}</span>
       </span>
-      <span v-else class="words words--none" role="status">{{
-        goneName === null
-          ? t('recipes.addToList.picker.title')
-          : t('recipes.addToList.target.gone', { name: goneName })
+      <!-- No live region: Chrome leaves its text out of the button's name. -->
+      <span v-else class="words words--none">{{
+        goneText ?? t('recipes.addToList.picker.title')
       }}</span>
       <span class="sr-only">, </span>
       <span class="change"
@@ -60,7 +74,7 @@ const { t } = useI18n()
       /></span>
     </button>
 
-    <div v-if="unknown" class="unknown">
+    <div v-if="unknown" ref="unknownBox" class="unknown">
       <BaseInlineError class="error" :text="t('recipes.addToList.target.unknown')" />
       <button type="button" class="retry press-inset" @click="emit('retry')">
         <BaseIcon name="retry" /> {{ t('common.retry') }}

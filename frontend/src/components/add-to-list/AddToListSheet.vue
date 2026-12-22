@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseDialog from '@/components/base/BaseDialog.vue'
@@ -60,6 +60,11 @@ const chosenName = ref<string | null>(null)
 watch(target, (now) => {
   if (now) chosenName.value = now.list.name
 })
+const goneText = computed(() =>
+  state.value === 'ready' && target.value === null && chosenName.value !== null
+    ? t('recipes.addToList.target.gone', { name: chosenName.value })
+    : null,
+)
 
 const adding = useAddToList(opened, servings, target)
 const { rows, listState, chosen, busy, failed } = adding
@@ -80,11 +85,16 @@ const label = computed(
 )
 
 // The number on the button for screen readers, after what the user does and
-// not when someone else changes the list.
+// not when someone else changes the list. sync: start() empties the choices
+// before the sheet is shown, and that is nothing the user did.
 const { announced, announce, clear: clearAnnouncement } = useDelayedAnnouncement(() => label.value)
-watch(chosen, () => {
-  if (shown.value) announce()
-})
+watch(
+  chosen,
+  () => {
+    if (shown.value) announce()
+  },
+  { flush: 'sync' },
+)
 
 function start() {
   opened.value = props.recipe
@@ -126,10 +136,21 @@ watch(
   { immediate: true },
 )
 
+// "Nochmal versuchen" goes away as the lists load again, and the slip if there
+// is no list any more: the focus stays in the sheet, on what is there instead.
+const content = useTemplateRef<HTMLDivElement>('content')
+watch(state, async () => {
+  const held = content.value?.closest('dialog')?.contains(document.activeElement)
+  await nextTick()
+  if (held && document.activeElement === document.body) content.value?.focus()
+})
+
 async function submit() {
+  // The ones that are sent, whatever happens while they are stored.
+  const sentServings = servings.value
   const result = await adding.submit()
   if (!result) return
-  emit('added', { ...result, servings: servings.value })
+  emit('added', { ...result, servings: sentServings })
   open.value = false
 }
 </script>
@@ -152,14 +173,17 @@ async function submit() {
     </template>
 
     <template v-if="shown && opened">
-      <ListTargetNotice
+      <div
         v-if="state !== 'ready' && state !== 'loading'"
+        ref="content"
         class="notice"
-        :state="state"
-        @retry="load"
-      />
+        tabindex="-1"
+      >
+        <ListTargetNotice :state="state" @retry="load" />
+      </div>
       <template v-else>
-        <div class="body">
+        <!-- inert: what is being stored does not change any more. -->
+        <div ref="content" class="body" tabindex="-1" :inert="busy || undefined">
           <!-- Not for a list this device does not know: nothing gets on it. -->
           <BaseOfflineNotice
             v-if="!online && listState !== 'failed'"
@@ -178,7 +202,7 @@ async function submit() {
         <AddToListFooter
           :target="target"
           :loading="state === 'loading'"
-          :gone-name="chosenName"
+          :gone-text="goneText"
           :unknown="listState === 'failed'"
           :failed="failed"
           :label="label"
@@ -189,6 +213,8 @@ async function submit() {
         />
       </template>
       <p class="announced sr-only" role="status">{{ announced }}</p>
+      <!-- There from the start, so that screen readers say its text. -->
+      <p class="gone sr-only" role="status">{{ goneText }}</p>
     </template>
   </BaseDialog>
   <ListPickerSheet v-model:open="picking" v-model:list-id="listId" />
@@ -247,6 +273,11 @@ async function submit() {
   overflow-y: auto;
   margin: calc(-1 * var(--space-1-5)) -6px 0;
   padding: var(--space-1) 0 18px;
+}
+
+.body:focus,
+.notice:focus {
+  outline: none;
 }
 
 .offline {

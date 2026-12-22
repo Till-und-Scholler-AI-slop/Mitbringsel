@@ -63,9 +63,9 @@ const extras = computed(() => {
   const { row } = props
   const { rest, quantity } = row.need
   const texts: string[] = []
-  // Spoons next to the quantity, which the amount leaves out; the note of a
-  // raised item has them.
-  if (rest !== null && quantity !== null && !raise.value?.note) {
+  // Spoons next to the quantity, which the amount leaves out. Not for a raised
+  // item: its note says them, and without a new note they are not sent (#518).
+  if (rest !== null && quantity !== null && !raise.value) {
     texts.push(t('recipes.addToList.row.rest', { amount: rest }))
   }
   if (!row.chosen && !covered.value && !tooLarge.value && row.startsOff) {
@@ -234,13 +234,14 @@ const extras = computed(() => {
   color: var(--color-text-muted);
 }
 
-/* Below the name, beside the box (1.75rem and its gap). */
+/* Below the name, beside the box (1.75rem and its gap). With a large font it
+   moves out to the left: the room goes to the words. */
 .hints {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 3px;
-  margin: -4px 0 0.625rem 2.375rem;
+  margin: -4px 0 0.625rem min(2.375rem, 12vw);
 }
 
 /* sr-only parts take no room. */
@@ -249,7 +250,8 @@ const extras = computed(() => {
 }
 
 .hint {
-  overflow-wrap: anywhere;
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 
 .raise {

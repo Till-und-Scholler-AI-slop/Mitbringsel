@@ -3,6 +3,7 @@ import { nextTick } from 'vue'
 import { flushPromises, type DOMWrapper } from '@vue/test-utils'
 
 import { ApiError } from '@/services/api/client'
+import { ITEM_NOTE_MAX_LENGTH } from '@/services/itemForm'
 import { rememberTarget } from '@/services/recentTargets'
 import { makeGroup, makeItem, makeList, makeRecipe } from '@/test/fixtures'
 import { createTestRouter, deferred, openDialog, type DialogWrapper } from '@/test/helpers'
@@ -77,6 +78,13 @@ const box = (need: DOMWrapper<Element>) => need.get<HTMLInputElement>('input[typ
 /** What one sees below the name. */
 const hints = (need: DOMWrapper<Element>) =>
   need.findAll('.hints > :not(.sr-only)').map((hint) => clean(hint.text()))
+
+function deleteMarket() {
+  fake.events.emit({
+    type: 'listDeleted',
+    payload: { groupId: 'g1', listId: 'l1', actorId: 'u-ben' },
+  })
+}
 
 function batches(): AddItemsBatchRequest[] {
   return fake.outbox
@@ -163,11 +171,16 @@ describe('AddToListSheet: started offline right on a recipe', () => {
     await submitButton(wrapper).trigger('click')
     expect(batches()).toEqual([])
 
-    // Another list can still be chosen, or this one tried again.
+    // Another list can still be chosen, or this one tried again. The button
+    // for that goes away as it is pressed: the focus moves to the list.
     expect(wrapper.find('.target').exists()).toBe(true)
     serve([flourItem()])
-    await wrapper.get('.retry').trigger('click')
+    const retry = wrapper.get<HTMLElement>('.retry')
+    retry.element.focus()
+    await retry.trigger('click')
+    expect(document.activeElement).toBe(wrapper.get('.target').element)
     await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('.target').element)
     expect(submitButton(wrapper).text()).toBe('1 Zutat hinzufügen')
     expect(wrapper.find('.unknown').exists()).toBe(false)
   })
@@ -322,6 +335,21 @@ describe('AddToListSheet: rows', () => {
     ])
   })
 
+  it.each([
+    ['is for this recipe already', { note: 'Bio', recipeId: 'r1' }],
+    ['has no room for more', { note: 'x'.repeat(ITEM_NOTE_MAX_LENGTH) }],
+  ])('does not promise spoons that are not sent: the note %s', async (_why, item) => {
+    serve([makeItem({ id: 'i1', name: 'Butter', quantity: 150, unit: 'g', ...item })])
+    const { wrapper } = await openSheet(
+      lasagne(grams('Butter', 150), ingredient('Butter', { quantity: 1, unit: 'tbsp' })),
+    )
+    expect(hints(row(wrapper, 'Butter'))).toEqual(['+150 g → 300 g'])
+    await submitButton(wrapper).trigger('click')
+    const [update] = batches()[0]!.updates
+    expect(update).toMatchObject({ quantity: 300 })
+    expect(update!.note ?? null).toBeNull()
+  })
+
   it('locks an amount that is too large', async () => {
     const { wrapper } = await openSheet(
       lasagne(ingredient('Reis', { quantity: 150_000, unit: 'kg' })),
@@ -410,14 +438,38 @@ describe('AddToListSheet: the list', () => {
 
   it('chooses no other list when the chosen one is deleted', async () => {
     const { wrapper } = await openSheet()
+    // A live region has to be there before its text, and outside the button:
+    // inside it Chrome leaves the text out of the button's name.
+    const region = wrapper.get('.gone[role="status"]')
+    expect(region.text()).toBe('')
+    deleteMarket()
+    await flushPromises()
+    const gone = '„Supermarkt“ ist nicht mehr da. Wähle eine andere Liste.'
+    expect(wrapper.get('.target').text()).toContain(gone)
+    expect(wrapper.find('.target [role="status"]').exists()).toBe(false)
+    expect(wrapper.get('.gone[role="status"]').element).toBe(region.element)
+    expect(region.text()).toBe(gone)
+    expect(submitButton(wrapper).text()).toBe('Keine Liste gewählt')
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toEqual([])
+  })
+
+  it('chooses none either when there was no list for a while', async () => {
+    serve([], [market])
+    const { wrapper } = await openSheet()
+    box(row(wrapper, 'Mehl')).element.focus()
+    deleteMarket()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Noch keine Liste')
+    // The slip is gone and the focus still in the sheet.
+    expect(document.activeElement).toBe(wrapper.get('.notice').element)
+
     fake.events.emit({
-      type: 'listDeleted',
-      payload: { groupId: 'g1', listId: 'l1', actorId: 'u-ben' },
+      type: 'listChanged',
+      payload: { actorId: 'u-ben', list: { ...drugstore, serverSeq: 9 } },
     })
     await flushPromises()
-    expect(wrapper.get('.target').text()).toContain(
-      '„Supermarkt“ ist nicht mehr da. Wähle eine andere Liste.',
-    )
+    expect(wrapper.get('.target').text()).toContain('„Supermarkt“ ist nicht mehr da.')
     expect(submitButton(wrapper).text()).toBe('Keine Liste gewählt')
     await submitButton(wrapper).trigger('click')
     expect(batches()).toEqual([])
@@ -462,12 +514,20 @@ describe('AddToListSheet: the list', () => {
     serverIsGone()
     const { wrapper } = await openSheet()
     expect(wrapper.text()).toContain('Die Listen konnten nicht geladen werden.')
-    serve()
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text() === 'Nochmal versuchen')!
-      .trigger('click')
+    const retry = () =>
+      wrapper.findAll<HTMLElement>('button').find((b) => b.text() === 'Nochmal versuchen')!
+    // The button goes away as it is pressed: the focus stays in the sheet,
+    // also when it fails again.
+    retry().element.focus()
+    await retry().trigger('click')
     await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('.notice').element)
+
+    serve()
+    retry().element.focus()
+    await retry().trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('.body').element)
     expect(submitButton(wrapper).text()).toBe('1 Zutat hinzufügen')
   })
 })
@@ -506,6 +566,7 @@ describe('AddToListSheet: open and close', () => {
     await submitButton(wrapper).trigger('click')
     await flushPromises()
     expect(wrapper.props('open')).toBe(true)
+    expect(wrapper.get('.body').attributes('inert')).toBeUndefined()
     expect(onAdded).not.toHaveBeenCalled()
     expect(wrapper.get('.footer [role="alert"]').text()).toBe(
       'Die Zutaten konnten nicht hinzugefügt werden.',
@@ -513,6 +574,42 @@ describe('AddToListSheet: open and close', () => {
     await submitButton(wrapper).trigger('click')
     await flushPromises()
     expect(onAdded).toHaveBeenCalledOnce()
+  })
+
+  it('cannot be closed or changed while it adds', async () => {
+    const { wrapper, onAdded } = await openSheet()
+    const stored = deferred<void>()
+    vi.spyOn(fake.stores.items, 'addBatch').mockReturnValueOnce(stored.promise)
+    await submitButton(wrapper).trigger('click')
+
+    expect(wrapper.get('.close').attributes('disabled')).toBeDefined()
+    const cancel = new Event('cancel', { cancelable: true })
+    wrapper.get('dialog').element.dispatchEvent(cancel)
+    expect(cancel.defaultPrevented).toBe(true)
+    expect(wrapper.get('.body').attributes('inert')).toBeDefined()
+
+    // jsdom knows no inert. Whatever changes meanwhile: 4 were sent.
+    await wrapper.get('[aria-label="Eine Portion mehr"]').trigger('click')
+    stored.resolve()
+    await flushPromises()
+    expect(onAdded).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ servings: 4 }))
+    expect(wrapper.props('open')).toBe(false)
+  })
+
+  it('reads out nothing just because it opens, also a second time', async () => {
+    let now = 10_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { wrapper } = await openSheet()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.get('.announced').text()).toBe('')
+
+    await box(row(wrapper, 'Mehl')).setValue(false)
+    await wrapper.get('.close').trigger('click')
+    now += 1000
+    await wrapper.setProps({ open: true })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.get('.announced').text()).toBe('')
   })
 
   it('reads out the new number a second after a tap, but not changes of others', async () => {

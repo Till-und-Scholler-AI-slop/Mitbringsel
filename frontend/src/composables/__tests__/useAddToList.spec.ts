@@ -192,6 +192,17 @@ describe('useAddToList: a list the store does not know', () => {
     expect(adding.rows.value[0]!.result?.kind).toBe('create')
   })
 
+  it('loads a list it knows again, as it may be outdated', async () => {
+    serve(flourItem())
+    await fake.stores.items.load('l1')
+    serve(flourItem({ quantity: 800, serverSeq: 9 }))
+    const { adding } = setup()
+    // What it knows counts until the answer is there.
+    expect(adding.rows.value[0]!.result).toMatchObject({ quantity: 700 })
+    await flushPromises()
+    expect(adding.rows.value[0]!.result).toMatchObject({ quantity: 1000 })
+  })
+
   it('says when it cannot be loaded, and tries again', async () => {
     fake.services.items.list.mockRejectedValue(new ApiError('NETWORK'))
     const { adding } = setup()
@@ -335,6 +346,19 @@ describe('useAddToList: what the user chooses', () => {
     adding.recalculate()
     expect(adding.rows.value.map((row) => row.wanted.quantity)).toEqual([350, 150])
     expect(adding.staleCount.value).toBe(0)
+  })
+
+  it('keeps the unit of a changed amount when the recipe goes from g to kg', async () => {
+    const { adding, servings } = setup(lasagne(ingredient('Reis', { quantity: 60_000, unit: 'g' })))
+    await flushPromises()
+    const key = keyOf(adding, 'Reis')
+    adding.setAmount(key, 500)
+    servings.value = 8
+    expect(adding.rows.value[0]!.need).toMatchObject({ quantity: 120, unit: 'kg' })
+    // The row shows 500 g, so this is 600 g and not 600 kg.
+    adding.setAmount(key, 600)
+    await adding.submit()
+    expect(batches()).toMatchObject([{ creates: [{ quantity: 600, unit: 'g' }] }])
   })
 
   it('goes back to the amount of the recipe, still selected', () => {
