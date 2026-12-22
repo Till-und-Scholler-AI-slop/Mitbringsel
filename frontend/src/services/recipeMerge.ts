@@ -12,10 +12,12 @@ import { type LineFormat, noteRange } from './ingredientLine'
 import { isItemNoteTooLong, ITEM_QUANTITY_MAX, QUANTITY_DECIMALS } from './itemForm'
 import { trimSpace } from './recipeContent'
 import {
+  type AmountPart,
   exactQuantity,
   roundAboveZero,
   SCALED_DECIMALS,
   scaledQuantityText,
+  scaledSumText,
   scaleQuantity,
 } from './recipeScale'
 import { suggestionHistoryKey } from './suggestions'
@@ -286,10 +288,10 @@ function totalOf(
   const unit = parts
     .map((i) => i.unit ?? null)
     .reduce((a, b) => (measureOf(b).size < measureOf(a).size ? b : a))
-  const sum = parts.reduce(
-    (n, i) => n + convert({ quantity: enoughOf(i, format), unit: i.unit ?? null }, unit),
-    0,
-  )
+  const sum = parts.reduce((n, i) => {
+    const quantity = exactQuantity(enoughOf(i, format).quantity)
+    return n + convert({ quantity, unit: i.unit ?? null }, unit)
+  }, 0)
   const scaled = scaleQuantity(sum, unit, servings.from, servings.to) ?? sum
   const quantity = measureOf(unit).counted
     ? // Rounded first: 2.001 onions are 2, not 3.
@@ -309,8 +311,7 @@ function restOf(
       typeof i.quantity === 'number' ? [enoughOf({ ...i, quantity: i.quantity }, format)] : [],
     )
     if (amounts.length === 0) return null
-    const quantity = amounts.reduce((a, b) => a + b)
-    return scaledQuantityText({ quantity, unit }, servings.from, servings.to, format)
+    return scaledSumText(amounts, unit, servings.from, servings.to, format)
   })
   return joinAmounts(texts) || null
 }
@@ -319,10 +320,10 @@ function restOf(
 function enoughOf(
   ingredient: Pick<NeedIngredient, 'note'> & { quantity: number },
   format: LineFormat,
-): number {
+): AmountPart {
   const { quantity, note } = ingredient
-  const end = noteRange(note, quantity, format.decimalSeparator)?.end ?? quantity
-  return exactQuantity(Math.max(quantity, end))
+  const range = noteRange(note, quantity, format.decimalSeparator)
+  return { quantity: Math.max(quantity, range?.end ?? 0), inRange: range !== null }
 }
 
 function joinAmounts(texts: readonly (string | null)[]): string {

@@ -365,6 +365,46 @@ describe('needsOf', () => {
       ],
     },
     {
+      // The recipe reads "3–4 Dosen", "3–4 Zehen", "3–4 Bund".
+      name: 'the end of a scaled range, counted in whole numbers',
+      ingredients: [
+        ing('Tomaten', 2, 'can', { note: '2–3' }),
+        ing('Knoblauch', 2, 'clove', { note: '2–3, gehackt' }),
+        ing('Petersilie', 2, 'bunch', { note: '2–3' }),
+      ],
+      servings: { from: 5, to: 7 },
+      want: [
+        need('Tomaten', { rest: '4 Dosen', restIsBought: true }),
+        need('Knoblauch', { rest: '4 Zehen' }),
+        need('Petersilie', { rest: '4 Bund', restIsBought: true }),
+      ],
+    },
+    {
+      name: 'a scaled range that is not counted, below 1, or a single amount',
+      ingredients: [
+        ing('Öl', 2, 'tbsp', { note: '2–3' }),
+        ing('Mais', 0.25, 'can', { note: '¼–½' }),
+        ing('Bohnen', 1.5, 'can'),
+      ],
+      servings: { from: 5, to: 7 },
+      want: [
+        need('Öl', { rest: '4,2 EL' }),
+        need('Mais', { rest: '0,7 Dose', restIsBought: true }),
+        need('Bohnen', { rest: '2,1 Dosen', restIsBought: true }),
+      ],
+    },
+    {
+      name: 'a scaled range next to a single amount',
+      ingredients: [ing('Tomaten', 2, 'can', { note: '2–3' }), ing('Tomaten', 1, 'can')],
+      servings: { from: 3, to: 4 },
+      want: [need('Tomaten', { rest: '5⅓ Dosen', restIsBought: true })],
+    },
+    {
+      name: 'a range for the same servings as entered',
+      ingredients: [ing('Tomaten', 1.5, 'can', { note: '1½–2½' })],
+      want: [need('Tomaten', { rest: '2½ Dosen', restIsBought: true })],
+    },
+    {
       name: 'a range written backwards',
       ingredients: [ing('Äpfel', 3, 'piece', { note: '3–2' })],
       want: [need('Äpfel', { quantity: 3, unit: 'piece' })],
