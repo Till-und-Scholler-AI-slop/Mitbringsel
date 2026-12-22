@@ -339,11 +339,15 @@ func (s *Service) roleIn(ctx context.Context, groupID, userID uuid.UUID) (group.
 	return role, nil
 }
 
-// normalizeName trims the name and checks its length in characters.
+// normalizeName trims the name and checks its length in characters. It refuses
+// the NUL character, which PostgreSQL cannot store (see item.NormalizeName).
 func normalizeName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", fmt.Errorf("%w: name is empty", ErrInvalidName)
+	}
+	if strings.ContainsRune(name, 0) {
+		return "", fmt.Errorf("%w: name has a NUL character", ErrInvalidName)
 	}
 	if utf8.RuneCountInString(name) > MaxNameLength {
 		return "", fmt.Errorf("%w: name is longer than %d characters", ErrInvalidName, MaxNameLength)

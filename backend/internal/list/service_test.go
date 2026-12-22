@@ -341,6 +341,7 @@ func TestService_Create(t *testing.T) {
 			{"only spaces", "   ", ErrInvalidName},
 			{"at the limit", strings.Repeat("ä", MaxNameLength), nil},
 			{"over the limit", strings.Repeat("ä", MaxNameLength+1), ErrInvalidName},
+			{"NUL character", "Super\x00markt", ErrInvalidName},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

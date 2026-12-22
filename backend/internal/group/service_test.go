@@ -227,6 +227,7 @@ func TestService_Create(t *testing.T) {
 		{name: "empty name", input: "", wantErr: ErrInvalidName},
 		{name: "only whitespace", input: "   ", wantErr: ErrInvalidName},
 		{name: "too long", input: strings.Repeat("a", MaxNameLength+1), wantErr: ErrInvalidName},
+		{name: "NUL character", input: "W\x00G", wantErr: ErrInvalidName},
 	}
 
 	for _, tt := range tests {
