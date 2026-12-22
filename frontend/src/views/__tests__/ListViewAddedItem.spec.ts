@@ -542,6 +542,22 @@ describe('the item form', () => {
   })
 })
 
+describe('"Zuordnen"', () => {
+  // The sheet is a modal dialog, too, and its answers may move the new item.
+  it('closes the message', async () => {
+    places.Dübel = ABOVE
+    const { wrapper, settle, add, messages } = await setup()
+    await add('Dübel')
+    await settle()
+    expect(messages()).toEqual(['Dübel, Sonstiges, Zeigen'])
+
+    await wrapper.get('[data-group-assign]').trigger('click')
+
+    expect(wrapper.get('dialog[open] h3').text()).toBe('Dübel')
+    expect(messages()).toEqual([])
+  })
+})
+
 describe('no message', () => {
   it('in a flat list', async () => {
     rememberGrouped('l1', false)

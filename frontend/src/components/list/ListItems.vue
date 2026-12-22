@@ -6,6 +6,7 @@ import BaseEmptyState from '@/components/base/BaseEmptyState.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
+import AssignCategoriesDialog from '@/components/list/AssignCategoriesDialog.vue'
 import DoneSection from '@/components/list/DoneSection.vue'
 import ItemGroup from '@/components/list/ItemGroup.vue'
 import ItemRow from '@/components/list/ItemRow.vue'
@@ -19,7 +20,7 @@ import { useRemoveItems } from '@/composables/useRemoveItems'
 import { useSortDrag } from '@/composables/useSortDrag'
 import { type SortEdge, useSortKeyboard } from '@/composables/useSortKeyboard'
 import { isGrouped } from '@/services/groupedLists'
-import { groupItems } from '@/services/itemCategory/grouping'
+import { groupItems, unknownNames } from '@/services/itemCategory/grouping'
 import { rowControlNow } from '@/services/rowControl'
 import { useItemsStore } from '@/stores/items'
 import { useRecentChangesStore } from '@/stores/recentChanges'
@@ -84,15 +85,46 @@ const onlyOther = computed(
   () => groups.value?.length === 1 && groups.value[0]?.category === 'other',
 )
 
+// "Zuordnen" at "other" goes through the names nobody knows (AssignCategoriesDialog).
+const unknown = computed(() => {
+  const other = groups.value?.find((group) => group.category === 'other')
+  return other ? unknownNames(other.items, (name) => categoryOf(name).source === 'none') : []
+})
+const assigning = ref(false)
+watch(
+  () => props.list.id,
+  () => (assigning.value = false),
+)
+
+// Where the focus goes when "Zuordnen" is done or gone: to the button while
+// some name is unknown, else to the last heading. That is "other", or the group
+// before it once "other" is empty; without headings the sentence.
+const root = ref<HTMLElement | null>(null)
+function focusGroupHead() {
+  const heads = root.value?.querySelectorAll<HTMLElement>('[data-group-head]') ?? []
+  const target =
+    root.value?.querySelector<HTMLElement>('[data-group-assign]') ?? heads[heads.length - 1]
+  target?.focus({ preventScroll: true })
+}
+
+async function stopAssigning() {
+  assigning.value = false
+  await nextTick()
+  focusGroupHead()
+}
+
 // A row that changes its group (renamed, or its name assigned here or by
 // someone else) is built anew in the other <ul>, and the browser drops the
 // focus of the old one: give it to the same button of the new row. The page
-// does not scroll after it. The watcher runs before the rows change.
+// does not scroll after it. The watcher runs before the rows change. The head of
+// a group can vanish the same way, e.g. when someone else assigns the last name.
 watch(groups, async () => {
   const focused = document.activeElement
   await nextTick()
   if (document.activeElement !== document.body || !(focused instanceof HTMLElement)) return
-  if (!focused.isConnected) rowControlNow(focused)?.focus({ preventScroll: true })
+  if (focused.isConnected) return
+  if (focused.matches('[data-group-head], [data-group-assign]')) focusGroupHead()
+  else rowControlNow(focused)?.focus({ preventScroll: true })
 })
 
 // Sorting the open items with the keyboard and by dragging (issue #140); the
@@ -170,9 +202,10 @@ defineExpose({
   addedInForm: (itemId: string) => void itemAdded(itemId, { afterDialog: !columnMode.value }),
 })
 
-// The form may be a modal dialog: the message would move into it, but "Zeigen"
-// cannot focus a row behind it. So opening the form closes the message, also
-// one that still waits for the last dialog to be gone.
+// The form may be a modal dialog, and "Zuordnen" always is one: the message
+// would move into it, but "Zeigen" cannot focus a row behind it. So opening
+// either closes the message, also one that still waits for the last dialog to
+// be gone.
 function openNewForm(name: string, quantity?: number, unit?: Unit) {
   dismiss()
   openNew(name, quantity, unit)
@@ -180,6 +213,10 @@ function openNewForm(name: string, quantity?: number, unit?: Unit) {
 function openEditForm(item: Item) {
   dismiss()
   startEdit(item)
+}
+function startAssigning() {
+  dismiss()
+  assigning.value = true
 }
 
 // "Zeigen" moves the focus to the row while the key may still be down: a held
@@ -197,7 +234,7 @@ const displayedOpen = computed(() => {
 </script>
 
 <template>
-  <div class="list-items">
+  <div ref="root" class="list-items">
     <!-- First in the DOM and on the desktop, so it comes first for the
        keyboard; on the phone CSS moves it to the bottom of the screen.
        input: with the next item being typed, the message about the last one
@@ -242,13 +279,14 @@ const displayedOpen = computed(() => {
         class="groups"
         @keydown.enter="onHeldEnter"
       >
-        <p v-if="onlyOther" class="only-other">{{ t('list.groups.onlyOther') }}</p>
         <!-- data-item-id: finds the row again in another group (rowControl). -->
         <ItemGroup
           v-for="group in groups"
           :key="group.category"
           :category="group.category"
           :heading="!onlyOther"
+          :assignable="group.category === 'other' && unknown.length > 0"
+          @assign="startAssigning"
         >
           <ItemRow
             v-for="item in group.items"
@@ -308,6 +346,13 @@ const displayedOpen = computed(() => {
       />
     </template>
 
+    <AssignCategoriesDialog
+      v-if="assigning"
+      :group-id="list.groupId"
+      :names="unknown"
+      @close="stopAssigning"
+    />
+
     <!-- Always in the DOM: a live region has to exist before its text
        changes, or screen readers miss it. -->
     <p class="sr-only" aria-live="polite">{{ announcement }}</p>
@@ -352,15 +397,6 @@ const displayedOpen = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 1.125rem;
-}
-
-.only-other {
-  margin: 0;
-  padding: 0 var(--space-2);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.25rem;
 }
 
 /* The dashed gap where the dragged row lands (design "sortieren-ziehen"). */

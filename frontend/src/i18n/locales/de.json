@@ -395,7 +395,15 @@
       "atBottom": "{name}, Platz {count} von {count}, ganz unten"
     },
     "groups": {
-      "onlyOther": "Alles hier ist „Sonstiges“, darum gibt es keine Überschriften."
+      "onlyOther": "Alles hier ist „Sonstiges“, darum gibt es keine Überschriften.",
+      "assign": {
+        "open": "Zuordnen",
+        "title": "Wohin gehört das?",
+        "progress": "{place} von {count}",
+        "stays": "Bleibt in Sonstiges",
+        "scope": "Gilt für alle im Haushalt, auch beim nächsten Einkauf.",
+        "assigned": "{count} Artikel zugeordnet"
+      }
     },
     "added": {
       "show": "Zeigen"

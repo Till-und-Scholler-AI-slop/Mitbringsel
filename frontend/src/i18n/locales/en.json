@@ -395,7 +395,15 @@
       "atBottom": "{name}, position {count} of {count}, already at the bottom"
     },
     "groups": {
-      "onlyOther": "Everything here is “Other”, so there are no headings."
+      "onlyOther": "Everything here is “Other”, so there are no headings.",
+      "assign": {
+        "open": "Assign",
+        "title": "Where does this belong?",
+        "progress": "{place} of {count}",
+        "stays": "Stays in Other",
+        "scope": "Applies to everyone in the household, next time too.",
+        "assigned": "{count} item assigned | {count} items assigned"
+      }
     },
     "added": {
       "show": "Show"

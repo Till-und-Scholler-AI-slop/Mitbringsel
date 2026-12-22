@@ -3,6 +3,7 @@ import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import CategoryButton from '@/components/list/CategoryButton.vue'
 import { resolveCategory, useItemCategories } from '@/composables/useItemCategories'
 import type { CategoryChoice } from '@/composables/useItemForm'
 import {
@@ -123,33 +124,26 @@ function onEscape(event: KeyboardEvent) {
       role="group"
       :aria-label="t('list.itemForm.category.choose')"
     >
-      <button
-        type="button"
-        :class="['choice', 'choice--wide', byHand ? 'press-inset' : 'choice--on press-sticker']"
-        :aria-pressed="!byHand"
-        @click="pick(null)"
-      >
-        <BaseIcon name="sync" :size="20" />
-        <span class="choice-name">{{
+      <CategoryButton
+        class="automatic"
+        icon="sync"
+        :label="
           trimmedName === ''
             ? t('list.itemForm.category.noName')
             : t('list.itemForm.category.automaticOption', { category: label(automatic.category) })
-        }}</span>
-      </button>
-      <button
+        "
+        :pressed="!byHand"
+        wide
+        @click="pick(null)"
+      />
+      <CategoryButton
         v-for="category in ITEM_CATEGORIES"
         :key="category"
-        type="button"
-        :class="[
-          'choice',
-          byHand && category === current.category ? 'choice--on press-sticker' : 'press-inset',
-        ]"
-        :aria-pressed="byHand && category === current.category"
+        :icon="ITEM_CATEGORY_ICONS[category]"
+        :label="label(category)"
+        :pressed="byHand && category === current.category"
         @click="pick(category)"
-      >
-        <BaseIcon :name="ITEM_CATEGORY_ICONS[category]" :size="20" />
-        <span class="choice-name">{{ label(category) }}</span>
-      </button>
+      />
     </div>
     <p v-if="showScope" :id="scopeId" class="scope">
       {{ t('list.itemForm.category.scope', { name: trimmedName }) }}
@@ -211,8 +205,7 @@ function onEscape(event: KeyboardEvent) {
   cursor: pointer;
 }
 
-.current svg,
-.choice svg {
+.current svg {
   flex: none;
 }
 
@@ -239,44 +232,6 @@ function onEscape(event: KeyboardEvent) {
   gap: var(--space-2);
 }
 
-.choice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  min-height: var(--size-touch);
-  padding: var(--space-1) 0.625rem var(--space-1) var(--space-3);
-  border: var(--border-width-sm) solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  line-height: 1.125rem;
-  font-weight: var(--font-weight-bold);
-  text-align: left;
-  cursor: pointer;
-}
-
-.choice--wide {
-  grid-column: 1 / -1;
-}
-
-/* Stays pressed down, as the picked unit (UnitPicker). */
-.choice--on {
-  border-width: var(--border-width-md);
-  border-color: var(--color-primary-contrast);
-  background: var(--color-primary);
-  color: var(--color-primary-contrast);
-  font-weight: var(--font-weight-black);
-}
-
-.choice-name {
-  min-width: 0;
-  overflow-wrap: break-word;
-  hyphens: auto;
-}
-
 /* With a large font on the phone the category gets the whole width below the
    icon and the arrow, so it wraps between words and not after a few letters. */
 @container (width < 12rem) {
@@ -294,11 +249,11 @@ function onEscape(event: KeyboardEvent) {
 
 /* A 320 px phone at 200 %: only without its icon "Automatisch:" fits. */
 @container (width < 9rem) {
-  .choice--wide {
+  .choices .automatic {
     padding-inline: var(--space-2);
   }
 
-  .choice--wide svg {
+  .automatic :deep(svg) {
     display: none;
   }
 }
