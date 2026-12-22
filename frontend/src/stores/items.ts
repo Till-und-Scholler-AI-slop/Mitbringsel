@@ -212,10 +212,10 @@ interface ListItems {
  * The items of each list are kept on the device (`storage`, ADR 0006), as in
  * the lists store: the first load of a list reads them next to the request,
  * they only fill what the store does not hold, the status stays `loading`
- * until the server answers, and the store writes the items of a list back
- * whenever a state from the server changed them. Only what the server
- * confirmed is stored; pending changes live in the outbox alone. Items
- * hidden by a pending removal are stored, as they still exist on the
+ * until the server answers, and the store writes the items of a list it
+ * knows() back whenever a state from the server changed them. Only what the
+ * server confirmed is stored; pending changes live in the outbox alone.
+ * Items hidden by a pending removal are stored, as they still exist on the
  * server.
  */
 export function defineItemsStore(
@@ -288,13 +288,13 @@ export function defineItemsStore(
     // Writes to the local storage, coalesced (see persistQueue).
     const persistQueue = createPersistQueue()
     // Lists whose items the store holds as the device or the server knows
-    // them: the stored items were read, or a load answer was applied. Before
-    // that, writing would replace the stored items with a partial state,
-    // e.g. only an item created before the stored ones were read. Reactive,
-    // because a pending batch shows only in a list that is held.
+    // them: the stored items were read (maybe there were none), or a load
+    // answer was applied. Pending batches and new sort keys wait for that.
+    // Reactive, because a pending batch shows only in a list that is held.
     const holdsState = reactive(new Set<string>())
     // Lists of which the server or the device told us the items; see knows().
     // Not holdsState: that is also set when the device had nothing stored.
+    // Only these are written to the device, see persist().
     const knownLists = reactive(new Set<string>())
 
     // The outbox of the signed-in user, null without one.
@@ -370,9 +370,15 @@ export function defineItemsStore(
     // owner. The state is read when the write runs, so a list dropped
     // meanwhile is not written (forgetList removed it). byList holds only
     // what the server confirmed, so it is written as it is.
+    //
+    // Only a list the store knows: of any other it has just the items that
+    // arrived by an event or answer, and the next start would take this part
+    // for the whole list (#499). It could also replace the whole list on the
+    // device: before the stored items were read, or if another tab stored
+    // them since.
     function persist(listId: string) {
       const userId = currentUserId()
-      if (!holdsState.has(listId) || !userId) {
+      if (!knownLists.has(listId) || !userId) {
         return
       }
       persistQueue.schedule(listId, () => {
