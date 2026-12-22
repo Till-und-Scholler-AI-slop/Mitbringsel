@@ -3,6 +3,7 @@ package item
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -28,14 +29,20 @@ func TestLockOrder(t *testing.T) {
 	groups := group.NewService(d.groups, nil)
 	accounts := account.NewService(account.NewPostgresRepository(d.pool), nil)
 
-	// home is a household of anna with a list and a checked item of ben.
+	// home is a household of anna with a list and three checked items of ben.
+	// They were checked in the reverse order of their IDs, so a deletion that
+	// takes the rows as PostgreSQL finds them starts at the other end than
+	// a write that goes by ID.
 	type home struct {
 		anna, ben, groupID, listID uuid.UUID
-		item                       Item
+		itemIDs                    []uuid.UUID
+		// item is the one in the middle: both ends are locked before it.
+		item Item
 	}
 	const (
 		lockList = `SELECT 1 FROM lists WHERE id = $1 FOR UPDATE`
 		lockItem = `SELECT 1 FROM items WHERE id = $1 FOR UPDATE`
+		lockUser = `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`
 	)
 
 	writes := []struct {
@@ -45,8 +52,6 @@ func TestLockOrder(t *testing.T) {
 		newItem bool
 		// gone is the answer if the deletion was first.
 		gone error
-		// emptyIsFine is set if a deleted list alone is no error.
-		emptyIsFine bool
 	}{
 		{name: "create", newItem: true, gone: ErrNotFound, run: func(h home) error {
 			_, err := d.svc.Create(ctx, h.ben, h.listID, newBatchItem(t, "Eier"), mustHLC(t, time.Now(), 0, "ben"))
@@ -60,8 +65,8 @@ func TestLockOrder(t *testing.T) {
 			_, err := d.svc.Delete(ctx, h.ben, h.item.ID)
 			return err
 		}},
-		{name: "remove checked", gone: ErrNotFound, emptyIsFine: true, run: func(h home) error {
-			_, err := d.svc.RemoveChecked(ctx, h.ben, h.listID, []uuid.UUID{h.item.ID})
+		{name: "remove checked", gone: ErrListNotFound, run: func(h home) error {
+			_, err := d.svc.RemoveChecked(ctx, h.ben, h.listID, h.itemIDs)
 			return err
 		}},
 		{name: "batch", gone: ErrListNotFound, run: func(h home) error {
@@ -70,22 +75,31 @@ func TestLockOrder(t *testing.T) {
 			return err
 		}},
 	}
+	deleteAccount := func(h home) error { return accounts.Delete(ctx, h.ben, account.Request{}) }
 	deletions := []struct {
 		name string
 		run  func(h home) error
 	}{
 		{name: "household", run: func(h home) error { return groups.Delete(ctx, h.anna, h.groupID) }},
 		{name: "list", run: func(h home) error { return d.lists.Delete(ctx, h.anna, h.listID) }},
-		{name: "account", run: func(h home) error { return accounts.Delete(ctx, h.ben, account.Request{}) }},
+		{name: "account", run: deleteAccount},
 	}
 
 	newHome := func(t *testing.T) home {
 		t.Helper()
 		h := home{anna: newTestUser(t, d.pool, "anna-"+uuid.NewString()), ben: newTestUser(t, d.pool, "ben-"+uuid.NewString())}
 		h.groupID, h.listID = d.household(t, h.anna, h.ben)
-		h.item = d.create(t, h.ben, h.listID, "Mehl")
-		if _, err := d.svc.Update(ctx, h.ben, h.item.ID, Change{Checked: Some(true)}, mustHLC(t, time.Now().Add(-time.Second), 0, "ben")); err != nil {
-			t.Fatalf("check item: %v", err)
+		var items []Item
+		for _, name := range []string{"Mehl", "Milch", "Brot"} {
+			it := d.create(t, h.ben, h.listID, name)
+			items = append(items, it)
+			h.itemIDs = append(h.itemIDs, it.ID)
+		}
+		h.item = items[1]
+		for _, it := range slices.Backward(items) {
+			if _, err := d.svc.Update(ctx, h.ben, it.ID, Change{Checked: Some(true)}, mustHLC(t, time.Now().Add(-time.Second), 0, "ben")); err != nil {
+				t.Fatalf("check item: %v", err)
+			}
 		}
 		return h
 	}
@@ -134,14 +148,25 @@ func TestLockOrder(t *testing.T) {
 				if errDelete != nil {
 					t.Errorf("delete error = %v, want none", errDelete)
 				}
-				want := w.gone
-				if del.name == "list" && w.emptyIsFine {
-					want = nil
-				}
-				if !errors.Is(errWrite, want) {
-					t.Errorf("write error = %v, want %v", errWrite, want)
+				if !errors.Is(errWrite, w.gone) {
+					t.Errorf("write error = %v, want %v", errWrite, w.gone)
 				}
 			})
 		}
+
+		// Above, a write has both its user and its household before it waits.
+		// Here it waits for the user, so it must not have the household yet:
+		// deleting the account needs that one next.
+		t.Run(w.name+" waits for the account before it locks the household", func(t *testing.T) {
+			h := newHome(t)
+			errDelete, errWrite := overlap(t, lockUser, h.ben,
+				func() error { return deleteAccount(h) }, func() error { return w.run(h) })
+			if errDelete != nil {
+				t.Errorf("delete error = %v, want none", errDelete)
+			}
+			if !errors.Is(errWrite, w.gone) {
+				t.Errorf("write error = %v, want %v", errWrite, w.gone)
+			}
+		})
 	}
 }

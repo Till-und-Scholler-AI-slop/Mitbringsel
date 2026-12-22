@@ -70,7 +70,8 @@ var (
 	// names an ID twice.
 	ErrInvalidBatch = errors.New("invalid batch")
 	// ErrListNotFound means the target list of a move or a batch does not
-	// exist, belongs to another household or the actor cannot see it.
+	// exist, belongs to another household or the actor cannot see it. Also,
+	// the list was deleted while its checked items were being removed.
 	ErrListNotFound = errors.New("target list not found")
 	// ErrListArchived means the target list of a move is archived.
 	ErrListArchived = errors.New("target list archived")
