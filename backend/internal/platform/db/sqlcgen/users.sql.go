@@ -52,6 +52,22 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	return i, err
 }
 
+const keepUser = `-- name: KeepUser :one
+SELECT id FROM users
+WHERE id = $1
+FOR KEY SHARE
+`
+
+// Keeps a user from being deleted until the transaction ends; no row if they
+// are gone. FOR KEY SHARE as in KeepGroup. It has to come before KeepGroup,
+// because deleting an account locks the user first and then their groups.
+func (q *Queries) KeepUser(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, keepUser, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const lockUser = `-- name: LockUser :one
 SELECT id FROM users
 WHERE id = $1

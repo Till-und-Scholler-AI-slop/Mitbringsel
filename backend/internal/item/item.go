@@ -70,7 +70,8 @@ var (
 	// names an ID twice.
 	ErrInvalidBatch = errors.New("invalid batch")
 	// ErrListNotFound means the target list of a move or a batch does not
-	// exist, belongs to another household or the actor cannot see it.
+	// exist, belongs to another household or the actor cannot see it. Also,
+	// the list was deleted while its checked items were being removed.
 	ErrListNotFound = errors.New("target list not found")
 	// ErrListArchived means the target list of a move is archived.
 	ErrListArchived = errors.New("target list archived")
@@ -340,10 +341,14 @@ type Repository interface {
 	// clock, the one the device sent. Only meaningful after LockInGroup, see
 	// batchRun.write.
 	HasBatch(ctx context.Context, groupID uuid.UUID, clock HLC) (bool, error)
-	// LockList keeps the group and then its list from being deleted until
-	// the transaction ends. It returns ErrListNotFound if one of them is
-	// gone.
-	LockList(ctx context.Context, groupID, listID uuid.UUID) error
+	// KeepGroup keeps the actor's account and then the group from being
+	// deleted until the transaction ends. Every write that records an
+	// activity takes these locks before it locks an item, see ADR 0017. It
+	// returns ErrNotFound if one of them is gone.
+	KeepGroup(ctx context.Context, actor, groupID uuid.UUID) error
+	// LockList is KeepGroup and then keeps the list from being deleted, too.
+	// It returns ErrListNotFound if one of them is gone.
+	LockList(ctx context.Context, actor, groupID, listID uuid.UUID) error
 	// RecipeSource returns the recipe as the origin of items on a list of
 	// the group and keeps it from being deleted until the transaction ends.
 	// It returns recipe.ErrNotFound if it does not exist or viewer may not
