@@ -35,6 +35,7 @@ type ItemService interface {
 	Update(ctx context.Context, actor, itemID uuid.UUID, change item.Change, clock item.HLC) (item.Item, error)
 	Delete(ctx context.Context, actor, itemID uuid.UUID) (item.Item, error)
 	RemoveChecked(ctx context.Context, actor, listID uuid.UUID, itemIDs []uuid.UUID) ([]item.Item, error)
+	AddBatch(ctx context.Context, actor, listID uuid.UUID, b item.Batch, clock item.HLC) (item.BatchResult, error)
 }
 
 // ItemClock issues the clocks for changes made over REST that bring no
@@ -439,7 +440,8 @@ func writeItemError(w http.ResponseWriter, op string, err error) {
 		writeError(w, http.StatusBadRequest, apigen.ErrorCodeItemSortKeyInvalid)
 	case errors.Is(err, item.ErrListOrderFull):
 		writeError(w, http.StatusConflict, apigen.ErrorCodeListOrderFull)
-	case errors.Is(err, item.ErrInvalidID), errors.Is(err, item.ErrEmptyChange), errors.Is(err, item.ErrTooManyItems):
+	case errors.Is(err, item.ErrInvalidID), errors.Is(err, item.ErrEmptyChange),
+		errors.Is(err, item.ErrTooManyItems), errors.Is(err, item.ErrInvalidBatch):
 		writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
 	default:
 		slog.Error("items: "+op, "error", err)

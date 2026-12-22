@@ -43,6 +43,9 @@ type fakeItems struct {
 	calls []string
 	// created is the NewItem of the last Create.
 	created item.NewItem
+	// batch is the Batch of the last AddBatch, batchResult its answer.
+	batch       item.Batch
+	batchResult item.BatchResult
 }
 
 func (f *fakeItems) record(format string, args ...any) {
@@ -90,6 +93,12 @@ func (f *fakeItems) Delete(_ context.Context, actor, itemID uuid.UUID) (item.Ite
 func (f *fakeItems) RemoveChecked(_ context.Context, actor, listID uuid.UUID, itemIDs []uuid.UUID) ([]item.Item, error) {
 	f.record("RemoveChecked %s %s %v", actor, listID, itemIDs)
 	return f.items, f.err
+}
+
+func (f *fakeItems) AddBatch(_ context.Context, actor, listID uuid.UUID, b item.Batch, clock item.HLC) (item.BatchResult, error) {
+	f.record("AddBatch %s %s %s", actor, listID, clock)
+	f.batch = b
+	return f.batchResult, f.err
 }
 
 // describeChange writes the fields a change sets, one "field=value" each;
@@ -698,6 +707,7 @@ func TestItemErrors(t *testing.T) {
 		{"invalid id", item.ErrInvalidID, http.StatusBadRequest, "INVALID_REQUEST"},
 		{"empty change", item.ErrEmptyChange, http.StatusBadRequest, "INVALID_REQUEST"},
 		{"too many items", item.ErrTooManyItems, http.StatusBadRequest, "INVALID_REQUEST"},
+		{"invalid batch", fmt.Errorf("%w: 101 entries", item.ErrInvalidBatch), http.StatusBadRequest, "INVALID_REQUEST"},
 		{"group not found", item.ErrGroupNotFound, http.StatusNotFound, "GROUP_NOT_FOUND"},
 		{"target list not found", fmt.Errorf("move: %w", item.ErrListNotFound), http.StatusNotFound, "LIST_NOT_FOUND"},
 		{"target list archived", item.ErrListArchived, http.StatusConflict, "LIST_ARCHIVED"},
@@ -718,6 +728,7 @@ func TestItemErrors(t *testing.T) {
 		{"update", http.MethodPatch, itemPathFor(), `{"name":"x"}`},
 		{"delete", http.MethodDelete, itemPathFor(), ""},
 		{"remove checked", http.MethodPost, removeCheckedPathFor(), `{"itemIds":[]}`},
+		{"add batch", http.MethodPost, itemsBatchPathFor(), batchBody("", "")},
 	}
 
 	for _, route := range routes {
@@ -803,6 +814,7 @@ func TestItemRoutesNeedLogin(t *testing.T) {
 		{http.MethodPatch, itemPathFor()},
 		{http.MethodDelete, itemPathFor()},
 		{http.MethodPost, removeCheckedPathFor()},
+		{http.MethodPost, itemsBatchPathFor()},
 	}
 
 	for _, route := range routes {
@@ -841,6 +853,7 @@ func TestItemWrongMethod(t *testing.T) {
 		{listItemsPathFor(), http.MethodDelete, "GET, POST"},
 		{itemPathFor(), http.MethodPost, "GET, PATCH, DELETE"},
 		{removeCheckedPathFor(), http.MethodGet, "POST"},
+		{itemsBatchPathFor(), http.MethodGet, "POST"},
 	}
 
 	for _, tt := range tests {
