@@ -158,10 +158,15 @@ function onFocusOut(event: FocusEvent) {
   /* [popover] defaults to inset: 0; without this the empty stack would cover the whole phone screen. */
   top: auto;
   /* Above the keyboard while the quick-add field has focus (useKeyboardInset). */
-  bottom: calc(
+  --toasts-bottom: calc(
     var(--space-2) + var(--app-bottom-bar) +
       max(env(safe-area-inset-bottom), var(--keyboard-inset, 0px))
   );
+  /* What is left of the screen for one toast (BaseToast). */
+  --toast-max-height: calc(
+    100dvh - var(--toasts-bottom) - var(--space-3) - env(safe-area-inset-top)
+  );
+  bottom: var(--toasts-bottom);
   z-index: 20;
   /* UA styles of [popover] (centered box with border, background, clipping). */
   margin: 0;

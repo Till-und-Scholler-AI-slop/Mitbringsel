@@ -251,15 +251,34 @@ onMounted(() => {
 
 /* A narrow window, as with a large font on the phone: badge and × share the
    first line, text and action have the whole width below it. Side by side
-   words would break and the × would be cut off. */
+   words would break and the × would be cut off. The toast is never higher
+   than its room on the screen (AppToasts); a longer text scrolls between ×
+   and action, so both can always be reached. */
 @media (width < 18rem) {
+  .toast {
+    flex-flow: column nowrap;
+    align-items: stretch;
+    max-height: var(--toast-max-height, none);
+  }
+
   .body {
+    flex: 0 1 auto;
+    min-height: 0;
     flex-direction: column;
     gap: 0;
   }
 
+  .texts {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
   .buttons {
-    flex: 0 1 auto;
+    max-width: 100%;
+  }
+
+  .action {
+    padding-inline: var(--space-2);
   }
 
   .close {
