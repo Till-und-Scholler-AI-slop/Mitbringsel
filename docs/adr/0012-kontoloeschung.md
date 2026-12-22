@@ -33,7 +33,7 @@ Verworfene Alternativen:
 
 Der Dialog sagt das immer. Die Vorschau nennt keine Rezeptzahl: Es gibt nichts auszuwählen, und `DELETE /me` prüft nur die Haushalte, die Zahl könnte also schon veraltet sein. Ein eigenes Live-Event gibt es nicht: Mitbewohner bekommen `groupChanged`, und ihr Client gleicht danach die Rezepte neu ab.
 
-**Nachtrag #455 ([ADR 0017](0017-auf-die-liste.md)):** Artikel, die aus einem Rezept des Nutzers auf eine Liste kamen, bleiben und verlieren nur den Verweis (`items.recipe_id` ist `ON DELETE SET NULL`). Das ändert weder `server_seq` noch sendet es ein Ereignis. Steht der Rezeptname im Verlauf des Haushalts, bleibt er dort wie andere Einträge höchstens 30 Tage.
+**Nachtrag #455 ([ADR 0017](0017-auf-die-liste.md)):** Artikel, die aus einem Rezept des Nutzers auf eine Liste kamen, bleiben und verlieren nur den Verweis (`items.recipe_id` ist `ON DELETE SET NULL`). Das ändert weder `server_seq` noch sendet es ein Ereignis. Steht der Rezeptname im Verlauf des Haushalts, bleibt er dort wie andere Einträge höchstens 30 Tage. Steht er in der Notiz eines Artikels („200 g für Lasagne“), bleibt er dort ohne Frist: Eine Notiz ist freier Text des Haushalts.
 
 ## Konsequenzen
 
