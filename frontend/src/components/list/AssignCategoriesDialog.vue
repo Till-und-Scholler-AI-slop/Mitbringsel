@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseDialog from '@/components/base/BaseDialog.vue'
@@ -24,6 +24,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 
+/** Long enough for the second tap of a double tap, too short to read a name. */
+const UNREAD_MS = 350
+
 const { t } = useI18n()
 const toasts = useToastsStore()
 const { assignCategory } = useCategoryChange()
@@ -43,6 +46,14 @@ const queue = [...props.names]
 const index = ref(0)
 const name = computed(() => queue[index.value] ?? '')
 
+// The second tap of a double tap, also the one on "Zuordnen", would answer for
+// a name nobody has read yet, so a new name takes no answer at first. By time
+// and not by `event.detail`: touch screens may count every tap as the first,
+// and a mouse counts on while someone answers quickly.
+let shownAt = 0
+const isUnread = () => performance.now() - shownAt < UNREAD_MS
+onMounted(() => (shownAt = performance.now()))
+
 const changes: Promise<CategoryChange | null>[] = []
 
 function assign(category: ItemCategory) {
@@ -51,7 +62,8 @@ function assign(category: ItemCategory) {
 
 // To the next name that still needs an answer: others may have assigned it,
 // checked it off or deleted it since. The focus on the new name lets a screen
-// reader say it and, with a large font, scrolls back up to it.
+// reader say it and, with a large font, scrolls back up to it. It also keeps a
+// held Enter from answering again.
 async function next() {
   const unknown = new Set(props.names.map(suggestionHistoryKey))
   const following = queue.findIndex(
@@ -63,23 +75,20 @@ async function next() {
   }
   index.value = following
   await nextTick()
+  shownAt = performance.now()
   nameElement.value?.focus()
 }
 
-// The second click of a double click would answer for the next name, which
-// nobody has read yet.
-const isRepeated = (event: MouseEvent) => event.detail > 1
-
-function pick(event: MouseEvent, category: ItemCategory) {
-  if (isRepeated(event)) return
+function pick(category: ItemCategory) {
+  if (isUnread()) return
   assign(category)
   void next()
 }
 
 // "Stays" keeps what is there: if someone else has assigned the name
 // meanwhile, that stays.
-function keep(event: MouseEvent) {
-  if (isRepeated(event)) return
+function keep() {
+  if (isUnread()) return
   if (categoryOf(name.value).source === 'none') assign('other')
   void next()
 }
@@ -108,13 +117,16 @@ onBeforeUnmount(() => void report())
   <BaseDialog :open="true" :title="t('list.groups.assign.title')" @update:open="emit('close')">
     <div class="content">
       <!-- The key makes a new element for every name: Safari leaves the focus
-         on the old one, and focusing it again would say nothing. -->
+         on the old one, and focusing it again would say nothing.
+         autofocus: the first name is said like the later ones, and an Enter
+         still held from "Zuordnen" does not press the ×. -->
       <div :key="index" class="current">
         <h3
           :id="nameId"
           ref="nameElement"
           class="name"
           tabindex="-1"
+          autofocus
           :aria-describedby="queue.length > 1 ? progressId : undefined"
         >
           {{ name }}
@@ -129,7 +141,7 @@ onBeforeUnmount(() => void report())
           :key="category"
           :icon="ITEM_CATEGORY_ICONS[category]"
           :label="t(`itemCategories.${category}`)"
-          @click="pick($event, category)"
+          @click="pick(category)"
         />
         <CategoryButton
           :icon="ITEM_CATEGORY_ICONS.other"

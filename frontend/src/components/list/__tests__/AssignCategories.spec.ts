@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { disposePinia } from 'pinia'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 
 import { provideItemFormControl } from '@/composables/useItemFormControl'
@@ -24,6 +24,10 @@ const item = (id: string, name: string, sortKey: string): Item =>
 
 const MILK = item('milk', 'Milch', 'a0')
 const ITEMS = [MILK, item('x', 'Xyzzy', 'a1'), item('p', 'Plugh', 'a2'), item('q', 'Quux', 'a3')]
+
+// A new name takes no answer for this long (AssignCategoriesDialog).
+const UNREAD_MS = 350
+let now = 0
 
 async function setup({
   items = ITEMS,
@@ -70,12 +74,18 @@ async function setup({
     button.click()
     await flushPromises()
   }
-  const choose = async (label: string, detail = 1) => {
+  // A click right now. detail: 1 for a tap, counted up by a mouse, 0 for a key.
+  const tap = async (label: string, detail = 1) => {
     dialog()
       .findAll('.choice')
       .find((choice) => choice.text() === label)!
       .element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
     await flushPromises()
+  }
+  // An answer to a name that has been read.
+  const choose = async (label: string, detail?: number) => {
+    now += UNREAD_MS
+    await tap(label, detail)
   }
   // What the sheet asks right now.
   const asked = () =>
@@ -132,6 +142,7 @@ async function setup({
     assignButton,
     dialog,
     open,
+    tap,
     choose,
     asked,
     headings,
@@ -148,9 +159,14 @@ const focused = () => document.activeElement?.textContent?.trim()
 beforeEach(() => {
   localStorage.clear()
   rememberGrouped('l1', true)
+  now = 10_000
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
 })
 
-afterEach(() => localStorage.clear())
+afterEach(() => {
+  vi.restoreAllMocks()
+  localStorage.clear()
+})
 
 describe('the button "Zuordnen"', () => {
   it('stands only at "other", and not once every name is known', async () => {
@@ -293,19 +309,49 @@ describe('the sheet "Zuordnen"', () => {
     expect(messages()).toEqual([])
   })
 
-  it('takes the second click of a double click for no answer', async () => {
-    const { open, choose, asked, chosen } = await setup()
-    await open()
+  it('takes no answer from a double tap, on "Zuordnen" or on an answer', async () => {
+    const { open, tap, asked, chosen } = await setup()
 
-    await choose('Vorrat', 1)
-    await choose('Vorrat', 2)
-    await choose('Bleibt in Sonstiges', 3)
+    await open()
+    await tap('Vorrat')
+    expect(asked()).toEqual(['Xyzzy', '1 von 3'])
+    now += UNREAD_MS
+    await tap('Vorrat')
+    expect(asked()).toEqual(['Plugh', '2 von 3'])
+
+    await tap('Vorrat')
+    await tap('Bleibt in Sonstiges')
     expect(asked()).toEqual(['Plugh', '2 von 3'])
     expect(chosen()).toEqual([['Xyzzy', 'pantry']])
+  })
 
-    // Enter and Space click with detail 0.
-    await choose('Vorrat', 0)
-    expect(asked()).toEqual(['Quux', '3 von 3'])
+  it('counts an answer again after a moment, also if some came too early', async () => {
+    const { open, tap, asked } = await setup()
+    await open()
+
+    now += UNREAD_MS - 1
+    await tap('Vorrat')
+    expect(asked()).toEqual(['Xyzzy', '1 von 3'])
+    now += 1
+    await tap('Vorrat')
+    expect(asked()).toEqual(['Plugh', '2 von 3'])
+  })
+
+  // Whoever clicks quickly with the mouse gets 2, 3 …; Enter and Space give 0.
+  it.each([0, 1, 2, 3])('counts an answer with detail %i', async (detail) => {
+    const { open, choose, asked } = await setup()
+    await open()
+    await choose('Bleibt in Sonstiges', detail)
+    expect(asked()).toEqual(['Plugh', '2 von 3'])
+  })
+
+  // Only the browser moves the focus on showModal(); there it goes to the
+  // first [autofocus].
+  it('gives the first focus to the name, not to the ×', async () => {
+    const { open, dialog } = await setup()
+    await open()
+    const marked = dialog().findAll('[autofocus]')
+    expect(marked.map((element) => element.text())).toEqual(['Xyzzy'])
   })
 
   it('moves the focus to each new name', async () => {
