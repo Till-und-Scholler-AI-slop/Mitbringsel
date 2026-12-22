@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 
 import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { MAX_REMOVE_CHECKED, type ItemsService } from '@/services/api/items'
@@ -2568,6 +2568,104 @@ describe('items store: forgetList', () => {
     await store.load('l1')
 
     expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
+  })
+})
+
+describe('items store: knows', () => {
+  const offline = () => {
+    const service = fakeService()
+    service.list.mockRejectedValue(new ApiError(ERROR_CODE_NETWORK))
+    return service
+  }
+
+  it('knows a list once the server answered, also an empty one', async () => {
+    const service = fakeService()
+    const answer = deferred<Item[]>()
+    service.list.mockReturnValueOnce(answer.promise)
+    const { store } = setup(service)
+    // As the sheet reads it.
+    const known = computed(() => store.knows('l1'))
+    expect(known.value).toBe(false)
+
+    const loading = store.load('l1')
+    await flushPromises()
+    expect(known.value).toBe(false)
+
+    answer.resolve([])
+    await loading
+    expect(known.value).toBe(true)
+    expect(store.knows('l2')).toBe(false)
+  })
+
+  it('knows every list a household load covers', async () => {
+    const service = fakeService()
+    service.listGroup.mockResolvedValueOnce({ listIds: ['l1', 'l2'], items: [item('i1', 'Milch')] })
+    const { store } = setup(service)
+
+    await store.loadGroup('g1')
+
+    expect(['l1', 'l2', 'l3'].map(store.knows)).toEqual([true, true, false])
+  })
+
+  it.each([
+    { name: 'items', stored: [item('i1', 'Milch')] },
+    { name: 'an empty list', stored: [] },
+  ])('knows a list offline if the device stored $name', async ({ stored }) => {
+    const { store } = setup(offline(), ANNA, fakeStorage({ l1: stored }))
+
+    await store.load('l1')
+
+    expect(store.statusOf('l1')).toBe('error')
+    expect(store.knows('l1')).toBe(true)
+  })
+
+  it('does not know a list offline without stored items, whatever else arrives', async () => {
+    const { store, events } = setup(offline())
+
+    await store.load('l1')
+    await store.create('l1', { name: 'Käse' })
+    events.emit(changed(item('i1', 'Milch')))
+
+    expect(names(store.openItems('l1')).sort()).toEqual(['Käse', 'Milch'])
+    expect(store.knows('l1')).toBe(false)
+  })
+
+  it('still knows a list when loading it again fails', async () => {
+    const service = fakeService()
+    const { store } = setup(service)
+    await store.load('l1')
+    service.list.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
+
+    await store.load('l1')
+
+    expect(store.statusOf('l1')).toBe('error')
+    expect(store.knows('l1')).toBe(true)
+  })
+
+  it('forgets it with the list, also if an answer comes late', async () => {
+    const service = fakeService()
+    const { store } = setup(service)
+    await store.load('l1')
+    const answer = deferred<Item[]>()
+    service.list.mockReturnValueOnce(answer.promise)
+    const loading = store.load('l1')
+
+    store.forgetList('l1')
+    expect(store.knows('l1')).toBe(false)
+
+    answer.resolve([])
+    await loading
+    expect(store.knows('l1')).toBe(false)
+  })
+
+  it('forgets it with the user', async () => {
+    const { store, user } = setup(fakeService())
+    await store.load('l1')
+
+    user.value = BEN
+    await flushPromises()
+
+    expect(store.knows('l1')).toBe(false)
   })
 })
 

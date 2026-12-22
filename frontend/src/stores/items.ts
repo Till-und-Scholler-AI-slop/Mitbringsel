@@ -293,6 +293,9 @@ export function defineItemsStore(
     // e.g. only an item created before the stored ones were read. Reactive,
     // because a pending batch shows only in a list that is held.
     const holdsState = reactive(new Set<string>())
+    // Lists of which the server or the device told us the items; see knows().
+    // Not holdsState: that is also set when the device had nothing stored.
+    const knownLists = reactive(new Set<string>())
 
     // The outbox of the signed-in user, null without one.
     let outbox: Outbox | null = null
@@ -337,6 +340,7 @@ export function defineItemsStore(
       forgottenAt.clear()
       missedAt.clear()
       holdsState.clear()
+      knownLists.clear()
       persistQueue.clear()
       stored.value = []
       local.value = []
@@ -394,6 +398,7 @@ export function defineItemsStore(
       }
       holdsState.add(listId)
       if (saved) {
+        knownLists.add(listId)
         mergeStored(entry, saved)
       }
     }
@@ -589,6 +594,16 @@ export function defineItemsStore(
 
     function errorCodeOf(listId: string): string | null {
       return byList.value[listId]?.errorCode ?? null
+    }
+
+    /**
+     * Whether the server or the device told us what is on the list. If not,
+     * openItems() may lack items, mostly all of them: the list is not loaded
+     * yet, or we are offline with nothing stored. Stays true when loading it
+     * again fails.
+     */
+    function knows(listId: string): boolean {
+      return knownLists.has(listId)
     }
 
     /**
@@ -862,6 +877,7 @@ export function defineItemsStore(
         const current = byList.value[listId] === entry
         if (current) {
           holdsState.add(listId)
+          knownLists.add(listId)
           persist(listId)
         }
         entry.status = 'ready'
@@ -922,6 +938,7 @@ export function defineItemsStore(
         const entry = ensure(listId)
         mergeLoaded(listId, entry, items, startedAt, answered)
         holdsState.add(listId)
+        knownLists.add(listId)
         persist(listId)
         entry.status = 'ready'
         entry.errorCode = null
@@ -1451,6 +1468,7 @@ export function defineItemsStore(
       // Also when the list was never loaded: the device may still hold its
       // items from an earlier visit.
       holdsState.delete(listId)
+      knownLists.delete(listId)
       const userId = currentUserId()
       if (userId) {
         persistQueue.schedule(listId, () => storage.removeItems(userId, listId))
@@ -1521,6 +1539,7 @@ export function defineItemsStore(
       checkedItems,
       statusOf,
       errorCodeOf,
+      knows,
       byId,
       isDeleted,
       pendingCount,
