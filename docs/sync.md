@@ -72,7 +72,7 @@ Status: entschieden (siehe [ADR 0004](adr/0004-lww-pro-feld.md)).
 2. Die Outbox sendet ihre Änderungen der Reihe nach als REST-Aufrufe, immer eine zur Zeit. Nur ein Tab sendet (`navigator.locks`).
 3. Der Server prüft Session und Gruppenmitgliedschaft, wendet LWW in einer Transaktion an und vergibt eine neue `serverSeq`.
 4. Die Antwort trägt den gespeicherten Artikel. Der Client übernimmt ihn, die Änderung verlässt die Outbox. Alle Verbindungen der Gruppe bekommen das Ereignis (`itemChanged`); die anderen Clients übernehmen es, wenn dessen `serverSeq` größer ist als die gespeicherte.
-5. Netzfehler, 5xx, 408 und 429 wiederholt die Outbox mit Backoff. Bei 401 hält sie an und behält alles. Jedes andere 4xx (etwa 400, 403, 404, 409) verwirft die Änderung, der Artikel zeigt wieder den Stand des Servers, und ein Toast nennt den Grund.
+5. Netzfehler, 5xx, 408, 429 und ein 4xx ohne Fehlercode der API (die Antwort kommt dann nicht vom Backend) wiederholt die Outbox mit Backoff. Bei 401 hält sie an und behält alles. Jedes andere 4xx (etwa 400, 403, 404, 409) verwirft die Änderung (einzige Ausnahme: ein Rezept-Stapel, dessen Route der Server nicht kennt, siehe [Offline](sync/offline.md)), der Artikel zeigt wieder den Stand des Servers, und ein Toast nennt den Grund.
 
 ## Wiederverbinden nach Offline-Phase
 
