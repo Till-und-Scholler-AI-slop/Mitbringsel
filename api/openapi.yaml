@@ -95,6 +95,10 @@ paths:
         other groups the user just leaves. The user's sessions go with the
         account, and the response clears the session cookie.
 
+        The user's recipes are deleted too, also for everyone who could read
+        or had saved them, and so are the user's own saves. Copies that
+        others made of the recipes remain.
+
         The request is checked against the current state (see
         `GET /me/deletion-preview`). If it does not match any more, because
         a successor left or someone joined a group in the meantime, nothing

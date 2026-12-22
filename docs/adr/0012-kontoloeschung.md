@@ -29,6 +29,10 @@ Verworfene Alternativen:
 - **Mehrere Fehlercodes** (Nachfolger weg, Haushalt neu, …): Das Frontend müsste jeden Fall getrennt behandeln und könnte trotzdem nicht erklären, was sich geändert hat. Ein Code plus Neuladen und Vergleich deckt alle Fälle ab, auch Kombinationen.
 - **Sockets des Nutzers aktiv trennen:** Mehr Code im Hub für einen Fall, den `401` schon abdeckt.
 
+**Nachtrag #434 (Rezepte, [ADR 0016](0016-rezepte-neben-den-haushalten.md), N2):** Die Rezepte des Nutzers werden mit dem Konto gelöscht, auch die mit Haushalten geteilten und später die öffentlichen (`recipes.author_id` ist `ON DELETE CASCADE`). Artikel bleiben, weil sie dem Haushalt gehören; ein Rezept gehört seinem Autor. Mit den Rezepten verschwinden die Merk-Einträge anderer darauf, mit dem Konto die eigenen. Kopien anderer bleiben und verlieren nur den Verweis auf das Original.
+
+Der Dialog sagt das immer. Die Vorschau nennt keine Rezeptzahl: Es gibt nichts auszuwählen, und `DELETE /me` prüft nur die Haushalte, die Zahl könnte also schon veraltet sein. Ein eigenes Live-Event gibt es nicht: Mitbewohner bekommen `groupChanged`, und ihr Client gleicht danach die Rezepte neu ab.
+
 ## Konsequenzen
 
 - **Backups:** Dumps sind bis zu 14 Tage alt ([ADR 0010](0010-offsite-backups-und-alerting.md)). Das Konto ist danach in der Produktivdatenbank sofort weg, in älteren Dumps noch bis zu 14 Tage vorhanden; ein Restore aus einem Dump bringt gelöschte Konten zurück ([Deployment](../deployment.md)). Der Hinweis für die Datenschutzerklärung folgt in #97.
