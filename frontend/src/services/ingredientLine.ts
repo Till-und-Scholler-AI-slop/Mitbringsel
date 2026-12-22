@@ -5,10 +5,10 @@
 //
 // The rules follow the parser of the editor prototype (design boards
 // "rezepte-weg3b-*", #285): a leading quantity (whole, decimal, 1/2,
-// 1 1/2, ½ ¼ ¾, a range "2-3"), then a unit word, the name, a note after
-// the first comma and the word "optional" anywhere. It reads German and
-// English unit words in both languages. Lines it gets wrong are corrected
-// by hand; there is no guessing beyond these rules.
+// 1 1/2, ½ ¼ ¾, a range "2-3" or "1½-2½"), then a unit word, the name, a
+// note after the first comma and the word "optional" anywhere. It reads
+// German and English unit words in both languages. Lines it gets wrong are
+// corrected by hand; there is no guessing beyond these rules.
 
 import type { IngredientUnit, RecipeIngredientInput } from '@/types/api'
 
@@ -75,14 +75,22 @@ const GLYPH_OF = new Map<number, string>([
 const PLAIN = String.raw`\d+(?:[.,]\d+)?`
 // A quantity: "1 1/2", "1/2", "2,5", "1½", "1 ½" or "½".
 const AMOUNT = String.raw`\d+\s+\d+/\d+|\d+/\d+|${PLAIN}(?:\s*[½¼¾])?|[½¼¾]`
-// A leading quantity, then optionally a range "- 3". Group 1 is the
-// quantity, group 2 the end of the range.
-const QUANTITY = new RegExp(String.raw`^(${AMOUNT})(?:\s*[-–]\s*(${PLAIN}))?`)
+// A leading quantity, then optionally a range "- 3" or "- 2½". Group 1 is
+// the quantity, group 2 the end of the range.
+const QUANTITY = new RegExp(String.raw`^(${AMOUNT})(?:\s*[-–]\s*(${AMOUNT}))?`)
+// The same with only a plain number at the end, for lines whose fraction
+// belongs to the name: "2-3 1/2-Liter-Flaschen Wasser".
+const QUANTITY_PLAIN_END = new RegExp(String.raw`^(${AMOUNT})(?:\s*[-–]\s*(${PLAIN}))?`)
 // A note that starts with a range, as parseIngredientLine writes it: "2–3"
 // alone or "2–3, geschält". Not "2–3 cm dick", which says something else,
 // nor "2–3,5 cm dick": its comma belongs to the number. Group 3 is the note
 // after the range.
-const RANGE_NOTE = new RegExp(String.raw`^(${AMOUNT})\s*[-–]\s*(${PLAIN})\s*(?:,(?!\d)(.*))?$`, 's')
+const RANGE_NOTE = new RegExp(
+  String.raw`^(${AMOUNT})\s*[-–]\s*(${AMOUNT})\s*(?:,(?!\d)(.*))?$`,
+  's',
+)
+// What makes a quantity a fraction: "1/2", "1 1/2", "1½".
+const FRACTION_SIGN = /[/½¼¾]/
 // A unit word right after the quantity, with an optional dot ("Pck.").
 const UNIT = /^(\p{L}+)\.?(?=\s|$)/u
 // "optional" as a word, also in brackets.
@@ -97,7 +105,8 @@ const NOTE_COMMA = /,(?!\d)/
  *
  * A quantity without a unit word counts pieces. A quantity of 0 or above
  * the limit is no quantity: the line stays the name as written. A range
- * "2-3" keeps the first value and puts "2–3" in front of the note.
+ * "2-3" keeps the first value and puts "2–3" in front of the note. It may
+ * end in a fraction ("1½-2½") if that is more than its start (endsRange).
  */
 export function parseIngredientLine(
   raw: string,
@@ -159,13 +168,21 @@ interface LeadingQuantity {
 }
 
 // The quantity and unit at the start of `s`, or null if it has none that
-// fits: no number, a number glued to a word that is no unit ("7Up"), or a
-// quantity out of range.
+// fits. A range that cannot end in the fraction after it is read again up
+// to the plain number, so "2-3 1/2-Liter-Flaschen" is 2–3 bottles.
 function readQuantity(s: string, sep: DecimalSeparator): LeadingQuantity | null {
-  const m = QUANTITY.exec(s)
+  return readQuantityAs(QUANTITY, s, sep) ?? readQuantityAs(QUANTITY_PLAIN_END, s, sep)
+}
+
+// readQuantity with one of the two patterns. Null for no number, a number
+// glued to a word that is no unit ("7Up"), a quantity out of range or an
+// end that makes no range.
+function readQuantityAs(pattern: RegExp, s: string, sep: DecimalSeparator): LeadingQuantity | null {
+  const m = pattern.exec(s)
   if (!m) return null
   const quantity = valueOf(m[1]!, sep)
   if (quantity === null || quantity <= 0 || quantity > ITEM_QUANTITY_MAX) return null
+  if (m[2] && !endsRange(quantity, m[2], sep)) return null
 
   const after = s.slice(m[0].length)
   const spaced = after.trimStart()
@@ -180,6 +197,15 @@ function readQuantity(s: string, sep: DecimalSeparator): LeadingQuantity | null 
   // "1 Prise" alone: the unit word is the name.
   if (rest === '') return { quantity, unit: 'piece', range, rest: unitMatch![1]! }
   return { quantity, unit, range, rest }
+}
+
+// Whether a range from `start` can end in `end`. A fraction must be more
+// than the start: "1-1/2 cups" and "2-3/4 cups" are 1½ and 2¾ cups in
+// American recipes, not a range down to ½ or ¾. A plain number always can.
+function endsRange(start: number, end: string, sep: DecimalSeparator): boolean {
+  if (!FRACTION_SIGN.test(end)) return true
+  const value = valueOf(end, sep)
+  return value !== null && value > start
 }
 
 // The value of a quantity as the regex QUANTITY matched it, rounded to the
@@ -244,7 +270,9 @@ export function noteRange(
   const other = decimalSeparator === ',' ? '.' : ','
   for (const sep of [decimalSeparator, other] as const) {
     const end = valueOf(m[2]!, sep)
-    if (valueOf(m[1]!, sep) === quantity && end) return { end, rest: trimSpace(m[3] ?? '') || null }
+    if (valueOf(m[1]!, sep) === quantity && end && endsRange(quantity, m[2]!, sep)) {
+      return { end, rest: trimSpace(m[3] ?? '') || null }
+    }
   }
   return null
 }
