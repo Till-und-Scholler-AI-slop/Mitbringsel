@@ -55,7 +55,8 @@ function sideOutOfSight(row: DOMRect, area: VerticalArea): 'above' | 'below' | n
  *
  * There is one message at most, about the item added last. It goes away as
  * soon as there is no row left to show: the item was deleted, checked off or
- * moved, or the list switched.
+ * moved, or the list switched. If the item gets another name or category, the
+ * message follows.
  */
 export function useAddedItem(options: Options) {
   const { t } = useI18n()
@@ -131,9 +132,17 @@ export function useAddedItem(options: Options) {
     if (toasts.toasts.some((toast) => toast.id === toastId)) message.value = { itemId, toastId }
   }
 
-  const nothingToShow = computed(() => message.value !== null && !groupOf(message.value.itemId))
-  watch(nothingToShow, (gone) => {
-    if (gone) dismiss()
+  // What the message says about the item; null if there is no row to show.
+  const shownAs = computed(() => {
+    const itemId = message.value?.itemId
+    const group = itemId === undefined ? undefined : groupOf(itemId)
+    return group ? `${group.category} ${group.items.find((i) => i.id === itemId)!.name}` : null
+  })
+  watch(shownAs, (now, before) => {
+    if (!message.value || now === before) return
+    if (now === null) dismiss()
+    // Renamed or in another group: look again where the row is.
+    else if (before !== null) void itemAdded(message.value.itemId)
   })
 
   onScopeDispose(() => {

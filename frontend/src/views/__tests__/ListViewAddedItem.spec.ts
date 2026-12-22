@@ -394,10 +394,12 @@ describe('the item meanwhile', () => {
     expect(messages()).toEqual([])
   })
 
-  it('has another name and group: "Zeigen" finds it there', async () => {
-    const { idOf, messages, press, row } = await withMessage()
+  it('has another name and group: the message says so and "Zeigen" finds it', async () => {
+    places['Brötchen'] = 2000
+    const { idOf, messages, press, row, settle } = await withMessage()
     await change(idOf('Butter'), { name: 'Brötchen' })
-    expect(messages()).toHaveLength(1)
+    await settle()
+    expect(messages()).toEqual(['Brötchen, Brot & Backwaren, Zeigen'])
 
     await press()
 
@@ -405,6 +407,14 @@ describe('the item meanwhile', () => {
       'Brot & Backwaren',
     )
     expect(document.activeElement).toBe(row('Brötchen').get('.toggle').element)
+  })
+
+  it('comes into sight with its new group: the message goes', async () => {
+    const { idOf, messages, settle } = await withMessage()
+    await change(idOf('Butter'), { name: 'Brötchen' })
+    await settle()
+
+    expect(messages()).toEqual([])
   })
 
   it('is on a list that is no longer open: the message goes', async () => {

@@ -109,7 +109,7 @@ Entwurf: Canvas „Tuolino · Kategorien“ (Boards `kat-*`), Regeln in [ADR 002
 - **Neuer Artikel außer Sicht** (`useAddedItem`, Boards `kat-neu-*`): Die Liste scrollt nicht von selbst, sonst verlöre man beim Eintippen mehrerer Artikel jedes Mal die Stelle. Stattdessen sagt ein kleines Schild im Stapel der Toasts, wo er gelandet ist: „Butter Kühlregal Zeigen ↑“ (Pfeil zur Zeile; ohne Überschriften fehlt die Kategorie). Bis dahin bleibt der Fokus in der Eingabe und die Tastatur offen.
   - **Wann:** nur für einzelne, selbst hinzugefügte Artikel, über die Eingabe oder das Formular. Nicht für Zutaten eines Rezepts, „Rückgängig“ oder Artikel anderer. „In Sicht“ heißt, die ganze Zeile steht zwischen dem oberen Rand und der Eingabeleiste bzw. der Tastatur; Toasts darüber zählen nicht.
   - **„Zeigen“** scrollt die Zeile in die Mitte (mit `prefers-reduced-motion` ohne Gleiten), setzt den Fokus auf ihren Knopf mit allen Angaben und tönt sie 3 Sekunden lang.
-  - **Ende:** nach 5 Sekunden, mit dem nächsten Artikel, sobald man weitertippt (sonst läge es über den Vorschlägen) und sobald es nichts mehr zu zeigen gibt (gelöscht, abgehakt, verschoben, andere Liste).
+  - **Ende:** nach 5 Sekunden, mit dem nächsten Artikel, sobald man weitertippt (sonst läge es über den Vorschlägen) und sobald es nichts mehr zu zeigen gibt (gelöscht, abgehakt, verschoben, andere Liste). Bekommt der Artikel in der Zeit einen anderen Namen oder eine andere Kategorie, zieht das Schild nach.
 
 ## Rezepte und Editor
 
