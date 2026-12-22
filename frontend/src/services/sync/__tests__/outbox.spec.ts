@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
-import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
+import { ApiError, ERROR_CODE_NETWORK, ERROR_CODE_UNKNOWN } from '@/services/api/client'
+import { itemsService } from '@/services/api/items'
 import { makeItem } from '@/test/fixtures'
 import type {
   AddItemsBatchRequest,
@@ -264,6 +265,71 @@ describe('outbox', () => {
       expect(onRejected).not.toHaveBeenCalled()
     })
 
+    // The proxy or nginx answered, not the backend (#488): during a deploy
+    // Traefik says 404 and an older nginx said 405.
+    it.each([400, 403, 404, 405, 413, 422])(
+      'keeps a change and its place after a %i without a code of the API',
+      async (status) => {
+        items.create.mockRejectedValueOnce(new ApiError(ERROR_CODE_UNKNOWN, status))
+        const onRejected = vi.fn()
+        const outbox = open({ onRejected })
+        await outbox.enqueue(creation('milk'))
+        await outbox.enqueue(creation('bread'))
+        await settle()
+        expect(store.changes()).toEqual([creation('milk'), creation('bread')])
+
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(items.create.mock.calls.map(([, item]) => item.id)).toEqual([
+          'milk',
+          'milk',
+          'bread',
+        ])
+        expect(onRejected).not.toHaveBeenCalled()
+        expect(store.changes()).toEqual([])
+      },
+    )
+
+    it('still stops on a 401 without a code', async () => {
+      items.create.mockRejectedValueOnce(new ApiError(ERROR_CODE_UNKNOWN, 401))
+      const outbox = open()
+      await outbox.enqueue(creation('milk'))
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+
+      expect(items.create).toHaveBeenCalledTimes(1)
+      expect(store.changes()).toEqual([creation('milk')])
+    })
+
+    // With the real API client, so that what it makes of these answers and
+    // what the outbox expects cannot drift apart.
+    it('sends every change once the backend is back after a deploy', async () => {
+      const page = (status: number, type: string, body: string) =>
+        new Response(body, { status, headers: { 'Content-Type': type } })
+      const answers = [
+        page(404, 'text/plain; charset=utf-8', '404 page not found\n'),
+        page(405, 'text/html', '<html><head><title>405 Not Allowed</title></head></html>'),
+        page(503, 'text/html', '<html><head><title>503</title></head></html>'),
+        new Response(null, { status: 204 }),
+      ]
+      const fetchMock = vi.fn(() => Promise.resolve(answers.shift()!))
+      vi.stubGlobal('fetch', fetchMock)
+      onTestFinished(() => void vi.unstubAllGlobals())
+      const onSent = vi.fn()
+      const onRejected = vi.fn()
+      const outbox = open({
+        items: { ...items, remove: itemsService.remove },
+        onSent,
+        onRejected,
+      })
+
+      await outbox.enqueue(removal('milk'))
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(fetchMock).toHaveBeenCalledTimes(4)
+      expect(onRejected).not.toHaveBeenCalled()
+      expect(onSent).toHaveBeenCalledTimes(1)
+      expect(store.changes()).toEqual([])
+    })
+
     it('starts the next try at once on trigger', async () => {
       items.create.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
       const outbox = open()
@@ -304,8 +370,8 @@ describe('outbox', () => {
       [403, 'FORBIDDEN'],
       [404, 'LIST_NOT_FOUND'],
       [409, 'ITEM_ID_TAKEN'],
-      [413, 'UNKNOWN'],
-      [422, 'UNKNOWN'],
+      // A code this version of the app does not know is still an answer.
+      [422, 'CODE_OF_A_NEWER_SERVER'],
     ])('drops a change the server refuses with %i and goes on', async (status, code) => {
       const refusal = new ApiError(code, status)
       items.create.mockRejectedValueOnce(refusal)
@@ -514,8 +580,6 @@ describe('outbox', () => {
 
     it.each([
       [404, 'LIST_NOT_FOUND'],
-      // From a proxy, not from the API.
-      [404, 'UNKNOWN'],
       [400, 'INVALID_REQUEST'],
       [409, 'LIST_ORDER_FULL'],
     ])('is dropped when the server refuses it with %i %s', async (status, code) => {
