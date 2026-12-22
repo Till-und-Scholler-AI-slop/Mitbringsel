@@ -61,6 +61,11 @@ withDefaults(
   cursor: pointer;
 }
 
+/* The icon keeps its size when the label needs the room and wraps. */
+.base-button :deep(svg) {
+  flex: none;
+}
+
 .base-button--sm {
   min-height: var(--size-button-sm);
   padding: 0 var(--space-3);
@@ -73,10 +78,28 @@ withDefaults(
   font-size: var(--font-size-md);
 }
 
+/* A long label wraps (large fonts), so the button may get taller than its
+   min-height: the text keeps clear of the border, and the corners stay as
+   round as those of one line (half of --size-button-lg). Fully round ends
+   would cut into the first and the last line. */
 .base-button--lg {
   min-height: var(--size-button-lg);
-  padding: 0 var(--space-6);
+  padding: var(--space-1) var(--space-6);
+  border-radius: calc(var(--size-button-lg) / 2);
   font-size: var(--font-size-button-lg);
+}
+
+/* A narrow window, as with a large font on the phone: less room at the
+   sides, and a word that still does not fit breaks (with a hyphen where the
+   browser can). The window and not a container, as the button stands in
+   cards and in sheets. Only lg, which has its line to itself there: two sm
+   or md side by side would get narrower than their words. */
+@media (width < 18rem) {
+  .base-button--lg {
+    padding-inline: var(--space-3);
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
 }
 
 .base-button:disabled {
