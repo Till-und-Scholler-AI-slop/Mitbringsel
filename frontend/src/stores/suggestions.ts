@@ -88,17 +88,44 @@ function laterTimestamp(incoming: string, existing: string): string {
     : existing
 }
 
-// `base` with the category of `from` if that one was assigned later. Comparing
-// the strings is comparing the clocks (hlc.ts); no clock is older than any.
-function withLaterCategory(base: ItemSuggestion, from: ItemSuggestion): ItemSuggestion {
-  if (from.categoryClock === undefined || from.categoryClock <= (base.categoryClock ?? '')) {
+// Whether `from` holds a newer category than `base`. After "forget" the server
+// starts a new entry for the name, with a later ID (UUIDv7), and the clocks of
+// the old one no longer count. Only the server sets a category, so an entry
+// with one has an ID of the server. Comparing the strings is comparing the
+// clocks (hlc.ts).
+function hasNewerCategory(from: ItemSuggestion, base: ItemSuggestion): boolean {
+  if (from.categoryClock === undefined) return false
+  if (base.categoryClock === undefined) return true
+  return from.id === base.id ? from.categoryClock > base.categoryClock : from.id > base.id
+}
+
+// `base` with the category of `from`, and the ID it belongs to, if that
+// category is newer.
+function withNewerCategory(base: ItemSuggestion, from: ItemSuggestion): ItemSuggestion {
+  if (!hasNewerCategory(from, base)) {
     return base
   }
-  const next = { ...base, categoryClock: from.categoryClock }
+  const next = { ...base, id: from.id, categoryClock: from.categoryClock }
   // Without a category the household went back to the computed one.
   if (from.category === undefined) delete next.category
   else next.category = from.category
   return next
+}
+
+// The entry of the server with what was only recorded on this device so far.
+function withLocalUses(
+  server: ItemSuggestion,
+  local: ItemSuggestion,
+  useCount: number,
+): ItemSuggestion {
+  return {
+    ...server,
+    name: local.name,
+    useCount,
+    quantity: local.quantity ?? server.quantity,
+    unit: local.quantity !== null ? local.unit : server.unit,
+    lastUsedAt: laterTimestamp(local.lastUsedAt, server.lastUsedAt),
+  }
 }
 
 /**
@@ -123,13 +150,14 @@ function withLaterCategory(base: ItemSuggestion, from: ItemSuggestion): ItemSugg
  * An entry also carries the category the household assigned to its name, with
  * the clock of that assignment (ADR 0020). It arrives with a load, an
  * `itemCategoryChanged` event or the answer to an own `items.setCategory`
- * (`takeCategory`); the later clock wins. Assignments not sent yet are not in
- * here but in the outbox of the items store (`items.pendingCategoryOf`).
+ * (`takeCategory`); the later clock wins, and after "forget" the new entry of
+ * the server. Assignments not sent yet are not in here but in the outbox of
+ * the items store (`items.pendingCategoryOf`).
  *
  * Optimistically created entries carry a client-generated ID until the next
- * server load (`isLocalOnly(id)` is true, `canForget(id)` is false). The UI
- * hides the forget action for those entries because the server does not know
- * the client ID. Forgetting a server-known suggestion (`remove`) is an online
+ * server load or category (`isLocalOnly(id)` is true, `canForget(id)` is
+ * false). The UI hides the forget action for those entries because the server
+ * does not know the client ID. Forgetting a server-known suggestion (`remove`) is an online
  * action that rejects on API errors so the caller can report them. The store
  * resets on logout/user switch and drops a group's cache on `forgetGroup` /
  * `groupRemoved`.
@@ -237,20 +265,13 @@ export function defineSuggestionsStore(
           if (!localOnlyIds.value.has(local.id)) {
             // Came whole from the server with a category (takeCategory):
             // newer than the cached entry, whose uses it already counts.
-            mergedHeld[heldIdx] = withLaterCategory(local, s)
+            mergedHeld[heldIdx] = withNewerCategory(local, s)
             continue
           }
           // Other held entries before restore are pure local deltas; merge onto
           // the cached server entry so its ID, count and quantity are preserved.
           localOnlyIds.value.delete(local.id)
-          mergedHeld[heldIdx] = {
-            ...withLaterCategory(s, local),
-            name: local.name,
-            useCount: s.useCount + local.useCount,
-            quantity: local.quantity ?? s.quantity,
-            unit: local.quantity !== null ? local.unit : s.unit,
-            lastUsedAt: laterTimestamp(local.lastUsedAt, s.lastUsedAt),
-          }
+          mergedHeld[heldIdx] = withLocalUses(s, local, s.useCount + local.useCount)
         } else {
           missing.push(s)
         }
@@ -289,7 +310,8 @@ export function defineSuggestionsStore(
         const key = suggestionHistoryKey(s.name)
         const mine = arrived.get(key)
         arrived.delete(key)
-        return mine ? withLaterCategory(s, mine) : s
+        // With an older ID, `mine` was forgotten before the server answered.
+        return mine && mine.id >= s.id ? withNewerCategory(s, mine) : s
       })
       // What is left is missing in the answer: assigned to a name that had no
       // suggestion before.
@@ -316,7 +338,8 @@ export function defineSuggestionsStore(
     /**
      * True when the suggestion was created optimistically with a client-only
      * ID that the server does not know yet. Cleared once a server load replaces
-     * the household's suggestions or IndexedDB restore merges onto a server ID.
+     * the household's suggestions, IndexedDB restore merges onto a server ID or
+     * a category brings one.
      */
     function isLocalOnly(suggestionId: string): boolean {
       return localOnlyIds.value.has(suggestionId)
@@ -362,9 +385,9 @@ export function defineSuggestionsStore(
     /**
      * Takes the category of a suggestion as the server has it, from the answer
      * to an own assignment or from the event of any. Found by name, as the ID
-     * may be one from this device. Does nothing if a later assignment is held.
-     * Of a suggestion that is there only the category changes: its amount and
-     * count may be newer here.
+     * may be one from this device. Does nothing if a newer assignment is held.
+     * Of a suggestion that is there only the category and the ID change: its
+     * amount and count may be newer here.
      */
     function takeCategory(groupId: string, suggestion: ItemSuggestion) {
       // An ID never comes back after "forget", so this state is from before.
@@ -375,7 +398,14 @@ export function defineSuggestionsStore(
       const entry = ensure(groupId)
       const list = toRaw(entry.suggestions)
       const held = list.find((s) => suggestionHistoryKey(s.name) === key)
-      const updated = held ? withLaterCategory(held, suggestion) : suggestion
+      let updated = suggestion
+      if (held && localOnlyIds.value.delete(held.id)) {
+        // The server may have counted our uses already: do not add them up.
+        const useCount = Math.max(suggestion.useCount, held.useCount)
+        updated = withLocalUses(suggestion, held, useCount)
+      } else if (held) {
+        updated = withNewerCategory(held, suggestion)
+      }
       if (updated === held && held.categoryClock !== suggestion.categoryClock) {
         return
       }
@@ -421,9 +451,8 @@ export function defineSuggestionsStore(
           loaded.filter((s) => (removedAt.get(s.id) ?? 0) <= startedAt),
           startedAt,
         )
-        const kept = new Set(toRaw(entry.suggestions).map((s) => s.id))
         for (const prev of held) {
-          if (!kept.has(prev.id)) localOnlyIds.value.delete(prev.id)
+          localOnlyIds.value.delete(prev.id)
         }
         holdsState.add(groupId)
         persist(groupId)

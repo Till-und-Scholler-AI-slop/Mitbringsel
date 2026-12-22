@@ -251,7 +251,7 @@ describe('assigning a category', () => {
 })
 
 describe('a category from the server', () => {
-  it('changes nothing but the category of a suggestion that is there', async () => {
+  it('changes nothing but the category and the ID of a suggestion that is there', async () => {
     const { stores, services, events, storage } = setup()
     services.suggestions.list.mockResolvedValueOnce([eggs()])
     await stores.suggestions.load(GROUP)
@@ -260,12 +260,12 @@ describe('a category from the server', () => {
 
     events.emit(
       categoryChanged(
-        eggs({ id: 'other-id', name: 'EIER', category: 'pantry', categoryClock: at(-1) }),
+        eggs({ id: 's-eggs-2', name: 'EIER', category: 'pantry', categoryClock: at(-1) }),
       ),
     )
     await flushPromises()
 
-    const after = [{ ...before, category: 'pantry', categoryClock: at(-1) }]
+    const after = [{ ...before, id: 's-eggs-2', category: 'pantry', categoryClock: at(-1) }]
     expect(stores.suggestions.suggestionsOf(GROUP)).toEqual(after)
     expect(storage.writeSuggestions).toHaveBeenLastCalledWith('u1', GROUP, after)
   })
@@ -296,6 +296,52 @@ describe('a category from the server', () => {
 
     events.emit(categoryChanged(eggs({ category: 'pantry', categoryClock: at(-1) })))
     expect(stores.suggestions.suggestionsOf(GROUP)).toEqual([])
+  })
+
+  // Someone forgot the eggs and assigned them again: a new entry on the server.
+  // Its ID is later, but its clock may be older (assigned offline before).
+  it.each(['event', 'answer'])('of a new entry wins over the forgotten one (%s)', async (from) => {
+    const { stores, services, events, outbox, categoryOf } = setup()
+    const renewed = eggs({ id: 's-eggs-2', category: 'pantry', categoryClock: at(-5) })
+    events.emit(categoryChanged(eggs({ category: 'drinks', categoryClock: at(-1) })))
+
+    if (from === 'event') {
+      events.emit(categoryChanged(renewed))
+    } else {
+      await stores.items.setCategory(GROUP, 'Eier', 'pantry')
+      outbox.answer({ kind: 'setCategory', suggestion: renewed })
+      await flushPromises()
+    }
+    expect(categoryOf('Eier').category).toBe('pantry')
+
+    // "Forget" names the entry the server has.
+    services.suggestions.remove.mockResolvedValueOnce(undefined)
+    await stores.suggestions.remove(GROUP, stores.suggestions.suggestionsOf(GROUP)[0]!.id)
+    expect(services.suggestions.remove).toHaveBeenCalledWith(GROUP, 's-eggs-2')
+    expect(stores.suggestions.suggestionsOf(GROUP)).toEqual([])
+  })
+
+  it('of a forgotten entry is ignored, even with a later clock', () => {
+    const { stores, events } = setup()
+    const renewed = eggs({ id: 's-eggs-2', category: 'pantry', categoryClock: at(-5) })
+    events.emit(categoryChanged(renewed))
+    events.emit(categoryChanged(eggs({ category: 'drinks', categoryClock: at(-1) })))
+    expect(stores.suggestions.suggestionsOf(GROUP)).toEqual([renewed])
+  })
+
+  it('makes a suggestion recorded on this device one of the server', () => {
+    const { stores, events } = setup()
+    stores.suggestions.recordLocal(GROUP, { name: 'eier', quantity: 6, unit: 'piece' })
+    const local = stores.suggestions.suggestionsOf(GROUP)[0]!
+    const stored = eggs({ useCount: 4, category: 'pantry', categoryClock: at(-1) })
+    events.emit(categoryChanged(stored))
+
+    // The server may have counted the use already.
+    expect(stores.suggestions.suggestionsOf(GROUP)).toEqual([
+      { ...stored, name: 'eier', quantity: 6, lastUsedAt: local.lastUsedAt },
+    ])
+    expect(stores.suggestions.canForget('s-eggs')).toBe(true)
+    expect(stores.suggestions.isLocalOnly(local.id)).toBe(false)
   })
 
   it('goes with the household and with the user', async () => {
@@ -329,14 +375,11 @@ describe('loading the suggestions', () => {
     const answer = loading(fake)
     fake.events.emit(categoryChanged(eggs({ category: 'pantry', categoryClock: at(-1) })))
     const milk = makeSuggestion({ id: 's-milk' })
-    await answer([
-      milk,
-      eggs({ id: 'new-id', useCount: 9, category: 'drinks', categoryClock: at(-9) }),
-    ])
+    await answer([milk, eggs({ useCount: 9, category: 'drinks', categoryClock: at(-9) })])
 
     expect(fake.stores.suggestions.suggestionsOf(GROUP)).toEqual([
       milk,
-      eggs({ id: 'new-id', useCount: 9, category: 'pantry', categoryClock: at(-1) }),
+      eggs({ useCount: 9, category: 'pantry', categoryClock: at(-1) }),
     ])
   })
 
@@ -389,7 +432,25 @@ describe('loading the suggestions', () => {
     expect(fake.stores.suggestions.suggestionsOf(GROUP)).toEqual([eggs({ id: 'new-id' })])
   })
 
-  it('still knows that a kept suggestion has an ID of this device only', async () => {
+  it('drops a category that arrived meanwhile if the answer has a new entry', async () => {
+    const fake = setup()
+    const answer = loading(fake)
+    fake.events.emit(categoryChanged(eggs({ category: 'pantry', categoryClock: at(-1) })))
+    // Forgotten and bought again before the server read its answer.
+    await answer([eggs({ id: 's-eggs-2' })])
+    expect(fake.stores.suggestions.suggestionsOf(GROUP)).toEqual([eggs({ id: 's-eggs-2' })])
+  })
+
+  it('keeps a new entry that arrived meanwhile over the forgotten one', async () => {
+    const fake = setup()
+    const answer = loading(fake)
+    const renewed = eggs({ id: 's-eggs-2', category: 'pantry', categoryClock: at(-5) })
+    fake.events.emit(categoryChanged(renewed))
+    await answer([eggs({ category: 'drinks', categoryClock: at(-1) })])
+    expect(fake.stores.suggestions.suggestionsOf(GROUP)).toEqual([renewed])
+  })
+
+  it('keeps no ID of this device, also of a suggestion it keeps', async () => {
     const fake = setup()
     const answer = loading(fake)
     const { suggestions } = fake.stores
@@ -399,8 +460,9 @@ describe('loading the suggestions', () => {
     fake.events.emit(categoryChanged(eggs({ category: 'pantry', categoryClock: at(-1) })))
     await answer([])
 
-    expect(suggestions.suggestionsOf(GROUP).map((s) => s.id)).toEqual([local])
-    expect(suggestions.canForget(local!)).toBe(false)
+    expect(suggestions.suggestionsOf(GROUP).map((s) => s.id)).toEqual(['s-eggs'])
+    expect(suggestions.canForget('s-eggs')).toBe(true)
+    expect(suggestions.isLocalOnly(local!)).toBe(false)
     expect(suggestions.isLocalOnly(milk!)).toBe(false)
   })
 
