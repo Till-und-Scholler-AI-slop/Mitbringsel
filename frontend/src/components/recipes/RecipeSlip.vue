@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseStepper from '@/components/base/BaseStepper.vue'
@@ -8,20 +8,17 @@ import { SERVINGS_MAX, SERVINGS_MIN } from '@/services/recipeEditor'
 import { scaledAmount } from '@/services/recipeScale'
 import type { Recipe } from '@/types/api'
 
+import SlipPaper from './SlipPaper.vue'
+
 // The ingredients of a recipe as a receipt (boards "rezepte-ansicht-d-*"),
 // under the step that needs them, for as many servings as one chooses. The
-// choice only counts for this visit: another recipe, or other servings of
-// this one, start from what the recipe says.
+// page holds the choice (RecipeReadView).
 const props = defineProps<{ recipe: Recipe }>()
+const servings = defineModel<number>('servings', { required: true })
 
 const { t } = useI18n()
 const format = useLineFormat()
 const headingId = useId()
-
-const servings = ref(props.recipe.servings)
-watch([() => props.recipe.id, () => props.recipe.servings], () => {
-  servings.value = props.recipe.servings
-})
 
 const servingsText = computed(() => {
   const from = props.recipe.servings
@@ -68,116 +65,63 @@ const groups = computed(() =>
 </script>
 
 <template>
-  <section class="slip" :aria-labelledby="headingId">
-    <span class="tape" aria-hidden="true" />
-    <div class="edge edge--top" aria-hidden="true" />
-    <div class="paper">
-      <div class="head">
-        <div class="heading">
-          <h2 :id="headingId" class="title">{{ t('recipes.read.ingredients') }}</h2>
-          <p class="servings">{{ servingsText }}</p>
-        </div>
-        <BaseStepper
-          v-if="rows.length > 0"
-          v-model="servings"
-          :label="t('recipes.editor.servings.label')"
-          :decrease-label="t('recipes.editor.servings.less')"
-          :increase-label="t('recipes.editor.servings.more')"
-          :min="SERVINGS_MIN"
-          :max="SERVINGS_MAX"
-        />
+  <SlipPaper class="slip" :aria-labelledby="headingId">
+    <div class="head">
+      <div class="heading">
+        <h2 :id="headingId" class="title">{{ t('recipes.read.ingredients') }}</h2>
+        <p class="servings">{{ servingsText }}</p>
       </div>
-      <div class="rule" aria-hidden="true" />
-
-      <template v-for="group in groups" :key="group.step ?? 'none'">
-        <h3 v-if="group.step !== null" class="step">
-          {{ t('recipes.read.step', { n: group.step }) }}
-        </h3>
-        <!-- role: Safari drops the list without its bullets otherwise. -->
-        <ul class="rows" role="list">
-          <li v-for="(row, i) in group.rows" :key="i" class="row">
-            <span class="sr-only spoken"
-              ><span :lang="recipe.locale">{{ row.spokenName }}</span
-              >{{ row.spokenRest }}</span
-            >
-            <span class="what" aria-hidden="true">
-              <span class="name" :lang="recipe.locale">{{ row.name }}</span>
-              <span v-if="row.note" class="note" :lang="recipe.locale">{{ row.note }}</span>
-              <span v-if="row.optional" class="optional">{{ row.optional }}</span>
-            </span>
-            <span v-if="row.amount" class="amount" aria-hidden="true">
-              <span class="dots" />
-              <span class="quantity">{{ row.amount }}</span>
-            </span>
-          </li>
-        </ul>
-      </template>
-
-      <div v-if="rows.length > 0" class="rule rule--total" aria-hidden="true" />
-      <p class="total">
-        <span class="total-label">{{ t('recipes.read.total') }}</span>
-        {{ ' ' }}
-        <span class="total-count">{{ t('recipes.list.ingredients', rows.length) }}</span>
-      </p>
+      <BaseStepper
+        v-if="rows.length > 0"
+        v-model="servings"
+        :label="t('recipes.editor.servings.label')"
+        :decrease-label="t('recipes.editor.servings.less')"
+        :increase-label="t('recipes.editor.servings.more')"
+        :min="SERVINGS_MIN"
+        :max="SERVINGS_MAX"
+      />
     </div>
-    <div class="edge edge--bottom" aria-hidden="true" />
-  </section>
+    <div class="rule" aria-hidden="true" />
+
+    <template v-for="group in groups" :key="group.step ?? 'none'">
+      <h3 v-if="group.step !== null" class="step">
+        {{ t('recipes.read.step', { n: group.step }) }}
+      </h3>
+      <!-- role: Safari drops the list without its bullets otherwise. -->
+      <ul class="rows" role="list">
+        <li v-for="(row, i) in group.rows" :key="i" class="row">
+          <span class="sr-only spoken"
+            ><span :lang="recipe.locale">{{ row.spokenName }}</span
+            >{{ row.spokenRest }}</span
+          >
+          <span class="what" aria-hidden="true">
+            <span class="name" :lang="recipe.locale">{{ row.name }}</span>
+            <span v-if="row.note" class="note" :lang="recipe.locale">{{ row.note }}</span>
+            <span v-if="row.optional" class="optional">{{ row.optional }}</span>
+          </span>
+          <span v-if="row.amount" class="amount" aria-hidden="true">
+            <span class="dots" />
+            <span class="quantity">{{ row.amount }}</span>
+          </span>
+        </li>
+      </ul>
+    </template>
+
+    <div v-if="rows.length > 0" class="rule rule--total" aria-hidden="true" />
+    <p class="total">
+      <span class="total-label">{{ t('recipes.read.total') }}</span>
+      {{ ' ' }}
+      <span class="total-count">{{ t('recipes.list.ingredients', rows.length) }}</span>
+    </p>
+  </SlipPaper>
 </template>
 
 <style scoped>
 .slip {
-  --slip-paper: var(--color-surface);
-  --slip-tooth: 9px;
   /* The stepper fits on the paper too with "100" at 200 % on 320px. */
   --size-touch: min(3rem, 15vw);
 
-  position: relative;
   margin: 6px 6px 0;
-  /* Follows the teeth, which a box-shadow would not. */
-  filter: drop-shadow(0 4px 0 var(--color-slip-shadow));
-}
-
-.tape {
-  position: absolute;
-  z-index: 1;
-  top: -6px;
-  left: 50%;
-  width: 92px;
-  height: 26px;
-  margin-left: -46px;
-  background: var(--color-slip-tape);
-  transform: rotate(-2deg);
-}
-
-/* The torn edges: a row of triangles out of two gradients. */
-.edge {
-  height: var(--slip-tooth);
-  background-size: var(--slip-tooth) var(--slip-tooth);
-  background-repeat: repeat-x;
-}
-
-/* The paper overlaps both edges by a pixel, so no hairline shows between
-   them where the height is not a whole number of device pixels. */
-.edge--top {
-  margin-bottom: -1px;
-  background-image:
-    linear-gradient(45deg, var(--slip-paper) 50%, transparent 50%),
-    linear-gradient(315deg, var(--slip-paper) 50%, transparent 50%);
-}
-
-.edge--bottom {
-  margin-top: -1px;
-  background-image:
-    linear-gradient(135deg, var(--slip-paper) 50%, transparent 50%),
-    linear-gradient(225deg, var(--slip-paper) 50%, transparent 50%);
-}
-
-.paper {
-  display: flex;
-  flex-direction: column;
-  /* With a large font on a small phone the room goes to the text. */
-  padding: 1.125rem min(var(--space-4), 5vw) var(--space-3);
-  background: var(--slip-paper);
 }
 
 .head {
@@ -334,11 +278,9 @@ const groups = computed(() =>
 /* In line with the picture, on the desktop. */
 @media (min-width: 48rem) {
   .slip {
-    margin: 0;
-  }
+    --slip-gutter: 1.375rem;
 
-  .paper {
-    padding-inline: 1.375rem;
+    margin: 0;
   }
 }
 </style>

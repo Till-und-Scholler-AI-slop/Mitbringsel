@@ -26,6 +26,7 @@ import { draftChanges } from '@/composables/useRecipeDraft'
 import { backOrReplace } from '@/router/historyNav'
 import { apiErrorCode, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { rememberDeletedRecipe, wasDeletedHere } from '@/services/deletedRecipes'
+import { SERVINGS_MIN } from '@/services/recipeEditor'
 import { useAuthStore } from '@/stores/auth'
 import { useRecipesStore } from '@/stores/recipes'
 import type { Recipe } from '@/types/api'
@@ -129,6 +130,17 @@ const recipe = computed(() => {
   if (own) return own
   return fetched.value?.id === props.id ? fetched.value : null
 })
+// How many servings the amounts are shown for. The choice only counts for
+// this visit: another recipe, or other servings of this one, start from what
+// the recipe says.
+const servings = ref(SERVINGS_MIN)
+watch(
+  [() => recipe.value?.id, () => recipe.value?.servings],
+  () => {
+    if (recipe.value) servings.value = recipe.value.servings
+  },
+  { immediate: true },
+)
 // Only an own recipe can be changed; the store holds only those.
 const own = computed(() => recipes.get(props.id) !== null)
 // Only someone else's recipe can be bookmarked and copied. Not just "not
@@ -208,7 +220,7 @@ function toList() {
           </div>
 
           <template v-if="recipe">
-            <RecipeSlip class="slip-area" :recipe="recipe" />
+            <RecipeSlip v-model:servings="servings" class="slip-area" :recipe="recipe" />
             <RecipeSteps
               v-if="recipe.steps.length > 0"
               class="steps-area"
