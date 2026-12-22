@@ -351,10 +351,23 @@ describe('AddToListSheet: rows', () => {
   })
 
   it.each([
-    ['is for this recipe already', { note: 'Bio', recipeId: 'r1' }],
-    ['has no room for more', { note: 'x'.repeat(ITEM_NOTE_MAX_LENGTH) }],
-  ])('does not promise spoons that are not sent: the note %s', async (_why, item) => {
+    ['names the recipe', { note: '150 g + 1 EL für Lasagne' }, '300 g + 2 EL für Lasagne'],
+    ['is of this recipe', { note: '+ 1 EL', recipeId: 'r1' }, '+ 2 EL'],
+  ])('adds up the second time, as sent: the note %s', async (_which, item, note) => {
     serve([makeItem({ id: 'i1', name: 'Butter', quantity: 150, unit: 'g', ...item })])
+    const { wrapper } = await openSheet(
+      lasagne(grams('Butter', 150), ingredient('Butter', { quantity: 1, unit: 'tbsp' })),
+    )
+    expect(hints(row(wrapper, 'Butter'))).toEqual(['+150 g → 300 g', `Notiz: ${note}`])
+    await submitButton(wrapper).trigger('click')
+    expect(batches()[0]!.updates).toMatchObject([
+      { quantity: 300, note: { from: item.note, to: note } },
+    ])
+  })
+
+  it('does not promise spoons that are not sent: the note has no room for more', async () => {
+    const note = 'x'.repeat(ITEM_NOTE_MAX_LENGTH)
+    serve([makeItem({ id: 'i1', name: 'Butter', quantity: 150, unit: 'g', note })])
     const { wrapper } = await openSheet(
       lasagne(grams('Butter', 150), ingredient('Butter', { quantity: 1, unit: 'tbsp' })),
     )

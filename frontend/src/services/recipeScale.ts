@@ -8,7 +8,13 @@
 
 import type { IngredientUnit, Recipe, RecipeIngredientInput } from '@/types/api'
 
-import { formatQuantity, type LineFormat, noteRange, withUnitWord } from './ingredientLine'
+import {
+  formatQuantity,
+  type LineFormat,
+  noteRange,
+  unitOfWord,
+  withUnitWord,
+} from './ingredientLine'
 import { QUANTITY_DECIMALS } from './itemForm'
 import { decimalSeparatorFor } from './quickAdd'
 
@@ -69,6 +75,40 @@ export function scaledQuantityText(
   if (quantity === null || quantity === undefined) return ''
   const { number, value } = scaledNumber(quantity, unit, from, to, format)
   return withUnitWord(number, value, unit, format)
+}
+
+// A number as scaledQuantityText writes it: whole digits, then decimals or a
+// glyph, then the word of the unit.
+const WRITTEN_QUANTITY = /^(\d*)(?:[.,](\d+)|([½¼¾⅓⅔]))?(?: (.+))?$/
+const GLYPH_VALUES: Record<string, number> = {
+  '½': 1 / 2,
+  '¼': 1 / 4,
+  '¾': 3 / 4,
+  '⅓': 1 / 3,
+  '⅔': 2 / 3,
+}
+
+/** An amount as a text says it; without a unit it is a count. */
+export interface WrittenQuantity {
+  quantity: number
+  unit: IngredientUnit | null
+}
+
+/**
+ * The amount of a text that scaledQuantityText wrote in this language, or
+ * null for every other text, however close: "1 Dosen", "0,5 kg" (written
+ * "½ kg"), "2–3", "1 cup".
+ */
+export function readQuantityText(text: string, format: LineFormat): WrittenQuantity | null {
+  const m = WRITTEN_QUANTITY.exec(text)
+  if (!m) return null
+  const [, whole, decimals = '0', glyph, word] = m
+  const unit = word === undefined ? null : unitOfWord(word)
+  if (unit === undefined) return null
+  const part = glyph === undefined ? 0 : GLYPH_VALUES[glyph]!
+  const read = { quantity: Number(`${whole || 0}.${decimals}`) + part, unit }
+  // The pattern is generous; writing the amount again is what decides.
+  return scaledQuantityText(read, 1, 1, format) === text ? read : null
 }
 
 /** An amount to add up. */

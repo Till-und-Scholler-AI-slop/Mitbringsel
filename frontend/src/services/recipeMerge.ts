@@ -16,12 +16,14 @@ import {
   type AmountPart,
   exactQuantity,
   isWhole,
+  readQuantityText,
   roundAboveZero,
   SCALED_DECIMALS,
   scaledQuantityText,
   scaledSum,
   scaledSumText,
   scaleQuantity,
+  type WrittenQuantity,
 } from './recipeScale'
 import { suggestionHistoryKey } from './suggestions'
 
@@ -224,13 +226,11 @@ function newItem(need: Need, amount: Amount | null): NewItemFields {
     name: need.name,
     quantity: amount?.quantity ?? null,
     unit: amount?.unit ?? null,
-    note: need.rest && amount ? `+ ${need.rest}` : need.rest,
+    note: need.rest && amount ? restEntry(need.rest) : need.rest,
   }
 }
 
-// The note of an item with the share of the recipe at its end; null to leave
-// it alone. The app only ever appends and never reads the text back, so a
-// note written by hand stays as it is.
+// The note of an item with the share of the recipe; null to leave it alone.
 function noteWithShare(
   item: MergeItem,
   need: Need,
@@ -238,13 +238,99 @@ function noteWithShare(
   recipe: MergeRecipe,
   text: MergeText,
 ): { from: string | null; to: string } | null {
-  // All of it is for this recipe already.
-  if (item.recipeId === recipe.id) return null
-  // For the same servings: the need is scaled already.
-  const number = scaledQuantityText(amount, 1, 1, text)
-  const share = text.share(joinAmounts([number, need.rest]), recipe.title)
-  const to = item.note ? `${item.note}${NOTE_SEPARATOR}${share}` : share
+  let to: string
+  if (item.recipeId === recipe.id) {
+    // All of it is for this recipe already: the quantity says how much, and
+    // only the rest needs words, as in newItem.
+    if (need.rest === null) return null
+    to = addToNote(item.note, need.rest, restEntry, text)
+  } else {
+    // For the same servings: the need is scaled already.
+    const added = joinAmounts([scaledQuantityText(amount, 1, 1, text), need.rest])
+    to = isClearTitle(recipe.title, text)
+      ? addToNote(item.note, added, (sum) => text.share(sum, recipe.title), text)
+      : appendToNote(item.note, text.share(added, recipe.title))
+  }
   return isItemNoteTooLong(to) ? null : { from: item.note, to }
+}
+
+// How the note of an item made by a recipe says what its quantity leaves out.
+function restEntry(rest: string): string {
+  return `${AMOUNT_SEPARATOR.trimStart()}${rest}`
+}
+
+// Whether the title has none of the signs a note is read by.
+function isClearTitle(title: string, text: MergeText): boolean {
+  const signs = [NOTE_SEPARATOR, AMOUNT_SEPARATOR, text.share('', '')]
+  return signs.every((sign) => !` ${title} `.includes(sign))
+}
+
+// The note with `added` in it: added up with the entries that `write` wrote,
+// at the place of the first of them, or else at the end. A note may be
+// written by hand, so an entry counts only if the app would write exactly
+// this text for the amount read from it. Every other one stays as it is.
+function addToNote(
+  note: string | null,
+  added: string,
+  write: (amounts: string) => string,
+  format: LineFormat,
+): string {
+  const addedParts = readAmounts(added, format)
+  if (!note || !addedParts) return appendToNote(note, write(added))
+
+  const frame = write('')
+  const kept: string[] = []
+  const found: WrittenQuantity[] = []
+  let place: number | null = null
+  for (const entry of note.split(NOTE_SEPARATOR)) {
+    const amounts = entry.replace(frame, '')
+    const parts = write(amounts) === entry ? readAmounts(amounts, format) : null
+    if (parts && kindOf(parts) === kindOf(addedParts)) {
+      place ??= kept.length
+      found.push(...parts)
+    } else {
+      kept.push(entry)
+    }
+  }
+  const sum = amountsText([...found, ...addedParts], format)
+  kept.splice(place ?? kept.length, 0, write(sum))
+  return kept.join(NOTE_SEPARATOR)
+}
+
+function appendToNote(note: string | null, entry: string): string {
+  return note ? `${note}${NOTE_SEPARATOR}${entry}` : entry
+}
+
+// The amounts of a text such as "150 g + 1 EL", or null if amountsText would
+// not write it like this: "1 EL + 150 g", "100 g + 2", "1 EL + 1 EL".
+function readAmounts(text: string, format: LineFormat): WrittenQuantity[] | null {
+  const parts = text.split(AMOUNT_SEPARATOR).map((part) => readQuantityText(part, format))
+  if (!parts.every((part) => part !== null)) return null
+  return amountsText(parts, format) === text ? parts : null
+}
+
+// What the amounts of an entry measure, null for a rest of only spoons. The
+// one an item can say comes first.
+function kindOf([first]: readonly WrittenQuantity[]): Measure['kind'] | null {
+  return first && hasItemUnit(first) ? measureOf(first.unit).kind : null
+}
+
+// Amounts of one kind added up and written as a need says them: what an item
+// can say first, then one per other unit.
+function amountsText(parts: readonly WrittenQuantity[], format: LineFormat): string {
+  const measured = parts.filter(hasItemUnit)
+  const others = parts.filter((part) => !hasItemUnit(part))
+  // Scaled already, and there are no ranges, whose language would matter.
+  const once = { from: 1, to: 1 }
+  const recipeFormat = { ...format, recipeSeparator: format.decimalSeparator }
+  const texts = [restOf(others, once, recipeFormat)]
+  if (measured.length > 0) {
+    const unit = smallestUnit(measured)
+    // Not rounded up: 1½ pieces entered by hand stay 1½.
+    const sum = { quantity: measuredTotal(measured, unit, once, recipeFormat), unit }
+    texts.unshift(scaledQuantityText(withinLimit(sum) ?? sum, 1, 1, format))
+  }
+  return joinAmounts(texts)
 }
 
 // The needs of one name: one per kind of amount, in the order of the recipe.
@@ -287,10 +373,14 @@ function areOnlyPinches(parts: readonly NeedIngredient[]): boolean {
   return amounts.length > 0 && amounts.every((i) => i.unit === 'pinch')
 }
 
-type MeasuredIngredient = NeedIngredient & { quantity: number; unit?: Unit | null }
+// What adding up reads of an ingredient.
+type IngredientAmount = Pick<NeedIngredient, 'quantity' | 'unit' | 'note'>
+type MeasuredIngredient = IngredientAmount & { quantity: number; unit?: Unit | null }
 
 // Whether an item can say the amount. Without a unit it is a count.
-function hasItemUnit(ingredient: NeedIngredient): ingredient is MeasuredIngredient {
+function hasItemUnit<T extends IngredientAmount>(
+  ingredient: T,
+): ingredient is T & MeasuredIngredient {
   const { quantity, unit } = ingredient
   return typeof quantity === 'number' && (!unit || unit in MEASURES)
 }
@@ -302,13 +392,17 @@ function totalOf(
 ): Pick<Need, 'quantity' | 'unit'> {
   if (parts.length === 0) return { quantity: null, unit: null }
   // The smallest unit of them, so scaling rounds no 5 g away next to 1 kg.
-  const unit = parts
-    .map((i) => i.unit ?? null)
-    .reduce((a, b) => (measureOf(b).size < measureOf(a).size ? b : a))
+  const unit = smallestUnit(parts)
   const quantity = measureOf(unit).counted
     ? countedTotal(parts, unit, servings, format)
     : measuredTotal(parts, unit, servings, format)
   return withinLimit({ quantity, unit }) ?? { quantity, unit }
+}
+
+function smallestUnit(parts: readonly MeasuredIngredient[]): Unit | null {
+  return parts
+    .map((i) => i.unit ?? null)
+    .reduce((a, b) => (measureOf(b).size < measureOf(a).size ? b : a))
 }
 
 // Pieces or packs: whole ones, rounded up after adding up.
@@ -343,7 +437,7 @@ function measuredTotal(
 
 // The amounts in units no item has, one per unit: "1 Dose + 2 EL".
 function restOf(
-  parts: readonly NeedIngredient[],
+  parts: readonly IngredientAmount[],
   servings: Servings,
   format: RecipeFormat,
 ): string | null {

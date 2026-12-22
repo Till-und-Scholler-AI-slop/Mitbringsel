@@ -782,10 +782,174 @@ describe('mergeNeeds', () => {
       expect(noteOf({ recipeId: 'lasagne', note: 'Type 405' })).toBeNull()
     })
 
-    it('names the recipe again on an item written by hand', () => {
-      expect(noteOf({ note: '200 g für Lasagne' })?.to).toBe(
-        '200 g für Lasagne · 200 g für Lasagne',
-      )
+    const quiche = { id: 'quiche', title: 'Quiche' }
+    const flour = [ing('Mehl', 200, 'g')]
+    const butter = [ing('Mehl', 150, 'g'), ing('Mehl', 1, 'tbsp')]
+
+    describe('of the same recipe again adds up', () => {
+      it.each<{ note: string; ingredients?: NeedIngredient[]; text?: MergeText; to: string }>([
+        { note: '200 g für Quiche', to: '400 g für Quiche' },
+        { note: 'Bio · 100 g für Quiche', to: 'Bio · 300 g für Quiche' },
+        {
+          note: '200 g für Quiche · 100 g für Lasagne',
+          to: '400 g für Quiche · 100 g für Lasagne',
+        },
+        {
+          note: '150 g + 1 EL für Quiche',
+          ingredients: butter,
+          to: '300 g + 2 EL für Quiche',
+        },
+        // Written twice by an older version of the app.
+        { note: '200 g für Quiche · Bio · 200 g für Quiche', to: '600 g für Quiche · Bio' },
+        // One amount in g and kg, in the smaller unit as needsOf has it.
+        { note: '1½ kg für Quiche', to: '1700 g für Quiche' },
+        { note: '900 g für Quiche', to: '1100 g für Quiche' },
+        {
+          note: '200 g für Quiche',
+          ingredients: [ing('Mehl', 1.2, 'kg')],
+          to: '1400 g für Quiche',
+        },
+        {
+          note: '1,2 kg für Quiche',
+          ingredients: [ing('Mehl', 1.25, 'kg')],
+          to: '2,45 kg für Quiche',
+        },
+        { note: '99900 g für Quiche', to: '100,1 kg für Quiche' },
+        {
+          note: '⅓ kg für Quiche',
+          ingredients: [ing('Mehl', 0.667, 'kg')],
+          to: '1 kg für Quiche',
+        },
+        // Different spoons side by side, singular to plural.
+        {
+          note: '150 g + 1 TL für Quiche',
+          ingredients: butter,
+          to: '300 g + 1 TL + 1 EL für Quiche',
+        },
+        { note: '150 g für Quiche', ingredients: butter, to: '300 g + 1 EL für Quiche' },
+        {
+          note: '100 g + 1 Prise für Quiche',
+          ingredients: [...flour, ing('Mehl', 1, 'pinch')],
+          to: '300 g + 2 Prisen für Quiche',
+        },
+        {
+          note: '1.2 kg + ½ tsp for Quiche',
+          ingredients: [ing('Mehl', 1.25, 'kg'), ing('Mehl', 1, 'tsp')],
+          text: en,
+          to: '2.45 kg + 1½ tsp for Quiche',
+        },
+        {
+          note: 'organic · 1 kg + 1 clove for Quiche',
+          ingredients: [ing('Mehl', 1, 'kg'), ing('Mehl', 1, 'clove')],
+          text: en,
+          to: 'organic · 2 kg + 2 cloves for Quiche',
+        },
+      ])('$note → $to', ({ note, ingredients = flour, text = de, to }) => {
+        expect(noteOf({ note }, quiche, ingredients, text)).toEqual({ from: note, to })
+      })
+
+      it('for pieces, also half ones entered by hand', () => {
+        const eggs = [open('Eier', 6, null, { note: '1½ für Quiche' })]
+        const [row] = merge(eggs, [ing('Eier', 3, 'piece')], { recipe: quiche })
+        expect(row).toMatchObject({ quantity: 9, note: { to: '4½ für Quiche' } })
+      })
+
+      it('for millilitres and litres', () => {
+        const milk = [open('Milch', 1, 'l', { note: 'Bio · 100 ml für Quiche' })]
+        const ingredients = [ing('Milch', 100, 'ml')]
+        const [row] = merge(milk, ingredients, { recipe: quiche })
+        expect(row).toMatchObject({ quantity: 1.1, note: { to: 'Bio · 200 ml für Quiche' } })
+      })
+
+      it('for other servings', () => {
+        const items = [open('Mehl', 1, 'kg', { note: '200 g für Quiche' })]
+        const [row] = merge(items, flour, { recipe: quiche, servings: { from: 4, to: 6 } })
+        expect(row).toMatchObject({ quantity: 1.3, note: { to: '500 g für Quiche' } })
+      })
+    })
+
+    describe('leaves alone what the app would not write, and appends', () => {
+      it.each([
+        '200g für Quiche',
+        '200 g  für Quiche',
+        'ca. 200 g für Quiche',
+        '200 g für Quiche!',
+        '200 g für Quiche, Bio',
+        '200 g für quiche',
+        '200 G für Quiche',
+        '200 g für Quiche ',
+        'Bio\n200 g für Quiche',
+        'Bio, 200 g für Quiche',
+        // Another recipe, or this one before it was renamed.
+        '200 g für Omas Quiche',
+        '200 g für Suppe für Quiche',
+        // Another language or its decimal sign.
+        '200 g for Quiche',
+        '1.2 kg für Quiche',
+        // Amounts written in another way.
+        '0,5 kg für Quiche',
+        '1.000 g für Quiche',
+        '0200 g für Quiche',
+        '0 g für Quiche',
+        '100000000000000000000000 g für Quiche',
+        '2–3 für Quiche',
+        '1 Becher für Quiche',
+        '200 g + 1 Esslöffel für Quiche',
+        '200 g + 2 Prise für Quiche',
+        '200 g + etwas für Quiche',
+        '1 EL + 200 g für Quiche',
+        '200 g + 1 EL + 1 EL für Quiche',
+        '200 g + 2 für Quiche',
+        '1 kg + 200 g für Quiche',
+        // Nothing to add grams to.
+        '2 für Quiche',
+        '1 EL für Quiche',
+        '+ 1 EL',
+        'für Quiche',
+        ' für Quiche',
+        '·',
+      ])('%j', (note) => {
+        expect(noteOf({ note }, quiche)?.to).toBe(`${note} · 200 g für Quiche`)
+      })
+
+      it.each([
+        ['Quiche · Tarte', de, '200 g für Quiche · Tarte'],
+        ['Quiche + Salat', de, '200 g für Quiche + Salat'],
+        ['Suppe für Gäste', de, '200 g für Suppe für Gäste'],
+        ['für Gäste', de, '200 g für für Gäste'],
+        ['Soup for two', en, '200 g for Soup for two'],
+      ])('the title "%s"', (title, text, note) => {
+        expect(noteOf({ note }, { id: 'x', title }, flour, text)?.to).toBe(`${note} · ${note}`)
+      })
+    })
+
+    describe('of an item made by the recipe adds up the rest', () => {
+      it.each<{ name: string; note: string | null; text?: MergeText; to: string }>([
+        { name: 'as it was made', note: '+ 1 EL', to: '+ 2 EL' },
+        { name: 'in English', note: '+ 1 tbsp', text: en, to: '+ 2 tbsp' },
+        { name: 'another spoon', note: '+ 1 TL', to: '+ 1 TL + 1 EL' },
+        {
+          name: 'with other entries',
+          note: 'Bio · + 1 EL · 100 g für Lasagne',
+          to: 'Bio · + 2 EL · 100 g für Lasagne',
+        },
+        { name: 'no rest so far', note: null, to: '+ 1 EL' },
+        { name: 'only a note by hand', note: 'Bio', to: 'Bio · + 1 EL' },
+        { name: 'changed by hand', note: '+ 1 EL, weich', to: '+ 1 EL, weich · + 1 EL' },
+        { name: 'no amount the app writes there', note: '+ 200 g', to: '+ 200 g · + 1 EL' },
+        { name: 'without the sign', note: '1 EL', to: '1 EL · + 1 EL' },
+      ])('$name', ({ note, text = de, to }) => {
+        const item = { recipeId: 'quiche', note }
+        expect(noteOf(item, quiche, butter, text)).toEqual({ from: note, to })
+      })
+    })
+
+    it('stays the same if the sum would get too long', () => {
+      const share = '900 g für Quiche'
+      const by = 'x'.repeat(ITEM_NOTE_MAX_LENGTH - ` · ${share}`.length)
+      const note = `${by} · ${share}`
+      expect(noteOf({ note }, quiche, [ing('Mehl', 50, 'g')])?.to).toBe(`${by} · 950 g für Quiche`)
+      expect(noteOf({ note }, quiche, [ing('Mehl', 100, 'g')])).toBeNull()
     })
 
     it('follows the language', () => {
@@ -822,6 +986,75 @@ describe('mergeNeeds', () => {
       const [row] = merge([open('Mehl', 1, 'kg', { note })], [ing('Mehl', 200, 'g')])
       expect(row).toMatchObject({ kind: 'update', quantity: 1.2, note: null })
     })
+  })
+})
+
+describe('any recipe several times on one item', () => {
+  const SEED = 518
+  const ROUNDS = 1000
+
+  it('says the total and keeps every other word', () => {
+    const random = seededRandom(SEED)
+    const int = (max: number) => Math.floor(random() * max)
+    const pick = <T>(values: readonly T[]): T => values[int(values.length)]!
+    // What someone may write around the share.
+    const byHand = ['Bio', '', ' ', '200 g', '250g für Lasagne', '2–3 for Lasagne', 'A + B']
+    const spoons = ['tsp', 'tbsp', 'pinch', 'clove', 'slice'] as const
+
+    for (let round = 0; round < ROUNDS; round++) {
+      const [text, other] = pick([
+        [de, en],
+        [en, de],
+      ])
+      const handEntries = () =>
+        Array.from({ length: int(3) }, () =>
+          pick([...byHand, other.share('200 g', lasagne.title), text.share('100 g', 'Pizza')]),
+        )
+      const unit = pick(['g', 'kg', 'ml', 'l', 'piece', 'pack'] as const)
+      // Whole ones of what one counts: each time is rounded up on its own.
+      const isCounted = unit === 'piece' || unit === 'pack'
+      // Not both in one recipe: ½ + ⅓ is written as 0.833, and the note knows
+      // no more than that.
+      const fractions = pick([
+        [0.5, 0.25, 1.5],
+        [0.333, 0.667, 1.333],
+      ])
+      const quantity = () => (isCounted ? 1 + int(20) : pick([1 + int(900), ...fractions]))
+      const ingredients = [
+        ing('Mehl', quantity(), unit),
+        ...Array.from({ length: int(4) }, () =>
+          ing('Mehl', pick([1, 2, ...fractions]), pick(spoons)),
+        ),
+      ]
+      const isOwn = random() < 0.3
+      const recipeId = isOwn ? lasagne.id : undefined
+
+      const before = handEntries()
+      const after = handEntries()
+      const times = 1 + int(6)
+      let item = open('Mehl', 1, unit, { recipeId, note: before.join(' · ') || null })
+      for (let time = 1; time <= times; time++) {
+        const [row] = merge([item], ingredients, { text })
+        if (row?.kind !== 'update') throw new Error(`expected an update, got ${row?.kind}`)
+        // Someone adds words after the first time.
+        const note = [row.note ? row.note.to : item.note, ...(time === 1 ? after : [])]
+        item = { ...item, note: note.filter((entry) => entry !== null).join(' · ') || null }
+      }
+
+      // The same ingredients written so many times into one recipe.
+      const [all] = needsOf(
+        Array.from({ length: times }, () => ingredients).flat(),
+        same,
+        text,
+        'de',
+      )
+      const [fresh] = mergeNeeds([all!], [open('Mehl', 1, unit)], lasagne, text)
+      const share = fresh?.kind === 'update' ? fresh.note!.to : ''
+      const own = all!.rest === null ? [] : [`+ ${all!.rest}`]
+      const first = before.join(' · ') === '' ? [] : before
+      const want = [...first, ...(isOwn ? own : [share]), ...after].join(' · ')
+      expect(item.note ?? '', `round ${round}`).toBe(want)
+    }
   })
 })
 
@@ -865,7 +1098,16 @@ describe('any recipe on any list', () => {
       const items = listOf(8, (i) =>
         open(pick(names).trim(), random() < 0.2 ? null : quantity(), pick(itemUnits), {
           id: `i${i}`,
-          note: pick([null, 'Bio', 'x'.repeat(400 + int(101)), '🍝'.repeat(400 + int(101))]),
+          note: pick([
+            null,
+            'Bio',
+            'x'.repeat(400 + int(101)),
+            '🍝'.repeat(400 + int(101)),
+            // Shares and rests the app reads back, with room for a digit or not.
+            '200 g für Lasagne · 1 for Lasagne · + 1 EL',
+            `${'x'.repeat(470 + int(10))} · 99 g für Lasagne`,
+            `${'x'.repeat(490 + int(3))} · + 9 EL`,
+          ]),
           recipeId: pick([undefined, 'lasagne', 'pizza']),
         }),
       )
