@@ -235,6 +235,12 @@ func TestAddItemsBatch_serviceRules(t *testing.T) {
 		{"a note that is too long", batchBody(entry(testNewItemID, `,"note":"`+tooLong+`"`), ""), apigen.ErrorCodeItemNoteInvalid},
 		{"a new note that is too long", noteOf("Bio", tooLong), apigen.ErrorCodeItemNoteInvalid},
 		{"a seen note that is too long", noteOf(tooLong, "Bio"), apigen.ErrorCodeItemNoteInvalid},
+		{"NUL in a name", batchBody(strings.Replace(entry(testNewItemID, ""), "Eier", `E\u0000ier`, 1), ""), apigen.ErrorCodeItemNameInvalid},
+		{"NUL in a note", batchBody(entry(testNewItemID, `,"note":"\u0000"`), ""), apigen.ErrorCodeItemNoteInvalid},
+		{"NUL in a new note", batchBody("", batchUpdateBody(`,"note":{"from":"Bio","to":"B\u0000io"}`)), apigen.ErrorCodeItemNoteInvalid},
+		{"NUL in a seen note", batchBody("", batchUpdateBody(`,"note":{"from":"B\u0000io","to":"Bio"}`)), apigen.ErrorCodeItemNoteInvalid},
+		{"NUL in the name of a fallback", batchBody("", strings.Replace(batchUpdateBody(""), "Mehl", `M\u0000ehl`, 1)), apigen.ErrorCodeItemNameInvalid},
+		{"NUL in the note of a fallback", batchBody("", strings.Replace(batchUpdateBody(""), `"Mehl"`, `"Mehl","note":"\u0000"`, 1)), apigen.ErrorCodeItemNoteInvalid},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -286,6 +292,7 @@ func TestAddItemsBatch_rateLimitedPerUser(t *testing.T) {
 		Users:     &fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}},
 		Items:     items,
 		ItemClock: fakeItemClock{},
+		Recipes:   &fakeRecipes{recipe: testRecipe(), created: true},
 	})
 	sendFrom := func(ip, method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -309,6 +316,10 @@ func TestAddItemsBatch_rateLimitedPerUser(t *testing.T) {
 	// Other item routes do not share the budget.
 	if rec := sendFrom("192.0.2.1", http.MethodPost, removeCheckedPathFor(), `{"itemIds":[]}`); rec.Code != http.StatusOK {
 		t.Errorf("remove checked after the limit: status = %d, want 200", rec.Code)
+	}
+	// Neither do the writes of recipes, which have a limit of their own.
+	if rec := sendFrom("192.0.2.1", http.MethodPost, recipesPath, createRecipeBody(minimalRecipeContentJSON)); rec.Code != http.StatusCreated {
+		t.Errorf("create recipe after the limit: status = %d, want 201", rec.Code)
 	}
 }
 
