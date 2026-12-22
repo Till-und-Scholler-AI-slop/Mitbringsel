@@ -117,6 +117,15 @@ describe('GroupSwitch', () => {
     expect(hint().exists()).toBe(true)
   })
 
+  it('explains nothing when the first use switches the groups off', async () => {
+    const { button, flip, hint } = setup({ on: true })
+
+    await flip()
+
+    expect(button().attributes('aria-checked')).toBe('false')
+    expect(hint().exists()).toBe(false)
+  })
+
   it('does not explain again what another tab has explained meanwhile', async () => {
     const here = setup()
     await setup().flip()
