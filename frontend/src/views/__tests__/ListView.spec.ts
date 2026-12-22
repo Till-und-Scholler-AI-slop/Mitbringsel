@@ -1085,6 +1085,19 @@ describe('ListView: context column on a wide screen', () => {
     await cardOf(w).get('input').trigger('input')
   }
 
+  it('offers the category in the card only for a list grouped on this device', async () => {
+    itemsService.list.mockResolvedValue(makeItems())
+    const flat = await mountView()
+    expect(cardOf(flat.wrapper).text()).not.toContain('Category')
+    flat.wrapper.unmount()
+
+    localStorage.setItem('mitbringsel.groupedLists', '["l1"]')
+    const { wrapper } = await mountView()
+    expect(cardOf(wrapper).text()).toContain('Category')
+    await openEdit(wrapper, 0)
+    expect(cardOf(wrapper).text()).toContain('Category')
+  })
+
   it('puts the chips at the top of the list column, not in the header', async () => {
     const { wrapper, router } = await mountView()
 
