@@ -394,6 +394,9 @@
       "atTop": "{name}, Platz 1 von {count}, ganz oben",
       "atBottom": "{name}, Platz {count} von {count}, ganz unten"
     },
+    "groups": {
+      "onlyOther": "Alles hier ist „Sonstiges“, darum gibt es keine Überschriften."
+    },
     "done": {
       "title": "Erledigt ({count})",
       "remove": "Entfernen",

@@ -394,6 +394,9 @@
       "atTop": "{name}, position 1 of {count}, already at the top",
       "atBottom": "{name}, position {count} of {count}, already at the bottom"
     },
+    "groups": {
+      "onlyOther": "Everything here is “Other”, so there are no headings."
+    },
     "done": {
       "title": "Done ({count})",
       "remove": "Remove",

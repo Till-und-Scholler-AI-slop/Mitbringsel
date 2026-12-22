@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { CONTEXT_COLUMN_QUERY } from '@/components/list/contextColumn'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useRemoveItems } from '@/composables/useRemoveItems'
+import { rowControlNow } from '@/services/rowControl'
 import { useGroupsStore } from '@/stores/groups'
 import { useItemsStore, type ItemChange } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
@@ -149,7 +150,9 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     const target = opener
     opener = null
     await nextTick()
-    if (target?.isConnected) target.focus()
+    // Saving may have moved the row to another group of the grouped view.
+    const back = target && rowControlNow(target)
+    if (back) back.focus()
     else if (hasOverview()) overviewCard.value?.focusStart()
   }
 
