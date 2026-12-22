@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LOCALE_STORAGE_KEY } from '@/i18n'
 import { LAST_LIST_STORAGE_KEY } from '@/services/lastList'
 import { OVERVIEW_STORAGE_KEY } from '@/services/contextOverview'
+import { GROUPED_LISTS_STORAGE_KEY } from '@/services/groupedLists'
 import { PENDING_STORAGE_KEY, THEME_STORAGE_KEY } from '@/services/preferences'
 import { RECENT_TARGETS_STORAGE_KEY } from '@/services/recentTargets'
 import { SIGNED_IN_STORAGE_KEY } from '@/services/signedInMarker'
@@ -38,6 +39,7 @@ describe('clearUserLocalKeys', () => {
         OVERVIEW_STORAGE_KEY,
         PENDING_STORAGE_KEY,
         RECENT_TARGETS_STORAGE_KEY,
+        GROUPED_LISTS_STORAGE_KEY,
       ]),
     )
     expect(USER_STORAGE_KEYS).not.toContain(LOCALE_STORAGE_KEY)

@@ -313,6 +313,19 @@
     "clove": "Zehe | Zehen",
     "slice": "Scheibe | Scheiben"
   },
+  "itemCategories": {
+    "produce": "Obst & Gemüse",
+    "bakery": "Brot & Backwaren",
+    "meat": "Fleisch, Wurst & Fisch",
+    "chilled": "Kühlregal",
+    "pantry": "Vorrat",
+    "snacks": "Süßes & Snacks",
+    "drinks": "Getränke",
+    "drugstore": "Drogerie",
+    "household": "Haushalt & Tier",
+    "frozen": "Tiefkühl",
+    "other": "Sonstiges"
+  },
   "list": {
     "home": "Zur Startseite",
     "membersLabel": "Mitglieder: {names}",
