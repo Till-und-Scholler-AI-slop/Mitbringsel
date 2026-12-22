@@ -95,7 +95,7 @@ describe('useLogout', () => {
 
     await logout()
 
-    expect(storage.readOutbox).toHaveBeenCalledWith('u1')
+    expect(storage.readOutbox).toHaveBeenCalledWith('u1', { anyVersion: true })
     expect(confirmOpen.value).toBe(false)
     expect(authService.logout).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('login')

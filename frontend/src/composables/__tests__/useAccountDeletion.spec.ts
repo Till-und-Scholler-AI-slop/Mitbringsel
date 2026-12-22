@@ -143,7 +143,7 @@ describe('useAccountDeletion', () => {
     d.open()
     await flushPromises()
 
-    expect(storage.readOutbox).toHaveBeenCalledWith('u1')
+    expect(storage.readOutbox).toHaveBeenCalledWith('u1', { anyVersion: true })
     expect(d.pendingCount.value).toBe(3)
     expect(d.unsentRecipes.value).toEqual(['Lasagne'])
     expect(d.unsavedDrafts.value).toBe(1)

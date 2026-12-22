@@ -26,13 +26,20 @@ import type { Group, Item, ItemSuggestion, List, MeResponse, Recipe } from '@/ty
  * Like the signed-in marker, it never throws: without IndexedDB (blocked
  * site data, some private windows) the app keeps working online, it just
  * cannot start offline. Reads then return null.
+ *
+ * The same goes for a database that a newer app version has upgraded (an old
+ * tab next to a new one, or a rollback): this version must not touch it,
+ * because the outbox may hold changes it does not know. The exceptions are
+ * the ways out of the account (#483): `clear`, `claim` of another user, and
+ * the reads with `anyVersion`.
  */
 export interface LocalData {
   // The profile of the owner, or null if there is none. Needs no user: the
   // app reads it to start without a network, before it knows who is signed in.
-  readMe(): Promise<MeResponse | null>
+  readMe(options?: ReadOptions): Promise<MeResponse | null>
   // Makes me.id the owner and stores the profile. Removes all data first if
-  // it belonged to another user.
+  // it belonged to another user. A database of a newer app version gets no
+  // new owner, but the data of another user goes from it too.
   claim(me: MeResponse): Promise<void>
 
   readGroups(userId: string): Promise<Group[] | null>
@@ -64,23 +71,31 @@ export interface LocalData {
     hold?: string,
   ): Promise<number | null>
   // The outbox in order, oldest first.
-  readOutbox(userId: string): Promise<OutboxEntry[] | null>
+  readOutbox(userId: string, options?: ReadOptions): Promise<OutboxEntry[] | null>
   removeOutbox(userId: string, seq: number): Promise<void>
 
   // The user's own recipes, in no particular order.
-  readRecipes(userId: string): Promise<Recipe[] | null>
+  readRecipes(userId: string, options?: ReadOptions): Promise<Recipe[] | null>
   // Stores the recipes of `put` (replacing those with the same ID) and
   // removes those of `removeIds`, in one transaction.
   writeRecipes(userId: string, put: Recipe[], removeIds: string[]): Promise<void>
 
   // The recipe drafts of this device, in no particular order.
-  readRecipeDrafts(userId: string): Promise<RecipeDraft[] | null>
+  readRecipeDrafts(userId: string, options?: ReadOptions): Promise<RecipeDraft[] | null>
   // Stores a draft, replacing the one with the same ID.
   writeRecipeDraft(userId: string, draft: RecipeDraft): Promise<void>
   removeRecipeDraft(userId: string, id: string): Promise<void>
 
-  // Removes everything, the owner too (explicit logout).
+  // Removes everything, the owner too (explicit logout), also from a
+  // database of a newer app version.
   clear(): Promise<void>
+}
+
+export interface ReadOptions {
+  // Also reads a database that a newer app version has upgraded. Only to find
+  // out whose data it is and what would be lost: the values may have a shape
+  // this version does not know, so never send them or write them back.
+  anyVersion?: boolean
 }
 
 export const LOCAL_DATA_DB_NAME = 'mitbringsel'
@@ -160,15 +175,6 @@ type StoredChange = Omit<OutboxEntry, 'seq'>
 
 type DataStore =
   'groups' | 'lists' | 'items' | 'outbox' | 'suggestions' | 'recipes' | 'recipeDrafts'
-const DATA_STORES: DataStore[] = [
-  'groups',
-  'lists',
-  'items',
-  'outbox',
-  'suggestions',
-  'recipes',
-  'recipeDrafts',
-]
 // The stores with one value per recipe.
 type RecipeStore = 'recipes' | 'recipeDrafts'
 
@@ -246,14 +252,38 @@ export function createLocalData(
     return p
   }
 
+  // Runs fn on the database even if a newer app version has upgraded it.
+  // Opening without a version takes the database as it is. Unlike deleting
+  // it, that waits for no other tab to close its connection.
+  async function onAnyVersion<T>(fn: (d: DB) => Promise<T>): Promise<T> {
+    let d: DB
+    try {
+      d = await db()
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'VersionError')) throw err
+      const newer = await openDB<Schema>(name)
+      try {
+        return await fn(newer)
+      } finally {
+        newer.close()
+      }
+    }
+    return fn(d)
+  }
+
   // Runs fn and turns every failure into a warning and the fallback. A
   // browser without IndexedDB at all is a state, not a failure: no warning.
-  async function safely<T>(action: string, fallback: T, fn: (d: DB) => Promise<T>): Promise<T> {
+  async function safely<T>(
+    action: string,
+    fallback: T,
+    fn: (d: DB) => Promise<T>,
+    { anyVersion = false }: ReadOptions = {},
+  ): Promise<T> {
     if (typeof indexedDB === 'undefined') {
       return fallback
     }
     try {
-      return await fn(await db())
+      return await (anyVersion ? onAnyVersion(fn) : fn(await db()))
     } catch (err) {
       warn(action, err)
       return fallback
@@ -333,15 +363,17 @@ export function createLocalData(
     mode: Mode,
     fallback: T,
     fn: (outbox: OutboxStore<Mode>) => Promise<T>,
+    options?: ReadOptions,
   ): Promise<T> {
-    return safely(action, fallback, async (d) => {
+    const run = async (d: DB) => {
       const tx = d.transaction(['meta', 'outbox'], mode)
       return inTx(tx, async () => {
         const me = await tx.objectStore('meta').get(ME_KEY)
         if (me?.id !== userId) return fallback
         return fn(tx.objectStore('outbox'))
       })
-    })
+    }
+    return safely(action, fallback, run, options)
   }
 
   // Runs fn in a transaction on one of the recipe stores if userId owns
@@ -353,33 +385,39 @@ export function createLocalData(
     mode: Mode,
     fallback: T,
     fn: (target: OwnedStore<S, Mode>) => Promise<T>,
+    options?: ReadOptions,
   ): Promise<T> {
-    return safely(action, fallback, async (d) => {
+    const run = async (d: DB) => {
       const tx = d.transaction(['meta', store], mode)
       return inTx(tx, async () => {
         const me = await tx.objectStore('meta').get(ME_KEY)
         if (me?.id !== userId) return fallback
         return fn(tx.objectStore(store))
       })
-    })
+    }
+    return safely(action, fallback, run, options)
   }
 
   return {
-    readMe: () => safely('read me', null, async (d) => (await d.get('meta', ME_KEY)) ?? null),
+    readMe: (options) =>
+      safely('read me', null, async (d) => (await d.get('meta', ME_KEY)) ?? null, options),
 
     claim(me) {
       const copy = plain(me)
-      return safely('claim', undefined, async (d) => {
-        const tx = d.transaction(['meta', ...DATA_STORES], 'readwrite')
+      const run = async (d: DB) => {
+        // All stores the database has, also those of a newer app version.
+        const stores = [...d.objectStoreNames]
+        const tx = d.transaction(stores, 'readwrite')
         await inTx(tx, async () => {
           const meta = tx.objectStore('meta')
           const previous = await meta.get(ME_KEY)
           if (previous && previous.id !== copy.id) {
-            await Promise.all(DATA_STORES.map((s) => tx.objectStore(s).clear()))
+            await Promise.all(stores.map((s) => tx.objectStore(s).clear()))
           }
-          await meta.put(copy, ME_KEY)
+          if (d.version <= version) await meta.put(copy, ME_KEY)
         })
-      })
+      }
+      return safely('claim', undefined, run, { anyVersion: true })
     },
 
     readGroups: (userId) => read('groups', userId, GROUPS_KEY),
@@ -408,18 +446,26 @@ export function createLocalData(
       const value: StoredChange = plain(hold ? { change, queuedAt, hold } : { change, queuedAt })
       return onOutbox('add outbox', userId, 'readwrite', null, (outbox) => outbox.add(value))
     },
-    readOutbox: (userId) =>
-      onOutbox('read outbox', userId, 'readonly', null, async (outbox) => {
+    readOutbox(userId, options) {
+      const readAll = async (outbox: OutboxStore<'readonly'>) => {
         // Both answer in key order, so they pair up by index.
         const [keys, values] = await Promise.all([outbox.getAllKeys(), outbox.getAll()])
         return values.map((value, i) => ({ seq: keys[i]!, ...value }))
-      }),
+      }
+      return onOutbox('read outbox', userId, 'readonly', null, readAll, options)
+    },
     removeOutbox: (userId, seq) =>
       onOutbox('remove outbox', userId, 'readwrite', undefined, (outbox) => outbox.delete(seq)),
 
-    readRecipes: (userId) =>
-      onRecipeStore('recipes', 'read recipes', userId, 'readonly', null, (target) =>
-        target.getAll(),
+    readRecipes: (userId, options) =>
+      onRecipeStore(
+        'recipes',
+        'read recipes',
+        userId,
+        'readonly',
+        null,
+        (target) => target.getAll(),
+        options,
       ),
     writeRecipes(userId, put, removeIds) {
       const copies = plain(put)
@@ -438,9 +484,15 @@ export function createLocalData(
       )
     },
 
-    readRecipeDrafts: (userId) =>
-      onRecipeStore('recipeDrafts', 'read recipe drafts', userId, 'readonly', null, (target) =>
-        target.getAll(),
+    readRecipeDrafts: (userId, options) =>
+      onRecipeStore(
+        'recipeDrafts',
+        'read recipe drafts',
+        userId,
+        'readonly',
+        null,
+        (target) => target.getAll(),
+        options,
       ),
     writeRecipeDraft(userId, draft) {
       const copy = plain(draft)
@@ -465,16 +517,14 @@ export function createLocalData(
         (target) => target.delete(id),
       ),
 
-    clear: () =>
-      safely('clear', undefined, async (d) => {
-        const tx = d.transaction(['meta', ...DATA_STORES], 'readwrite')
-        await inTx(tx, () =>
-          Promise.all([
-            tx.objectStore('meta').clear(),
-            ...DATA_STORES.map((s) => tx.objectStore(s).clear()),
-          ]),
-        )
-      }),
+    clear() {
+      const run = async (d: DB) => {
+        const stores = [...d.objectStoreNames]
+        const tx = d.transaction(stores, 'readwrite')
+        await inTx(tx, () => Promise.all(stores.map((s) => tx.objectStore(s).clear())))
+      }
+      return safely('clear', undefined, run, { anyVersion: true })
+    },
   }
 }
 

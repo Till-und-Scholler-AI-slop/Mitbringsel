@@ -1,5 +1,9 @@
 import { draftChanges } from '@/services/recipeEditor'
-import type { LocalData } from '@/services/storage/localData'
+import type { LocalData, ReadOptions } from '@/services/storage/localData'
+
+// Signing out also deletes what a newer app version stored (localData.clear),
+// so that counts too.
+const ANY_VERSION: ReadOptions = { anyVersion: true }
 
 /** The parts of local data that hold what the server does not have yet. */
 export type UnsentReader = Pick<LocalData, 'readOutbox' | 'readRecipes' | 'readRecipeDrafts'>
@@ -38,7 +42,7 @@ async function readPending(
   userId: string,
 ): Promise<Pick<UnsentData, 'pending' | 'recipes'>> {
   try {
-    const entries = (await storage.readOutbox(userId)) ?? []
+    const entries = (await storage.readOutbox(userId, ANY_VERSION)) ?? []
     // By ID: a recipe renamed in between is still one, with its last title.
     const titles = new Map<string, string>()
     for (const { change } of entries) {
@@ -57,8 +61,8 @@ async function readPending(
 async function countDrafts(storage: UnsentReader, userId: string): Promise<number> {
   try {
     const [drafts, recipes] = await Promise.all([
-      storage.readRecipeDrafts(userId),
-      storage.readRecipes(userId),
+      storage.readRecipeDrafts(userId, ANY_VERSION),
+      storage.readRecipes(userId, ANY_VERSION),
     ])
     const saved = new Map((recipes ?? []).map((recipe) => [recipe.id, recipe]))
     return (drafts ?? []).filter((draft) => draftChanges(draft, saved.get(draft.id) ?? null)).length

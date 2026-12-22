@@ -87,7 +87,7 @@ function fakeLocal(initial: MeResponse | null = null) {
     get stored() {
       return stored
     },
-    readMe: vi.fn((): Promise<MeResponse | null> => Promise.resolve(stored)),
+    readMe: vi.fn<LocalProfile['readMe']>(() => Promise.resolve(stored)),
     claim: vi.fn((profile: MeResponse) => {
       stored = profile
       return Promise.resolve()
@@ -383,6 +383,23 @@ describe('local profile', () => {
     expect(localStorage.getItem(LAST_LIST_STORAGE_KEY)).toBeNull()
     expect(localStorage.getItem(OVERVIEW_STORAGE_KEY)).toBeNull()
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('de')
+  })
+
+  // The app must not start with a profile it only finds there, but the IDs of
+  // that user must not stay for the next one (#483).
+  it('removes them too when a newer app version has upgraded the stored database', async () => {
+    seedStorage()
+    const { store, local } = setup(fakeService('anna@example.com'), null)
+    local.readMe.mockImplementation((options) =>
+      Promise.resolve(options?.anyVersion ? me('ben@example.com', BEN_ID) : null),
+    )
+
+    await store.load()
+
+    expect(store.fromCache).toBe(false)
+    expect(store.user?.email).toBe('anna@example.com')
+    expect(localStorage.getItem(LAST_LIST_STORAGE_KEY)).toBeNull()
+    expect(localStorage.getItem(OVERVIEW_STORAGE_KEY)).toBeNull()
   })
 
   it('keeps the per-user keys for the same user and for an expired session', async () => {

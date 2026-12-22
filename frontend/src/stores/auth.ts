@@ -159,7 +159,7 @@ export function defineAuthStore(
           // Before the user changes, so the stores of a new user never find
           // the data of the previous one. claim wipes the device data of
           // another user; the per-user localStorage keys go with it.
-          const previous = await local.readMe()
+          const previous = await local.readMe({ anyVersion: true })
           if (previous && previous.id !== me.id) {
             clearUserLocalKeys()
           }
