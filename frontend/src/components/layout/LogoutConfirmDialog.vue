@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ConfirmDialog from '@/components/settings/ConfirmDialog.vue'
+import { useUnsentRecipesText } from '@/composables/useUnsentRecipesText'
 
 // Thin wrapper around ConfirmDialog so the sidebar and start header share
 // the logout warning without duplicating its texts. Rendered only while
@@ -12,6 +13,8 @@ const props = defineProps<{
   pendingCount: number
   /** Recipe drafts that are not saved yet. */
   unsavedDrafts: number
+  /** The recipes whose ingredients are among the unsent changes, by title. */
+  unsentRecipes: string[]
   loading?: boolean
   error?: string | null
 }>()
@@ -19,12 +22,17 @@ defineEmits<{ confirm: [] }>()
 
 const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
+const recipesText = useUnsentRecipesText()
 
 // One paragraph per kind of loss: each has its own number and so its own
 // plural, and only the drafts can be saved before signing out.
 const message = computed(() => {
   const paragraphs: string[] = []
-  if (props.pendingCount > 0) paragraphs.push(t('logout.confirm.body', props.pendingCount))
+  if (props.pendingCount > 0) {
+    const body = t('logout.confirm.body', props.pendingCount)
+    // Part of these changes, so in their paragraph.
+    paragraphs.push([body, recipesText(props.unsentRecipes)].filter(Boolean).join(' '))
+  }
   if (props.unsavedDrafts > 0) paragraphs.push(t('logout.confirm.drafts', props.unsavedDrafts))
   return paragraphs
 })

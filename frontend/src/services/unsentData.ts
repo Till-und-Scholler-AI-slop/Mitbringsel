@@ -10,6 +10,11 @@ export interface UnsentData {
   pending: number
   /** Recipe drafts that change something. */
   drafts: number
+  /**
+   * The recipes whose ingredients are among `pending`: one title per recipe,
+   * oldest first, however often it went on a list.
+   */
+  recipes: string[]
 }
 
 /**
@@ -17,23 +22,32 @@ export interface UnsentData {
  * account would delete. Reads local data and not the stores, so what other
  * tabs stored counts too.
  *
- * Never rejects: a part that cannot be read counts as 0 and is logged,
+ * Never rejects: a part that cannot be read counts as nothing and is logged,
  * because it must not block signing out or deleting the account.
  */
 export async function readUnsentData(storage: UnsentReader, userId: string): Promise<UnsentData> {
-  const [pending, drafts] = await Promise.all([
-    countPending(storage, userId),
+  const [{ pending, recipes }, drafts] = await Promise.all([
+    readPending(storage, userId),
     countDrafts(storage, userId),
   ])
-  return { pending, drafts }
+  return { pending, drafts, recipes }
 }
 
-async function countPending(storage: UnsentReader, userId: string): Promise<number> {
+async function readPending(
+  storage: UnsentReader,
+  userId: string,
+): Promise<Pick<UnsentData, 'pending' | 'recipes'>> {
   try {
-    return (await storage.readOutbox(userId))?.length ?? 0
+    const entries = (await storage.readOutbox(userId)) ?? []
+    // By ID: a recipe renamed in between is still one, with its last title.
+    const titles = new Map<string, string>()
+    for (const { change } of entries) {
+      if (change.kind === 'addBatch') titles.set(change.batch.recipeId, change.recipeTitle)
+    }
+    return { pending: entries.length, recipes: [...titles.values()] }
   } catch (err) {
     console.warn('unsent data: could not read outbox', err)
-    return 0
+    return { pending: 0, recipes: [] }
   }
 }
 

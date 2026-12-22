@@ -33,6 +33,7 @@ export function useLogout(storage: UnsentReader = localData) {
   const confirmOpen = ref(false)
   const pendingCount = ref(0)
   const unsavedDrafts = ref(0)
+  const unsentRecipes = ref<string[]>([])
   const busy = ref(false)
   const errorCode = ref<string | null>(null)
   const errorMessage = useErrorMessage(errorCode)
@@ -89,6 +90,7 @@ export function useLogout(storage: UnsentReader = localData) {
     if (unsent.pending > 0 || unsent.drafts > 0) {
       pendingCount.value = unsent.pending
       unsavedDrafts.value = unsent.drafts
+      unsentRecipes.value = unsent.recipes
       confirmOpen.value = true
       return
     }
@@ -105,6 +107,7 @@ export function useLogout(storage: UnsentReader = localData) {
     confirmOpen,
     pendingCount,
     unsavedDrafts,
+    unsentRecipes,
     busy,
     error,
     confirmLogout,

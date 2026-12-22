@@ -56,6 +56,7 @@ const {
   confirmOpen: logoutConfirmOpen,
   pendingCount,
   unsavedDrafts,
+  unsentRecipes,
   busy: loggingOut,
   error: logoutError,
   confirmLogout,
@@ -199,6 +200,7 @@ watch(online, (isOnline) => {
         v-model:open="logoutConfirmOpen"
         :pending-count="pendingCount"
         :unsaved-drafts="unsavedDrafts"
+        :unsent-recipes="unsentRecipes"
         :loading="loggingOut"
         :error="logoutError"
         @confirm="confirmLogout"

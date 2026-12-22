@@ -12,12 +12,13 @@ function mountDialog(
   props: {
     pendingCount?: number
     unsavedDrafts?: number
+    unsentRecipes?: string[]
     loading?: boolean
     error?: string | null
   } = {},
 ) {
   return mountWithDialog(LogoutConfirmDialog, {
-    props: { pendingCount: 2, unsavedDrafts: 0, ...props },
+    props: { pendingCount: 2, unsavedDrafts: 0, unsentRecipes: [], ...props },
   })
 }
 
@@ -45,6 +46,19 @@ describe('LogoutConfirmDialog', () => {
       expect(wrapper.findAll('.message-text').map((text) => text.text())).toEqual(texts)
     },
   )
+
+  it('names the recipes in the paragraph of the changes, before the drafts', () => {
+    const wrapper = mountDialog({
+      pendingCount: 1,
+      unsavedDrafts: 1,
+      unsentRecipes: ['Lasagne'],
+    })
+
+    expect(wrapper.findAll('.message-text').map((text) => text.text())).toEqual([
+      `${ONE_CHANGE} This includes the ingredients of “Lasagne”.`,
+      ONE_DRAFT,
+    ])
+  })
 
   it('blocks confirming offline with the logout offline hint', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)

@@ -44,6 +44,7 @@ const fresh = computed(() => isFreshActivity(props.entry, props.now, auth.user?.
       }}</template>
       <template v-if="text.params.list !== undefined" #list>{{ text.params.list }}</template>
       <template v-if="text.params.from !== undefined" #from>{{ text.params.from }}</template>
+      <template v-if="text.params.recipe !== undefined" #recipe>{{ text.params.recipe }}</template>
     </i18n-t>
     <time class="time" :datetime="entry.createdAt">{{ when }}</time>
   </span>

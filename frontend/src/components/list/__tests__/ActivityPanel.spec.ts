@@ -341,4 +341,26 @@ describe('ActivityPanel', () => {
     expect(rows[1]!.findAll('strong').map((s) => s.text())).toEqual(['Ben', 'Getränke'])
     expect(rows[1]!.find('.list-chip').text()).toBe('Getränke')
   })
+
+  it('renders recipeAdded with the recipe name only where the server sent it', async () => {
+    const { wrapper, activity } = mountPanel()
+    const recipeAdded = (id: string, detail: ActivityEntry['detail']) =>
+      entry(id, { kind: 'recipeAdded', itemName: null, detail })
+    activityService.list.mockResolvedValueOnce({
+      entries: [
+        recipeAdded('a2', { count: 9, recipeId: 'r1', recipeName: 'Lasagne' }),
+        recipeAdded('a1', { count: 1, recipeId: 'r2' }),
+      ],
+      nextCursor: null,
+    })
+    await activity.ensureLoaded('g1')
+    await flushPromises()
+
+    const sentences = wrapper.findAll('.sentence')
+    expect(sentences.map((sentence) => sentence.text())).toEqual([
+      'Ben hat 9 Zutaten aus „Lasagne“ auf die Liste gesetzt',
+      'Ben hat 1 Zutat aus einem Rezept auf die Liste gesetzt',
+    ])
+    expect(sentences[0]!.findAll('strong').map((s) => s.text())).toEqual(['Ben', '9 Zutaten'])
+  })
 })

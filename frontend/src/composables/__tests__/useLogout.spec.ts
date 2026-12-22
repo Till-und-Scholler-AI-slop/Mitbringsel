@@ -25,6 +25,15 @@ function entry(seq: number): OutboxEntry {
   }
 }
 
+function batch(seq: number, recipeId: string, recipeTitle: string): OutboxEntry {
+  const request = { recipeId, clock: `clock-${seq}`, creates: [], updates: [] }
+  return {
+    seq,
+    queuedAt: 1_700_000_000_000,
+    change: { kind: 'addBatch', listId: 'l1', batch: request, recipeTitle },
+  }
+}
+
 const SAVED = makeRecipe({ id: 'r1', title: 'Pfannkuchen' })
 
 function draftOfSaved(title = SAVED.title): RecipeDraft {
@@ -155,6 +164,23 @@ describe('useLogout', () => {
     expect(confirmOpen.value).toBe(true)
     expect(pendingCount.value).toBe(2)
     expect(unsavedDrafts.value).toBe(1)
+  })
+
+  it('names the recipes whose ingredients are not sent yet, anew on every try', async () => {
+    const { storage, logout, confirmOpen, pendingCount, unsentRecipes } = await setup()
+    vi.mocked(storage.readOutbox).mockResolvedValueOnce([entry(1), batch(2, 'r1', 'Lasagne')])
+
+    await logout()
+    expect(confirmOpen.value).toBe(true)
+    expect(pendingCount.value).toBe(2)
+    expect(unsentRecipes.value).toEqual(['Lasagne'])
+    confirmOpen.value = false
+
+    // The batch is sent, another change is not.
+    vi.mocked(storage.readOutbox).mockResolvedValueOnce([entry(1)])
+    await logout()
+    expect(confirmOpen.value).toBe(true)
+    expect(unsentRecipes.value).toEqual([])
   })
 
   it('signs out immediately when a recipe draft changes nothing', async () => {

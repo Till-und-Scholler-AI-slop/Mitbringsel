@@ -24,6 +24,15 @@ function entry(seq: number): OutboxEntry {
   return { seq, queuedAt: 1, change: { kind: 'remove', itemId: `i${seq}` } }
 }
 
+function batch(seq: number, recipeId: string, recipeTitle: string): OutboxEntry {
+  const request = { recipeId, clock: `clock-${seq}`, creates: [], updates: [] }
+  return {
+    seq,
+    queuedAt: 1,
+    change: { kind: 'addBatch', listId: 'l1', batch: request, recipeTitle },
+  }
+}
+
 function fakeStorage(
   local: {
     outbox?: OutboxEntry[] | null
@@ -76,7 +85,7 @@ describe('readUnsentData', () => {
   ])('counts $name as $drafts', async ({ draft, drafts }) => {
     const storage = fakeStorage({ recipes: [SAVED], drafts: [draft] })
 
-    expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 0, drafts })
+    expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 0, drafts, recipes: [] })
   })
 
   it('counts outbox entries and drafts separately', async () => {
@@ -86,11 +95,47 @@ describe('readUnsentData', () => {
       drafts: [draftOf(SAVED, 'Pfannkuchen mit Apfel')],
     })
 
-    expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 2, drafts: 1 })
+    expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 2, drafts: 1, recipes: [] })
+  })
+
+  it.each<{ name: string; outbox: OutboxEntry[]; recipes: string[] }>([
+    { name: 'no recipe', outbox: [entry(1)], recipes: [] },
+    {
+      name: 'two recipes among other changes, oldest first',
+      outbox: [batch(1, 'r2', 'Pizza'), entry(2), batch(3, 'r1', 'Lasagne')],
+      recipes: ['Pizza', 'Lasagne'],
+    },
+    {
+      name: 'the same recipe twice',
+      outbox: [batch(1, 'r1', 'Lasagne'), batch(2, 'r1', 'Lasagne')],
+      recipes: ['Lasagne'],
+    },
+    {
+      name: 'the same recipe, renamed in between',
+      outbox: [batch(1, 'r1', 'Lasagne'), batch(2, 'r1', 'Lasagne al forno')],
+      recipes: ['Lasagne al forno'],
+    },
+    {
+      name: 'two recipes with the same title',
+      outbox: [batch(1, 'r1', 'Lasagne'), batch(2, 'r2', 'Lasagne')],
+      recipes: ['Lasagne', 'Lasagne'],
+    },
+  ])('names the recipes of unsent ingredients: $name', async ({ outbox, recipes }) => {
+    const storage = fakeStorage({ outbox })
+
+    expect(await readUnsentData(storage, 'u1')).toEqual({
+      pending: outbox.length,
+      drafts: 0,
+      recipes,
+    })
   })
 
   it('counts nothing when nothing is stored (null)', async () => {
-    expect(await readUnsentData(fakeStorage(), 'u1')).toEqual({ pending: 0, drafts: 0 })
+    expect(await readUnsentData(fakeStorage(), 'u1')).toEqual({
+      pending: 0,
+      drafts: 0,
+      recipes: [],
+    })
   })
 
   it('still counts the drafts when the outbox is unreadable', async () => {
@@ -98,7 +143,7 @@ describe('readUnsentData', () => {
     const storage = fakeStorage({ drafts: [draftOf(SAVED)] })
     storage.readOutbox.mockRejectedValue(new Error('idb'))
 
-    expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 0, drafts: 1 })
+    expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 0, drafts: 1, recipes: [] })
     expect(warn).toHaveBeenCalledTimes(1)
   })
 
@@ -109,7 +154,7 @@ describe('readUnsentData', () => {
       const storage = fakeStorage({ outbox: [entry(1)], drafts: [draftOf(SAVED)] })
       storage[method].mockRejectedValue(new Error('idb'))
 
-      expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 1, drafts: 0 })
+      expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 1, drafts: 0, recipes: [] })
       expect(warn).toHaveBeenCalledTimes(1)
     },
   )
