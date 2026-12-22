@@ -124,10 +124,20 @@ function onKeydown(event: KeyboardEvent, index: number) {
   flex: none;
 }
 
-/* A narrow section (SettingsSection is the container), as with a large font
-   on the phone: the three options do not fit side by side, so they stand one
-   below the other, each as wide as the control. The frame keeps the round
-   ends of the options. A 320 px phone at 100 % keeps them in one row. */
+/* A 320 px phone (SettingsSection is the container, 15.5rem there): the
+   three options only fit side by side with less room around the words. A
+   360 px phone at 100 % (18rem) keeps the full room. */
+@container (15rem <= width < 17rem) {
+  .option {
+    gap: 0.125rem;
+    padding: 0 0.125rem;
+  }
+}
+
+/* A narrower section, as with a large font on the phone: the three options
+   do not fit side by side, so they stand one below the other, each as wide
+   as the control. The frame keeps the round ends of the options. A 320 px
+   phone at 100 % keeps them in one row. */
 @container (width < 15rem) {
   .segment {
     flex-direction: column;
