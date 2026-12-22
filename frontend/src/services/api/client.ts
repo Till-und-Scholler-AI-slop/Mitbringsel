@@ -22,7 +22,8 @@ export function setUnauthenticatedHandler(handler: UnauthenticatedHandler | null
 /** Codes produced by the frontend itself, next to the codes sent by the backend. */
 export const ERROR_CODE_NETWORK = 'NETWORK'
 // With a status: the answer had no code of the API, so it came from a proxy
-// and not from the backend. The outbox relies on that (verdictOf).
+// and not from the backend. The outbox (verdictOf) and the preferences store
+// rely on that.
 export const ERROR_CODE_UNKNOWN = 'UNKNOWN'
 
 /** A failed API call. `code` is a translation key suffix (see `errors.*` in the locales). */

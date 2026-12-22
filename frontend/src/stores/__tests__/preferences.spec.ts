@@ -3,7 +3,7 @@ import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import { flushPromises } from '@vue/test-utils'
 
 import { LOCALE_STORAGE_KEY, type Locale } from '@/i18n'
-import type { AuthService } from '@/services/api/auth'
+import { authService as realAuthService, type AuthService } from '@/services/api/auth'
 import { ApiError } from '@/services/api/client'
 import { THEME_STORAGE_KEY, type PendingPreferences, type Theme } from '@/services/preferences'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
@@ -97,6 +97,7 @@ afterEach(() => {
     activePinia = null
   }
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('preferences store startup', () => {
@@ -682,6 +683,44 @@ describe('error handling and retries', () => {
 
     expect(authService.updateMe).toHaveBeenCalledTimes(2)
     expect(storage.pending).toBeNull()
+  })
+
+  // While a deploy replaces the containers, Traefik answers instead of the
+  // backend (#490). With the real API client, because it reads the code.
+  it('keeps the change and retries after a timer when a 4xx has no error code', async () => {
+    vi.useFakeTimers()
+    const { auth, prefs, authService, storage } = setup({
+      serverMe: makeUser({ id: 'u1', locale: 'de', theme: 'system', preferencesSet: true }),
+    })
+    await auth.load()
+    await flushPromises()
+    const rejected = vi.fn()
+    prefs.onRejected(rejected)
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(new Response('404 page not found\n', { status: 404 })),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    authService.updateMe.mockImplementation(realAuthService.updateMe)
+
+    prefs.setTheme('dark')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(PREFERENCES_RETRY_MS - 1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(storage.pending).toEqual({ userId: 'u1', theme: 'dark' })
+
+    // The backend is back and refuses: that is an answer.
+    fetchMock.mockResolvedValue(
+      Response.json({ error: { code: 'INVALID_REQUEST', message: '' } }, { status: 400 }),
+    )
+    expect(rejected).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(PREFERENCES_RETRY_MS)
+    expect(rejected).toHaveBeenCalledExactlyOnceWith({ code: 'INVALID_REQUEST' })
+    expect(storage.pending).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(10 * PREFERENCES_RETRY_MS)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('cancels the 5xx retry timer on logout', async () => {
