@@ -278,9 +278,9 @@ describe('a category from the server', () => {
   })
 
   it.each([
-    ['older', at(-5)],
-    ['same', at(-1)],
-  ])('is ignored with an %s clock', (_name, categoryClock) => {
+    ['an older', at(-5)],
+    ['the same', at(-1)],
+  ])('is ignored with %s clock', (_name, categoryClock) => {
     const { events, categoryOf } = setup()
     events.emit(categoryChanged(eggs({ category: 'pantry', categoryClock: at(-1) })))
     events.emit(categoryChanged(eggs({ category: 'drinks', categoryClock })))
