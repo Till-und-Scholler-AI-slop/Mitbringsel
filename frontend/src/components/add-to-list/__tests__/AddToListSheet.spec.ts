@@ -84,6 +84,16 @@ async function editAmount(wrapper: DialogWrapper, name: string) {
   await row(wrapper, name).get('.amount').trigger('click')
 }
 
+/** Single key strokes at the end of the field, as someone types them. */
+async function typeKeys(input: ReturnType<typeof field>, ...keys: string[]) {
+  for (const key of keys) {
+    const { value } = input.element
+    await input.setValue(key === 'Backspace' ? value.slice(0, -1) : value + key)
+  }
+}
+/** Empties a field with three digits. */
+const CLEAR = ['Backspace', 'Backspace', 'Backspace']
+
 function deleteMarket() {
   fake.events.emit({
     type: 'listDeleted',
@@ -414,6 +424,7 @@ describe('AddToListSheet: amounts', () => {
     expect(butter.find('.pill--changed').exists()).toBe(true)
     expect(hints(butter)).toEqual(['angepasst, im Rezept 100 g'])
     expect(butter.get('.editor [role="status"]').text()).toBe('150 g')
+    expect(butter.get('.editor .recipe').text()).toBe('Im Rezept: 100 g')
 
     const reset = butter.findAll('.action').find((button) => button.text() === 'Zurücksetzen')!
     ;(reset.element as HTMLElement).focus()
@@ -423,15 +434,19 @@ describe('AddToListSheet: amounts', () => {
     expect(document.activeElement?.textContent?.trim()).toBe('Fertig')
   })
 
-  it('takes what is typed at once, and the last valid amount when leaving', async () => {
+  it('takes what is typed at once, and the amount from before without a valid one', async () => {
     const { wrapper } = await openSheet(lasagne(grams('Butter', 100)))
     const butter = row(wrapper, 'Butter')
     await editAmount(wrapper, 'Butter')
     const input = field(butter)
-    await input.setValue('62,5')
+    await typeKeys(input, ...CLEAR, '6', '2', ',', '5')
     expect(butter.get('.pill').text()).toBe('62½ g')
+    await input.trigger('blur')
+    expect(input.element.value).toBe('62,5')
+
+    // From here on 62.5 g is the amount from before.
     for (const text of ['', '0', 'abc', '200000']) {
-      await input.setValue(text)
+      await typeKeys(input, ...Array(input.element.value.length).fill('Backspace'), ...text)
       expect(butter.get('.pill').text()).toBe('62½ g')
       expect(input.element.value).toBe(text)
     }
@@ -442,6 +457,54 @@ describe('AddToListSheet: amounts', () => {
 
     await submitButton(wrapper).trigger('click')
     expect(batches()).toMatchObject([{ creates: [{ quantity: 62.5, unit: 'g' }] }])
+  })
+
+  // On the way to the empty field stand 10 and 1, and both count at once.
+  it.each<[string, (wrapper: DialogWrapper) => Promise<unknown>, number]>([
+    ['the button', () => Promise.resolve(), 100],
+    ['leaving the field', (w) => field(row(w, 'Butter')).trigger('blur'), 100],
+    ['"Fertig"', (w) => w.get('.action--done').trigger('click'), 100],
+    ['Enter', (w) => field(row(w, 'Butter')).trigger('keydown', { key: 'Enter' }), 100],
+    ['Escape', (w) => w.get('dialog').trigger('cancel'), 100],
+    ['−', (w) => w.get('[aria-label="Weniger"]').trigger('click'), 50],
+    ['+', (w) => w.get('[aria-label="Mehr"]').trigger('click'), 150],
+  ])('sends no amount from on the way after clearing and %s', async (_what, then, quantity) => {
+    const { wrapper } = await openSheet(lasagne(grams('Butter', 100)))
+    await editAmount(wrapper, 'Butter')
+    await typeKeys(field(row(wrapper, 'Butter')), ...CLEAR)
+    expect(row(wrapper, 'Butter').get('.pill').text()).toBe('100 g')
+    expect(row(wrapper, 'Butter').find('.pill--changed').exists()).toBe(false)
+    await then(wrapper)
+    expect(row(wrapper, 'Butter').get('.pill').text()).toBe(`${quantity} g`)
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toMatchObject([{ creates: [{ quantity, unit: 'g' }] }])
+  })
+
+  it('leaves a deselected row deselected when nothing valid is typed', async () => {
+    const { wrapper } = await openSheet(
+      lasagne(grams('Mehl', 200), { ...grams('Speck', 100), optional: true }),
+    )
+    const bacon = row(wrapper, 'Speck')
+    await editAmount(wrapper, 'Speck')
+    await typeKeys(field(bacon), 'Backspace')
+    expect(box(bacon).element.checked).toBe(true)
+    await typeKeys(field(bacon), 'Backspace', 'Backspace')
+    expect(box(bacon).element.checked).toBe(false)
+    await wrapper.get('.action--done').trigger('click')
+    await submitButton(wrapper).trigger('click')
+    expect(batches()).toMatchObject([{ creates: [{ name: 'Mehl' }] }])
+  })
+
+  it('shows the amount after − and + also when something else was typed', async () => {
+    const { wrapper } = await openSheet(lasagne(grams('Butter', 100)))
+    await editAmount(wrapper, 'Butter')
+    const input = field(row(wrapper, 'Butter'))
+    await typeKeys(input, ...CLEAR, '7', '0')
+    await wrapper.get('[aria-label="Mehr"]').trigger('click')
+    expect(input.element.value).toBe('80')
+    await typeKeys(input, 'x')
+    await wrapper.get('[aria-label="Weniger"]').trigger('click')
+    expect(input.element.value).toBe('70')
   })
 
   it('selects a deselected row with its amount', async () => {
@@ -773,11 +836,27 @@ describe('AddToListSheet: open and close', () => {
 
   it('gives the room above the keyboard to the ingredient', async () => {
     const { wrapper } = await openSheet()
+    await editAmount(wrapper, 'Mehl')
     document.documentElement.style.setProperty('--keyboard-inset', '300px')
     await flushPromises()
     expect(wrapper.find('.footer').exists()).toBe(false)
     document.documentElement.style.removeProperty('--keyboard-inset')
     await flushPromises()
     expect(wrapper.find('.footer').exists()).toBe(true)
+  })
+
+  // The focus goes back to the button that opened "Liste wählen".
+  it.each([
+    ['no amount', false],
+    ['an amount', true],
+  ])('keeps the footer above the keyboard of the search, with %s open', async (_what, amount) => {
+    const { wrapper } = await openSheet()
+    if (amount) await editAmount(wrapper, 'Mehl')
+    const target = wrapper.get('.target')
+    await target.trigger('click')
+    document.documentElement.style.setProperty('--keyboard-inset', '300px')
+    await flushPromises()
+    expect(wrapper.get('.target').element).toBe(target.element)
+    document.documentElement.style.removeProperty('--keyboard-inset')
   })
 })

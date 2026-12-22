@@ -29,6 +29,7 @@ const emit = defineEmits<{
   choose: [key: string, chosen: boolean]
   toggleAll: []
   amount: [key: string, quantity: number]
+  type: [key: string, quantity: number | null, first: boolean]
   reset: [key: string]
   recalculate: []
 }>()
@@ -111,6 +112,7 @@ async function recalculate() {
           @choose="emit('choose', row.key, $event)"
           @edit="editing = $event ? row.key : null"
           @amount="emit('amount', row.key, $event)"
+          @type="(quantity, first) => emit('type', row.key, quantity, first)"
           @reset="emit('reset', row.key)"
         />
       </ul>

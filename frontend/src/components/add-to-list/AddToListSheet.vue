@@ -158,6 +158,15 @@ async function submit() {
   open.value = false
 }
 
+// Above the keyboard there is only room for the ingredient. Only while an
+// amount is open: the search of "Liste wählen" brings up a keyboard too, and
+// the focus goes back to the footer from there. So the amount closes first.
+const footerHidden = computed(() => keyboardOpen.value && editing.value !== null)
+function pickList() {
+  editing.value = null
+  picking.value = true
+}
+
 // Escape (or "back" on Android) first closes only the amount, or everything
 // that was chosen would be gone.
 function onCancel(event: Event) {
@@ -213,13 +222,13 @@ function onCancel(event: Event) {
             @choose="adding.choose"
             @toggle-all="adding.toggleAll"
             @amount="adding.setAmount"
+            @type="adding.typeAmount"
             @reset="adding.resetAmount"
             @recalculate="adding.recalculate"
           />
         </div>
-        <!-- Above the keyboard there is only room for the ingredient. -->
         <AddToListFooter
-          v-if="!keyboardOpen"
+          v-if="!footerHidden"
           :target="target"
           :loading="state === 'loading'"
           :gone-text="goneText"
@@ -227,7 +236,7 @@ function onCancel(event: Event) {
           :failed="failed"
           :label="label"
           :locked="lockedText !== null"
-          @change="picking = true"
+          @change="pickList"
           @retry="adding.loadList"
           @submit="submit"
         />

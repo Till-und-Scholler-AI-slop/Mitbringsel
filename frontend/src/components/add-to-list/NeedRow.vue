@@ -26,6 +26,8 @@ const emit = defineEmits<{
   choose: [chosen: boolean]
   edit: [editing: boolean]
   amount: [quantity: number]
+  /** As the editor says it (NeedAmountEditor). */
+  type: [quantity: number | null, first: boolean]
   reset: []
 }>()
 
@@ -149,6 +151,7 @@ watch(
       :recipe-amount="amountText(row.need)"
       :changed="row.changed"
       @change="emit('amount', $event)"
+      @type="(quantity, first) => emit('type', quantity, first)"
       @reset="emit('reset')"
       @done="emit('edit', false)"
     />

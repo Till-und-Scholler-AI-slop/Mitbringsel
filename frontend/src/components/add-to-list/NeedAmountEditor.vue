@@ -10,10 +10,12 @@ import { stepAmount } from '@/services/recipeToList'
 import type { Unit } from '@/types/api'
 
 // The field that opens below an ingredient of the sheet "Auf die Liste" to
-// change its amount (board "rezepte-liste2-z-haupt-hell"). Only an amount
-// above 0 counts; the others, also an empty field, leave the last one, which
-// stands there again once the field loses the focus. Leaving an ingredient
-// out means deselecting it.
+// change its amount (board "rezepte-liste2-z-haupt-hell"). What is typed
+// counts at once, but only an amount above 0 does. With any other text, also
+// an empty field, the amount from before typing counts again, and not what was
+// left on the way ("100" deleted key by key is 10, then 1); it stands there
+// once the field loses the focus. Leaving an ingredient out means deselecting
+// it.
 const props = defineProps<{
   /** The ingredient, for the name of the group. */
   name: string
@@ -25,7 +27,17 @@ const props = defineProps<{
   changed: boolean
 }>()
 
-const emit = defineEmits<{ change: [quantity: number]; reset: []; done: [] }>()
+const emit = defineEmits<{
+  /** − and + */
+  change: [quantity: number]
+  /**
+   * null: the text is no amount above 0. `first`: the field showed the amount
+   * until now, so that is the one to go back to.
+   */
+  type: [quantity: number | null, first: boolean]
+  reset: []
+  done: []
+}>()
 
 const { t, n } = useI18n()
 const unitId = useId()
@@ -47,12 +59,12 @@ const unitText = computed(() => (props.unit ? t(`units.${props.unit}`, props.qua
 const spoken = ref('')
 
 function onInput(event: Event) {
+  const first = typed.value === null
   typed.value = (event.target as HTMLInputElement).value
   spoken.value = ''
   const parsed = parseQuantity(typed.value)
-  if (parsed.ok && parsed.value !== null) {
-    emit('change', roundAboveZero(parsed.value, QUANTITY_DECIMALS))
-  }
+  const amount = parsed.ok ? parsed.value : null
+  emit('type', amount && roundAboveZero(amount, QUANTITY_DECIMALS), first)
 }
 
 function step(direction: -1 | 1) {
@@ -319,6 +331,8 @@ watch(keyboardOpen, () => nextTick(showWhole))
   .action {
     max-width: 100%;
     padding: 0;
+    /* "Zurücksetzen" stays on one line at 200 % on 320px. */
+    font-size: min(var(--font-size-sm), 13.5cqi);
     overflow-wrap: anywhere;
   }
 }
