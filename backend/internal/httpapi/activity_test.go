@@ -136,6 +136,16 @@ func TestListGroupActivity(t *testing.T) {
 						Detail:    &activity.Detail{FromName: &fromName},
 						CreatedAt: ts.Add(-2 * time.Minute),
 					},
+					{
+						ID:        uuid.New(),
+						GroupID:   testGroupID,
+						ListID:    listID,
+						ActorID:   &actorID,
+						ActorName: "Anna Müller",
+						Kind:      activity.KindRecipeAdded,
+						Detail:    &activity.Detail{Count: &count, RecipeID: ptr(testRecipeID), RecipeName: ptr("Linsensuppe")},
+						CreatedAt: ts.Add(-3 * time.Minute),
+					},
 				},
 				NextCursor: "opaque-cursor",
 			},
@@ -155,8 +165,8 @@ func TestListGroupActivity(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatalf("decode response: %v", err)
 		}
-		if len(got.Entries) != 3 {
-			t.Fatalf("len(entries) = %d, want 3", len(got.Entries))
+		if len(got.Entries) != 4 {
+			t.Fatalf("len(entries) = %d, want 4", len(got.Entries))
 		}
 		if got.NextCursor == nil || *got.NextCursor != "opaque-cursor" {
 			t.Errorf("nextCursor = %v, want opaque-cursor", got.NextCursor)
@@ -184,6 +194,15 @@ func TestListGroupActivity(t *testing.T) {
 		}
 		if e2.Detail == nil || e2.Detail.FromName == nil || *e2.Detail.FromName != "Supermarkt" {
 			t.Errorf("entry[2] detail = %+v, want fromName=Supermarkt", e2.Detail)
+		}
+		e3 := got.Entries[3]
+		if e3.Kind != apigen.ActivityKindRecipeAdded || e3.ItemName != nil || e3.ListName != nil {
+			t.Errorf("entry[3] = %+v, want recipeAdded with nil itemName and listName", e3)
+		}
+		if e3.Detail == nil || e3.Detail.Count == nil || *e3.Detail.Count != 3 ||
+			e3.Detail.RecipeID == nil || *e3.Detail.RecipeID != testRecipeID ||
+			e3.Detail.RecipeName == nil || *e3.Detail.RecipeName != "Linsensuppe" {
+			t.Errorf("entry[3] detail = %+v, want count, recipeId and recipeName", e3.Detail)
 		}
 	})
 

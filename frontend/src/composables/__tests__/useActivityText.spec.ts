@@ -265,6 +265,17 @@ describe('useActivityText', () => {
     )
   })
 
+  it('shows recipeAdded with the neutral text, whatever its detail says', () => {
+    const de = setupText('de', 'u1')
+    const detail = { count: 8, recipeId: 'r1', recipeName: 'Linsensuppe' }
+    expect(de.plain(entry({ kind: 'recipeAdded', itemName: null, detail }))).toBe(
+      'Ben hat etwas geändert',
+    )
+    expect(de.plain(entry({ kind: 'recipeAdded', itemName: null, detail: null }))).toBe(
+      'Ben hat etwas geändert',
+    )
+  })
+
   it('falls back to a neutral text for unknown future kinds', () => {
     const unknownKind = 'futureKind' as ActivityEntry['kind']
 

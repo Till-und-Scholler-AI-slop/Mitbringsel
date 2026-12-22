@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
@@ -143,6 +143,10 @@ function setup(
 const changed = (changedItem: Item): ServerMessage => ({
   type: 'itemChanged',
   payload: { groupId: 'g1', actorId: BEN, item: changedItem },
+})
+const bulkChanged = (...items: Item[]): ServerMessage => ({
+  type: 'itemsChanged',
+  payload: { groupId: 'g1', actorId: BEN, items },
 })
 const deleted = (listId: string, itemId: string, serverSeq: number): ServerMessage => ({
   type: 'itemDeleted',
@@ -373,7 +377,13 @@ describe('items store: reset', () => {
 
     store.$dispose()
 
-    for (const type of ['ready', 'itemChanged', 'itemDeleted', 'itemsDeleted'] as const) {
+    for (const type of [
+      'ready',
+      'itemChanged',
+      'itemsChanged',
+      'itemDeleted',
+      'itemsDeleted',
+    ] as const) {
       expect(events.count(type)).toBe(0)
     }
     const triggersBefore = outbox.triggers
@@ -1233,6 +1243,124 @@ describe('items store: live events', () => {
     events.emit(changed(later(item('i1', 'Milch'), 9)))
 
     expect(names(store.itemsOf('l1'))).toEqual(['Brot'])
+  })
+})
+
+describe('items store: itemsChanged', () => {
+  it('takes new and changed items in the order of the list, with their recipe', async () => {
+    const { store, events } = setup(
+      fakeService([
+        { ...item('i1', 'Milch'), sortKey: 'a0' },
+        { ...item('i2', 'Mehl'), sortKey: 'a1' },
+      ]),
+    )
+    await store.load('l1')
+
+    events.emit(
+      bulkChanged(
+        { ...item('i4', 'Eier'), sortKey: 'a3', serverSeq: 7, recipeId: 'r1' },
+        { ...item('i3', 'Linsen'), sortKey: 'a2', serverSeq: 6, recipeId: 'r1' },
+        later({ ...item('i2', 'Mehl'), sortKey: 'a1' }, 5, { quantity: 700, unit: 'g' }),
+      ),
+    )
+
+    expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Mehl', 'Linsen', 'Eier'])
+    expect(store.byId('i2')).toMatchObject({ quantity: 700, unit: 'g', serverSeq: 5 })
+    expect(store.byId('i2')?.recipeId).toBeUndefined()
+    expect(store.byId('i3')?.recipeId).toBe('r1')
+  })
+
+  it('writes the list to the device once', async () => {
+    const storage = fakeStorage()
+    const { store, events } = setup(fakeService([item('i1', 'Milch')]), ANNA, storage)
+    await store.load('l1')
+    await flushPromises()
+    storage.writeItems.mockClear()
+
+    events.emit(
+      bulkChanged(
+        { ...item('i2', 'Linsen'), sortKey: 'a1', serverSeq: 5 },
+        { ...item('i3', 'Eier'), sortKey: 'a2', serverSeq: 6 },
+      ),
+    )
+    await flushPromises()
+
+    expect(storage.writeItems).toHaveBeenCalledOnce()
+    expect(names(storage.items.l1 ?? [])).toEqual(['Milch', 'Linsen', 'Eier'])
+  })
+
+  // The same items, once as one itemChanged each and once in a single
+  // itemsChanged, must leave the same state behind.
+  it('does the same as one itemChanged per item', async () => {
+    const batch = [
+      // New, and new in a list that is not loaded.
+      { ...item('new', 'Linsen'), sortKey: 'a7', serverSeq: 20 },
+      { ...item('far', 'Nägel', 'l9'), serverSeq: 21 },
+      // Newer, equal and older than what the store holds.
+      later(item('newer', 'Milch'), 22, { name: 'Hafermilch' }),
+      later(item('equal', 'Brot'), 10, { name: 'Same' }),
+      later(item('older', 'Eier'), 9, { name: 'Older' }),
+      // Deleted before, and moved to a list that is not loaded.
+      later(item('gone', 'Salz'), 23),
+      later(item('moved', 'Öl', 'l9'), 24),
+      // Changed here, and created here: both still in the outbox.
+      later(item('pending', 'Mehl'), 25, { quantity: 700, name: 'Dinkelmehl' }),
+      { ...item('new-1', 'Zucker'), sortKey: 'a8', serverSeq: 26 },
+    ]
+
+    async function run(messages: ServerMessage[]) {
+      setActivePinia(createPinia())
+      const service = fakeService(
+        ['newer', 'equal', 'older', 'gone', 'moved', 'pending'].map((id) =>
+          later(item(id, `old ${id}`), 10),
+        ),
+      )
+      const storage = fakeStorage()
+      const { store, events, outbox } = setup(service, ANNA, storage)
+      await store.load('l1')
+      events.emit(deleted('l1', 'gone', 11))
+      await store.setChecked('pending', true)
+      await store.create('l1', { name: 'Zucker' })
+
+      messages.forEach((message) => events.emit(message))
+      await flushPromises()
+      const before = {
+        l1: store.itemsOf('l1'),
+        l9: store.itemsOf('l9'),
+        l9Status: store.statusOf('l9'),
+        pending: store.pendingCount,
+        // A copy: the load below writes the list again.
+        stored: JSON.parse(JSON.stringify(storage.items)) as typeof storage.items,
+        outbox: outbox.entries().map((entry) => entry.change),
+        deleted: batch.map((i) => store.isDeleted(i.id)),
+      }
+      // An answer of the old list from before the move must not bring the
+      // item back: the store remembers where it went.
+      await store.load('l1')
+      return JSON.parse(JSON.stringify({ before, reloaded: store.itemsOf('l1') })) as {
+        before: { l1: Item[]; l9: Item[]; l9Status: string }
+        reloaded: Item[]
+      }
+    }
+
+    // Pending changes carry the time they were made.
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+    onTestFinished(() => void vi.useRealTimers())
+    const single = await run(batch.map(changed))
+    const bulk = await run([bulkChanged(...batch)])
+
+    expect(bulk).toEqual(single)
+    // And that state is the right one, not twice the same mistake.
+    const shown = new Map(bulk.before.l1.map((i) => [i.id, i]))
+    expect([...shown.keys()].sort()).toEqual(
+      ['equal', 'new', 'new-1', 'newer', 'older', 'pending'].sort(),
+    )
+    expect(shown.get('newer')?.name).toBe('Hafermilch')
+    expect(shown.get('equal')?.name).toBe('old equal')
+    expect(shown.get('older')?.name).toBe('old older')
+    expect(shown.get('pending')).toMatchObject({ name: 'Dinkelmehl', quantity: 700, checked: true })
+    expect(bulk.before).toMatchObject({ l9: [], l9Status: 'idle' })
+    expect(bulk.reloaded.map((i) => i.id)).not.toContain('moved')
   })
 })
 
@@ -2599,6 +2727,22 @@ describe('items store: storage on the device', () => {
 
     expect(store.statusOf('l1')).toBe('ready')
     expect(names(store.itemsOf('l1'))).toEqual(['Hafermilch'])
+  })
+
+  it('takes the recipe of an item from a load, also with the serverSeq it has', async () => {
+    // Stored before the app knew recipeId. Deleting a recipe is the other
+    // way round: the reference goes without a new serverSeq.
+    const storage = fakeStorage({
+      l1: [item('i1', 'Linsen'), { ...item('i2', 'Eier'), recipeId: 'r2' }],
+    })
+    const service = fakeService([{ ...item('i1', 'Linsen'), recipeId: 'r1' }, item('i2', 'Eier')])
+    const { store } = setup(service, ANNA, storage)
+
+    await store.load('l1')
+    await flushPromises()
+
+    expect(store.itemsOf('l1').map((i) => i.recipeId)).toEqual(['r1', undefined])
+    expect(storage.items.l1?.map((i) => i.recipeId)).toEqual(['r1', undefined])
   })
 
   it('keeps the stored items when the server cannot be reached', async () => {

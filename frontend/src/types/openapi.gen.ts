@@ -1117,6 +1117,14 @@ export interface components {
              *     `W`–`Z` or `a`–`d` (an integer part of at most 5 characters).
              */
             sortKey: string;
+            /**
+             * Format: uuid
+             * @description The recipe the item came from (ADR 0017). Missing if it came from
+             *     none, or if that recipe was deleted. Every member of the
+             *     household sees the ID, but not everyone may be able to read the
+             *     recipe (`RECIPE_NOT_FOUND`); its name is never part of the item.
+             */
+            recipeId?: string;
             clocks: components["schemas"]["ItemClocks"];
         };
         /**
@@ -1573,7 +1581,7 @@ export interface components {
             /** @description null if that person has no avatar or deleted their account. */
             actorAvatarUrl: string | null;
             kind: components["schemas"]["ActivityKind"];
-            /** @description Item name at the time of the change; null for `checkedRemoved` and list kinds. */
+            /** @description Item name at the time of the change; null for `checkedRemoved`, `recipeAdded` and list kinds. */
             itemName: string | null;
             /** @description List name at the time of the action (for `listRenamed`, the new name); set for list kinds, null for item kinds. */
             listName: string | null;
@@ -1586,7 +1594,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        ActivityKind: "added" | "checked" | "unchecked" | "changed" | "moved" | "deleted" | "checkedRemoved" | "listCreated" | "listRenamed" | "listArchived" | "listUnarchived" | "listDeleted";
+        ActivityKind: "added" | "checked" | "unchecked" | "changed" | "moved" | "deleted" | "checkedRemoved" | "recipeAdded" | "listCreated" | "listRenamed" | "listArchived" | "listUnarchived" | "listDeleted";
         /** @enum {string} */
         ActivityChangedField: "name" | "quantity" | "unit" | "note";
         /**
@@ -1594,6 +1602,7 @@ export interface components {
          *     - `changed`: `fields` lists which fields changed, accompanied by the new values (including both `quantity` and `unit` when either changed; a cleared field is listed in `fields` and omitted or null).
          *     - `moved`: `fromListId` is the list the item came from.
          *     - `checkedRemoved`: `count` is how many checked items were removed.
+         *     - `recipeAdded`: `count` is how many items one request added from a recipe or raised the quantity of. `recipeId` is missing if the actor could not read the recipe (any more), and the recipe may have been deleted since. `recipeName` is its title at that time, only there if every member of the household could read the recipe.
          *     - `listRenamed`: `fromName` is the list's previous name.
          */
         ActivityDetail: {
@@ -1607,6 +1616,9 @@ export interface components {
             fromListId?: string;
             fromName?: string;
             count?: number;
+            /** Format: uuid */
+            recipeId?: string;
+            recipeName?: string;
         };
         Invite: {
             /** Format: uuid */
@@ -1725,6 +1737,30 @@ export interface components {
              */
             actorId: string;
             item: components["schemas"]["Item"];
+        };
+        /**
+         * @description Server to client: several items were created or changed at once, e.g.
+         *     the ingredients of a recipe. One message instead of one `itemChanged`
+         *     per item.
+         */
+        ItemsChangedMessage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "itemsChanged";
+            payload: components["schemas"]["ItemsChangedPayload"];
+        };
+        /** @description Every item carries its own `serverSeq`; the client applies each one as for `itemChanged`. */
+        ItemsChangedPayload: {
+            /** Format: uuid */
+            groupId: string;
+            /**
+             * Format: uuid
+             * @description The user who made the change.
+             */
+            actorId: string;
+            items: components["schemas"]["Item"][];
         };
         /** @description Server to client: an item was deleted. */
         ItemDeletedMessage: {
@@ -1897,7 +1933,7 @@ export interface components {
             code: components["schemas"]["ErrorCode"];
         };
         /** @description Any message the server may send. */
-        ServerMessage: components["schemas"]["ReadyMessage"] | components["schemas"]["PongMessage"] | components["schemas"]["ItemChangedMessage"] | components["schemas"]["ItemDeletedMessage"] | components["schemas"]["ItemsDeletedMessage"] | components["schemas"]["ListChangedMessage"] | components["schemas"]["ListDeletedMessage"] | components["schemas"]["GroupChangedMessage"] | components["schemas"]["GroupRemovedMessage"] | components["schemas"]["ActivityCreatedMessage"] | components["schemas"]["SocketErrorMessage"];
+        ServerMessage: components["schemas"]["ReadyMessage"] | components["schemas"]["PongMessage"] | components["schemas"]["ItemChangedMessage"] | components["schemas"]["ItemsChangedMessage"] | components["schemas"]["ItemDeletedMessage"] | components["schemas"]["ItemsDeletedMessage"] | components["schemas"]["ListChangedMessage"] | components["schemas"]["ListDeletedMessage"] | components["schemas"]["GroupChangedMessage"] | components["schemas"]["GroupRemovedMessage"] | components["schemas"]["ActivityCreatedMessage"] | components["schemas"]["SocketErrorMessage"];
     };
     responses: {
         /** @description The request failed; `error.code` says why. */

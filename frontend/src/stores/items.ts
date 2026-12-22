@@ -1348,6 +1348,11 @@ export function defineItemsStore(
     unsubscribeOnDispose([
       events.on('ready', () => outbox?.trigger()),
       events.on('itemChanged', ({ payload }) => takeServerItem(payload.item, 'event')),
+      events.on('itemsChanged', ({ payload }) => {
+        for (const item of payload.items) {
+          takeServerItem(item, 'event')
+        }
+      }),
       events.on('itemDeleted', ({ payload }) => takeDeletion(payload.itemId, payload.serverSeq)),
       events.on('itemsDeleted', ({ payload }) => {
         for (const deleted of payload.items) {

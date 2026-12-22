@@ -25,37 +25,52 @@ export function defineRecentChangesStore(
   return defineStore('recentChanges', () => {
     // Item ID -> ID of the member who changed it.
     const actors = ref<Record<string, string>>({})
-    // Not shown, so a plain Map next to the reactive state.
-    const timers = new Map<string, ReturnType<typeof setTimeout>>()
+    // Not shown, so plain collections next to the reactive state. The items of
+    // one message share a timer: with one each, the list would redraw once per
+    // item when they run out.
+    const running = new Set<ReturnType<typeof setTimeout>>()
+    // Item ID -> timer of the latest message that highlighted it.
+    const timerOf = new Map<string, ReturnType<typeof setTimeout>>()
 
+    // Leaves the timer running, as other items may still need it.
     function forget(itemId: string) {
-      clearTimeout(timers.get(itemId))
-      timers.delete(itemId)
+      timerOf.delete(itemId)
       delete actors.value[itemId]
     }
 
     function reset() {
-      for (const timer of timers.values()) {
+      for (const timer of running) {
         clearTimeout(timer)
       }
-      timers.clear()
+      running.clear()
+      timerOf.clear()
       actors.value = {}
     }
 
     watch(currentUserId, reset)
 
-    // A later change starts the time anew, and with the new member's name.
-    // Our own change ends the highlight: the item is no news to us.
-    function take(itemId: string, actorId: string) {
-      forget(itemId)
+    // Takes the items of one message. A later change starts the time anew, and
+    // with the new member's name. Our own change ends the highlight: the item
+    // is no news to us.
+    function take(itemIds: string[], actorId: string) {
       if (actorId === currentUserId()) {
+        itemIds.forEach(forget)
         return
       }
-      actors.value[itemId] = actorId
-      timers.set(
-        itemId,
-        setTimeout(() => forget(itemId), RECENT_CHANGE_MS),
-      )
+      const timer = setTimeout(() => {
+        running.delete(timer)
+        for (const itemId of itemIds) {
+          // An item highlighted again since then belongs to a later timer.
+          if (timerOf.get(itemId) === timer) {
+            forget(itemId)
+          }
+        }
+      }, RECENT_CHANGE_MS)
+      running.add(timer)
+      for (const itemId of itemIds) {
+        actors.value[itemId] = actorId
+        timerOf.set(itemId, timer)
+      }
     }
 
     /** The member who just changed the item, if it was someone else. */
@@ -66,7 +81,13 @@ export function defineRecentChangesStore(
     // Registered before the unsubscribes so timers are cleared first on $dispose().
     onScopeDispose(reset)
     unsubscribeOnDispose([
-      events.on('itemChanged', ({ payload }) => take(payload.item.id, payload.actorId)),
+      events.on('itemChanged', ({ payload }) => take([payload.item.id], payload.actorId)),
+      events.on('itemsChanged', ({ payload }) =>
+        take(
+          payload.items.map((item) => item.id),
+          payload.actorId,
+        ),
+      ),
       events.on('itemDeleted', ({ payload }) => forget(payload.itemId)),
       events.on('itemsDeleted', ({ payload }) => {
         for (const deleted of payload.items) {

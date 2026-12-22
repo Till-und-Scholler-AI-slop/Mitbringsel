@@ -2120,6 +2120,17 @@ components:
             items are ordered by `sortKey`, then `id`, both compared byte by
             byte. 2 to 128 characters of `[0-9A-Za-z]`, starting with one of
             `W`–`Z` or `a`–`d` (an integer part of at most 5 characters).
+        recipeId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: |
+            The recipe the item came from (ADR 0017). Missing if it came from
+            none, or if that recipe was deleted. Every member of the
+            household sees the ID, but not everyone may be able to read the
+            recipe (`RECIPE_NOT_FOUND`); its name is never part of the item.
         clocks:
           $ref: "#/components/schemas/ItemClocks"
 
@@ -2949,7 +2960,7 @@ components:
         itemName:
           type: string
           nullable: true
-          description: Item name at the time of the change; null for `checkedRemoved` and list kinds.
+          description: Item name at the time of the change; null for `checkedRemoved`, `recipeAdded` and list kinds.
         listName:
           type: string
           minLength: 1
@@ -2976,6 +2987,7 @@ components:
         - moved
         - deleted
         - checkedRemoved
+        - recipeAdded
         - listCreated
         - listRenamed
         - listArchived
@@ -2989,6 +3001,7 @@ components:
         - Moved
         - Deleted
         - CheckedRemoved
+        - RecipeAdded
         - ListCreated
         - ListRenamed
         - ListArchived
@@ -3011,6 +3024,7 @@ components:
         - `changed`: `fields` lists which fields changed, accompanied by the new values (including both `quantity` and `unit` when either changed; a cleared field is listed in `fields` and omitted or null).
         - `moved`: `fromListId` is the list the item came from.
         - `checkedRemoved`: `count` is how many checked items were removed.
+        - `recipeAdded`: `count` is how many items one request added from a recipe or raised the quantity of. `recipeId` is missing if the actor could not read the recipe (any more), and the recipe may have been deleted since. `recipeName` is its title at that time, only there if every member of the household could read the recipe.
         - `listRenamed`: `fromName` is the list's previous name.
       properties:
         fields:
@@ -3043,6 +3057,16 @@ components:
         count:
           type: integer
           minimum: 1
+        recipeId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        recipeName:
+          type: string
+          minLength: 1
+          maxLength: 100
 
     Invite:
       type: object
@@ -3363,6 +3387,43 @@ components:
         item:
           $ref: "#/components/schemas/Item"
 
+    ItemsChangedMessage:
+      type: object
+      description: |
+        Server to client: several items were created or changed at once, e.g.
+        the ingredients of a recipe. One message instead of one `itemChanged`
+        per item.
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [itemsChanged]
+        payload:
+          $ref: "#/components/schemas/ItemsChangedPayload"
+
+    ItemsChangedPayload:
+      type: object
+      description: Every item carries its own `serverSeq`; the client applies each one as for `itemChanged`.
+      required: [groupId, actorId, items]
+      properties:
+        groupId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+        actorId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: The user who made the change.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Item"
+
     ItemDeletedMessage:
       type: object
       description: "Server to client: an item was deleted."
@@ -3642,6 +3703,7 @@ components:
         - $ref: "#/components/schemas/ReadyMessage"
         - $ref: "#/components/schemas/PongMessage"
         - $ref: "#/components/schemas/ItemChangedMessage"
+        - $ref: "#/components/schemas/ItemsChangedMessage"
         - $ref: "#/components/schemas/ItemDeletedMessage"
         - $ref: "#/components/schemas/ItemsDeletedMessage"
         - $ref: "#/components/schemas/ListChangedMessage"
@@ -3656,6 +3718,7 @@ components:
           ready: "#/components/schemas/ReadyMessage"
           pong: "#/components/schemas/PongMessage"
           itemChanged: "#/components/schemas/ItemChangedMessage"
+          itemsChanged: "#/components/schemas/ItemsChangedMessage"
           itemDeleted: "#/components/schemas/ItemDeletedMessage"
           itemsDeleted: "#/components/schemas/ItemsDeletedMessage"
           listChanged: "#/components/schemas/ListChangedMessage"

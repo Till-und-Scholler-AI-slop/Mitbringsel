@@ -43,6 +43,7 @@ Randbedingungen:
 | 1b Einordnung | Menüart, Ernährung, Schwierigkeit, Saison, Küche und der große Filter kommen in Phase A | 2026-12-17 |
 | 1c Zeiten | **eine** freiwillige Dauer; keine Ruhezeit, keine Kalorien | 2026-12-17 |
 | 2a Erstellung | Favorit Weg 3 „In Koch-Reihenfolge“; endgültige Wahl steht aus | 2026-12-17 |
+| An17 „Aus Rezept“ | zeigt am Artikel nur den Rezeptnamen; am Artikel steht nur `recipe_id`, keine Portionen ([ADR 0017](0017-auf-die-liste.md)) | 2026-12-22 |
 
 ### Annahmen, noch nicht bestätigt
 
@@ -57,7 +58,6 @@ Diese Punkte legen Datenmodell oder API fest. Bis zur Antwort des Owners gilt di
 - **An7:** Der Client darf beim Anlegen die ID wählen (wie bei Artikeln), damit doppeltes Tippen auf „Speichern“ kein zweites Rezept erzeugt.
 - **An8:** Die Sammlung kommt vollständig in einer Antwort, ohne Paging.
 - **An9:** `hidden_at` gibt es schon in Phase A (immer leer), weil die Leseregel es schon kennt.
-- **An17:** „Aus Rezept“ am Artikel zeigt nur den Rezeptnamen; am Artikel steht nur `recipe_id`, keine Portionen.
 
 ### Was daraus folgt
 

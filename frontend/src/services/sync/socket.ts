@@ -72,6 +72,7 @@ const SERVER_MESSAGE_TYPES = {
   ready: true,
   pong: true,
   itemChanged: true,
+  itemsChanged: true,
   itemDeleted: true,
   itemsDeleted: true,
   listChanged: true,

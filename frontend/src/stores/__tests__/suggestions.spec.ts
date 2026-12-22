@@ -6,7 +6,7 @@ import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { makeItem, makeList, makeSuggestion } from '@/test/fixtures'
 import { deferred } from '@/test/helpers'
 import { createFakeStores } from '@/test/stores'
-import type { ItemSuggestion } from '@/types/api'
+import type { ItemSuggestion, ServerMessage } from '@/types/api'
 
 const GROUP = 'g1'
 const LIST = 'l1'
@@ -270,6 +270,40 @@ describe('suggestions store', () => {
       })
 
       expect(stores.suggestions.suggestionsOf(GROUP)[0]?.useCount).toBe(1)
+    })
+
+    it('counts new items of itemsChanged once, without remembering their quantity', async () => {
+      const { stores, services, events } = setup()
+      services.suggestions.list.mockResolvedValueOnce([
+        makeSuggestion({ id: 's1', name: 'Mehl', quantity: 1, unit: 'kg', useCount: 4 }),
+        makeSuggestion({ id: 's2', name: 'Butter', quantity: 250, unit: 'g', useCount: 2 }),
+      ])
+      await stores.suggestions.load(GROUP)
+      const added = '2026-06-01T10:00:00Z'
+      const message: ServerMessage = {
+        type: 'itemsChanged',
+        payload: {
+          groupId: GROUP,
+          actorId: 'u2',
+          items: [
+            // New on the list, but a known name.
+            { id: 'i1', name: 'Mehl', quantity: 200, unit: 'g' as const, updatedAt: added },
+            // A new name.
+            { id: 'i2', name: 'Linsen', quantity: 300, unit: 'g' as const, updatedAt: added },
+            // Was on the list already.
+            { id: 'i3', name: 'Butter', quantity: 300, updatedAt: '2026-06-01T10:05:00Z' },
+          ].map((fields) => makeItem({ listId: LIST, createdAt: added, ...fields })),
+        },
+      }
+
+      events.emit(message)
+      // The same items again, as after a repeated event: already counted.
+      events.emit(message)
+
+      const byName = new Map(stores.suggestions.suggestionsOf(GROUP).map((s) => [s.name, s]))
+      expect(byName.get('Mehl')).toMatchObject({ quantity: 1, unit: 'kg', useCount: 5 })
+      expect(byName.get('Linsen')).toMatchObject({ quantity: null, unit: null, useCount: 1 })
+      expect(byName.get('Butter')).toMatchObject({ quantity: 250, unit: 'g', useCount: 2 })
     })
 
     it('updates remembered quantity on items.update without bumping useCount, ignoring null', async () => {

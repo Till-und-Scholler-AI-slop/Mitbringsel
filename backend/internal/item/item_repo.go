@@ -226,6 +226,7 @@ func fromRow(row sqlcgen.Item) (Item, error) {
 		Note:      row.Note,
 		Checked:   row.Checked,
 		SortKey:   row.SortKey,
+		RecipeID:  row.RecipeID,
 		CheckedBy: row.CheckedBy,
 		CheckedAt: row.CheckedAt,
 		CreatedBy: row.CreatedBy,

@@ -65,6 +65,7 @@ type Item struct {
 	UpdatedBy   *uuid.UUID
 	UpdatedAt   time.Time
 	SortKey     string
+	RecipeID    *uuid.UUID
 }
 
 type ItemHistory struct {
