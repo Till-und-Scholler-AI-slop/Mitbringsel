@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 
 import { initialLocale, isSupported, LOCALE_STORAGE_KEY, type Locale } from '@/i18n'
 import { authService, type AuthService } from '@/services/api/auth'
-import { ApiError, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
+import { ApiError, ERROR_CODE_UNKNOWN, HTTP_STATUS_UNAUTHORIZED } from '@/services/api/client'
 import {
   DEFAULT_THEME,
   isTheme,
@@ -17,7 +17,7 @@ import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { useAuthStore } from '@/stores/auth'
 import type { UpdateMeRequest } from '@/types/api'
 
-/** Delay before retrying a failed PATCH /me after a 5xx response. */
+/** Delay before retrying a PATCH /me after a 5xx, or a 4xx that is not from the backend. */
 export const PREFERENCES_RETRY_MS = 30_000
 
 export interface PreferenceRejection {
@@ -120,14 +120,16 @@ export function definePreferencesStore(
           // Session expiry is handled centrally; keep pending for the next sign-in.
           return false
         }
-        if (err.status >= 400 && err.status < 500) {
+        // Without a code of the API the answer is from a proxy, for example
+        // while a deploy replaces the containers (verdictOf in the outbox).
+        if (err.status >= 500 || err.code === ERROR_CODE_UNKNOWN) {
+          scheduleRetry()
+          return false
+        }
+        if (err.status >= 400) {
           removeSnapshotFromPending(snapshot)
           notifyRejected(err.code, snapshot.userId)
           return true
-        }
-        if (err.status >= 500) {
-          scheduleRetry()
-          return false
         }
       }
       // Network failure or unexpected error: keep pending and retry on the next socket `ready`.
@@ -192,7 +194,7 @@ export function definePreferencesStore(
       }
     }
 
-    /** Calls `listener` when the server rejects a preference update (4xx other than 401). */
+    /** Calls `listener` when the server rejects a preference update (4xx with an error code, other than 401). */
     function onRejected(listener: (rejection: PreferenceRejection) => void): () => void {
       rejectionListeners.add(listener)
       return () => {
