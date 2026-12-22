@@ -33,6 +33,11 @@ const props = defineProps<{
   state: RecipeAreaState
   /** The area that shows the state; names what loads or needs a connection. */
   area: RecipeArea
+  /**
+   * The collection was loaded. Only then "Meine" says that one can copy a
+   * recipe of the households: before (offline) there may be none to open.
+   */
+  collectionKnown: boolean
 }>()
 
 // As many as fill two rows on a phone; the grid wraps them on wider screens.
@@ -70,6 +75,7 @@ const empty = computed<Empty | null>(() => {
     case 'emptyMine':
       return {
         title: t('recipes.area.empty.mine'),
+        description: props.collectionKnown ? t('recipes.area.empty.mineText') : undefined,
         icon: 'chefHat',
         action: { text: t('recipes.area.empty.mineAction'), to: NEW_RECIPE, plus: true },
       }

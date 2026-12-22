@@ -10,7 +10,7 @@ import {
   watch,
 } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRouter, type RouteLocationRaw } from 'vue-router'
 
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
 import { useEditorStatus } from '@/composables/useEditorStatus'
@@ -19,7 +19,7 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { provideRecipeDraft } from '@/composables/useRecipeDraft'
 import { useRecipeSave, type DraftSwap } from '@/composables/useRecipeSave'
-import { backOrReplace } from '@/router/historyNav'
+import { backOrReplace, cameFrom } from '@/router/historyNav'
 import { rememberDeletedRecipe } from '@/services/deletedRecipes'
 import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
 import { formatWhen } from '@/services/relativeTime'
@@ -179,13 +179,22 @@ function saveAndClose() {
 }
 
 // A change closes to the recipe's read page; a new recipe, and a change of
-// one deleted elsewhere (#409), to the list.
+// one deleted elsewhere (#409), to the list. A copy closes to its original
+// if it was started there just now, not when it was opened from the list.
+// Offline it closes to the list as well: someone else's recipe is not on
+// this device, so its page would be empty.
 function close() {
-  const to =
-    editing && !draft.gone.value
-      ? { name: 'recipe', params: { id: draft.id } }
-      : { name: 'recipes' }
-  void backOrReplace(router, to)
+  void backOrReplace(router, closesTo())
+}
+
+function closesTo(): RouteLocationRaw {
+  if (editing && !draft.gone.value) return { name: 'recipe', params: { id: draft.id } }
+  const { copiedFromId } = props.draft
+  if (copiedFromId && online.value) {
+    const original = { name: 'recipe', params: { id: copiedFromId } }
+    if (cameFrom(router, original)) return original
+  }
+  return { name: 'recipes' }
 }
 
 function askDelete() {

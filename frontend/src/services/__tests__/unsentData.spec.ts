@@ -64,6 +64,11 @@ describe('readUnsentData', () => {
       drafts: 1,
     },
     {
+      name: 'a copy of a recipe, left as it was',
+      draft: { ...draftOf(makeRecipe({ id: 'r2' })), baseSeq: null, copiedFromId: 'r9' },
+      drafts: 1,
+    },
+    {
       name: 'a draft of a recipe deleted elsewhere',
       draft: draftOf(makeRecipe({ id: 'r3' })),
       drafts: 1,

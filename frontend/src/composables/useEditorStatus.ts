@@ -39,8 +39,9 @@ export function useEditorStatus(draft: RecipeDraftControl, reloaded: () => boole
     if (draft.gone.value) return t('recipes.editor.status.gone')
     if (draft.edit) return editStatus.value
     const stored = recipes.draft(draft.id)
-    // A new draft is stored with its first change (updatedAt moves on).
-    const fresh = stored?.updatedAt === stored?.createdAt
+    // A new draft is stored with its first change (updatedAt moves on), a
+    // copy at once.
+    const fresh = stored?.updatedAt === stored?.createdAt && !stored?.copiedFromId
     if (!stored || fresh) return t('recipes.editor.status.nothing')
     return t('recipes.editor.status.saved', {
       when: savedAt(new Date(stored.updatedAt), new Date(), locale.value),

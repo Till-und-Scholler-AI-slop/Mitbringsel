@@ -10,9 +10,9 @@ import { useRecipesStore } from '@/stores/recipes'
 import { useToastsStore } from '@/stores/toasts'
 import type { Recipe } from '@/types/api'
 
-// Deleting an own recipe (design "rezepte-zustand2-loeschen-a", without the
-// sentence on copies, which comes with #411): who loses it, also those who
-// saved it, and that it cannot be undone. Online only. Once it is deleted
+// Deleting an own recipe (design "rezepte-zustand2-loeschen-a"): who loses
+// it, also those who saved it, that copies stay, and that it cannot be
+// undone. Online only. Once it is deleted
 // the toast says so and `deleted` lets the page move on.
 const props = defineProps<{ recipe: Recipe }>()
 const emit = defineEmits<{ deleted: [] }>()

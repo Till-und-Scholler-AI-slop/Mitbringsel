@@ -629,6 +629,28 @@ export function defineRecipesStore(
     }
 
     /**
+     * Starts a copy of someone else's recipe ("Kopieren und anpassen"): the
+     * draft of a new recipe with the content of `original`, visible only to
+     * the user. Works offline and sends nothing: like any new recipe it is
+     * created when the user saves it. Each call starts another copy.
+     */
+    function startCopy(original: Recipe): RecipeDraft {
+      const now = new Date().toISOString()
+      const copy: RecipeDraft = {
+        id: uuidv7(),
+        baseSeq: null,
+        copiedFromId: original.id,
+        content: { ...contentOf(original), visibility: 'private' },
+        editor: null,
+        createdAt: now,
+        updatedAt: now,
+      }
+      // Stored at once: unlike an empty new draft it holds something.
+      setDraft(copy, true)
+      return copy
+    }
+
+    /**
      * Starts editing a recipe: its draft if there is one (read again from
      * the device, so the newest tab wins), otherwise a new draft from the
      * stored recipe with baseSeq = serverSeq. null if neither is known here.
@@ -652,6 +674,8 @@ export function defineRecipesStore(
         {
           id,
           baseSeq: recipe.serverSeq,
+          // For keepAsNew(), which creates the recipe again.
+          copiedFromId: recipe.copiedFrom?.recipeId,
           content: contentOf(recipe),
           editor: null,
           createdAt: now,
@@ -762,7 +786,13 @@ export function defineRecipesStore(
           // After a conflict: replace the version the user saw, and only it.
           recipe = await service.replace(sent.id, options.overwrite, content)
         } else if (sent.baseSeq === null) {
-          recipe = await service.create({ id: sent.id, recipe: content })
+          // An original that is gone by now is no error: the server then
+          // creates the copy without the link to it.
+          recipe = await service.create({
+            id: sent.id,
+            copiedFromId: sent.copiedFromId,
+            recipe: content,
+          })
           if (!sameContent(recipe, content)) {
             // 200: the recipe exists already. Unchanged since it was created
             // (createdAt = updatedAt), it is an earlier try of this draft whose
@@ -897,6 +927,7 @@ export function defineRecipesStore(
       fetch,
       setSaved,
       startNew,
+      startCopy,
       startEdit,
       holdDraft,
       updateDraft,

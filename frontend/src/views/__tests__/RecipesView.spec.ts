@@ -352,6 +352,7 @@ describe('RecipesView', () => {
 
       const empty = w.get('.empty-state')
       expect(empty.get('h2').text()).toBe('Noch kein eigenes Rezept')
+      expect(empty.text()).toContain('wähle „Kopieren und anpassen“')
       expect(empty.get('a').text()).toBe('Rezept anlegen')
     })
 
@@ -562,7 +563,9 @@ describe('RecipesView', () => {
       expect(tiles(w).map((t) => t.get('.author-name').text())).toEqual(['Sophie', 'Sophie'])
       expect(w.findAll('.grid .mark')).toHaveLength(0)
       expect(w.get('.total').text()).toBe('2 Rezepte')
-      expect(w.get('.note').text()).toBe('Von allen, mit denen du gerade in einem Haushalt bist.')
+      expect(w.get('.note').text()).toBe(
+        'Von allen, mit denen du gerade in einem Haushalt bist. Zum Behalten: kopieren.',
+      )
     })
 
     it('shows the saved recipes, the last saved first, with the bookmark', async () => {
@@ -836,6 +839,8 @@ describe('RecipesView', () => {
       // Offline the collection is not loaded: households may have recipes.
       expect(w.get('.empty-state h2').text()).toBe('Noch kein eigenes Rezept')
       expect(w.get('a.new').attributes('href')).toBe('/recipes/new')
+      // Nor that one could copy a recipe: "Haushalte" does not open now.
+      expect(w.get('.empty-state').text()).not.toContain('kopieren')
     })
 
     it.each([
