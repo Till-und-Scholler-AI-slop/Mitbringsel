@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { makeItem } from '@/test/fixtures'
 
 import type { ItemCategory } from '../categories'
-import { groupItems } from '../grouping'
+import { groupItems, unknownNames } from '../grouping'
 
 const CATEGORIES: Record<string, ItemCategory> = {
   Milch: 'chilled',
@@ -38,5 +38,22 @@ describe('groupItems', () => {
   it('keeps items with the same name apart', () => {
     const twice = [makeItem({ id: 'a', name: 'Milch' }), makeItem({ id: 'b', name: 'Milch' })]
     expect(groupItems(twice, categoryOf)).toEqual([{ category: 'chilled', items: twice }])
+  })
+})
+
+describe('unknownNames', () => {
+  const names = (...items: string[]) =>
+    unknownNames(
+      items.map((name, i) => makeItem({ id: String(i), name })),
+      (name) => categoryOf(name.trim()) === 'other',
+    )
+
+  it('keeps the order and leaves out the known ones', () => {
+    expect(names('Xyzzy', 'Milch', 'Plugh')).toEqual(['Xyzzy', 'Plugh'])
+    expect(names('Milch')).toEqual([])
+  })
+
+  it('has a name once, however it is written', () => {
+    expect(names('Xyzzy', ' xyzzy ', 'XYZZY')).toEqual(['Xyzzy'])
   })
 })

@@ -1,3 +1,4 @@
+import { suggestionHistoryKey } from '@/services/suggestions'
 import type { Item } from '@/types/api'
 
 import { ITEM_CATEGORIES, type ItemCategory } from './categories'
@@ -28,4 +29,21 @@ export function groupItems(
     const items = byCategory.get(category)
     return items ? [{ category, items }] : []
   })
+}
+
+/**
+ * The names of these items that nobody knows a category for, in the same order.
+ * A category belongs to the name, so each one comes only once, however it is
+ * written.
+ */
+export function unknownNames(
+  items: readonly Item[],
+  isUnknown: (name: string) => boolean,
+): string[] {
+  const byKey = new Map<string, string>()
+  for (const { name } of items) {
+    const key = suggestionHistoryKey(name)
+    if (!byKey.has(key) && isUnknown(name)) byKey.set(key, name)
+  }
+  return [...byKey.values()]
 }
