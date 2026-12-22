@@ -17,9 +17,17 @@ const GEOMETRY: Record<string, { top: number; height: number }> = {
   d: { top: 210, height: 98 },
 }
 
+type Geometry = typeof GEOMETRY
+
+/** Lays a row out at a place of `geometry`; jsdom has no layout. */
+function place(row: HTMLElement, { top, height }: { top: number; height: number }) {
+  Object.defineProperty(row, 'offsetTop', { value: top, configurable: true })
+  Object.defineProperty(row, 'offsetHeight', { value: height, configurable: true })
+}
+
 let stopScope: (() => void) | null = null
 
-function setup({ reducedMotion = false } = {}) {
+function setup({ reducedMotion = false, geometry = GEOMETRY, gap = 6 } = {}) {
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
@@ -28,15 +36,15 @@ function setup({ reducedMotion = false } = {}) {
       removeEventListener() {},
     })),
   )
-  const ids = ref(['a', 'b', 'c', 'd'])
+  const ids = ref(Object.keys(geometry))
   const list = document.createElement('ul')
+  list.style.rowGap = `${gap}px`
   document.body.append(list)
   const toggled = vi.fn<(id: string) => void>()
   for (const id of ids.value) {
     const row = document.createElement('li')
     row.dataset.sortId = id
-    Object.defineProperty(row, 'offsetTop', { value: GEOMETRY[id]!.top })
-    Object.defineProperty(row, 'offsetHeight', { value: GEOMETRY[id]!.height })
+    place(row, geometry[id]!)
     const grip = document.createElement('button')
     grip.dataset.sortGrip = ''
     const toggle = document.createElement('button')
@@ -420,6 +428,140 @@ describe('useSortDrag: dragging and dropping', () => {
 
     pointer(grip, 'pointerup', 159)
     expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 2)
+  })
+})
+
+describe('useSortDrag: the measured layout', () => {
+  // GEOMETRY at 200 % font size: everything twice as large, 12px apart.
+  const LARGE: Geometry = {
+    a: { top: 0, height: 116 },
+    b: { top: 128, height: 152 },
+    c: { top: 292, height: 116 },
+    d: { top: 420, height: 196 },
+  }
+
+  // jsdom has no ResizeObserver: resize() plays the change of the list's size.
+  function setupResizable(options: Parameters<typeof setup>[0] = {}) {
+    const observed = new Set<Element>()
+    let notify = () => {}
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          notify = callback
+        }
+        observe(element: Element) {
+          observed.add(element)
+        }
+        disconnect() {
+          observed.clear()
+        }
+      },
+    )
+    const ctx = setup(options)
+    function resize(geometry: Geometry, gap: number) {
+      ctx.list.style.rowGap = `${gap}px`
+      for (const [id, box] of Object.entries(geometry)) place(ctx.row(id), box)
+      if (observed.has(ctx.list)) notify()
+    }
+    return { ...ctx, observed, resize }
+  }
+
+  it('moves the neighbours by the gap of the list, not by a fixed one', () => {
+    const { drag, part } = setup({ geometry: LARGE, gap: 12 })
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 58)
+    pointer(grip, 'pointermove', 318) // past b and c
+
+    expect(drag.styleOf('b')).toMatchObject({ transform: 'translateY(-128px)' })
+    expect(drag.styleOf('c')).toMatchObject({ transform: 'translateY(-128px)' })
+    expect(drag.styleOf('d')).toMatchObject({ transform: undefined })
+  })
+
+  it('finds the gap with only one other row', () => {
+    const { drag, part } = setup({ geometry: { a: LARGE.a!, b: LARGE.b! }, gap: 12 })
+    const grip = part('b', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 204)
+    pointer(grip, 'pointermove', 60)
+
+    expect(drag.styleOf('a')).toMatchObject({ transform: 'translateY(164px)' })
+  })
+
+  it('measures again when the font size changes during the drag', () => {
+    const { drag, part, resize, onDrop } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159) // past b and c
+    resize(LARGE, 12)
+
+    // 130px down now only passes b (middle 204).
+    expect(drag.slot.value).toEqual({ top: 164, height: 116 })
+    expect(drag.styleOf('b')).toMatchObject({ transform: 'translateY(-128px)' })
+    expect(drag.styleOf('c')).toMatchObject({ transform: undefined })
+
+    pointer(grip, 'pointerup', 159)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 1)
+  })
+
+  it('keeps the row at the pointer when the rows above it grow', () => {
+    const { drag, part, resize } = setupResizable()
+    const grip = part('c', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 175)
+    pointer(grip, 'pointermove', 185)
+    resize(LARGE, 12)
+
+    // Its old place went from 146 to 292; the pointer stayed.
+    expect(drag.styleOf('c')).toMatchObject({
+      transform: 'translateY(-136px) scale(1.03) rotate(-2deg)',
+    })
+  })
+
+  it('lets a row that settles land in the new place of its gap', () => {
+    const { drag, part, resize, onDrop } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159)
+    pointer(grip, 'pointerup', 159)
+    resize(LARGE, 12)
+
+    expect(drag.styleOf('a')).toMatchObject({ transform: 'translateY(292px)' })
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 2)
+  })
+
+  it('closes the gap of a row that another device took away', async () => {
+    const { ids, drag, row, part, resize, onDrop } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 109) // past b
+    ids.value = ['a', 'c', 'd']
+    await nextTick()
+    row('b').remove()
+    resize({ c: { top: 64, height: 58 }, d: { top: 128, height: 98 } }, 6)
+
+    expect(drag.slot.value).toEqual({ top: 64, height: 58 })
+    pointer(grip, 'pointerup', 109)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 1)
+  })
+
+  it('watches the size of the list only during a drag', () => {
+    const { list, part, observed } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    expect(observed.size).toBe(0)
+    pointer(grip, 'pointerdown', 29)
+    expect(observed.has(list)).toBe(true)
+    pointer(grip, 'pointerup', 29)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(observed.size).toBe(0)
   })
 })
 
