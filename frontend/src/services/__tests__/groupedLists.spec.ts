@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { GROUPED_LISTS_STORAGE_KEY, isGrouped, rememberGrouped } from '../groupedLists'
+import {
+  GROUP_SWITCH_STORAGE_KEY,
+  GROUPED_LISTS_STORAGE_KEY,
+  isGrouped,
+  isGroupSwitchNew,
+  noteGroupSwitchUsed,
+  rememberGrouped,
+} from '../groupedLists'
 
 afterEach(() => {
   localStorage.clear()
@@ -48,4 +55,35 @@ describe('groupedLists', () => {
     expect(() => rememberGrouped('l1', true)).not.toThrow()
     expect(isGrouped('l1')).toBe(false)
   })
+})
+
+// The 14 days and a blocked storage: GroupSwitch.spec.ts.
+describe('the switch on this device', () => {
+  it('keeps only the time it was first shown, then only that it was used', () => {
+    const before = Date.now()
+    expect(isGroupSwitchNew()).toBe(true)
+    const stored = localStorage.getItem(GROUP_SWITCH_STORAGE_KEY)
+    expect(Number(stored)).toBeGreaterThanOrEqual(before)
+
+    // Showing it again does not start the time again.
+    vi.spyOn(Date, 'now').mockReturnValue(before + 60_000)
+    expect(isGroupSwitchNew()).toBe(true)
+    expect(localStorage.getItem(GROUP_SWITCH_STORAGE_KEY)).toBe(stored)
+
+    expect(noteGroupSwitchUsed()).toBe(true)
+    expect(localStorage.getItem(GROUP_SWITCH_STORAGE_KEY)).toBe('used')
+    expect(noteGroupSwitchUsed()).toBe(false)
+    expect(isGroupSwitchNew()).toBe(false)
+  })
+
+  it.each(['', 'not a time', '-5', '9999999999999'])(
+    'starts the time again for the broken value "%s"',
+    (value) => {
+      localStorage.setItem(GROUP_SWITCH_STORAGE_KEY, value)
+
+      expect(isGroupSwitchNew()).toBe(true)
+      expect(Number(localStorage.getItem(GROUP_SWITCH_STORAGE_KEY))).toBeLessThanOrEqual(Date.now())
+      expect(Number(localStorage.getItem(GROUP_SWITCH_STORAGE_KEY))).toBeGreaterThan(0)
+    },
+  )
 })

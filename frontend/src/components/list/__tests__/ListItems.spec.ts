@@ -39,7 +39,7 @@ async function setup() {
         () => LIST,
         () => false,
       )
-      return () => h(ListItems, { list: LIST, members: [] })
+      return () => h(ListItems, { list: LIST, members: [], grouped: false })
     },
   })
   const wrapper = mount(View, {

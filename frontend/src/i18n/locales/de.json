@@ -400,6 +400,12 @@
       }
     },
     "groups": {
+      "switch": {
+        "label": "Nach Kategorien",
+        "new": "Neu",
+        "hint": "Nur für dich, auf diesem Gerät. Eure Reihenfolge bleibt und gilt jetzt in jeder Gruppe.",
+        "closeHint": "Hinweis schließen"
+      },
       "onlyOther": "Alles hier ist „Sonstiges“, darum gibt es keine Überschriften.",
       "assign": {
         "open": "Zuordnen",

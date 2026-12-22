@@ -9,6 +9,7 @@ import ListHeader from '@/components/list/ListHeader.vue'
 import ListItems from '@/components/list/ListItems.vue'
 import ListStateNotice, { type ListNoticeState } from '@/components/list/ListStateNotice.vue'
 import { provideContextOverview } from '@/composables/useContextOverview'
+import { useGroupedList } from '@/composables/useGroupedList'
 import { provideItemFormControl } from '@/composables/useItemFormControl'
 import { provideSuggestionsBoundary } from '@/composables/useSuggestionsBoundary'
 import { useLeaveDeletedList } from '@/composables/useLeaveDeletedList'
@@ -68,6 +69,9 @@ const { columnMode } = provideItemFormControl(
   () => list.value,
   () => overview.available.value,
 )
+
+// By category or flat; the switch is in ListItems.
+const grouped = useGroupedList(() => props.listId)
 
 const active = computed(() => lists.activeLists(props.groupId))
 const archived = computed(() => lists.archivedLists(props.groupId))
@@ -163,7 +167,13 @@ useLeaveRemovedGroup(() => props.groupId)
 
         <ListChips v-if="chipsShown && columnMode" v-bind="chipProps" v-on="chipListeners" />
 
-        <ListItems v-if="list" ref="listItems" :list="list" :members="members" />
+        <ListItems
+          v-if="list"
+          ref="listItems"
+          v-model:grouped="grouped"
+          :list="list"
+          :members="members"
+        />
         <ListStateNotice
           v-else-if="state !== 'ready'"
           :state="state"
@@ -176,6 +186,7 @@ useLeaveRemovedGroup(() => props.groupId)
         v-if="list"
         :list="list"
         :members="members"
+        :grouped="grouped"
         @added="listItems?.addedInForm($event)"
       />
 
