@@ -573,8 +573,12 @@ export function defineRecipesStore(
         // Gone or no longer readable: the collection still names it.
         if (isNotFound(err)) syncAfterChange()
         // It may have arrived although the answer did not: ask again when
-        // the recipes area opens next.
-        if (isOffline(err)) syncedAt = null
+        // the recipes area opens next. A running sync may have asked before
+        // it arrived and would count as fresh, so one more follows it.
+        if (isOffline(err)) {
+          syncedAt = null
+          if (syncing) syncAfterChange()
+        }
         throw err
       } finally {
         if (bookmarking.get(id) === done) bookmarking.delete(id)

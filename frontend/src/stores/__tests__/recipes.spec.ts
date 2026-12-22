@@ -1974,6 +1974,29 @@ describe('recipes store', () => {
       expect(stores.recipes.collection).toEqual([householdSaved()])
     })
 
+    it('asks once more when the answer got lost while a sync ran', async () => {
+      const { stores, services } = await synced(household())
+      const running = deferred<RecipeSummary[]>()
+      services.recipes.save.mockRejectedValue(offline())
+      services.recipes.collection
+        .mockReturnValueOnce(running.promise)
+        .mockResolvedValueOnce([householdSaved()])
+      const syncing = stores.recipes.sync()
+
+      await expect(stores.recipes.setSaved(H1, true)).rejects.toMatchObject({
+        code: ERROR_CODE_NETWORK,
+      })
+      expect(services.recipes.collection).toHaveBeenCalledTimes(2)
+
+      // Asked before the bookmark arrived.
+      running.resolve([household()])
+      await syncing
+      await flushPromises()
+
+      expect(services.recipes.collection).toHaveBeenCalledTimes(3)
+      expect(stores.recipes.collection).toEqual([householdSaved()])
+    })
+
     it.each(['resolves', 'rejects'] as const)(
       'leaves the next user alone when the request %s late',
       async (how) => {
