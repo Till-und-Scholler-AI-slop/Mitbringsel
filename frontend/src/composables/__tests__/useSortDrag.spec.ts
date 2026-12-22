@@ -559,6 +559,18 @@ describe('useSortDrag: the measured layout', () => {
     d: { top: 128, height: 98 },
   }
 
+  function addRow(list: HTMLElement, id: string, box: { top: number; height: number }) {
+    const row = document.createElement('li')
+    row.dataset.sortId = id
+    place(row, box)
+    list.append(row)
+  }
+
+  function listRect(list: HTMLElement, top: number, height: number) {
+    list.getBoundingClientRect = () =>
+      ({ left: 0, right: 390, width: 390, top, bottom: top + height, height }) as DOMRect
+  }
+
   it('does not sort a row that is only held while a row above it goes', async () => {
     const { ids, drag, row, part, resize, onDrop } = setupResizable()
     const grip = part('c', '[data-sort-grip]')
@@ -577,6 +589,56 @@ describe('useSortDrag: the measured layout', () => {
     pointer(grip, 'pointerup', 175)
     vi.advanceTimersByTime(SORT_DROP_MS)
     expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('keeps the row at the pointer when it measures again after scrolling', () => {
+    const { list, drag, part, resize } = setupResizable()
+    const grip = part('b', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 102)
+    pointer(grip, 'pointermove', 112)
+    window.scrollY = 20
+    listRect(list, -20, 308)
+    window.dispatchEvent(new Event('scroll'))
+    const moved = { transform: 'translateY(30px) scale(1.03) rotate(-2deg)' }
+    expect(drag.styleOf('b')).toMatchObject(moved)
+
+    resize(GEOMETRY, 6)
+    expect(drag.styleOf('b')).toMatchObject(moved)
+  })
+
+  it('leaves a row that came after the lift out of the places to drop', async () => {
+    const { ids, list, drag, part, resize, onDrop } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 340)
+    ids.value = ['a', 'b', 'c', 'd', 'x']
+    addRow(list, 'x', { top: 314, height: 58 })
+    await nextTick()
+    resize({}, 6)
+
+    // The last place is the one after d, not after x.
+    expect(drag.slot.value).toEqual({ top: 250, height: 58 })
+    pointer(grip, 'pointerup', 340)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 3)
+  })
+
+  it('keeps the chosen place when a row goes while the row settles', async () => {
+    const { ids, row, part, resize, onDrop } = setupResizable()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159)
+    pointer(grip, 'pointerup', 159) // between c and d
+    ids.value = ['a', 'c', 'd']
+    row('b').remove()
+    await nextTick()
+    resize(WITHOUT_B, 6)
+
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('a', 1)
   })
 
   it('watches the size of the list only during a drag', () => {
