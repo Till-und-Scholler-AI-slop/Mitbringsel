@@ -105,6 +105,12 @@ async function copy(wrapper: VueWrapper) {
   await flushPromises()
 }
 
+async function goOffline() {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  window.dispatchEvent(new Event('offline'))
+  await flushPromises()
+}
+
 const isAt = (router: Router, path: string) =>
   vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(path))
 
@@ -137,9 +143,7 @@ describe('copying a recipe', () => {
 
   it('works offline with the loaded recipe', async () => {
     const { wrapper, router } = await open('/recipes/r1')
-    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    window.dispatchEvent(new Event('offline'))
-    await flushPromises()
+    await goOffline()
 
     await copy(wrapper)
 
@@ -209,6 +213,56 @@ describe('leaving a copy', () => {
     expect(wrapper.get('h1').text()).toBe('Lasagne')
     expect(drafts()).toEqual([])
     expect(fake.storage.removeRecipeDraft).toHaveBeenLastCalledWith(ME, id)
+  })
+
+  it('goes forward to the list once it is thrown away', async () => {
+    const { wrapper, router } = await open('/recipes', '/recipes/r1')
+    await copy(wrapper)
+    await click('Schließen')
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    await click('Entwurf verwerfen')
+    await isAt(router, '/recipes/r1')
+    await flushPromises()
+
+    router.forward()
+
+    await isAt(router, '/recipes')
+    expect(drafts()).toEqual([])
+  })
+
+  it("asks on the browser's back too, and goes on to the original", async () => {
+    const { wrapper, router } = await open('/recipes', '/recipes/r1')
+    const at = window.history.state.position
+    await copy(wrapper)
+    const { id } = drafts()[0]!
+
+    router.back()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    expect(router.currentRoute.value.fullPath).toBe(`/recipes/${id}/edit`)
+    await click('Als Entwurf behalten')
+
+    await isAt(router, '/recipes/r1')
+    await flushPromises()
+    expect(window.history.state.position).toBe(at)
+    expect(wrapper.get('h1').text()).toBe('Lasagne')
+    expect(drafts().map((d) => d.id)).toEqual([id])
+  })
+
+  // Someone else's recipe is not on this device: its page would be empty.
+  it.each([
+    ['Als Entwurf behalten', 1],
+    ['Entwurf verwerfen', 0],
+  ])('closes to the list offline, not to the original (%s)', async (choice, left) => {
+    const { wrapper, router } = await open('/recipes', '/recipes/r1')
+    await goOffline()
+    await copy(wrapper)
+
+    await click('Schließen')
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    await click(choice)
+
+    await isAt(router, '/recipes')
+    expect(drafts()).toHaveLength(left)
   })
 
   it('keeps it as a draft, which closes to the list when it was opened there', async () => {
