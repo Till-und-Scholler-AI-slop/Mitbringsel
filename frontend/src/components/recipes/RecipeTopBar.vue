@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
+import { useRouter, type RouteLocationRaw } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useViewportChange } from '@/composables/useViewportChange'
+import { backOrReplace, entryBefore } from '@/router/historyNav'
 
 // The top of the recipe view (boards "rezepte-ansicht-d-*"): the way back
 // and, in the slot, what one can do with the recipe, as round buttons that
@@ -19,6 +20,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const router = useRouter()
 const top = ref<HTMLElement | null>(null)
 const titleGone = ref(false)
 
@@ -31,18 +33,45 @@ function update() {
 
 watch(() => props.titleElement, update, { flush: 'post' })
 useViewportChange(update, () => [props.titleElement])
+
+// The way back (#443): to the area one came from, with its search and filter,
+// if the recipes are the entry before; else (opened by its address, from
+// another page, a copy after its original) to "Meine". A link with that
+// address, so a new tab opens the same area.
+const backTo = shallowRef<RouteLocationRaw>(recipesBefore())
+// A second tap before the browser has gone back must not go back twice.
+let goingBack = false
+
+function recipesBefore(): RouteLocationRaw {
+  return entryBefore(router, 'recipes') ?? { name: 'recipes' }
+}
+
+// The page stays for another recipe, whose entry before is another one. Not
+// useRoute(): the page may stay behind a window (App.vue).
+watch(router.currentRoute, () => {
+  backTo.value = recipesBefore()
+  goingBack = false
+})
+
+function goBack() {
+  if (goingBack) return
+  goingBack = true
+  void backOrReplace(router, backTo.value)
+}
 </script>
 
 <template>
   <header ref="top" :class="['top', { 'top--bar': titleGone }]">
-    <RouterLink
+    <!-- exact: with a modifier key the browser opens the link itself. -->
+    <a
       class="back press-sticker"
-      :to="{ name: 'recipes' }"
+      :href="router.resolve(backTo).href"
       :aria-label="t('recipes.read.back')"
+      @click.exact.prevent="goBack"
     >
       <BaseIcon name="arrowLeft" :size="20" :stroke-width="2.75" />
       <span class="word">{{ t('recipes.title') }}</span>
-    </RouterLink>
+    </a>
     <span class="title" aria-hidden="true">{{ title }}</span>
     <div class="actions"><slot /></div>
   </header>
