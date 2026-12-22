@@ -620,6 +620,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/lists/{listId}/items/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listId: components["parameters"]["ListId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put the ingredients of a recipe on a list
+         * @description Every member may do this, also in an archived list (ADR 0017). The
+         *     client has scaled, converted and added up the amounts already:
+         *     `creates` are new items, `updates` new totals for items that are on
+         *     the list. Everything is stored or nothing; one invalid entry refuses
+         *     the whole request, with the same error codes as `createItem`.
+         *
+         *     What changed on the list meanwhile is no error. For each update:
+         *     - Someone changed the quantity or unit later (newer clock): theirs
+         *       stays, and nothing is added.
+         *     - The item is deleted, checked, in another list or unknown: it stays
+         *       as it is, and the `fallback` becomes a new item.
+         *     - Otherwise the item gets the quantity and unit, always both, and the
+         *       `note` if there is one (see `BatchItemUpdate`).
+         *
+         *     Repeating is harmless: every batch has a `clock` of its own, and the
+         *     client sends the same request with the same `clock` and the same IDs
+         *     again if the answer got lost. The server recognises it for 30 days,
+         *     changes nothing and answers with the state of today. Two different
+         *     batches must never share a `clock`: the second would count as a
+         *     repeat of the first.
+         *
+         *     If the user may not read the recipe (any more), the items are stored
+         *     all the same, only without `recipeId`. The household gets one
+         *     `itemsChanged` event and one `recipeAdded` activity entry, none if
+         *     nothing changed.
+         *
+         *     Errors: `404` `LIST_NOT_FOUND` if the list is gone or belongs to a
+         *     household the user is not a member of. `400` `INVALID_REQUEST` for no
+         *     or more than 100 entries, an ID that appears twice, a missing or
+         *     invalid `clock`, a missing required field or a body above 512 KiB.
+         *     `409` `ITEM_ID_TAKEN` if a new ID belongs to an item of another
+         *     household, `409` `LIST_ORDER_FULL` if there is no room at the end of
+         *     the list for an item without `sortKey`. A user can send 30 batches
+         *     per minute, repeats included.
+         */
+        post: operations["addItemsBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/items/{itemId}": {
         parameters: {
             query?: never;
@@ -1122,7 +1177,10 @@ export interface components {
              * @description The recipe the item came from (ADR 0017). Missing if it came from
              *     none, or if that recipe was deleted. Every member of the
              *     household sees the ID, but not everyone may be able to read the
-             *     recipe (`RECIPE_NOT_FOUND`); its name is never part of the item.
+             *     recipe (`RECIPE_NOT_FOUND`), so the item has no field with its
+             *     name. Only a `note` can contain the name, as plain text: the
+             *     client writes it there when a recipe raises the quantity of an
+             *     item (see `BatchItemUpdate`).
              */
             recipeId?: string;
             clocks: components["schemas"]["ItemClocks"];
@@ -1198,6 +1256,110 @@ export interface components {
              *     time. Otherwise `INVALID_REQUEST`.
              */
             clock?: string;
+        };
+        /**
+         * @description `creates` and `updates` have 1 to 100 entries together, and no ID may
+         *     appear twice in the whole request, whatever its role. Otherwise
+         *     `INVALID_REQUEST`.
+         */
+        AddItemsBatchRequest: {
+            /**
+             * Format: uuid
+             * @description The recipe the ingredients come from. New items get it as their
+             *     `recipeId`; an item that was on the list already keeps its own.
+             */
+            recipeId: string;
+            /**
+             * @description The hybrid logical clock (HLC) of the batch,
+             *     `<wall>-<counter>-<node>` (docs/sync.md), from the device that
+             *     made it. It counts for every field the batch writes. Each batch
+             *     needs a clock of its own; a repeated request sends the same one.
+             *     A clock more than 5 minutes ahead of the server is stored as the
+             *     server time.
+             */
+            clock: string;
+            /** @description The new items, in the order of the recipe. May be empty. */
+            creates: components["schemas"]["BatchNewItem"][];
+            /** @description The new totals for items that are on the list. May be empty. */
+            updates: components["schemas"]["BatchItemUpdate"][];
+        };
+        /**
+         * @description A new item, with the same rules and error codes as in
+         *     `CreateItemRequest`. The `id` is required here, because the server
+         *     recognises a repeated request by it, too.
+         */
+        BatchNewItem: {
+            /**
+             * Format: uuid
+             * @description A UUID chosen by the client (UUIDv7).
+             */
+            id: string;
+            /** @description 1 to 100 characters after trimming whitespace. */
+            name: string;
+            /**
+             * Format: double
+             * @description Above 0 and at most 100000.
+             */
+            quantity?: number | null;
+            unit?: components["schemas"]["Unit"] | null;
+            /** @description At most 500 characters after trimming; blank counts as no note. */
+            note?: string | null;
+            /**
+             * @description Optional. Where the client places the item (ADR 0014). The server
+             *     appends items without it to the end of the list, in the order of
+             *     the request.
+             */
+            sortKey?: string;
+        };
+        /**
+         * @description A new total for an item that is on the list. The `fallback` is a new
+         *     item with an `id` of its own and only the amount from the recipe; the
+         *     server creates it if the item is no longer open on this list.
+         */
+        BatchItemUpdate: {
+            /**
+             * Format: uuid
+             * @description The item on the list.
+             */
+            itemId: string;
+            /**
+             * Format: double
+             * @description The new total, not the difference. Above 0 and at most 100000,
+             *     otherwise `ITEM_QUANTITY_INVALID`.
+             */
+            quantity: number;
+            /** @description The unit of the total. Missing or null means no unit. */
+            unit?: components["schemas"]["Unit"] | null;
+            note?: components["schemas"]["BatchNoteChange"];
+            fallback: components["schemas"]["BatchNewItem"];
+        };
+        /**
+         * @description Replaces the note of the item, for example to say how much of the
+         *     total is for the recipe. Leave it out to keep the note. The note only
+         *     changes together with the quantity, and only if the stored one is
+         *     still `from`: a note the user has never seen must not get lost. A
+         *     `from` that does not match is no error. Both are at most 500
+         *     characters after trimming, otherwise `ITEM_NOTE_INVALID`.
+         */
+        BatchNoteChange: {
+            /** @description The note the client saw; null if the item had none. */
+            from: string | null;
+            /** @description The whole new note. Blank removes the note. */
+            to: string;
+        };
+        /**
+         * @description Every item the request names, new, updated and fallback, with its
+         *     state of today. Unknown items and fallbacks that were not needed are
+         *     in neither list.
+         */
+        AddItemsBatchResult: {
+            /**
+             * @description Those that exist, also unchanged ones and ones that are in
+             *     another list of the household by now.
+             */
+            items: components["schemas"]["Item"][];
+            /** @description Those that are deleted. */
+            deleted: components["schemas"]["DeletedItem"][];
         };
         RemoveCheckedItemsRequest: {
             /** @description At most 500 items, otherwise `INVALID_REQUEST`. An empty array deletes nothing. */
@@ -1812,7 +1974,7 @@ export interface components {
             actorId: string;
             items: components["schemas"]["DeletedItem"][];
         };
-        /** @description One deleted item, in an `itemsDeleted` event or the answer of `removeCheckedItems`. */
+        /** @description One deleted item, in an `itemsDeleted` event or the answer of `removeCheckedItems` or `addItemsBatch`. */
         DeletedItem: {
             /** Format: uuid */
             itemId: string;
@@ -2899,6 +3061,38 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    addItemsBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listId: components["parameters"]["ListId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddItemsBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The named items as they are stored now, also for a repeated request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddItemsBatchResult"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
             500: components["responses"]["Error"];
         };
     };
