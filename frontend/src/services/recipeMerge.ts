@@ -45,6 +45,8 @@ export interface Need {
   rest: string | null
   /** `rest` has cans or bunches: an open item of the name does not cover it. */
   restIsBought: boolean
+  /** No quantity, and `rest` is nothing but pinches: "1 Prise". */
+  onlyPinches: boolean
 }
 
 /** What merging reads of an open item. */
@@ -248,6 +250,7 @@ function needsOfName(
       format,
     ),
     restIsBought: parts.some((i) => buyingKind(i) === 'other'),
+    onlyPinches: areOnlyPinches(parts),
   }))
 }
 
@@ -256,6 +259,13 @@ function needsOfName(
 function buyingKind(ingredient: NeedIngredient): Measure['kind'] | 'other' | null {
   if (hasItemUnit(ingredient)) return measureOf(ingredient.unit).kind
   return ingredient.unit && BOUGHT_UNITS.has(ingredient.unit) ? 'other' : null
+}
+
+// Whether there is an amount and all of them are pinches. An ingredient
+// without an amount next to them ("Zucker") changes nothing.
+function areOnlyPinches(parts: readonly NeedIngredient[]): boolean {
+  const amounts = parts.filter((i) => typeof i.quantity === 'number')
+  return amounts.length > 0 && amounts.every((i) => i.unit === 'pinch')
 }
 
 type MeasuredIngredient = NeedIngredient & { quantity: number; unit?: Unit | null }

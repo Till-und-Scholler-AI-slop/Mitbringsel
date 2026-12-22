@@ -234,6 +234,7 @@ describe('needsOf', () => {
     unit: null,
     rest: null,
     restIsBought: false,
+    onlyPinches: false,
     ...more,
   })
 
@@ -315,6 +316,39 @@ describe('needsOf', () => {
       want: [
         need('Chili', { quantity: 1, unit: 'piece', rest: '1 Prise', optional: true }),
         need('Käse', { quantity: 50, unit: 'g' }),
+      ],
+    },
+    {
+      name: 'only pinches',
+      ingredients: [
+        ing('Zucker', 1, 'pinch'),
+        ing('Zimt', 1, 'pinch'),
+        ing('Zimt'),
+        ing('Zimt', 2, 'pinch'),
+      ],
+      want: [
+        need('Zucker', { rest: '1 Prise', onlyPinches: true }),
+        need('Zimt', { rest: '3 Prisen', onlyPinches: true }),
+      ],
+    },
+    {
+      name: 'not only pinches',
+      ingredients: [
+        ing('Salz'),
+        ing('Öl', 1, 'tbsp'),
+        ing('Zucker', 1, 'pinch'),
+        ing('Zucker', 1, 'tsp'),
+        ing('Mehl', 1, 'pinch'),
+        ing('Mehl', 100, 'g'),
+        ing('Minze', 1, 'pinch'),
+        ing('Minze', 1, 'bunch'),
+      ],
+      want: [
+        need('Salz'),
+        need('Öl', { rest: '1 EL' }),
+        need('Zucker', { rest: '1 Prise + 1 TL' }),
+        need('Mehl', { quantity: 100, unit: 'g', rest: '1 Prise' }),
+        need('Minze', { rest: '1 Bund + 1 Prise', restIsBought: true }),
       ],
     },
     {
