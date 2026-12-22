@@ -1024,6 +1024,11 @@
         "unknown": "Liste nicht geladen",
         "failed": "Die Zutaten konnten nicht hinzugefügt werden."
       },
+      "added": {
+        "text": "{count} Zutat auf „{name}“ | {count} Zutaten auf „{name}“",
+        "raised": "{count} Menge erhöht | {count} Mengen erhöht",
+        "open": "Liste öffnen"
+      },
       "noTarget": {
         "loading": "Listen werden geladen …",
         "failed": "Die Listen konnten nicht geladen werden.",

@@ -149,7 +149,7 @@ watch(state, async () => {
   if (held && document.activeElement === document.body) content.value?.focus()
 })
 
-async function submit() {
+async function add() {
   // The ones that are sent, whatever happens while they are stored.
   const sentServings = servings.value
   const result = await adding.submit()
@@ -157,6 +157,17 @@ async function submit() {
   emit('added', { ...result, servings: sentServings })
   open.value = false
 }
+
+let storing: Promise<void> = Promise.resolve()
+function submit() {
+  // A second tap adds nothing, and must not hide that the first still runs.
+  if (!busy.value) storing = add()
+}
+
+defineExpose({
+  /** Resolves once nothing is being stored: `added` was emitted, or it failed. */
+  stored: () => storing,
+})
 
 // Above the keyboard there is only room for the ingredient. Only while an
 // amount is open: the search of "Liste wählen" brings up a keyboard too, and

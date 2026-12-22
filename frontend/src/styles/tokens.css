@@ -84,8 +84,9 @@
   --size-quick-add-desktop: 3.75rem;
   /* The bar around it at the bottom of the phone screen (pill, 10px above,
      22px below). AppToasts lifts the toasts by this value for every
-     AppFrame bottomBar, the recipe area bar too (--size-recipe-area-bar):
-     keep it at least as high as each of those bars. */
+     AppFrame bottomBar, the recipe area bar (--size-recipe-area-bar) and
+     "Auf die Liste" of a recipe (RecipeAddToList) too: keep it at least as
+     high as each of those bars. */
   --size-quick-add-bar: 5.5rem;
   /* The area bar of the recipes, fixed at the bottom of the phone screen,
      is 84px high (12px below it, 4px padding and 2.5px border around the

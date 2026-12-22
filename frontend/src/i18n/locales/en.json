@@ -1024,6 +1024,11 @@
         "unknown": "List not loaded",
         "failed": "The ingredients could not be added."
       },
+      "added": {
+        "text": "{count} ingredient on “{name}” | {count} ingredients on “{name}”",
+        "raised": "{count} amount raised | {count} amounts raised",
+        "open": "Open list"
+      },
       "noTarget": {
         "loading": "Loading lists …",
         "failed": "The lists could not be loaded.",
