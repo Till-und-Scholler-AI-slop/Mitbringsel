@@ -15,16 +15,10 @@ import {
   type PreviewChange,
   type SuccessorSelection,
 } from '@/services/accountDeletion'
-import { draftChanges } from '@/services/recipeEditor'
-import { localData, type LocalData } from '@/services/storage/localData'
+import { localData } from '@/services/storage/localData'
+import { readUnsentData, type UnsentReader } from '@/services/unsentData'
 import { useAuthStore } from '@/stores/auth'
 import type { AccountDeletionPreview } from '@/types/api'
-
-/**
- * The parts of local data the dialog reads to warn about what only this
- * device holds: unsent changes (outbox) and unsaved recipe drafts.
- */
-export type UnsentReader = Pick<LocalData, 'readOutbox' | 'readRecipes' | 'readRecipeDrafts'>
 
 /** The status code and error code the server answers when the groups changed. */
 const HTTP_STATUS_CONFLICT = 409
@@ -88,39 +82,6 @@ export function useAccountDeletion(
   // arrives (the reload can fail and be retried) to tell what changed.
   let stale: { preview: AccountDeletionPreview; selection: SuccessorSelection } | null = null
 
-  async function readPending(): Promise<number> {
-    const userId = auth.user?.id
-    if (!userId) return 0
-    try {
-      return (await storage.readOutbox(userId))?.length ?? 0
-    } catch (err) {
-      // An unreadable outbox must never block deleting.
-      console.warn('account deletion: could not read outbox', err)
-      return 0
-    }
-  }
-
-  // Drafts that change something, as the recipe collection counts them
-  // (draftChanges): a new recipe never saved, or a saved one with edits.
-  // A draft opened and left as it was is none.
-  async function readUnsavedDrafts(): Promise<number> {
-    const userId = auth.user?.id
-    if (!userId) return 0
-    try {
-      const [drafts, recipes] = await Promise.all([
-        storage.readRecipeDrafts(userId),
-        storage.readRecipes(userId),
-      ])
-      const saved = new Map((recipes ?? []).map((recipe) => [recipe.id, recipe]))
-      return (drafts ?? []).filter((draft) => draftChanges(draft, saved.get(draft.id) ?? null))
-        .length
-    } catch (err) {
-      // Unreadable drafts must never block deleting either.
-      console.warn('account deletion: could not read recipe drafts', err)
-      return 0
-    }
-  }
-
   /** Loads the preview (again). Resolves with whether it worked. */
   async function load(): Promise<boolean> {
     const run = ++loadRun
@@ -130,10 +91,10 @@ export function useAccountDeletion(
       return false
     }
     try {
-      const [fresh, pending, drafts] = await Promise.all([
+      const userId = auth.user?.id
+      const [fresh, unsent] = await Promise.all([
         service.getPreview(),
-        readPending(),
-        readUnsavedDrafts(),
+        userId ? readUnsentData(storage, userId) : { pending: 0, drafts: 0 },
       ])
       if (run !== loadRun) return false
       if (stale) {
@@ -147,8 +108,8 @@ export function useAccountDeletion(
       for (const groupId of Object.keys(selection)) delete selection[groupId]
       Object.assign(selection, merged)
       preview.value = fresh
-      pendingCount.value = pending
-      unsavedDrafts.value = drafts
+      pendingCount.value = unsent.pending
+      unsavedDrafts.value = unsent.drafts
       phase.value = 'ready'
       return true
     } catch (err) {
