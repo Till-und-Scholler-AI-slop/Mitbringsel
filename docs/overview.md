@@ -21,7 +21,7 @@ Die Hierarchie ist: Nutzer gehören zu Gruppen, Gruppen haben mehrere Listen, Li
 
 - Anmeldung ausschließlich über Google Login
 - Profil mit Name und Avatar aus dem Google-Konto, Sprache (de/en) und Theme (hell/dunkel/System) einstellbar
-- Account löschen ([ADR 0012](adr/0012-kontoloeschung.md)): Für jeden Haushalt, den der Nutzer besitzt und mit anderen teilt, wählt er einen Nachfolger, der Owner wird (vorgeschlagen: der älteste Admin, sonst das älteste Mitglied). Haushalte, die nur ihm gehören, werden samt Listen und Artikeln gelöscht, aus allen anderen tritt er aus. Seine Artikel, Aktivitäten und Einladungen in weiterbestehenden Haushalten bleiben als „Gelöschtes Konto“ erhalten.
+- Account löschen ([ADR 0012](adr/0012-kontoloeschung.md)): Für jeden Haushalt, den der Nutzer besitzt und mit anderen teilt, wählt er einen Nachfolger, der Owner wird (vorgeschlagen: der älteste Admin, sonst das älteste Mitglied). Haushalte, die nur ihm gehören, werden samt Listen und Artikeln gelöscht, aus allen anderen tritt er aus. Seine Artikel, Aktivitäten und Einladungen in weiterbestehenden Haushalten bleiben als „Gelöschtes Konto“ erhalten. Seine Rezepte werden gelöscht, auch für alle, die sie sehen konnten oder gemerkt haben; Kopien, die andere davon gemacht haben, bleiben.
 
 **Gruppen**
 

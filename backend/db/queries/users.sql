@@ -71,7 +71,8 @@ WHERE id = $1
 FOR UPDATE;
 
 -- name: DeleteUser :execrows
--- Sessions and memberships go with the user (ON DELETE CASCADE); authors in
--- groups, invites, items and activity become NULL (ON DELETE SET NULL).
+-- Sessions, memberships, recipes and recipe saves go with the user (ON
+-- DELETE CASCADE); authors in groups, invites, items and activity become
+-- NULL (ON DELETE SET NULL).
 DELETE FROM users
 WHERE id = $1;

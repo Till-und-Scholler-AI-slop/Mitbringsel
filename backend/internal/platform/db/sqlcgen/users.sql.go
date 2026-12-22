@@ -16,8 +16,9 @@ DELETE FROM users
 WHERE id = $1
 `
 
-// Sessions and memberships go with the user (ON DELETE CASCADE); authors in
-// groups, invites, items and activity become NULL (ON DELETE SET NULL).
+// Sessions, memberships, recipes and recipe saves go with the user (ON
+// DELETE CASCADE); authors in groups, invites, items and activity become
+// NULL (ON DELETE SET NULL).
 func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteUser, id)
 	if err != nil {

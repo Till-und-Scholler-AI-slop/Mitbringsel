@@ -86,8 +86,9 @@ func (s *Service) Delete(ctx context.Context, userID uuid.UUID, req Request) err
 				return fmt.Errorf("delete group: %w", err)
 			}
 		}
-		// Sessions and the memberships of the groups the user leaves go
-		// with the user; authors become NULL.
+		// Sessions, the memberships of the groups the user leaves, the
+		// user's recipes (with other people's saves of them) and the user's
+		// own saves go with the user; authors become NULL.
 		if err := tx.DeleteUser(ctx, userID); err != nil {
 			return fmt.Errorf("delete user: %w", err)
 		}
