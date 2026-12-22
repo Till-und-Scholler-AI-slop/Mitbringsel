@@ -10,7 +10,7 @@ Alle Nachrichten sind JSON mit einheitlichem Umschlag: `{ "type": "...", "payloa
 | Server → Client | `ready` | Verbindung steht, alle Gruppen des Nutzers sind eingetragen; der Client lädt per REST neu |
 | Server → Client | `pong` | Antwort auf `ping` |
 | Server → Client | `itemChanged` | Artikel angelegt oder geändert: `groupId`, `actorId`, ganzer Artikel mit `serverSeq` |
-| Server → Client | `itemsChanged` | Mehrere Artikel auf einmal angelegt oder geändert („Auf die Liste“, [ADR 0017](../adr/0017-auf-die-liste.md)): `groupId`, `actorId`, `items` mit ganzen Artikeln, jeder mit eigener `serverSeq`. Der Client kennt die Nachricht schon, der Server sendet sie noch nicht ([#455](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/455)) |
+| Server → Client | `itemsChanged` | Mehrere Artikel auf einmal angelegt oder geändert („Auf die Liste“, [ADR 0017](../adr/0017-auf-die-liste.md)): `groupId`, `actorId`, `items` mit ganzen Artikeln, jeder mit eigener `serverSeq`. Der Server sendet sie nach `addItemsBatch` |
 | Server → Client | `itemDeleted` | Artikel gelöscht: `groupId`, `listId`, `itemId`, `serverSeq`, `actorId` |
 | Server → Client | `itemsDeleted` | Mehrere Artikel gelöscht („Abgehakte entfernen“): `groupId`, `listId`, `actorId`, je Artikel `itemId` und `serverSeq` |
 | Server → Client | `listChanged` | Liste angelegt, umbenannt, archiviert oder wieder aktiviert: `actorId`, ganze Liste mit `serverSeq` |

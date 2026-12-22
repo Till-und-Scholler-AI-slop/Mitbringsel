@@ -30,6 +30,9 @@ const (
 	// saving is one tap, so a person stays far below this; a script that
 	// writes in a loop does not.
 	recipeWriteRateLimit = 30
+	// "Auf die Liste" is one tap per recipe, so even planning a whole week
+	// stays below this. A batch writes up to 100 items in one transaction.
+	itemsBatchRateLimit = 30
 )
 
 // UserGetter loads a user by ID. *user.Service satisfies it; tests use a
@@ -134,6 +137,7 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 	// One limiter for all recipe writes: each route gets a closure that
 	// holds the same *limiter, so their requests count together.
 	recipeWriteLimit := rateLimit(newLimiter(recipeWriteRateLimit, time.Minute, time.Now), userKey(deps.Env))
+	batchLimit := rateLimit(newLimiter(itemsBatchRateLimit, time.Minute, time.Now), userKey(deps.Env))
 
 	r.handle(http.MethodGet, HealthPath, healthHandler(deps.DB))
 	r.handle(http.MethodGet, mePath, protect(meHandler(deps.Users)))
@@ -165,6 +169,9 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 	r.handle(http.MethodGet, listItemsPath, protect(listItemsHandler(deps.Items)))
 	r.handle(http.MethodPost, listItemsPath, protect(createItemHandler(deps.Items, deps.ItemClock)))
 	r.handle(http.MethodPost, removeCheckedPath, protect(removeCheckedItemsHandler(deps.Items)))
+	// The limit comes after requireUser because it counts per user. The
+	// outbox of the client waits as long as Retry-After says.
+	r.handle(http.MethodPost, itemsBatchPath, protect(batchLimit(addItemsBatchHandler(deps.Items))))
 	r.handle(http.MethodGet, itemPath, protect(getItemHandler(deps.Items)))
 	r.handle(http.MethodPatch, itemPath, protect(updateItemHandler(deps.Items, deps.ItemClock)))
 	r.handle(http.MethodDelete, itemPath, protect(deleteItemHandler(deps.Items)))

@@ -943,6 +943,106 @@ type ActivityList struct {
 	NextCursor *string `json:"nextCursor"`
 }
 
+// AddItemsBatchRequest `creates` and `updates` have 1 to 100 entries together, and no ID may
+// appear twice in the whole request, whatever its role. Otherwise
+// `INVALID_REQUEST`.
+type AddItemsBatchRequest struct {
+	// Clock The hybrid logical clock (HLC) of the batch,
+	// `<wall>-<counter>-<node>` (docs/sync.md), from the device that
+	// made it. It counts for every field the batch writes. Each batch
+	// needs a clock of its own; a repeated request sends the same one.
+	// A clock more than 5 minutes ahead of the server is stored as the
+	// server time.
+	Clock string `json:"clock"`
+
+	// Creates The new items, in the order of the recipe. May be empty.
+	Creates []BatchNewItem `json:"creates"`
+
+	// RecipeID The recipe the ingredients come from. New items get it as their
+	// `recipeId`; an item that was on the list already keeps its own.
+	RecipeID uuid.UUID `json:"recipeId"`
+
+	// Updates The new totals for items that are on the list. May be empty.
+	Updates []BatchItemUpdate `json:"updates"`
+}
+
+// AddItemsBatchResult Every item the request names, new, updated and fallback, with its
+// state of today. Unknown items and fallbacks that were not needed are
+// in neither list.
+type AddItemsBatchResult struct {
+	// Deleted Those that are deleted.
+	Deleted []DeletedItem `json:"deleted"`
+
+	// Items Those that exist, also unchanged ones and ones that are in
+	// another list of the household by now.
+	Items []Item `json:"items"`
+}
+
+// BatchItemUpdate A new total for an item that is on the list. The `fallback` is a new
+// item with an `id` of its own and only the amount from the recipe; the
+// server creates it if the item is no longer open on this list.
+type BatchItemUpdate struct {
+	// Fallback A new item, with the same rules and error codes as in
+	// `CreateItemRequest`. The `id` is required here, because the server
+	// recognises a repeated request by it, too.
+	Fallback BatchNewItem `json:"fallback"`
+
+	// ItemID The item on the list.
+	ItemID uuid.UUID `json:"itemId"`
+
+	// Note Replaces the note of the item, for example to say how much of the
+	// total is for the recipe. Leave it out to keep the note. The note only
+	// changes together with the quantity, and only if the stored one is
+	// still `from`: a note the user has never seen must not get lost. A
+	// `from` that does not match is no error. Both are at most 500
+	// characters after trimming, otherwise `ITEM_NOTE_INVALID`.
+	Note *BatchNoteChange `json:"note,omitempty"`
+
+	// Quantity The new total, not the difference. Above 0 and at most 100000,
+	// otherwise `ITEM_QUANTITY_INVALID`.
+	Quantity float64 `json:"quantity"`
+
+	// Unit The unit of the total. Missing or null means no unit.
+	Unit *Unit `json:"unit,omitempty"`
+}
+
+// BatchNewItem A new item, with the same rules and error codes as in
+// `CreateItemRequest`. The `id` is required here, because the server
+// recognises a repeated request by it, too.
+type BatchNewItem struct {
+	// ID A UUID chosen by the client (UUIDv7).
+	ID uuid.UUID `json:"id"`
+
+	// Name 1 to 100 characters after trimming whitespace.
+	Name string `json:"name"`
+
+	// Note At most 500 characters after trimming; blank counts as no note.
+	Note *string `json:"note,omitempty"`
+
+	// Quantity Above 0 and at most 100000.
+	Quantity *float64 `json:"quantity,omitempty"`
+
+	// SortKey Optional. Where the client places the item (ADR 0014). The server
+	// appends items without it to the end of the list, in the order of
+	// the request.
+	SortKey *string `json:"sortKey,omitempty"`
+	Unit    *Unit   `json:"unit,omitempty"`
+}
+
+// BatchNoteChange Replaces the note of the item, for example to say how much of the
+// total is for the recipe. Leave it out to keep the note. The note only
+// changes together with the quantity, and only if the stored one is
+// still `from`: a note the user has never seen must not get lost. A
+// `from` that does not match is no error. Both are at most 500
+// characters after trimming, otherwise `ITEM_NOTE_INVALID`.
+type BatchNoteChange struct {
+	// From The note the client saw; null if the item had none.
+	From *string `json:"from"`
+
+	// To The whole new note. Blank removes the note.
+	To string `json:"to"`
+}
+
 // CreateItemRequest defines model for CreateItemRequest.
 type CreateItemRequest struct {
 	// Clock Optional. The hybrid logical clock (HLC) of the change,
@@ -1009,7 +1109,7 @@ type DeleteMeRequest struct {
 	} `json:"successors"`
 }
 
-// DeletedItem One deleted item, in an `itemsDeleted` event or the answer of `removeCheckedItems`.
+// DeletedItem One deleted item, in an `itemsDeleted` event or the answer of `removeCheckedItems` or `addItemsBatch`.
 type DeletedItem struct {
 	ItemID uuid.UUID `json:"itemId"`
 
@@ -1280,7 +1380,10 @@ type Item struct {
 	// RecipeID The recipe the item came from (ADR 0017). Missing if it came from
 	// none, or if that recipe was deleted. Every member of the
 	// household sees the ID, but not everyone may be able to read the
-	// recipe (`RECIPE_NOT_FOUND`); its name is never part of the item.
+	// recipe (`RECIPE_NOT_FOUND`), so the item has no field with its
+	// name. Only a `note` can contain the name, as plain text: the
+	// client writes it there when a recipe raises the quantity of an
+	// item (see `BatchItemUpdate`).
 	RecipeID *uuid.UUID `json:"recipeId,omitempty"`
 
 	// ServerSeq Orders changes across lists and items; clients ask for what
@@ -1988,6 +2091,9 @@ type SetListArchivedJSONRequestBody = SetListArchivedRequest
 
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
 type CreateItemJSONRequestBody = CreateItemRequest
+
+// AddItemsBatchJSONRequestBody defines body for AddItemsBatch for application/json ContentType.
+type AddItemsBatchJSONRequestBody = AddItemsBatchRequest
 
 // RemoveCheckedItemsJSONRequestBody defines body for RemoveCheckedItems for application/json ContentType.
 type RemoveCheckedItemsJSONRequestBody = RemoveCheckedItemsRequest
