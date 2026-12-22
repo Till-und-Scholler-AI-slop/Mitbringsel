@@ -1,8 +1,9 @@
-import { ref, toRaw, watch } from 'vue'
+import { computed, ref, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 
 import { apiErrorCode } from '@/services/api/client'
 import { suggestionsService, type SuggestionsService } from '@/services/api/suggestions'
+import type { CategoryAssignment } from '@/services/itemCategory/categories'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
 import { suggestionHistoryKey } from '@/services/suggestions'
@@ -53,6 +54,8 @@ export function createSuggestionRecorder(
   getSuggestions: () => {
     recordLocal?: (groupId: string, item: LocalSuggestionInput) => void
     recordQuantityUpdate?: (groupId: string, item: LocalQuantityUpdateInput) => void
+    assignmentOf?: (groupId: string, name: string) => CategoryAssignment | undefined
+    takeCategory?: (groupId: string, suggestion: ItemSuggestion) => void
   },
 ) {
   return {
@@ -68,6 +71,12 @@ export function createSuggestionRecorder(
         getSuggestions().recordQuantityUpdate?.(groupId, item)
       }
     },
+    assignmentOf(groupId: string, name: string) {
+      return getSuggestions().assignmentOf?.(groupId, name)
+    },
+    takeCategory(groupId: string, suggestion: ItemSuggestion) {
+      getSuggestions().takeCategory?.(groupId, suggestion)
+    },
   }
 }
 
@@ -77,6 +86,19 @@ function laterTimestamp(incoming: string, existing: string): string {
   return Number.isFinite(incomingMs) && (!Number.isFinite(existingMs) || incomingMs >= existingMs)
     ? incoming
     : existing
+}
+
+// `base` with the category of `from` if that one was assigned later. Comparing
+// the strings is comparing the clocks (hlc.ts); no clock is older than any.
+function withLaterCategory(base: ItemSuggestion, from: ItemSuggestion): ItemSuggestion {
+  if (from.categoryClock === undefined || from.categoryClock <= (base.categoryClock ?? '')) {
+    return base
+  }
+  const next = { ...base, categoryClock: from.categoryClock }
+  // Without a category the household went back to the computed one.
+  if (from.category === undefined) delete next.category
+  else next.category = from.category
+  return next
 }
 
 /**
@@ -97,6 +119,12 @@ function laterTimestamp(incoming: string, existing: string): string {
  * the outbox when a reconnect `load()` answers, the server snapshot replaces
  * the optimistic entry and the later `itemChanged` echo is skipped as already
  * seen; the next `ready` reload brings the server entry back.
+ *
+ * An entry also carries the category the household assigned to its name, with
+ * the clock of that assignment (ADR 0020). It arrives with a load, an
+ * `itemCategoryChanged` event or the answer to an own `items.setCategory`
+ * (`takeCategory`); the later clock wins. Assignments not sent yet are not in
+ * here but in the outbox of the items store (`items.pendingCategoryOf`).
  *
  * Optimistically created entries carry a client-generated ID until the next
  * server load (`isLocalOnly(id)` is true, `canForget(id)` is false). The UI
@@ -128,6 +156,9 @@ export function defineSuggestionsStore(
     // Client-generated suggestion IDs not yet replaced by a server load.
     // Reactive so UI components can hide the forget action until synced.
     const localOnlyIds = ref(new Set<string>())
+    // When a category last arrived by event or answer, per household and
+    // suggestionHistoryKey: a load that started before may not know it.
+    const categoryTakenAt = new Map<string, Map<string, number>>()
 
     const persistQueue = createPersistQueue()
     // Groups whose suggestions were restored from IndexedDB or loaded from the
@@ -141,6 +172,7 @@ export function defineSuggestionsStore(
       removedAt.clear()
       seenItemIds.clear()
       localOnlyIds.value.clear()
+      categoryTakenAt.clear()
       holdsState.clear()
       persistQueue.clear()
     }
@@ -200,19 +232,25 @@ export function defineSuggestionsStore(
         }
         const heldIdx = heldIndexByKey.get(suggestionHistoryKey(s.name))
         if (heldIdx !== undefined) {
-          // Held entries before restore are pure local deltas; merge onto the
-          // cached server entry so its ID, count and quantity are preserved.
           const local = mergedHeld[heldIdx]!
+          changed = true
+          if (!localOnlyIds.value.has(local.id)) {
+            // Came whole from the server with a category (takeCategory):
+            // newer than the cached entry, whose uses it already counts.
+            mergedHeld[heldIdx] = withLaterCategory(local, s)
+            continue
+          }
+          // Other held entries before restore are pure local deltas; merge onto
+          // the cached server entry so its ID, count and quantity are preserved.
           localOnlyIds.value.delete(local.id)
           mergedHeld[heldIdx] = {
-            ...s,
+            ...withLaterCategory(s, local),
             name: local.name,
             useCount: s.useCount + local.useCount,
             quantity: local.quantity ?? s.quantity,
             unit: local.quantity !== null ? local.unit : s.unit,
             lastUsedAt: laterTimestamp(local.lastUsedAt, s.lastUsedAt),
           }
-          changed = true
         } else {
           missing.push(s)
         }
@@ -221,6 +259,41 @@ export function defineSuggestionsStore(
       if (changed || missing.length > 0) {
         entry.suggestions = [...mergedHeld, ...missing]
       }
+    }
+
+    // The answer of a load, with the categories that arrived after it started:
+    // the server may have read its answer before they were assigned. Everything
+    // else is as the answer says, also a category that is gone since (someone
+    // forgot the suggestion).
+    function mergeLoaded(
+      groupId: string,
+      held: ItemSuggestion[],
+      loaded: ItemSuggestion[],
+      startedAt: number,
+    ): ItemSuggestion[] {
+      const takenAt = categoryTakenAt.get(groupId)
+      if (!takenAt) {
+        return loaded
+      }
+      const arrived = new Map<string, ItemSuggestion>()
+      for (const s of held) {
+        const key = suggestionHistoryKey(s.name)
+        if (s.categoryClock !== undefined && (takenAt.get(key) ?? 0) > startedAt) {
+          arrived.set(key, s)
+        }
+      }
+      if (arrived.size === 0) {
+        return loaded
+      }
+      const merged = loaded.map((s) => {
+        const key = suggestionHistoryKey(s.name)
+        const mine = arrived.get(key)
+        arrived.delete(key)
+        return mine ? withLaterCategory(s, mine) : s
+      })
+      // What is left is missing in the answer: assigned to a name that had no
+      // suggestion before.
+      return [...arrived.values(), ...merged]
     }
 
     function isCurrentLoad(started: number, groupId: string, startedAt: number): boolean {
@@ -257,10 +330,73 @@ export function defineSuggestionsStore(
       return !localOnlyIds.value.has(suggestionId)
     }
 
+    // The categories assigned by hand, per household and suggestionHistoryKey,
+    // so looking one up for every item of a long list stays cheap.
+    const assignments = computed(
+      () =>
+        new Map(
+          Object.entries(byGroup.value).map(([groupId, entry]) => {
+            const names = new Map<string, CategoryAssignment>()
+            for (const { name, category, categoryClock } of toRaw(entry.suggestions)) {
+              if (categoryClock !== undefined) {
+                names.set(suggestionHistoryKey(name), {
+                  category: category ?? null,
+                  clock: categoryClock,
+                })
+              }
+            }
+            return [groupId, names]
+          }),
+        ),
+    )
+
+    /**
+     * What the household decided for an item name, as the server confirmed it;
+     * undefined if nobody ever did. `category: null` means someone went back to
+     * the computed category.
+     */
+    function assignmentOf(groupId: string, name: string): CategoryAssignment | undefined {
+      return assignments.value.get(groupId)?.get(suggestionHistoryKey(name))
+    }
+
+    /**
+     * Takes the category of a suggestion as the server has it, from the answer
+     * to an own assignment or from the event of any. Found by name, as the ID
+     * may be one from this device. Does nothing if a later assignment is held.
+     * Of a suggestion that is there only the category changes: its amount and
+     * count may be newer here.
+     */
+    function takeCategory(groupId: string, suggestion: ItemSuggestion) {
+      // An ID never comes back after "forget", so this state is from before.
+      if (suggestion.categoryClock === undefined || removedAt.has(suggestion.id)) {
+        return
+      }
+      const key = suggestionHistoryKey(suggestion.name)
+      const entry = ensure(groupId)
+      const list = toRaw(entry.suggestions)
+      const index = list.findIndex((s) => suggestionHistoryKey(s.name) === key)
+      const held = list[index]
+      if (held) {
+        const updated = withLaterCategory(held, suggestion)
+        if (updated === held) {
+          return
+        }
+        const next = [...list]
+        next[index] = updated
+        entry.suggestions = next
+      } else {
+        entry.suggestions = [suggestion, ...list]
+      }
+      const takenAt = categoryTakenAt.get(groupId) ?? new Map<string, number>()
+      categoryTakenAt.set(groupId, takenAt.set(key, ++clock))
+      persist(groupId)
+    }
+
     /**
      * Loads a household's suggestions from the server. On first load, restores
      * cached suggestions from IndexedDB in parallel. A successful server answer
-     * replaces the cached state (excluding suggestions removed since the load started).
+     * replaces the cached state (excluding suggestions removed since the load
+     * started), except for categories that arrived while it was on its way.
      */
     async function load(groupId: string) {
       const started = generation
@@ -280,10 +416,17 @@ export function defineSuggestionsStore(
         if (byGroup.value[groupId] !== entry) {
           return
         }
-        for (const prev of toRaw(entry.suggestions)) {
-          localOnlyIds.value.delete(prev.id)
+        const held = toRaw(entry.suggestions)
+        entry.suggestions = mergeLoaded(
+          groupId,
+          held,
+          loaded.filter((s) => (removedAt.get(s.id) ?? 0) <= startedAt),
+          startedAt,
+        )
+        const kept = new Set(toRaw(entry.suggestions).map((s) => s.id))
+        for (const prev of held) {
+          if (!kept.has(prev.id)) localOnlyIds.value.delete(prev.id)
         }
-        entry.suggestions = loaded.filter((s) => (removedAt.get(s.id) ?? 0) <= startedAt)
         holdsState.add(groupId)
         persist(groupId)
         entry.status = 'ready'
@@ -425,6 +568,7 @@ export function defineSuggestionsStore(
       }
       delete byGroup.value[groupId]
       appliedLoadStart.delete(groupId)
+      categoryTakenAt.delete(groupId)
     }
 
     // Only treat newly created items (createdAt === updatedAt) as history additions.
@@ -457,6 +601,9 @@ export function defineSuggestionsStore(
           recordCreated(groupId, item, {})
         }
       }),
+      events.on('itemCategoryChanged', ({ payload }) =>
+        takeCategory(payload.groupId, payload.suggestion),
+      ),
       events.on('groupRemoved', ({ payload }) => forgetGroup(payload.groupId)),
     ])
 
@@ -466,6 +613,8 @@ export function defineSuggestionsStore(
       errorCodeOf,
       isLocalOnly,
       canForget,
+      assignmentOf,
+      takeCategory,
       load,
       recordLocal,
       recordQuantityUpdate,

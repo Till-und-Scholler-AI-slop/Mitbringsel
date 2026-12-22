@@ -126,6 +126,13 @@ describe('useItemRejections', () => {
       'Die Zutaten aus „Lasagne“ konnten nicht hinzugefügt werden.',
       'Diese Liste gibt es nicht, oder du bist kein Mitglied des Haushalts.',
     ],
+    [
+      'setCategory',
+      async (items: ReturnType<typeof useItemsStore>) => items.setCategory('g1', 'Eier', 'pantry'),
+      new ApiError(ERROR_CODE_OUTBOX_EXPIRED),
+      'Die Kategorie für „Eier“ wurde nicht gespeichert.',
+      'Diese Änderung lag über 30 Tage ungesendet und wurde verworfen.',
+    ],
   ] as const)(
     'shows a translated error toast for a refused %s',
     async (_kind, act, error, text, detail) => {

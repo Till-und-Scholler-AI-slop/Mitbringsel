@@ -8,12 +8,14 @@ import {
   MAX_REMOVE_CHECKED,
   type ItemsService,
 } from '@/services/api/items'
+import type { CategoryAssignment, ItemCategory } from '@/services/itemCategory/categories'
 import type { AddableRow, MergeRecipe, NewItemFields } from '@/services/recipeMerge'
 import { isAcceptedClientKey, keyBetween, SortKeyError } from '@/services/sortKey'
 import { compareOrder, endKey, keysForMove } from '@/services/sortOrder'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
-import { createClock, type HLCClock } from '@/services/sync/hlc'
+import { suggestionHistoryKey } from '@/services/suggestions'
+import { createClock, type HLC, type HLCClock } from '@/services/sync/hlc'
 import {
   createOutbox,
   type Outbox,
@@ -22,7 +24,13 @@ import {
   type OutboxEntry,
   type OutboxOptions,
 } from '@/services/sync/outbox'
-import { applyPending, foldPending, newIdsOf, type QueuedChange } from '@/services/sync/pending'
+import {
+  applyPending,
+  foldCategories,
+  foldPending,
+  newIdsOf,
+  type QueuedChange,
+} from '@/services/sync/pending'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
@@ -41,6 +49,7 @@ import type {
   CreateItemRequest,
   GroupItemList,
   Item,
+  ItemSuggestion,
   Unit,
   UpdateItemRequest,
 } from '@/types/api'
@@ -53,6 +62,8 @@ const ITEM_ID_TAKEN = 'ITEM_ID_TAKEN'
 // The error code of the API for a list that does not exist (anymore) or is
 // no longer accessible to the user.
 const LIST_NOT_FOUND = 'LIST_NOT_FOUND'
+// The same for a household.
+const GROUP_NOT_FOUND = 'GROUP_NOT_FOUND'
 
 /** A new item as the caller gives it; the store adds the ID, the clock and the sort key. */
 export type NewItem = Omit<CreateItemRequest, 'id' | 'clock' | 'sortKey'>
@@ -62,12 +73,20 @@ export type ItemChange = Omit<UpdateItemRequest, 'clock'>
 
 /** Which kind of own change the server refused. */
 export type ItemRejectionKind =
-  'create' | 'update' | 'check' | 'move' | 'reorder' | 'remove' | 'removeChecked' | 'addBatch'
+  | 'create'
+  | 'update'
+  | 'check'
+  | 'move'
+  | 'reorder'
+  | 'remove'
+  | 'removeChecked'
+  | 'addBatch'
+  | 'setCategory'
 
 /** An own change the server refused: the items show their state again. */
 export type ItemRejection =
   | {
-      kind: 'create' | 'update' | 'check' | 'move' | 'reorder' | 'remove' | 'addBatch'
+      kind: Exclude<ItemRejectionKind, 'removeChecked'>
       /** The name of the item, as the user knows it; of an addBatch the title of the recipe. */
       name: string
       /** The error code of the API, or OUTBOX_EXPIRED. */
@@ -133,6 +152,8 @@ function newBatchItem(
 /**
  * Optional hooks invoked on optimistic item creates and quantity/unit edits so
  * the suggestions store stays up to date without coupling unit tests to it.
+ * Also what setCategory() needs of that store, which keeps the categories the
+ * server confirmed.
  */
 export interface ItemsSuggestionRecorder {
   recordCreate(
@@ -143,6 +164,10 @@ export interface ItemsSuggestionRecorder {
     listId: string,
     item: { name: string; quantity: number | null; unit?: Unit | null },
   ): void
+  /** The confirmed assignment of a name, or undefined if there never was one. */
+  assignmentOf(groupId: string, name: string): CategoryAssignment | undefined
+  /** Takes the category from the answer of the server. */
+  takeCategory(groupId: string, suggestion: ItemSuggestion): void
 }
 
 /** The items of one list and how loading them went. */
@@ -363,6 +388,7 @@ export function defineItemsStore(
       if (change.kind === 'create' && change.item.clock) hlc.observe(change.item.clock)
       if (change.kind === 'update' && change.change.clock) hlc.observe(change.change.clock)
       if (change.kind === 'addBatch') hlc.observe(change.batch.clock)
+      if (change.kind === 'setCategory') hlc.observe(change.request.clock)
     }
 
     // Writes the items of the list to the device once the current code is
@@ -458,6 +484,8 @@ export function defineItemsStore(
           )
         case 'addBatch':
           return b.kind === 'addBatch' && a.batch.clock === b.batch.clock
+        case 'setCategory':
+          return b.kind === 'setCategory' && a.request.clock === b.request.clock
       }
     }
 
@@ -505,6 +533,21 @@ export function defineItemsStore(
         },
       ),
     )
+
+    // The pending category per household and name, next to the pending changes
+    // of the items: a category belongs to a name, so it touches no item.
+    const pendingCategories = computed(() =>
+      foldCategories([...activeStored.value, ...local.value]),
+    )
+
+    /**
+     * The category of this name that waits in the outbox, of this or another
+     * tab; undefined if none does. It counts before the confirmed one of the
+     * suggestions store; useItemCategories puts the two together.
+     */
+    function pendingCategoryOf(groupId: string, name: string): CategoryAssignment | undefined {
+      return pendingCategories.value.get(groupId)?.get(suggestionHistoryKey(name))
+    }
 
     /**
      * Number of outbox entries still waiting to reach the server (including
@@ -1082,6 +1125,10 @@ export function defineItemsStore(
         for (const gone of answer.deleted) {
           takeDeletion(gone.itemId, gone.serverSeq)
         }
+      } else if (answer.kind === 'setCategory' && change.kind === 'setCategory') {
+        // The answer, not what we sent: someone else may have won, and the
+        // server sets a clock that is too far ahead to its own time.
+        suggestions?.takeCategory(change.groupId, answer.suggestion)
       }
     }
 
@@ -1090,7 +1137,7 @@ export function defineItemsStore(
     // Only checked set: the checkbox; only sortKey: a reorder; any other
     // field: an edit.
     function rejectionKindOf(
-      change: Exclude<OutboxChange, { kind: 'addBatch' }>,
+      change: Exclude<OutboxChange, { kind: 'addBatch' | 'setCategory' }>,
     ): ItemRejectionKind {
       switch (change.kind) {
         case 'create':
@@ -1122,6 +1169,17 @@ export function defineItemsStore(
         // user wanted something that is not there now.
         for (const listener of [...rejectionListeners]) {
           listener({ kind: 'addBatch', name: change.recipeTitle, code: error.code })
+        }
+        return
+      }
+      if (change.kind === 'setCategory') {
+        settle(entry.seq)
+        // The user left the household, or it was deleted: its categories are
+        // gone with it. Everything else is reported, also a server that does
+        // not know the route yet (NOT_FOUND).
+        if (error.code === GROUP_NOT_FOUND) return
+        for (const listener of [...rejectionListeners]) {
+          listener({ kind: 'setCategory', name: change.request.name, code: error.code })
         }
         return
       }
@@ -1372,6 +1430,29 @@ export function defineItemsStore(
     }
 
     /**
+     * Assigns an item name to a category for the whole household, or goes back
+     * to the computed one with null (ADR 0020); shows at once. Returns the clock
+     * of the change once it is in the outbox, or null if there is nothing to
+     * do: no name, or nobody is signed in.
+     *
+     * An undo is another call with the assignment from before.
+     */
+    async function setCategory(
+      groupId: string,
+      name: string,
+      category: ItemCategory | null,
+    ): Promise<HLC | null> {
+      if (!outbox || suggestionHistoryKey(name) === '') return null
+      // The new assignment must be later than the one the user saw, also if
+      // the time of this device runs behind.
+      const known = suggestions?.assignmentOf(groupId, name)
+      if (known) hlc.observe(known.clock)
+      const clock = hlc.next()
+      await write({ kind: 'setCategory', groupId, request: { name, category, clock } })
+      return clock
+    }
+
+    /**
      * Calls `listener` whenever the server refuses an own change of this
      * tab, with the name of the item (or the recipe); not when the item was
      * deleted by someone else meanwhile. Returns a function that ends this.
@@ -1551,6 +1632,7 @@ export function defineItemsStore(
       pendingCount,
       heldCount,
       isPending,
+      pendingCategoryOf,
       load,
       loadGroup,
       reloadLoaded,
@@ -1559,6 +1641,7 @@ export function defineItemsStore(
       update,
       setChecked,
       reorder,
+      setCategory,
       onRejected,
       startRemovingChecked,
       startRemovingItem,

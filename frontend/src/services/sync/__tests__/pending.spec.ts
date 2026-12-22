@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest'
 import type { OutboxChange } from '../outbox'
 import {
   applyPending,
+  foldCategories,
   foldPending,
   type PendingItem,
   type QueuedChange,
   type ServerItems,
 } from '../pending'
 
+import type { ItemCategory } from '@/services/itemCategory/categories'
 import { compareOrder } from '@/services/sortOrder'
 import { makeItem } from '@/test/fixtures'
 import type { Item } from '@/types/api'
@@ -698,5 +700,45 @@ describe('addBatch', () => {
         expect.objectContaining({ id: EGGS, checked: true }),
       ])
     })
+  })
+})
+
+describe('foldCategories', () => {
+  const EARLIER = '0000019a2b3c4d5e-0000-aaaaaa'
+  const LATER = '0000019a2b3c4d5e-0001-aaaaaa'
+  const assign = (
+    name: string,
+    category: ItemCategory | null,
+    clock = EARLIER,
+    groupId = 'g1',
+  ): QueuedChange => queued({ kind: 'setCategory', groupId, request: { name, category, clock } })
+  const folded = (...changes: QueuedChange[]) =>
+    Object.fromEntries(
+      [...foldCategories(changes)].map(([groupId, names]) => [groupId, Object.fromEntries(names)]),
+    )
+
+  it('keeps households apart and leaves out all other changes', () => {
+    expect(
+      folded(queued(create), assign('Eier', 'pantry'), assign('Eier', 'chilled', EARLIER, 'g2')),
+    ).toEqual({
+      g1: { eier: { category: 'pantry', clock: EARLIER } },
+      g2: { eier: { category: 'chilled', clock: EARLIER } },
+    })
+  })
+
+  it('takes the later change of a name, however it is written', () => {
+    expect(folded(assign('Eier', 'pantry'), assign('  EIER ', null, LATER))).toEqual({
+      g1: { eier: { category: null, clock: LATER } },
+    })
+  })
+
+  it('goes by the clock like the server, not by the place in the outbox', () => {
+    expect(folded(assign('Eier', 'pantry', LATER), assign('Eier', 'chilled'))).toEqual({
+      g1: { eier: { category: 'pantry', clock: LATER } },
+    })
+  })
+
+  it('touches no item', () => {
+    expect(foldPending([assign('Milk', 'chilled')], ME, serverWith([serverItem()])).size).toBe(0)
   })
 })

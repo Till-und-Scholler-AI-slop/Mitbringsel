@@ -276,6 +276,7 @@ function createFakeServices(): FakeServices {
     suggestions: {
       list: vi.fn<SuggestionsService['list']>(),
       remove: vi.fn<SuggestionsService['remove']>(),
+      setCategory: vi.fn<SuggestionsService['setCategory']>(),
     },
     recipes: {
       create: vi.fn<RecipesService['create']>(),
@@ -317,7 +318,7 @@ export function createFakeStores(options: FakeStoresOptions = {}): FakeStoresCon
   const events = createFakeServerEvents()
   const outbox = createFakeOutbox()
   if (options.autoOutbox) {
-    outbox.auto(services.items)
+    outbox.auto(services.items, services.suggestions)
   }
 
   const storage = createFakeLocalData()

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { ApiError, ERROR_CODE_NETWORK, ERROR_CODE_UNKNOWN } from '@/services/api/client'
 import { itemsService } from '@/services/api/items'
-import { makeItem } from '@/test/fixtures'
+import type { SuggestionsService } from '@/services/api/suggestions'
+import { makeItem, makeSuggestion } from '@/test/fixtures'
 import type {
   AddItemsBatchRequest,
   AddItemsBatchResult,
@@ -65,6 +66,14 @@ function addition(): OutboxChange {
   return { kind: 'addBatch', listId: LIST, batch: BATCH, recipeTitle: 'Lasagne' }
 }
 
+function assignment(name = 'Eggs'): OutboxChange {
+  return {
+    kind: 'setCategory',
+    groupId: 'group-1',
+    request: { name, category: 'pantry', clock: BATCH.clock },
+  }
+}
+
 // The items service: answers like the server unless a test says otherwise.
 // Its create takes any CreateItemRequest, but the outbox always sends one
 // with an ID, hence item.id! here and below.
@@ -88,6 +97,7 @@ function fakeItems() {
 const settle = () => vi.advanceTimersByTimeAsync(0)
 
 let items: ReturnType<typeof fakeItems>
+const setCategory = vi.fn<SuggestionsService['setCategory']>()
 let store: RamOutboxStorage
 let locks: LockRunner
 let user: string | null
@@ -97,6 +107,7 @@ function open(overrides: Partial<OutboxOptions> = {}): Outbox {
   const outbox = createOutbox({
     storage: store,
     items,
+    suggestions: { setCategory },
     userId: () => user,
     locks,
     random: () => 1,
@@ -109,6 +120,7 @@ function open(overrides: Partial<OutboxOptions> = {}): Outbox {
 beforeEach(() => {
   vi.useFakeTimers({ now: START })
   items = fakeItems()
+  setCategory.mockReset().mockResolvedValue(makeSuggestion())
   user = ANNA
   store = createRamOutboxStorage(ANNA)
   locks = fakeLocks()
@@ -604,6 +616,61 @@ describe('outbox', () => {
       await settle()
 
       expect(onRejected).toHaveBeenCalledTimes(1)
+      expect(store.changes()).toEqual([])
+    })
+  })
+
+  describe('a category', () => {
+    it('goes out as it is and reports the suggestion as stored now', async () => {
+      const stored = makeSuggestion({ name: 'eggs', category: 'chilled', categoryClock: 'later' })
+      setCategory.mockResolvedValueOnce(stored)
+      const onSent = vi.fn()
+      const outbox = open({ onSent })
+      await outbox.enqueue(assignment())
+      await settle()
+
+      expect(setCategory.mock.calls).toEqual([
+        ['group-1', { name: 'Eggs', category: 'pantry', clock: BATCH.clock }],
+      ])
+      expect(onSent.mock.calls).toEqual([
+        [
+          { seq: 1, change: assignment(), queuedAt: START },
+          { kind: 'setCategory', suggestion: stored },
+        ],
+      ])
+      expect(store.changes()).toEqual([])
+    })
+
+    it('goes out again unchanged after a lost answer', async () => {
+      setCategory.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
+      const outbox = open()
+      await outbox.enqueue(assignment())
+      await vi.advanceTimersByTimeAsync(1000)
+
+      expect(setCategory).toHaveBeenCalledTimes(2)
+      expect(setCategory.mock.calls[1]).toEqual(setCategory.mock.calls[0])
+      expect(store.changes()).toEqual([])
+    })
+
+    // Unlike a batch: nothing on the shopping list should wait for it.
+    it.each([
+      [404, 'NOT_FOUND'],
+      [404, 'GROUP_NOT_FOUND'],
+      [400, 'ITEM_CATEGORY_INVALID'],
+    ])('is dropped on %i %s, and what is behind it goes out', async (status, code) => {
+      const refusal = new ApiError(code, status)
+      setCategory.mockRejectedValueOnce(refusal)
+      const onRejected = vi.fn()
+      const outbox = open({ onRejected })
+      await outbox.enqueue(assignment())
+      await outbox.enqueue(creation('milk'))
+      await settle()
+
+      expect(setCategory).toHaveBeenCalledTimes(1)
+      expect(onRejected.mock.calls).toEqual([
+        [{ seq: 1, change: assignment(), queuedAt: START }, refusal],
+      ])
+      expect(items.create).toHaveBeenCalledTimes(1)
       expect(store.changes()).toEqual([])
     })
   })

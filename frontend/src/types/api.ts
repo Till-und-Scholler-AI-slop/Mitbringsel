@@ -144,6 +144,9 @@ export type ItemSuggestion = Schemas['ItemSuggestion']
 /** Response of GET /api/v1/groups/{groupId}/suggestions. */
 export type ItemSuggestionList = Schemas['ItemSuggestionList']
 
+/** Body of PUT /api/v1/groups/{groupId}/item-categories: the category of an item name. */
+export type SetItemCategoryRequest = Schemas['SetItemCategoryRequest']
+
 /** A recipe as the server stores it (GET /api/v1/recipes/{recipeId}). */
 export type Recipe = Schemas['Recipe']
 
