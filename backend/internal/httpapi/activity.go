@@ -48,6 +48,8 @@ func newActivityDetailResponse(d *activity.Detail) *apigen.ActivityDetail {
 		FromListID: d.FromListID,
 		FromName:   d.FromName,
 		Count:      d.Count,
+		RecipeID:   d.RecipeID,
+		RecipeName: d.RecipeName,
 	}
 	if len(d.Fields) > 0 {
 		fields := make([]apigen.ActivityChangedField, len(d.Fields))

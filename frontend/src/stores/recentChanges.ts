@@ -67,6 +67,11 @@ export function defineRecentChangesStore(
     onScopeDispose(reset)
     unsubscribeOnDispose([
       events.on('itemChanged', ({ payload }) => take(payload.item.id, payload.actorId)),
+      events.on('itemsChanged', ({ payload }) => {
+        for (const item of payload.items) {
+          take(item.id, payload.actorId)
+        }
+      }),
       events.on('itemDeleted', ({ payload }) => forget(payload.itemId)),
       events.on('itemsDeleted', ({ payload }) => {
         for (const deleted of payload.items) {

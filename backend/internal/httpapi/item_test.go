@@ -127,10 +127,10 @@ func describePtr[T any](p *T) string {
 	return fmt.Sprint(*p)
 }
 
-// testItem is a checked item with every field set.
 // testMoveTargetID is the list a move in the tests goes to.
 var testMoveTargetID = uuid.MustParse("0190a8c4-0000-7000-8000-0000000000b2")
 
+// testItem is a checked item with every field set.
 func testItem() item.Item {
 	checkedAt := itemTime.Add(time.Hour)
 	checkedBy := testMemberID
@@ -153,6 +153,7 @@ func testItem() item.Item {
 		UpdatedAt: itemTime.Add(2 * time.Hour),
 		ServerSeq: 42,
 		SortKey:   "a0V",
+		RecipeID:  ptr(testRecipeID),
 		Clocks: item.Clocks{
 			item.FieldName:     "0000019a2b3c4d5e-0000-anna",
 			item.FieldQuantity: "0000019a2b3c4d5f-0001-anna",
@@ -289,6 +290,9 @@ func TestItemResponses(t *testing.T) {
 				got.SortKey != "a0V" {
 				t.Errorf("item = %+v", got)
 			}
+			if got.RecipeID == nil || *got.RecipeID != testRecipeID {
+				t.Errorf("recipeId = %v, want %v", got.RecipeID, testRecipeID)
+			}
 			if got.Quantity == nil || *got.Quantity != 0.5 || got.Unit == nil || *got.Unit != apigen.Unit("kg") ||
 				got.Note == nil || *got.Note != "Typ 405" {
 				t.Errorf("quantity, unit, note = %v, %v, %v", got.Quantity, got.Unit, got.Note)
@@ -349,6 +353,11 @@ func TestItemResponses(t *testing.T) {
 			if !strings.Contains(rec.Body.String(), `"`+field+`":null`) {
 				t.Errorf("body %s lacks %s:null", rec.Body, field)
 			}
+		}
+		// Except recipeId: it is optional in the contract, because items
+		// that older clients stored do not have it.
+		if strings.Contains(rec.Body.String(), "recipeId") {
+			t.Errorf("body %s has a recipeId, want none", rec.Body)
 		}
 	})
 }

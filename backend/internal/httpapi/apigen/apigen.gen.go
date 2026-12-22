@@ -61,6 +61,7 @@ const (
 	ActivityKindListRenamed    ActivityKind = "listRenamed"
 	ActivityKindListUnarchived ActivityKind = "listUnarchived"
 	ActivityKindMoved          ActivityKind = "moved"
+	ActivityKindRecipeAdded    ActivityKind = "recipeAdded"
 	ActivityKindUnchecked      ActivityKind = "unchecked"
 )
 
@@ -88,6 +89,8 @@ func (e ActivityKind) Valid() bool {
 	case ActivityKindListUnarchived:
 		return true
 	case ActivityKindMoved:
+		return true
+	case ActivityKindRecipeAdded:
 		return true
 	case ActivityKindUnchecked:
 		return true
@@ -381,6 +384,21 @@ const (
 func (e ItemDeletedMessageType) Valid() bool {
 	switch e {
 	case ItemDeletedMessageTypeItemDeleted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ItemsChangedMessageType.
+const (
+	ItemsChangedMessageTypeItemsChanged ItemsChangedMessageType = "itemsChanged"
+)
+
+// Valid indicates whether the value is a known member of the ItemsChangedMessageType enum.
+func (e ItemsChangedMessageType) Valid() bool {
+	switch e {
+	case ItemsChangedMessageTypeItemsChanged:
 		return true
 	default:
 		return false
@@ -869,6 +887,7 @@ type ActivityCreatedPayload struct {
 // - `changed`: `fields` lists which fields changed, accompanied by the new values (including both `quantity` and `unit` when either changed; a cleared field is listed in `fields` and omitted or null).
 // - `moved`: `fromListId` is the list the item came from.
 // - `checkedRemoved`: `count` is how many checked items were removed.
+// - `recipeAdded`: `count` is how many items one request added from a recipe or raised the quantity of. `recipeId` is missing if the actor could not read the recipe (any more), and the recipe may have been deleted since. `recipeName` is its title at that time, only there if every member of the household could read the recipe.
 // - `listRenamed`: `fromName` is the list's previous name.
 type ActivityDetail struct {
 	Count      *int                    `json:"count,omitempty"`
@@ -878,6 +897,8 @@ type ActivityDetail struct {
 	Name       *string                 `json:"name,omitempty"`
 	Note       *string                 `json:"note,omitempty"`
 	Quantity   *float64                `json:"quantity,omitempty"`
+	RecipeID   *uuid.UUID              `json:"recipeId,omitempty"`
+	RecipeName *string                 `json:"recipeName,omitempty"`
 	Unit       *Unit                   `json:"unit,omitempty"`
 }
 
@@ -900,7 +921,7 @@ type ActivityEntry struct {
 	GroupID uuid.UUID       `json:"groupId"`
 	ID      uuid.UUID       `json:"id"`
 
-	// ItemName Item name at the time of the change; null for `checkedRemoved` and list kinds.
+	// ItemName Item name at the time of the change; null for `checkedRemoved`, `recipeAdded` and list kinds.
 	ItemName *string      `json:"itemName"`
 	Kind     ActivityKind `json:"kind"`
 
@@ -1256,6 +1277,12 @@ type Item struct {
 	// Quantity null if the item has no quantity.
 	Quantity *float64 `json:"quantity"`
 
+	// RecipeID The recipe the item came from (ADR 0017). Missing if it came from
+	// none, or if that recipe was deleted. Every member of the
+	// household sees the ID, but not everyone may be able to read the
+	// recipe (`RECIPE_NOT_FOUND`); its name is never part of the item.
+	RecipeID *uuid.UUID `json:"recipeId,omitempty"`
+
 	// ServerSeq Orders changes across lists and items; clients ask for what
 	// changed after the last one they saw.
 	ServerSeq int64 `json:"serverSeq"`
@@ -1353,6 +1380,26 @@ type ItemSuggestion struct {
 // ItemSuggestionList defines model for ItemSuggestionList.
 type ItemSuggestionList struct {
 	Suggestions []ItemSuggestion `json:"suggestions"`
+}
+
+// ItemsChangedMessage Server to client: several items were created or changed at once, e.g.
+// the ingredients of a recipe. One message instead of one `itemChanged`
+// per item.
+type ItemsChangedMessage struct {
+	// Payload Every item carries its own `serverSeq`; the client applies each one as for `itemChanged`.
+	Payload ItemsChangedPayload     `json:"payload"`
+	Type    ItemsChangedMessageType `json:"type"`
+}
+
+// ItemsChangedMessageType defines model for ItemsChangedMessage.Type.
+type ItemsChangedMessageType string
+
+// ItemsChangedPayload Every item carries its own `serverSeq`; the client applies each one as for `itemChanged`.
+type ItemsChangedPayload struct {
+	// ActorID The user who made the change.
+	ActorID uuid.UUID `json:"actorId"`
+	GroupID uuid.UUID `json:"groupId"`
+	Items   []Item    `json:"items"`
 }
 
 // ItemsDeletedMessage Server to client: several items of one list were deleted at once, e.g. all checked items.

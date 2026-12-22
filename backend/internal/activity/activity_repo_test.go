@@ -347,4 +347,62 @@ func TestPostgresRepository(t *testing.T) {
 			t.Errorf("read back entries = %+v, want listRenamed with ListName and FromName", page.Entries)
 		}
 	})
+
+	t.Run("recipeAdded names neither item nor list and round trips its recipe", func(t *testing.T) {
+		owner := newTestUser(t, pool, "RecipeOwner", nil)
+		g, err := groups.Create(ctx, owner, "RecipeGroup")
+		if err != nil {
+			t.Fatalf("create group: %v", err)
+		}
+		l := newTestList(t, queries, g.ID, "Liste")
+		at := time.Date(2026, 6, 10, 10, 0, 0, 0, time.UTC)
+
+		for what, entry := range map[string]NewEntry{
+			"item name": {ItemName: strPtr("Linsen")},
+			"list name": {ListName: strPtr("Liste")},
+		} {
+			entry.GroupID, entry.ListID, entry.ActorID = g.ID, l.ID, &owner
+			entry.Kind, entry.CreatedAt = KindRecipeAdded, at
+			if _, err := CreateIn(ctx, queries, entry); err == nil {
+				t.Errorf("expected CHECK violation for recipeAdded with %s", what)
+			}
+		}
+
+		// No foreign key behind the detail: the entry outlives the recipe.
+		recipeID := uuid.New()
+		for i, detail := range []*Detail{
+			{Count: intPtr(8), RecipeID: &recipeID, RecipeName: strPtr("Linsensuppe")},
+			// Not every member may read the recipe, or the actor may not.
+			{Count: intPtr(3), RecipeID: &recipeID},
+			{Count: intPtr(1)},
+		} {
+			if _, err := CreateIn(ctx, queries, NewEntry{
+				GroupID: g.ID, ListID: l.ID, ActorID: &owner,
+				Kind: KindRecipeAdded, Detail: detail, CreatedAt: at.Add(-time.Duration(i) * time.Minute),
+			}); err != nil {
+				t.Fatalf("create recipeAdded %d: %v", i, err)
+			}
+		}
+
+		page, err := svc.ListForGroup(ctx, owner, g.ID, "", 10)
+		if err != nil {
+			t.Fatalf("ListForGroup: %v", err)
+		}
+		if len(page.Entries) != 3 {
+			t.Fatalf("len(entries) = %d, want 3", len(page.Entries))
+		}
+		full, unnamed, bare := page.Entries[0], page.Entries[1], page.Entries[2]
+		if full.Kind != KindRecipeAdded || full.ItemName != nil || full.ListName != nil || full.Detail == nil ||
+			full.Detail.Count == nil || *full.Detail.Count != 8 ||
+			full.Detail.RecipeID == nil || *full.Detail.RecipeID != recipeID ||
+			full.Detail.RecipeName == nil || *full.Detail.RecipeName != "Linsensuppe" {
+			t.Errorf("full entry = %+v, detail %+v", full, full.Detail)
+		}
+		if unnamed.Detail == nil || unnamed.Detail.RecipeID == nil || unnamed.Detail.RecipeName != nil {
+			t.Errorf("unnamed entry detail = %+v, want a recipe ID and no name", unnamed.Detail)
+		}
+		if bare.Detail == nil || bare.Detail.RecipeID != nil || bare.Detail.RecipeName != nil {
+			t.Errorf("bare entry detail = %+v, want only the count", bare.Detail)
+		}
+	})
 }

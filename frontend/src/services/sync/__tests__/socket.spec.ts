@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { makeActivityEntry } from '@/test/fixtures'
+import { makeActivityEntry, makeItem } from '@/test/fixtures'
 import type { ServerMessage } from '@/types/api'
 
 import { createLiveSocket, parseServerMessage, socketUrl, type LiveSocket } from '../socket'
@@ -14,6 +14,10 @@ const PONG: ServerMessage = { type: 'pong' }
 const LIST_DELETED: ServerMessage = {
   type: 'listDeleted',
   payload: { groupId: GROUP, listId: LIST, actorId: ANNA },
+}
+const ITEMS_CHANGED: ServerMessage = {
+  type: 'itemsChanged',
+  payload: { groupId: GROUP, actorId: ANNA, items: [makeItem({ listId: LIST })] },
 }
 const ACTIVITY_CREATED: ServerMessage = {
   type: 'activityCreated',
@@ -145,6 +149,7 @@ describe('parseServerMessage', () => {
   it('returns a known message', () => {
     expect(parseServerMessage(JSON.stringify(LIST_DELETED))).toEqual(LIST_DELETED)
     expect(parseServerMessage(JSON.stringify(ACTIVITY_CREATED))).toEqual(ACTIVITY_CREATED)
+    expect(parseServerMessage(JSON.stringify(ITEMS_CHANGED))).toEqual(ITEMS_CHANGED)
   })
 
   it('ignores malformed JSON', () => {

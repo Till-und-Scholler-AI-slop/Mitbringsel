@@ -10,7 +10,7 @@ import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
 import { claimNewestLoad, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
-import type { ItemSuggestion, Unit } from '@/types/api'
+import type { Item, ItemSuggestion, Unit } from '@/types/api'
 
 /** The suggestions of one group and how loading them went. */
 interface GroupSuggestions {
@@ -87,8 +87,8 @@ function laterTimestamp(incoming: string, existing: string): string {
  * socket `ready`, and `ListView` triggers an initial `load` when idle so
  * offline cold starts restore from IndexedDB. Between reloads, new items are
  * merged optimistically via `recordLocal` (called on `items.create`) and
- * incoming `itemChanged` events for newly created items, mirroring the
- * server's upsert rules:
+ * incoming `itemChanged` and `itemsChanged` events for newly created items,
+ * mirroring the server's upsert rules:
  * - A NULL quantity never overwrites a remembered quantity/unit.
  * - A unit without a quantity is stored as NULL.
  *
@@ -426,19 +426,33 @@ export function defineSuggestionsStore(
       appliedLoadStart.delete(groupId)
     }
 
+    // Only treat newly created items (createdAt === updatedAt) as history additions.
+    // Edits/checks/renames do not bump useCount (#281 covers renames separately).
+    function recordCreated(
+      groupId: string,
+      item: Item,
+      amount: Pick<LocalSuggestionInput, 'quantity' | 'unit'>,
+    ) {
+      if (item.createdAt === item.updatedAt) {
+        recordLocal(groupId, {
+          itemId: item.id,
+          name: item.name,
+          ...amount,
+          lastUsedAt: item.createdAt,
+        })
+      }
+    }
+
     unsubscribeOnDispose([
-      events.on('itemChanged', ({ payload }) => {
-        const { groupId, item } = payload
-        // Only treat newly created items (createdAt === updatedAt) as history additions.
-        // Edits/checks/renames do not bump useCount (#281 covers renames separately).
-        if (item.createdAt === item.updatedAt) {
-          recordLocal(groupId, {
-            itemId: item.id,
-            name: item.name,
-            quantity: item.quantity,
-            unit: item.unit,
-            lastUsedAt: item.createdAt,
-          })
+      events.on('itemChanged', ({ payload: { groupId, item } }) =>
+        recordCreated(groupId, item, { quantity: item.quantity, unit: item.unit }),
+      ),
+      events.on('itemsChanged', ({ payload: { groupId, items } }) => {
+        for (const item of items) {
+          // The amounts come from a recipe, not from what the household
+          // usually buys: like the server, count the name but do not
+          // remember the quantity (ADR 0017).
+          recordCreated(groupId, item, {})
         }
       }),
       events.on('groupRemoved', ({ payload }) => forgetGroup(payload.groupId)),

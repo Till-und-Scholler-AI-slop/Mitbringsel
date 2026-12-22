@@ -73,6 +73,24 @@ describe('recent changes store', () => {
     expect(store.changedBy('i1')).toBe(CHLOE)
   })
 
+  it('highlights every item of itemsChanged like one itemChanged each', () => {
+    const { store, events } = setup()
+    const bulk = (actorId: string, ...ids: string[]): ServerMessage => ({
+      type: 'itemsChanged',
+      payload: { groupId: 'g1', actorId, items: ids.map(item) },
+    })
+
+    events.emit(bulk(BEN, 'i1', 'i2', 'i3'))
+    expect(['i1', 'i2', 'i3'].map(store.changedBy)).toEqual([BEN, BEN, BEN])
+
+    // Our own change ends the highlight, another member's starts it anew.
+    events.emit(bulk(ANNA, 'i1'))
+    vi.advanceTimersByTime(RECENT_CHANGE_MS - 1)
+    events.emit(bulk(CHLOE, 'i2'))
+    vi.advanceTimersByTime(1)
+    expect(['i1', 'i2', 'i3'].map(store.changedBy)).toEqual([undefined, CHLOE, undefined])
+  })
+
   it('forgets deleted items', () => {
     const { store, events } = setup()
     events.emit(changedBy(BEN, 'i1'))
@@ -115,6 +133,7 @@ describe('recent changes store', () => {
     store.$dispose()
 
     expect(events.count('itemChanged')).toBe(0)
+    expect(events.count('itemsChanged')).toBe(0)
     expect(events.count('itemDeleted')).toBe(0)
     expect(events.count('itemsDeleted')).toBe(0)
     expect(vi.getTimerCount()).toBe(0)

@@ -113,6 +113,10 @@ type Item struct {
 	// SortKey places the item in the shared order of its list: items are
 	// ordered by (SortKey, ID), byte by byte (ADR 0014).
 	SortKey string
+	// RecipeID is the recipe the item came from (ADR 0017). It is nil if it
+	// came from none or if that recipe was deleted. Only creating an item
+	// sets it; no edit changes it, so it has no clock.
+	RecipeID *uuid.UUID
 	// CheckedBy and CheckedAt are only set while the item is checked; the
 	// person is nil if they deleted their account.
 	CheckedBy *uuid.UUID

@@ -101,6 +101,7 @@ func newItemResponse(i item.Item) apigen.Item {
 		UpdatedAt: i.UpdatedAt.UTC(),
 		ServerSeq: i.ServerSeq,
 		SortKey:   i.SortKey,
+		RecipeID:  i.RecipeID,
 		Clocks:    clocks,
 	}
 }

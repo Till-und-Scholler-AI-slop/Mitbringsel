@@ -46,6 +46,9 @@ const (
 	KindMoved          Kind = "moved"
 	KindDeleted        Kind = "deleted"
 	KindCheckedRemoved Kind = "checkedRemoved"
+	// KindRecipeAdded stands for all ingredients of a recipe that one
+	// request put on the list (ADR 0017).
+	KindRecipeAdded Kind = "recipeAdded"
 
 	KindListCreated    Kind = "listCreated"
 	KindListRenamed    Kind = "listRenamed"
@@ -74,6 +77,11 @@ type Detail struct {
 	FromListID *uuid.UUID     `json:"fromListId,omitempty"`
 	FromName   *string        `json:"fromName,omitempty"`
 	Count      *int           `json:"count,omitempty"`
+	// RecipeID and RecipeName belong to KindRecipeAdded. The name is only
+	// there if every member of the household may read the recipe: all of
+	// them see the entry.
+	RecipeID   *uuid.UUID `json:"recipeId,omitempty"`
+	RecipeName *string    `json:"recipeName,omitempty"`
 }
 
 // NewEntry is an activity entry to be stored inside a domain transaction.
@@ -99,7 +107,7 @@ type Entry struct {
 	ActorName      string
 	ActorAvatarURL string
 	Kind           Kind
-	// ItemName is nil for KindCheckedRemoved and list kinds.
+	// ItemName is nil for KindCheckedRemoved, KindRecipeAdded and list kinds.
 	ItemName *string
 	// ListName is the list name at the time of the action; set for list
 	// kinds, nil for item kinds.
