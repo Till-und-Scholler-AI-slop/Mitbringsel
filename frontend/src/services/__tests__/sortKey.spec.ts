@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { seededRandom } from '@/test/random'
+
 import {
   SORT_KEY_MAX_LENGTH,
   SortKeyError,
@@ -84,18 +86,6 @@ describe('isAcceptedClientKey', () => {
     expect(isAcceptedClientKey(key)).toBe(false)
   })
 })
-
-// A small seeded generator (mulberry32), so a failure can be reproduced.
-function seededRandom(seed: number): () => number {
-  let state = seed >>> 0
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let t = state
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32
-  }
-}
 
 describe('keyBetween (random inserts)', () => {
   // Inserts keys at random places, the way people drag items around, and

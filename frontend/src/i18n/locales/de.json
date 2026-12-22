@@ -942,6 +942,9 @@
       "removeFailed": "„{title}“ ist weiter gemerkt.",
       "unclear": "Unklar, ob „{title}“ gemerkt ist."
     },
+    "merge": {
+      "share": "{amount} für {title}"
+    },
     "delete": {
       "title": "„{title}“ löschen?",
       "households": "Auch weg für alle in {names}, auch wenn sie es gemerkt haben. Kopien von anderen bleiben. Das lässt sich nicht rückgängig machen.",

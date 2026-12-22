@@ -1,6 +1,7 @@
 // The quantities of a recipe for another number of servings than it was
-// written for (#285, A8). Only for reading a recipe: the result is rounded
-// to what one can measure in a kitchen and is never saved.
+// written for (#285, A8), rounded to what one can measure in a kitchen. For
+// reading a recipe and for putting it on a list (recipeMerge.ts); the recipe
+// itself is never saved with them.
 //
 // ⅓ and ⅔ are written here and not in formatQuantity: the editor uses that
 // one too, and its parser does not read them back.
@@ -10,8 +11,8 @@ import type { IngredientUnit, RecipeIngredientInput } from '@/types/api'
 import { formatQuantity, type LineFormat, noteRange, withUnitWord } from './ingredientLine'
 import { QUANTITY_DECIMALS } from './itemForm'
 
-// Decimals of a scaled quantity.
-const SCALED_DECIMALS = 2
+/** Decimals of a scaled quantity. */
+export const SCALED_DECIMALS = 2
 // Grams and millilitres are whole numbers from this quantity on: no kitchen
 // scale shows 333.33 g.
 const WHOLE_FROM = 10
@@ -69,6 +70,52 @@ export function scaledQuantityText(
   return withUnitWord(number, value, unit, format)
 }
 
+/** An amount to add up. */
+export interface AmountPart {
+  quantity: number
+  /** It is an end of a range, which is only a rough amount (scaledAmount). */
+  inRange: boolean
+}
+
+/**
+ * Amounts of one unit added up for `to` servings, not rounded yet. Each
+ * counts as the recipe shows it, so an end of a range is a whole number for
+ * what one counts ("2–3 Dosen" for 7 instead of 5 servings adds 4 cans, not
+ * 4.2). The others are added up as entered and only then scaled.
+ */
+export function scaledSum(
+  parts: readonly AmountPart[],
+  unit: IngredientUnit | null | undefined,
+  from: number,
+  to: number,
+): number {
+  let entered = 0
+  let wholeEnds = 0
+  for (const { quantity, inRange } of parts) {
+    const exact = scaleExactly(quantity, from, to)
+    if (from !== to && inRange && isWholeInRange(exact, unit)) {
+      wholeEnds += roundAboveZero(exact, 0)
+    } else {
+      entered += exactQuantity(quantity)
+    }
+  }
+  return scaleExactly(entered, from, to) + wholeEnds
+}
+
+/** The text of the scaledSum, rounded like a single amount: "3 EL". */
+export function scaledSumText(
+  parts: readonly AmountPart[],
+  unit: IngredientUnit | null | undefined,
+  from: number,
+  to: number,
+  format: LineFormat,
+): string {
+  const sum = scaledSum(parts, unit, from, to)
+  const { number, value } =
+    from === to ? enteredNumber(sum, format) : roundedNumber(sum, isWhole(sum, unit), format)
+  return withUnitWord(number, value, unit, format)
+}
+
 /** What an ingredient reads for a number of servings. */
 export interface ScaledAmount {
   /** "4 EL", for a range "4–6 EL", or "" without a quantity. */
@@ -119,15 +166,22 @@ function scaledNumber(
   format: LineFormat,
   roundsToWhole = isWhole,
 ): ScaledNumber {
-  if (from === to) {
-    // Rounded to what is shown first: the API takes more decimals, and
-    // 0.0001 must not read "0" nor 0.3338 (shown as 0.334) "⅓".
-    const entered = roundAboveZero(quantity, QUANTITY_DECIMALS)
-    return written(entered, countThirds(entered), format)
-  }
-  // Looked for before rounding: 0.33 is no third, 1 / 3 is one.
+  if (from === to) return enteredNumber(quantity, format)
   const exact = scaleExactly(quantity, from, to)
-  const whole = roundsToWhole(exact, unit)
+  return roundedNumber(exact, roundsToWhole(exact, unit), format)
+}
+
+// A quantity for the servings it was entered for. Rounded to what is shown
+// first: the API takes more decimals, and 0.0001 must not read "0" nor
+// 0.3338 (shown as 0.334) "⅓".
+function enteredNumber(quantity: number, format: LineFormat): ScaledNumber {
+  const entered = roundAboveZero(quantity, QUANTITY_DECIMALS)
+  return written(entered, countThirds(entered), format)
+}
+
+// A scaled quantity that is not rounded yet.
+function roundedNumber(exact: number, whole: boolean, format: LineFormat): ScaledNumber {
+  // Thirds are looked for before rounding: 0.33 is no third, 1 / 3 is one.
   return written(
     roundAboveZero(exact, whole ? 0 : SCALED_DECIMALS),
     whole ? null : countThirds(exact),
@@ -151,6 +205,15 @@ function scaleExactly(quantity: number, from: number, to: number): number {
   return thirds === null ? (quantity * to) / from : (thirds * to) / (3 * from)
 }
 
+/**
+ * The quantity that was typed: a stored 0.333 is ⅓ again. For adding up,
+ * where three times 0.667 must be 2 and not 2.001.
+ */
+export function exactQuantity(quantity: number): number {
+  const thirds = countThirds(quantity)
+  return thirds === null ? quantity : thirds / 3
+}
+
 // How many thirds the value is (4 for 1⅓), or null if it does not end in ⅓
 // or ⅔; whole numbers do not.
 function countThirds(value: number): number | null {
@@ -159,7 +222,8 @@ function countThirds(value: number): number | null {
   return Math.abs(value - thirds / 3) < THIRD_TOLERANCE ? thirds : null
 }
 
-function isWhole(quantity: number, unit: IngredientUnit | null | undefined): boolean {
+/** Whether so much of the unit is measured in whole numbers: g and ml from 10 on. */
+export function isWhole(quantity: number, unit: IngredientUnit | null | undefined): boolean {
   return !!unit && WHOLE_UNITS.has(unit) && quantity >= WHOLE_FROM
 }
 
@@ -168,9 +232,11 @@ function isWholeInRange(quantity: number, unit: IngredientUnit | null | undefine
   return isWhole(quantity, unit) || ((!unit || COUNTED_UNITS.has(unit)) && quantity >= 1)
 }
 
-// Rounds a quantity above 0; what would become 0 is the smallest step
-// instead (0.01 with 2 decimals).
-function roundAboveZero(value: number, decimals: number): number {
+/**
+ * Rounds a quantity above 0; what would become 0 is the smallest step
+ * instead (0.01 with 2 decimals).
+ */
+export function roundAboveZero(value: number, decimals: number): number {
   const factor = 10 ** decimals
   const steps = Math.round(Number((value * factor).toPrecision(SIGNIFICANT_DIGITS)))
   return Math.max(steps, 1) / factor
