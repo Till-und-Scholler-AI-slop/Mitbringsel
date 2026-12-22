@@ -542,7 +542,7 @@ describe('addBatch', () => {
   })
 
   describe('on an item that only a pending change shows', () => {
-    const created: OutboxChange = {
+    const created: Extract<OutboxChange, { kind: 'create' }> = {
       kind: 'create',
       listId: LIST,
       item: {
@@ -561,6 +561,12 @@ describe('addBatch', () => {
     it('raises one whose create has no clock', () => {
       const old: OutboxChange = { ...created, item: { id: ID, name: 'Mehl', quantity: 500 } }
       expect(amounts(shown([old, addBatch()], []))).toEqual(RAISED)
+    })
+
+    // Another tab made it, with a clock that this tab had not seen yet.
+    it('leaves one alone whose create is newer than the batch', () => {
+      const newer: OutboxChange = { ...created, item: { ...created.item, clock: LATER } }
+      expect(amounts(shown([newer, addBatch()], []))).toEqual(['item 500'])
     })
 
     it('shows the fallback if it was checked before', () => {
@@ -596,6 +602,12 @@ describe('addBatch', () => {
     it('stays if a pending change wrote another one before', () => {
       const item = noteOf([update({ note: 'Type 405' }), addBatch()], flour())
       expect(item).toMatchObject({ quantity: 700, note: 'Type 405' })
+    })
+
+    it('stays empty if someone cleared it later, though it reads as the user saw it', () => {
+      const clocks = { ...flour().clocks, note: LATER }
+      const item = noteOf([addBatch()], flour({ note: null, clocks }))
+      expect(item).toMatchObject({ quantity: 700, note: null })
     })
 
     it('changes if a pending change wrote the one the user saw', () => {

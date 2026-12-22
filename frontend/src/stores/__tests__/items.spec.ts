@@ -1555,6 +1555,48 @@ describe('items store: a pending recipe batch', () => {
     await flushPromises()
     expect(rows(store.itemsOf('l1'))).toEqual(expected)
   })
+
+  // Both new items are gone, so only their tombstones tell that the server has
+  // stored the batch. Without them it would raise the flour it has replaced.
+  it('knows a stored batch by its new items, also once they are deleted', async () => {
+    const { store, events } = await withBatch({ ...flour, checked: true })
+    const eggs = { ...item('eggs', 'Eier'), sortKey: 'a1' }
+    const moreFlour = { ...item('more-flour', 'Mehl'), quantity: 200, sortKey: 'a2' }
+    events.emit(bulkChanged(eggs, moreFlour))
+
+    events.emit(bulkDeleted('l1', ['eggs', 5], ['more-flour', 6]))
+    events.emit(changed(later(flour, 7, { checked: false })))
+
+    expect(rows(store.itemsOf('l1'))).toEqual(['flour 500'])
+  })
+
+  // No action of the store adds a batch yet, so the outbox turns an edit into
+  // one while it stores it.
+  it('counts a batch once while it is being stored into the outbox', async () => {
+    const outbox = createFakeOutbox()
+    const storing = deferred<void>()
+    const open: FakeOutbox['open'] = (options) => {
+      const box = outbox.open(options)
+      return {
+        ...box,
+        enqueue: async (change) => {
+          await box.enqueue(Object.assign(change, batch))
+          await storing.promise
+        },
+      }
+    }
+    const { store } = setup(fakeService([flour]), ANNA, fakeStorage(), { ...outbox, open })
+    await store.load('l1')
+
+    const writing = store.update('flour', { quantity: 700 })
+    await flushPromises()
+    expect(outbox.changes()).toMatchObject([{ kind: 'addBatch' }])
+    expect(store.pendingCount).toBe(1)
+
+    storing.resolve()
+    await writing
+    expect(store.pendingCount).toBe(1)
+  })
 })
 
 describe('items store: HLC', () => {
