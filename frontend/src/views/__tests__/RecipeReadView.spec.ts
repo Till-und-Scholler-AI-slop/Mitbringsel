@@ -326,6 +326,8 @@ describe('RecipeReadView', () => {
       curry({ author: { id: 'u2', displayName: 'Tom', avatarUrl: null } }),
     )
 
+    await fake.stores.auth.load()
+
     const { wrapper } = await mountView()
 
     expect(wrapper.get('h1').text()).toBe('Linsencurry')
