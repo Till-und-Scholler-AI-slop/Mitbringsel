@@ -20,6 +20,7 @@ describe('scrollBehavior', () => {
   it.each([
     ['back to the recipes area', '/recipes?area=saved', '/recipes/r1'],
     ['back on any other page', '/', '/settings'],
+    ['back from a recipe to the list', '/groups/g1/lists/l1', '/recipes/r1'],
   ])('restores where the page was, %s', (_, to, from) => {
     expect(scroll(to, from, { left: 0, top: 640 })).toEqual({ left: 0, top: 640 })
   })
@@ -27,6 +28,7 @@ describe('scrollBehavior', () => {
   it.each([
     ['from a tile to its recipe', '/recipes/r1', '/recipes'],
     ['into the recipes area', '/recipes', '/'],
+    ['from an item to its recipe', '/recipes/r1', '/groups/g1/lists/l1'],
     ['to another area', '/recipes?area=households', '/recipes'],
     ['back to "Mine"', '/recipes', '/recipes?area=saved'],
   ])('starts the new content at its top, %s', (_, to, from) => {

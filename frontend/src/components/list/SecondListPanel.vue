@@ -11,6 +11,7 @@ import QuickAddBar from '@/components/list/QuickAddBar.vue'
 import SecondListChips from '@/components/list/SecondListChips.vue'
 import { useContextOverview } from '@/composables/useContextOverview'
 import { useOpenCounts } from '@/composables/useOpenCounts'
+import { useRecipeOrigins } from '@/composables/useRecipeOrigins'
 import { useItemsStore } from '@/stores/items'
 
 // The pinned list in the overview card (design
@@ -27,6 +28,7 @@ const quickAdd = ref<InstanceType<typeof QuickAddBar> | null>(null)
 
 const listId = computed(() => pinnedList.value?.id ?? '')
 const openItems = computed(() => items.openItems(listId.value))
+const { originOf } = useRecipeOrigins(() => openItems.value)
 const openCount = computed(() => openInList(listId.value))
 const loading = computed(() => openCount.value === null && items.statusOf(listId.value) !== 'error')
 const failed = computed(() => openCount.value === null && !loading.value)
@@ -70,6 +72,7 @@ defineExpose({ focusAdd })
         :key="item.id"
         :item="item"
         :pending="items.isPending(item.id)"
+        :origin="originOf(item)"
         @toggle="items.setChecked(item.id, true)"
       />
     </ul>

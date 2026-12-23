@@ -384,6 +384,9 @@
       "openLabel": "Bearbeiten: {details}",
       "check": "abhaken",
       "uncheck": "zurückholen",
+      "unknownRecipe": "Ein Rezept",
+      "fromRecipe": "aus Rezept {name}",
+      "fromUnknownRecipe": "aus einem Rezept",
       "addedBy": "von {name}",
       "checkedBy": "abgehakt von {name}",
       "justChanged": "{name} · gerade geändert",
@@ -605,6 +608,8 @@
       "newTitle": "Neuer Artikel",
       "newIn": "Neu in {list}",
       "in": "In {list}",
+      "fromRecipe": "Aus Rezept",
+      "fromUnknownRecipe": "Aus einem Rezept",
       "name": "Name",
       "required": "Pflicht",
       "category": {
@@ -999,6 +1004,9 @@
     },
     "read": {
       "back": "Zurück zu den Rezepten",
+      "backToList": "Zurück zu {list}",
+      "backToSomeList": "Zurück zur Liste",
+      "list": "Liste",
       "loading": "Rezept wird geladen …",
       "gone": "Dieses Rezept gibt es nicht mehr",
       "unavailable": "Dieses Rezept ist nicht auf diesem Gerät. Mit Verbindung lädt es.",

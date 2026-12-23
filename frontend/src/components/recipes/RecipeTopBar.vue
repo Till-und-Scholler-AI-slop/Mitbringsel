@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import { useInBackground } from '@/composables/useBackgroundScope'
 import { useViewportChange } from '@/composables/useViewportChange'
 import { backOrReplace, entryBefore } from '@/router/historyNav'
+import { useListsStore } from '@/stores/lists'
 
 // The top of the recipe view (boards "rezepte-ansicht-d-*"): the way back
 // and, in the slot, what one can do with the recipe, as round buttons that
@@ -36,29 +38,52 @@ function update() {
 watch(() => props.titleElement, update, { flush: 'post' })
 useViewportChange(update, () => [props.titleElement])
 
+interface WayBack {
+  to: RouteLocationRaw
+  /** The shopping list one came from; null: it leads to the recipes. */
+  listId: string | null
+}
+
 // The way back (#443): to the area one came from, with its search and filter,
-// if the recipes are the entry before; else (opened by its address, from
-// another page, a copy after its original) to "Meine". A link with that
-// address, so a new tab opens the same area.
-const backTo = shallowRef<RouteLocationRaw>(recipesBefore())
+// if the recipes are the entry before, or to the shopping list (from the form
+// of an item, #527); else (opened by its address, from another page, a copy
+// after its original) to "Meine". A link with that address, so a new tab
+// opens the same page.
+const back = shallowRef(wayBack())
 // A second tap before the browser has gone back must not go back twice.
 let goingBack = false
 
-function recipesBefore(): RouteLocationRaw {
-  return entryBefore(router, 'recipes') ?? { name: 'recipes' }
+function wayBack(): WayBack {
+  const list = entryBefore(router, 'list')
+  if (list) return { to: list, listId: String(router.resolve(list).params.listId) }
+  return { to: entryBefore(router, 'recipes') ?? { name: 'recipes' }, listId: null }
 }
 
+// Its label and, on the desktop, its word. After a reload the lists load only
+// once the app is connected; until then it says "Liste".
+const lists = useListsStore()
+const backTexts = computed(() => {
+  const { listId } = back.value
+  if (listId === null) return { label: t('recipes.read.back'), word: t('recipes.title') }
+  const name = lists.byId(listId)?.name
+  return name === undefined
+    ? { label: t('recipes.read.backToSomeList'), word: t('recipes.read.list') }
+    : { label: t('recipes.read.backToList', { list: name }), word: name }
+})
+
 // The page stays for another recipe, whose entry before is another one. Not
-// useRoute(): the page may stay behind a window (App.vue).
+// useRoute(): the page may stay behind a window (App.vue). There the entry
+// before is the one of the window, so the way back stays as it was.
+const inBackground = useInBackground()
 watch(router.currentRoute, () => {
-  backTo.value = recipesBefore()
+  if (!inBackground.value) back.value = wayBack()
   goingBack = false
 })
 
 function goBack() {
   if (goingBack) return
   goingBack = true
-  void backOrReplace(router, backTo.value)
+  void backOrReplace(router, back.value.to)
 }
 </script>
 
@@ -67,12 +92,12 @@ function goBack() {
     <!-- exact: with a modifier key the browser opens the link itself. -->
     <a
       class="back press-sticker"
-      :href="router.resolve(backTo).href"
-      :aria-label="t('recipes.read.back')"
+      :href="router.resolve(back.to).href"
+      :aria-label="backTexts.label"
       @click.exact.prevent="goBack"
     >
       <BaseIcon name="arrowLeft" :size="20" :stroke-width="2.75" />
-      <span class="word">{{ t('recipes.title') }}</span>
+      <span class="word">{{ backTexts.word }}</span>
     </a>
     <span class="title" aria-hidden="true">{{ title }}</span>
     <div class="actions"><slot /></div>
@@ -215,6 +240,8 @@ function goBack() {
   }
 
   .back {
+    flex: 0 1 auto;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -233,6 +260,7 @@ function goBack() {
 
   .word {
     display: inline;
+    overflow-wrap: anywhere;
   }
 }
 

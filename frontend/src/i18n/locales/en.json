@@ -384,6 +384,9 @@
       "openLabel": "Edit: {details}",
       "check": "check off",
       "uncheck": "bring back",
+      "unknownRecipe": "A recipe",
+      "fromRecipe": "from recipe {name}",
+      "fromUnknownRecipe": "from a recipe",
       "addedBy": "by {name}",
       "checkedBy": "checked by {name}",
       "justChanged": "{name} · just changed",
@@ -605,6 +608,8 @@
       "newTitle": "New item",
       "newIn": "New in {list}",
       "in": "In {list}",
+      "fromRecipe": "From recipe",
+      "fromUnknownRecipe": "From a recipe",
       "name": "Name",
       "required": "required",
       "category": {
@@ -999,6 +1004,9 @@
     },
     "read": {
       "back": "Back to recipes",
+      "backToList": "Back to {list}",
+      "backToSomeList": "Back to the list",
+      "list": "List",
       "loading": "Loading recipe …",
       "gone": "This recipe no longer exists",
       "unavailable": "This recipe is not on this device. It loads with a connection.",

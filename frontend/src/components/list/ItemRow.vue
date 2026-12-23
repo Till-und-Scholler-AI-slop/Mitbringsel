@@ -9,6 +9,7 @@ import SortGrip from '@/components/list/SortGrip.vue'
 import { useQuantityText } from '@/composables/useQuantityText'
 import type { SortLift } from '@/composables/useSortDrag'
 import type { ItemCategory } from '@/services/itemCategory/categories'
+import type { RecipeOrigin } from '@/services/recipeOrigin'
 import type { Item } from '@/types/api'
 
 const AVATAR_SIZE = 26
@@ -34,6 +35,8 @@ const AVATAR_SIZE_SELECTABLE = 28
 // lift: the row is being dragged (useSortDrag). The list sets the transforms
 // as style.
 // goal: the other group the dragged row would land in, which a tag names.
+// origin: the recipe the item comes from (useRecipeOrigins); only open items
+// show it.
 const props = withDefaults(
   defineProps<{
     item: Item
@@ -47,6 +50,7 @@ const props = withDefaults(
     shown?: boolean
     lift?: SortLift | null
     goal?: ItemCategory | null
+    origin?: RecipeOrigin | null
   }>(),
   {
     recent: null,
@@ -58,6 +62,7 @@ const props = withDefaults(
     shown: false,
     lift: null,
     goal: null,
+    origin: null,
   },
 )
 // edit: only open items offer it (design "markt2-liste"); a done item comes
@@ -73,6 +78,15 @@ const done = computed(() => props.item.checked)
 const recentShown = computed(() => props.recent !== null && !done.value)
 const recentName = computed(() => (recentShown.value ? (props.recent?.name ?? null) : null))
 const editingShown = computed(() => props.editing && !done.value)
+const originShown = computed(() => (done.value ? null : props.origin))
+// Says nothing while the name may still come.
+const originText = computed(() => {
+  const origin = originShown.value
+  if (!origin || origin.pending) return null
+  return origin.title === null
+    ? t('list.row.fromUnknownRecipe')
+    : t('list.row.fromRecipe', { name: origin.title })
+})
 const pendingShown = computed(() => props.pending && !done.value)
 // A done item comes back with a tap first, so it keeps the plain row.
 const selectableShown = computed(() => props.selectable && !done.value)
@@ -98,7 +112,7 @@ const details = computed(() => {
     : null
   const editing = editingShown.value ? t('list.row.editingLabel') : null
   const pending = pendingShown.value ? t('list.row.pendingLabel') : null
-  return [...parts, by, recent, editing, pending].filter(Boolean).join(', ')
+  return [...parts, originText.value, by, recent, editing, pending].filter(Boolean).join(', ')
 })
 const label = computed(
   () => `${details.value} – ${t(done.value ? 'list.row.uncheck' : 'list.row.check')}`,
@@ -153,6 +167,7 @@ defineExpose({ focus: (options?: FocusOptions) => mainButton.value?.focus(option
           :pending="pendingShown"
           :done="done"
           :avatar-size="avatarSize"
+          :origin="originShown"
         />
         <BaseIcon class="chevron" name="chevronRight" :size="20" :stroke-width="2.5" />
       </button>
@@ -177,6 +192,7 @@ defineExpose({ focus: (options?: FocusOptions) => mainButton.value?.focus(option
           :pending="pendingShown"
           :done="done"
           :avatar-size="avatarSize"
+          :origin="originShown"
         />
       </button>
       <button

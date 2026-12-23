@@ -18,6 +18,7 @@ import { useCategoryChange } from '@/composables/useCategoryChange'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useItemCategories } from '@/composables/useItemCategories'
 import { useItemFormControl } from '@/composables/useItemFormControl'
+import { useRecipeOrigins } from '@/composables/useRecipeOrigins'
 import { useRemoveItems } from '@/composables/useRemoveItems'
 import { useSortDrag } from '@/composables/useSortDrag'
 import { type SortEdge, useSortKeyboard } from '@/composables/useSortKeyboard'
@@ -73,6 +74,9 @@ function recentOf(item: Item) {
   if (!id) return null
   return { name: props.members.find((m) => m.userId === id)?.displayName ?? null }
 }
+
+// The recipe an open item comes from; done ones do not say it.
+const { originOf } = useRecipeOrigins(() => open.value)
 
 function toggle(item: Item) {
   void items.setChecked(item.id, !item.checked)
@@ -404,6 +408,7 @@ const slotCategory = computed(
             ref="groupedRows"
             :item="item"
             :person="personOf(item)"
+            :origin="originOf(item)"
             :recent="recentOf(item)"
             :editing="columnMode && editingId === item.id"
             :pending="items.isPending(item.id)"
@@ -442,6 +447,7 @@ const slotCategory = computed(
           :key="item.id"
           :item="item"
           :person="personOf(item)"
+          :origin="originOf(item)"
           :recent="recentOf(item)"
           :editing="columnMode && editingId === item.id"
           :pending="items.isPending(item.id)"

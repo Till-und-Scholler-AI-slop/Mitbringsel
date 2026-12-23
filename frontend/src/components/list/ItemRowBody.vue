@@ -4,12 +4,14 @@ import { useI18n } from 'vue-i18n'
 
 import BaseAvatar from '@/components/base/BaseAvatar.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import RecipeOriginTag from '@/components/list/RecipeOriginTag.vue'
+import type { RecipeOrigin } from '@/services/recipeOrigin'
 import type { Item } from '@/types/api'
 
 // What an item row shows besides its checkbox: name, note, tags, quantity and
 // person. The parent wraps it in the button that toggles or opens the item, so
 // the root is `display: contents` and its children lay out in that button.
-// recentShown/recentName/pending are already resolved by the parent
+// recentShown/recentName/pending/origin are already resolved by the parent
 // (they only apply to open items).
 //
 // The quantity of an open item sits on the right as a column while the row
@@ -18,6 +20,10 @@ import type { Item } from '@/types/api'
 // (design "zeile-a", variant A). The row (ItemRow) is the container
 // `item-row`; both places are rendered and CSS shows one. A done item keeps
 // it on the right.
+//
+// origin: the recipe the item comes from (issue #527, design "rezept-b-*"),
+// in the line of quantity and note. A short note ("+ 1 EL") stays between the
+// two, a longer one goes below them, so the recipe is always in the same place.
 const props = defineProps<{
   item: Item
   quantity: string | null
@@ -27,12 +33,22 @@ const props = defineProps<{
   pending: boolean
   done: boolean
   avatarSize: number
+  origin: RecipeOrigin | null
 }>()
+
+// The longest note (characters) that fits between quantity and recipe on a
+// 390px phone.
+const INLINE_NOTE_MAX = 12
 
 const { t } = useI18n()
 
 const quantityBelow = computed(() => props.quantity !== null && !props.done)
 const noteShown = computed(() => Boolean(props.item.note) && !props.done)
+// Only read with an origin: whether the note goes below quantity and recipe.
+const noteBelow = computed(
+  () => noteShown.value && (props.item.note ?? '').length > INLINE_NOTE_MAX,
+)
+const noteInline = computed(() => noteShown.value && !noteBelow.value)
 </script>
 
 <template>
@@ -50,7 +66,22 @@ const noteShown = computed(() => Boolean(props.item.note) && !props.done)
           <BaseIcon name="clock" :size="16" />
         </span>
       </span>
-      <span v-if="quantityBelow || noteShown" class="sub">
+      <span v-if="origin" :class="['sub', 'sub--origin', { 'sub--note-below': noteBelow }]">
+        <span
+          v-if="quantityBelow || noteInline"
+          :class="['sub-main', { 'sub-main--quantity': !noteInline }]"
+        >
+          <span v-if="quantityBelow" class="quantity quantity--below">{{ quantity }}</span>
+          <span v-if="noteInline" class="note">{{ item.note }}</span>
+        </span>
+        <RecipeOriginTag
+          class="origin"
+          :name="origin.title ?? t('list.row.unknownRecipe')"
+          :pending="origin.pending"
+        />
+        <span v-if="noteBelow" class="note note--below">{{ item.note }}</span>
+      </span>
+      <span v-else-if="quantityBelow || noteShown" class="sub">
         <span v-if="quantityBelow" class="quantity quantity--below">{{ quantity }}</span>
         <span v-if="noteShown" class="note">{{ item.note }}</span>
       </span>
@@ -142,6 +173,28 @@ const noteShown = computed(() => Boolean(props.item.note) && !props.done)
   text-wrap: pretty;
 }
 
+/* With a recipe: quantity (and a short note), the recipe, a longer note. */
+.sub--origin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-1-5);
+  width: 100%;
+}
+
+.sub-main {
+  max-width: 100%;
+}
+
+/* The gap of the row takes the place of its margin. */
+.sub-main--quantity .quantity--below {
+  margin-right: 0;
+}
+
+.note--below {
+  flex: 0 0 100%;
+}
+
 /* A flex row, so the name alone can shrink; pre keeps the spaces around
    the name, which a flex item would drop at its edges. */
 .recent {
@@ -213,6 +266,27 @@ const noteShown = computed(() => Boolean(props.item.note) && !props.done)
 
   .body:not(.body--done) .quantity--side {
     display: block;
+  }
+
+  /* Nothing is left in it without the quantity. */
+  .sub-main--quantity {
+    display: none;
+  }
+
+  /* Room for both in one line: the note, then the recipe. */
+  .sub--note-below {
+    flex-wrap: nowrap;
+  }
+
+  .sub--note-below .origin {
+    order: 2;
+    flex: 0 1 auto;
+    max-width: 50%;
+  }
+
+  .note--below {
+    flex: 0 1 auto;
+    min-width: 0;
   }
 }
 

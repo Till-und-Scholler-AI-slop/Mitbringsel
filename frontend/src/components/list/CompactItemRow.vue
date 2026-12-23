@@ -3,14 +3,17 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import RecipeOriginTag from '@/components/list/RecipeOriginTag.vue'
 import { useQuantityText } from '@/composables/useQuantityText'
+import type { RecipeOrigin } from '@/services/recipeOrigin'
 import type { Item } from '@/types/api'
 
 // An open item of the list pinned in the context column (design
 // "markt2-kontext-wqhd-zweite-hell"): check box, name, note and quantity.
 // Only the check box does something; the item is not edited from here.
 // pending: the item has an unsynced change in the outbox.
-const props = defineProps<{ item: Item; pending?: boolean }>()
+// origin: the recipe the item comes from (useRecipeOrigins).
+const props = defineProps<{ item: Item; pending?: boolean; origin?: RecipeOrigin | null }>()
 defineEmits<{ toggle: [] }>()
 
 const { t } = useI18n()
@@ -42,7 +45,20 @@ const quantity = computed(() => quantityText(props.item))
           <BaseIcon name="clock" :size="16" />
         </span>
       </span>
-      <span v-if="item.note" class="note">{{ item.note }}</span>
+      <span v-if="item.note || origin" class="line">
+        <span v-if="item.note" class="note">{{ item.note }}</span>
+        <template v-if="origin">
+          <RecipeOriginTag
+            :name="origin.title ?? t('list.row.unknownRecipe')"
+            :pending="origin.pending"
+          />
+          <span v-if="!origin.pending" class="sr-only">{{
+            origin.title === null
+              ? t('list.row.fromUnknownRecipe')
+              : t('list.row.fromRecipe', { name: origin.title })
+          }}</span>
+        </template>
+      </span>
     </span>
     <span v-if="quantity" class="quantity">{{ quantity }}</span>
   </li>
@@ -112,11 +128,20 @@ const quantity = computed(() => quantityText(props.item))
   color: var(--color-pending-icon);
 }
 
-.note {
+/* The note, then the recipe; what does not fit wraps. */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-1-5);
+  width: 100%;
   color: var(--color-text-muted);
   font-size: 0.8125rem;
   line-height: 1.0625rem;
   font-weight: var(--font-weight-medium);
+}
+
+.note {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 

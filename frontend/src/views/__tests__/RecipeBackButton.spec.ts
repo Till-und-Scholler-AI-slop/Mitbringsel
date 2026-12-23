@@ -1,17 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { computed, defineComponent, h, type VNode } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createWebHistory, RouterView, type Router, type RouterHistory } from 'vue-router'
+import {
+  createWebHistory,
+  RouterView,
+  type RouteLocationNormalizedLoaded,
+  type Router,
+  type RouterHistory,
+} from 'vue-router'
 
+import BackgroundScope from '@/components/layout/BackgroundScope.vue'
 import { createAppI18n } from '@/i18n'
-import { makeRecipe, makeUser } from '@/test/fixtures'
+import { makeList, makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 
 import RecipeReadView from '../RecipeReadView.vue'
 
-// The button "Zurück zu den Rezepten" of a recipe (#443): to the area one
-// came from. Through a RouterView on the web history of jsdom, as only that
+// The way back of a recipe: to the area of the recipes one came from (#443),
+// or to the shopping list (#527). Through a RouterView on the web history of jsdom, as only that
 // knows the entry before the current one.
 
 const ME = 'u1'
@@ -47,11 +54,31 @@ async function open(...paths: string[]) {
       { path: '/recipes', name: 'recipes', component: STUB },
       { path: '/recipes/:id', name: 'recipe', component: RecipeReadView, props: true },
       { path: '/recipes/:id/edit', name: 'recipe-edit', component: STUB },
+      { path: '/settings', name: 'settings', component: STUB },
     ],
     history,
   )
   for (const path of paths) await router.push(path)
-  mount(defineComponent({ setup: () => () => h(RouterView) }), {
+  // Like App.vue: the page stays behind the window of the settings.
+  let page: RouteLocationNormalizedLoaded = router.currentRoute.value
+  const background = computed(() => {
+    const route = router.currentRoute.value
+    if (route.name === 'settings') return page
+    page = route
+    return null
+  })
+  const App = defineComponent({
+    setup: () => () =>
+      h(
+        RouterView,
+        { route: background.value ?? undefined },
+        {
+          default: ({ Component }: { Component: VNode }) =>
+            h(BackgroundScope, { active: background.value !== null }, () => h(Component)),
+        },
+      ),
+  })
+  mount(App, {
     global: { plugins: [createAppI18n(['de'], null), router, fake.pinia] },
     attachTo: document.body,
   })
@@ -104,7 +131,6 @@ describe('the back button of a recipe', () => {
   it.each([
     ['opened by its address', []],
     ['from the start page', ['/']],
-    ['from a list', ['/groups/g1/lists/l1']],
     ['after an editor', [SAVED, '/recipes/r2/edit']],
   ])('puts "Meine" in its place: %s', async (_, before) => {
     const router = await open(...before, '/recipes/r1')
@@ -115,6 +141,57 @@ describe('the back button of a recipe', () => {
 
     await isAt(router, '/recipes', at)
     expect(window.history.state.back).toBe(before.at(-1) ?? null)
+  })
+
+  describe('from a shopping list', () => {
+    const LIST = '/groups/g1/lists/l1'
+    const toList = () => document.querySelector<HTMLAnchorElement>('a[aria-label^="Zurück zu"]')!
+
+    it('goes back to it and names it', async () => {
+      fake.services.lists.list.mockResolvedValue([
+        makeList({ id: 'l1', groupId: 'g1', name: 'Supermarkt' }),
+      ])
+      await fake.stores.lists.load('g1')
+      const router = await open('/', LIST, '/recipes/r1')
+      const at = position()
+      expect(toList().getAttribute('aria-label')).toBe('Zurück zu Supermarkt')
+      expect(toList().textContent).toContain('Supermarkt')
+      expect(toList().getAttribute('href')).toBe(LIST)
+
+      toList().click()
+
+      await isAt(router, LIST, at - 1)
+    })
+
+    it('has words of its own until the lists are loaded, e.g. after a reload', async () => {
+      await open(LIST, '/recipes/r1')
+
+      expect(toList().getAttribute('aria-label')).toBe('Zurück zur Liste')
+      expect(toList().textContent?.trim()).toBe('Liste')
+    })
+
+    it('stays as it is behind the window of the settings', async () => {
+      const router = await open(LIST, '/recipes/r1')
+      const at = position()
+
+      await router.push('/settings')
+      await flushPromises()
+      expect(toList().getAttribute('href')).toBe(LIST)
+      expect(toList().textContent?.trim()).toBe('Liste')
+
+      router.back()
+      await isAt(router, '/recipes/r1', at)
+      toList().click()
+      await isAt(router, LIST, at - 1)
+    })
+
+    it('leads there again after changing the recipe in the editor', async () => {
+      const router = await open(LIST, '/recipes/r1', '/recipes/r1/edit')
+      router.back()
+      await isAt(router, '/recipes/r1', position() - 1)
+
+      expect(toList().getAttribute('href')).toBe(LIST)
+    })
   })
 
   it('goes to where the editor was opened once a new recipe is saved', async () => {
