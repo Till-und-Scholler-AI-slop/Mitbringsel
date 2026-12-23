@@ -350,6 +350,11 @@ type Repository interface {
 	// It returns ErrListNotFound if one of them is gone, or if the list
 	// belongs to another group.
 	LockList(ctx context.Context, actor, groupID, listID uuid.UUID) error
+	// ListArchived reports whether the list is archived right now. LockList
+	// does not answer that itself: its lock does not stop anybody from
+	// archiving the list, so the answer could be outdated after waiting for
+	// an item. It returns ErrListNotFound like LockList.
+	ListArchived(ctx context.Context, groupID, listID uuid.UUID) (bool, error)
 	// RecipeSource returns the recipe as the origin of items on a list of
 	// the group and keeps it from being deleted until the transaction ends.
 	// It returns recipe.ErrNotFound if it does not exist or viewer may not

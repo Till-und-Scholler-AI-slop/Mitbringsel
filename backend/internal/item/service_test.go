@@ -49,8 +49,10 @@ type fakeRepo struct {
 	historyUpdates []suggestion.QuantityUpdate
 	// historyUses collects the uses written via RecordHistoryUses.
 	historyUses []suggestion.Uses
-	// groups maps a list to its group, like fakeLists.groups.
-	groups map[uuid.UUID]uuid.UUID
+	// lists are the ones the service sees through ListAccess.
+	lists fakeLists
+	// failListArchived makes ListArchived return errRepo.
+	failListArchived bool
 	// goneLists are lists deleted after the service checked the access.
 	goneLists map[uuid.UUID]bool
 	// recipes are the ones the actor may read.
@@ -101,6 +103,16 @@ func (r *fakeRepo) LockList(_ context.Context, _, _, listID uuid.UUID) error {
 	return nil
 }
 
+func (r *fakeRepo) ListArchived(_ context.Context, groupID, listID uuid.UUID) (bool, error) {
+	if r.fail || r.failListArchived {
+		return false, errRepo
+	}
+	if _, ok := r.lists.access[listID]; !ok || r.goneLists[listID] || r.lists.groupOf(listID) != groupID {
+		return false, ErrListNotFound
+	}
+	return r.lists.archived[listID], nil
+}
+
 func (r *fakeRepo) HasBatch(_ context.Context, groupID uuid.UUID, clock HLC) (bool, error) {
 	if r.fail {
 		return false, errRepo
@@ -122,11 +134,7 @@ func (r *fakeRepo) ListInGroup(_ context.Context, groupID uuid.UUID, itemIDs []u
 		if !ok {
 			continue
 		}
-		group, ok := r.groups[it.ListID]
-		if !ok {
-			group = fakeGroupID
-		}
-		if group == groupID {
+		if r.lists.groupOf(it.ListID) == groupID {
 			out = append(out, it)
 		}
 	}
@@ -456,14 +464,18 @@ type fakeLists struct {
 	members map[uuid.UUID]bool
 }
 
+func (l fakeLists) groupOf(listID uuid.UUID) uuid.UUID {
+	if g, ok := l.groups[listID]; ok {
+		return g
+	}
+	return fakeGroupID
+}
+
 func (l fakeLists) Get(_ context.Context, actor, listID uuid.UUID) (list.List, error) {
 	if !l.access[listID][actor] {
 		return list.List{}, list.ErrNotFound
 	}
-	found := list.List{ID: listID, GroupID: fakeGroupID}
-	if g, ok := l.groups[listID]; ok {
-		found.GroupID = g
-	}
+	found := list.List{ID: listID, GroupID: l.groupOf(listID)}
 	if l.archived[listID] {
 		archivedAt := at
 		found.ArchivedAt = &archivedAt
@@ -522,7 +534,7 @@ func newFixture() fixture {
 		groups:   map[uuid.UUID]uuid.UUID{},
 		members:  map[uuid.UUID]bool{},
 	}
-	f.repo.groups = f.lists.groups
+	f.repo.lists = f.lists
 	f.svc = NewService(f.repo, f.lists, f.pub)
 	f.svc.now = func() time.Time { return serverNow }
 	return f
@@ -1720,6 +1732,9 @@ func newMoveFixture() moveFixture {
 	}
 	f.lists.archived[f.archivedID] = true
 	f.lists.groups[f.foreignID] = uuid.New()
+	// Every member sees all lists of the household, so one the member cannot
+	// see is in another.
+	f.lists.groups[f.otherID] = uuid.New()
 	return f
 }
 
@@ -1989,28 +2004,14 @@ func TestService_Move(t *testing.T) {
 	t.Run("a failing lookup of the target is an error of its own", func(t *testing.T) {
 		f := newMoveFixture()
 		it := f.createItem(t)
-		failing := NewService(f.repo, failingTargetLists{f.lists, f.secondID}, f.pub)
-		failing.now = f.svc.now
+		f.repo.failListArchived = true
 
-		_, err := failing.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID)}, f.clock(t, 1, "ben"))
+		_, err := f.svc.Update(ctx, f.member, it.ID, Change{ListID: Some(f.secondID)}, f.clock(t, 1, "ben"))
 
 		if err == nil || errors.Is(err, ErrListNotFound) || errors.Is(err, ErrListArchived) {
 			t.Errorf("error = %v, want a plain failure", err)
 		}
 	})
-}
-
-// failingTargetLists fails the lookup of one list.
-type failingTargetLists struct {
-	fakeLists
-	failing uuid.UUID
-}
-
-func (l failingTargetLists) Get(ctx context.Context, actor, listID uuid.UUID) (list.List, error) {
-	if listID == l.failing {
-		return list.List{}, errRepo
-	}
-	return l.fakeLists.Get(ctx, actor, listID)
 }
 
 // TestService_CreateAfterMove covers a create that is sent again after

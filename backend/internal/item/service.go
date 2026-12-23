@@ -21,6 +21,9 @@ import (
 // group, if the user may see them, and list.ErrNotFound otherwise (also for
 // a user outside the group). *list.Service satisfies it. Items use it so the
 // membership rules live in one place.
+//
+// It reads on database connections of its own, so nothing inside InTx may
+// call it (docs/conventions.md); a transaction asks its Repository instead.
 type ListAccess interface {
 	Get(ctx context.Context, actor, listID uuid.UUID) (list.List, error)
 	ListForGroup(ctx context.Context, actor, groupID uuid.UUID, includeArchived bool) ([]list.List, error)
@@ -326,7 +329,7 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 		// so nothing leaks out of the transaction.
 		apply := change
 		if _, moves := won[FieldList]; moves && change.ListID.Value != current.ListID {
-			if err := s.requireTarget(ctx, actor, l.GroupID, change.ListID.Value); err != nil {
+			if err := requireTarget(ctx, tx, l.GroupID, change.ListID.Value); err != nil {
 				return err
 			}
 			// A move without a sort key (older clients, old outbox entries,
@@ -561,20 +564,18 @@ func (s *Service) requireList(ctx context.Context, actor, listID uuid.UUID) (lis
 	return l, nil
 }
 
-// requireTarget checks the list an item moves to: one the actor can see, of
-// the same household, and active.
-func (s *Service) requireTarget(ctx context.Context, actor, groupID, listID uuid.UUID) error {
-	t, err := s.lists.Get(ctx, actor, listID)
-	if errors.Is(err, list.ErrNotFound) {
+// requireTarget checks the list an item moves to: one of the same household,
+// and active. That the actor belongs to the household is checked before the
+// transaction (see find).
+func requireTarget(ctx context.Context, tx Repository, groupID, listID uuid.UUID) error {
+	archived, err := tx.ListArchived(ctx, groupID, listID)
+	if errors.Is(err, ErrListNotFound) {
 		return ErrListNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("get target list: %w", err)
 	}
-	if t.GroupID != groupID {
-		return ErrListNotFound
-	}
-	if t.Archived() {
+	if archived {
 		return ErrListArchived
 	}
 	return nil
