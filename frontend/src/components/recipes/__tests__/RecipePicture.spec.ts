@@ -255,21 +255,47 @@ describe('RecipePicture', () => {
       expect(revoked).toEqual([])
     })
 
-    it('releases the file for another one, once it is uploaded and at the end', async () => {
+    it('releases the file for another image and at the end', async () => {
       const w = await mountPicture({ files: files() })
 
       await w.setProps({ files: files(), image: makeRecipeImage({ id: 'i2' }) })
       expect(w.get('img').attributes('src')).toBe('blob:2')
       expect(revoked).toEqual(['blob:1'])
 
-      await w.setProps({ files: null })
-      expect(w.get('img').attributes('src')).toBe('/api/v1/recipes/r1/images/i2/large')
+      await w.setProps({ files: null, image: makeRecipeImage({ id: 'i3' }) })
+      expect(w.findAll('img').map((img) => img.attributes('src'))).toEqual([
+        '/api/v1/recipes/r1/images/i3/large',
+      ])
       expect(revoked).toEqual(['blob:1', 'blob:2'])
 
       await w.setProps({ files: files() })
       w.unmount()
       wrapper = undefined
       expect(revoked).toEqual(['blob:1', 'blob:2', 'blob:3'])
+    })
+
+    // Otherwise the cover would show after every upload, until the same
+    // picture is loaded from the server.
+    it('keeps showing the file once it is uploaded, below the one of the server', async () => {
+      const w = await mountPicture({ files: files() })
+      const local = w.get('img').element
+      await w.get('img').trigger('load')
+
+      await w.setProps({ files: null })
+
+      const [below, above] = w.findAll('img')
+      expect(below!.element).toBe(local)
+      expect(below!.classes()).toContain('photo--shown')
+      expect(revoked).toEqual([])
+      expect(above!.attributes('src')).toBe('/api/v1/recipes/r1/images/i1/large')
+      // One picture for a screen reader, not two.
+      expect(w.findAll('img').map((img) => img.attributes('alt'))).toEqual([
+        'Bild zu Linsencurry',
+        '',
+      ])
+
+      await above!.trigger('error')
+      expect(w.findAll('img').map((img) => img.element)).toEqual([local])
     })
   })
 })

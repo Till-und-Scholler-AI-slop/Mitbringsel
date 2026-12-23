@@ -18,6 +18,7 @@ import {
 } from '@/services/storage/localData'
 import { readUnsentData } from '@/services/unsentData'
 import { uuidv7 } from '@/services/sync/uuidv7'
+import type { ImageStatus } from '@/stores/recipeImages'
 import { defineRecipesStore } from '@/stores/recipes'
 import { makeRecipe, makeRecipeImage, makeUser } from '@/test/fixtures'
 import { deferred } from '@/test/helpers'
@@ -49,6 +50,14 @@ type Request = 'putImage' | 'setImageCrop' | 'removeImage' | 'get'
 function fakeServer() {
   const recipes = new Map<string, Recipe>()
   let seq = 100
+  // An aborted request fails at once, whatever the server does with it.
+  function abortable<T>(answer: Promise<T>, signal?: AbortSignal): Promise<T> {
+    const aborted = new Promise<never>((_, reject) =>
+      signal?.addEventListener('abort', () => reject(offline())),
+    )
+    return Promise.race([answer, aborted])
+  }
+
   // The changes of images, in order.
   const log: string[] = []
   const signals: AbortSignal[] = []
@@ -90,7 +99,11 @@ function fakeServer() {
       recipes.set(id!, { ...created, image: null, imageSeq: 0 })
       return structuredClone(recipes.get(id!)!)
     }),
-    get: (id) => serve('get', 'get', () => recipe(id)),
+    get: (id, options) =>
+      abortable(
+        serve('get', 'get', () => recipe(id)),
+        options?.signal,
+      ),
     replace: vi.fn(async (id, _baseSeq, content) => {
       const next = { ...recipe(id), title: content.title, serverSeq: ++seq }
       recipes.set(id, next)
@@ -116,13 +129,10 @@ function fakeServer() {
         const { id: imageId, focusX, focusY, zoom } = meta
         return setImage(id, { id: imageId, width: 1600, height: 1200, focusX, focusY, zoom })
       })
-      const aborted = new Promise<never>((_, reject) =>
-        options?.signal?.addEventListener('abort', () => reject(offline())),
-      )
-      return Promise.race([answer, aborted])
+      return abortable(answer, options?.signal)
     },
-    setImageCrop: (id, { imageId, baseSeq, focusX, focusY, zoom }) =>
-      serve('setImageCrop', `crop ${imageId} @${baseSeq}`, () => {
+    setImageCrop: (id, { imageId, baseSeq, focusX, focusY, zoom }, options) => {
+      const answer = serve('setImageCrop', `crop ${imageId} @${baseSeq}`, () => {
         const { image } = recipe(id)
         const wanted = image && { ...image, focusX, focusY, zoom }
         if (image?.id === imageId && JSON.stringify(image) === JSON.stringify(wanted)) {
@@ -131,13 +141,17 @@ function fakeServer() {
         requireSeq(id, baseSeq)
         if (image?.id !== imageId) throw apiError('RECIPE_IMAGE_OUTDATED', 409)
         return setImage(id, wanted)
-      }),
-    removeImage: (id, baseSeq) =>
-      serve('removeImage', `remove @${baseSeq}`, () => {
+      })
+      return abortable(answer, options?.signal)
+    },
+    removeImage: (id, baseSeq, options) => {
+      const answer = serve('removeImage', `remove @${baseSeq}`, () => {
         if (!recipe(id).image) return stateOf(recipe(id))
         requireSeq(id, baseSeq)
         return setImage(id, null)
-      }),
+      })
+      return abortable(answer, options?.signal)
+    },
   }
   return {
     service,
@@ -175,6 +189,9 @@ async function openTab({
 }
 
 type Store = Awaited<ReturnType<typeof openTab>>['store']
+
+// What the user has before them when they answer.
+const seen = (store: Store) => store.imageStatus(R1)!
 
 // Opens the editor, lets it change the image, and saves.
 async function edit(store: Store, change: (store: Store) => void, id = R1) {
@@ -458,6 +475,8 @@ describe('sending', () => {
       retryAfterSeconds: error.retryAfterSeconds,
     })
     expect(store.imageStatus(R1)).toEqual({
+      key: expect.any(String) as string,
+      kind: 'new',
       mark: 'imageWaits',
       onlyInThisTab: false,
       progress: null,
@@ -528,12 +547,52 @@ describe('sending', () => {
     expect(await store.sendImage(R1)).toEqual({ kind: 'sent' })
   })
 
+  it.each<[string, (store: Store) => void]>([
+    ['crop', (s) => s.cropImage(R1, CROP)],
+    ['removal', (s) => s.removeImage(R1)],
+  ])('a %s can be canceled as well, without waiting for the answer', async (_name, change) => {
+    const { store } = await openTab()
+    const held = server.hold()
+    const image = edit(store, change)
+    await vi.waitFor(() => expect(server.log).toHaveLength(1))
+
+    store.cancelImage(R1)
+
+    expect(await image).toEqual({ kind: 'canceled' })
+    expect(store.imageStatus(R1)?.mark).toBe('changeWaits')
+    held.resolve()
+    await flushPromises()
+    expect(await store.sendImage(R1)).toEqual({ kind: 'sent' })
+  })
+
+  it('can be canceled while it asks what was changed elsewhere, and asks nothing then', async () => {
+    const { store } = await openTab()
+    server.fail('putImage')
+    await edit(store, choose())
+    server.setImage(R1, null)
+    const get = vi
+      .spyOn(server.service, 'get')
+      .mockImplementation(
+        (_id, options) =>
+          new Promise((_, reject) =>
+            options?.signal?.addEventListener('abort', () => reject(offline())),
+          ),
+      )
+    const image = store.sendImage(R1)
+    await vi.waitFor(() => expect(get).toHaveBeenCalled())
+
+    store.cancelImage(R1)
+
+    expect(await image).toEqual({ kind: 'canceled' })
+    expect(store.imageStatus(R1)?.conflict).toBeNull()
+  })
+
   it('throws away what waits ("Verwerfen")', async () => {
     const { store } = await openTab()
     server.fail('putImage')
     await edit(store, choose())
 
-    store.discardImage(R1)
+    store.discardImage(R1, seen(store))
 
     expect(store.imageStatus(R1)).toBeNull()
     expect(store.shownImage(R1).image).toEqual(OLD)
@@ -927,7 +986,7 @@ describe('when the storage opens late', () => {
 
   it.each<[string, (store: Store) => unknown]>([
     ['the draft', (s) => s.discardDraft(R1)],
-    ['the photo that waited', (s) => s.discardImage(R1)],
+    ['the photo that waited', (s) => s.discardImage(R1, seen(s))],
   ])('throwing away %s here leaves the newer photo of the device', async (_name, discard) => {
     const { store: before } = await openTab()
     server.fail('putImage')
@@ -1040,7 +1099,7 @@ describe('after an answer that was lost', () => {
     const { store } = await openTab()
     server.lose('putImage')
     await edit(store, choose(1))
-    store.discardImage(R1)
+    store.discardImage(R1, seen(store))
     expect(await edit(store, choose(2))).toEqual({ kind: 'sent' })
   })
 })
@@ -1059,7 +1118,7 @@ describe('attempts', () => {
     const { store } = await openTab()
     server.fail('removeImage')
     await edit(store, (s) => s.removeImage(R1))
-    store.discardImage(R1)
+    store.discardImage(R1, seen(store))
     server.setImage(R1, null)
 
     expect(await edit(store, choose())).toMatchObject({
@@ -1105,7 +1164,7 @@ describe('changed elsewhere', () => {
   it('takes mine', async () => {
     const { store } = await conflicting(choose(1), THEIRS)
     const mine = store.shownImage(R1).image!
-    expect(await store.takeMyImage(R1)).toEqual({ kind: 'sent' })
+    expect(await store.takeMyImage(R1, seen(store))).toEqual({ kind: 'sent' })
     expect(server.image()).toEqual(mine)
     expect(store.imageStatus(R1)).toBeNull()
   })
@@ -1113,7 +1172,7 @@ describe('changed elsewhere', () => {
   it('takes the other without the network', async () => {
     const { store, data } = await conflicting(choose(1), THEIRS)
     server.log.length = 0
-    store.takeOtherImage(R1)
+    store.takeOtherImage(R1, seen(store))
     expect(store.imageStatus(R1)).toBeNull()
     expect(store.shownImage(R1).image).toEqual(THEIRS)
     expect(server.log).toEqual([])
@@ -1125,7 +1184,7 @@ describe('changed elsewhere', () => {
   it('asks again if it changed once more since the question', async () => {
     const { store } = await conflicting(choose(1), THEIRS)
     server.setImage(R1, null)
-    expect(await store.takeMyImage(R1)).toMatchObject({
+    expect(await store.takeMyImage(R1, seen(store))).toMatchObject({
       kind: 'conflict',
       conflict: { theirs: { change: 'removed', at: null } },
     })
@@ -1135,7 +1194,7 @@ describe('changed elsewhere', () => {
   it('remembers "mine" when there is no network for it', async () => {
     const { store } = await conflicting(choose(1), THEIRS)
     server.fail('putImage')
-    expect(await store.takeMyImage(R1)).toMatchObject({ kind: 'waiting' })
+    expect(await store.takeMyImage(R1, seen(store))).toMatchObject({ kind: 'waiting' })
     expect(store.imageStatus(R1)?.conflict).toBeNull()
     expect(await store.sendImage(R1)).toEqual({ kind: 'sent' })
   })
@@ -1157,7 +1216,7 @@ describe('changed elsewhere', () => {
         theirs: { change: 'crop', picture: { key: 'old', image: OTHER_CROP } },
       },
     })
-    expect(await store.takeMyImage(R1)).toEqual({ kind: 'sent' })
+    expect(await store.takeMyImage(R1, seen(store))).toEqual({ kind: 'sent' })
     expect(server.image()).toMatchObject(CROP)
   })
 
@@ -1174,7 +1233,7 @@ describe('changed elsewhere', () => {
     })
     // Asking twice is still a question, not an answer.
     expect(await store.sendImage(R1)).toMatchObject({ kind: 'conflict' })
-    expect(await store.takeMyImage(R1)).toEqual({ kind: 'sent' })
+    expect(await store.takeMyImage(R1, seen(store))).toEqual({ kind: 'sent' })
     expect(server.image()).toMatchObject(CROP)
   })
 
@@ -1355,7 +1414,7 @@ describe('while it is being sent', () => {
     })
 
     it.each<[string, (store: Store) => unknown]>([
-      ['thrown away', (s) => s.discardImage(R1)],
+      ['thrown away', (s) => s.discardImage(R1, seen(s))],
       ['deleted with the recipe', (s) => s.remove(R1)],
       ['replaced by another photo', (s) => edit(s, choose(2))],
       ['left by the user', (s) => s.reset()],
@@ -1657,8 +1716,85 @@ describe('two tabs', () => {
       kind: 'conflict',
       conflict: { mine: { change: 'crop' }, theirs: { change: 'crop' } },
     })
-    expect(await a.takeMyImage(R1)).toEqual({ kind: 'sent' })
+    expect(await a.takeMyImage(R1, seen(a))).toEqual({ kind: 'sent' })
     expect(server.image()).toMatchObject(CROP)
+  })
+
+  describe('an answer about an image the other tab has replaced', () => {
+    const THEIRS = makeRecipeImage({ id: 'theirs' })
+
+    // Photo 1 waits in both; then b saves photo 2, and a does not know yet.
+    async function replaced({ conflict = false } = {}) {
+      const { store: a } = await openTab()
+      if (conflict) server.setImage(R1, THEIRS)
+      else server.fail('putImage')
+      await edit(a, choose(1))
+      const before = seen(a)
+      expect(before.conflict !== null).toBe(conflict)
+      const { store: b, data } = await openTab()
+      server.fail('putImage')
+      await edit(b, choose(2))
+      await flushPromises()
+      return { a, b, data, before }
+    }
+    const waits = async (data: LocalData) => (await stored(data))[0]?.waiting
+
+    it.each<[string, boolean, (a: Store, before: ImageStatus) => unknown]>([
+      ['"Verwerfen"', false, (a, before) => a.discardImage(R1, before)],
+      ['mine', true, (a, before) => a.takeMyImage(R1, before)],
+      ['the other', true, (a, before) => a.takeOtherImage(R1, before)],
+    ])('%s does nothing once this tab knows it', async (_name, conflict, act) => {
+      const { a, data, before } = await replaced({ conflict })
+      await a.startEdit(R1)
+      expect(bytes(a.shownImage(R1))).toEqual([2, 1])
+      server.log.length = 0
+
+      await act(a, before)
+      await flushPromises()
+
+      expect(bytes(a.shownImage(R1))).toEqual([2, 1])
+      expect(await waits(data)).toMatchObject({ kind: 'new', key: seen(a).key })
+      expect(server.log).toEqual([])
+    })
+
+    it('"mine" asks about the new one before it replaces the one on the server', async () => {
+      const { a, before } = await replaced({ conflict: true })
+
+      expect(await a.takeMyImage(R1, before)).toMatchObject({ kind: 'conflict' })
+
+      expect(bytes(a.shownImage(R1))).toEqual([2, 1])
+      expect(server.image()).toEqual(THEIRS)
+    })
+
+    it('"the other" leaves the new one, and it is still asked about', async () => {
+      const { a, b, before } = await replaced({ conflict: true })
+
+      a.takeOtherImage(R1, before)
+      await flushPromises()
+
+      expect(await b.sendImage(R1)).toMatchObject({ kind: 'conflict' })
+      expect(bytes(b.shownImage(R1))).toEqual([2, 1])
+      expect(server.image()).toEqual(THEIRS)
+    })
+  })
+
+  it('an answer does not count for an image of the server the user has not seen', async () => {
+    const { store: a } = await openTab()
+    server.setImage(R1, makeRecipeImage({ id: 'theirs' }))
+    await edit(a, choose(1))
+    const before = seen(a)
+    // The other tab learns that it was changed once more.
+    const { store: b } = await openTab()
+    server.setImage(R1, null)
+    expect(await b.takeMyImage(R1, seen(b))).toMatchObject({ kind: 'conflict' })
+    await a.startEdit(R1)
+    expect(seen(a).key).toBe(before.key)
+
+    expect(await a.takeMyImage(R1, before)).toEqual({ kind: 'nothing' })
+    a.takeOtherImage(R1, before)
+
+    expect(seen(a).conflict?.theirs.change).toBe('removed')
+    expect(server.image()).toBeNull()
   })
 
   it('the last one to save wins, also if the clock was set back', async () => {
@@ -1927,5 +2063,46 @@ describe('two tabs', () => {
 
     expect(b.imageStatus(R1)).toBeNull()
     await vi.waitFor(async () => expect(await stored(data)).toEqual([]))
+  })
+})
+
+describe('onImageResult', () => {
+  it('tells once how sending ended, whoever asked for it', async () => {
+    const { store } = await openTab()
+    const heard = vi.fn()
+    const stop = store.onImageResult(heard)
+    server.fail('putImage')
+    await edit(store, choose())
+    // The status is up to date by then: a page can go by both.
+    heard.mockImplementationOnce(() => expect(store.imageStatus(R1)).toBeNull())
+    const again = store.sendImage(R1)
+    void store.sendImage(R1)
+    await again
+    await flushPromises()
+
+    expect(heard.mock.calls).toEqual([
+      [R1, { kind: 'waiting', code: ERROR_CODE_NETWORK, retryAfterSeconds: undefined }],
+      [R1, { kind: 'sent' }],
+    ])
+
+    stop()
+    await edit(store, choose(2))
+    await flushPromises()
+    expect(heard).toHaveBeenCalledTimes(2)
+  })
+
+  it('stays quiet once another user is there, and with nothing to send', async () => {
+    const { store } = await openTab()
+    const heard = vi.fn()
+    store.onImageResult(heard)
+    await store.sendImage(R1)
+    const { held, image } = await uploading(store)
+
+    store.reset()
+    held.resolve()
+    await image
+    await flushPromises()
+
+    expect(heard).not.toHaveBeenCalled()
   })
 })

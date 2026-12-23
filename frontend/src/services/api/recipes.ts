@@ -22,6 +22,7 @@ import {
   apiPut,
   apiPutJson,
   apiUpload,
+  type RequestOptions,
   type UploadOptions,
 } from './client'
 
@@ -42,7 +43,7 @@ export interface RecipesService {
    */
   create(req: CreateRecipeRequest): Promise<Recipe>
   /** One readable recipe; RECIPE_NOT_FOUND (404) if it is gone or not readable. */
-  get(id: string): Promise<Recipe>
+  get(id: string, options?: RequestOptions): Promise<Recipe>
   /**
    * The readable recipes among `ids` (1 to MAX_RECIPES_PER_GET), in no
    * particular order; unknown and unreadable ones are left out. No IDs
@@ -74,9 +75,13 @@ export interface RecipesService {
    */
   putImage(id: string, upload: ImageUpload, options?: UploadOptions): Promise<RecipeImageState>
   /** Changes which part of the image is shown. */
-  setImageCrop(id: string, req: SetRecipeImageCropRequest): Promise<RecipeImageState>
+  setImageCrop(
+    id: string,
+    req: SetRecipeImageCropRequest,
+    options?: RequestOptions,
+  ): Promise<RecipeImageState>
   /** Removes the image. */
-  removeImage(id: string, baseSeq: number): Promise<RecipeImageState>
+  removeImage(id: string, baseSeq: number, options?: RequestOptions): Promise<RecipeImageState>
 }
 
 /** The most IDs one getMany() call may send (api/openapi.yaml, getRecipes). */
@@ -113,7 +118,7 @@ function imageForm({ meta, large, preview }: ImageUpload): FormData {
 // before the images (after a rollback) answers without the two fields.
 export const recipesService: RecipesService = {
   create: async (req) => withImageDefaults(await apiPostJson<Recipe>(RECIPES_PATH, req)),
-  get: async (id) => withImageDefaults(await apiGet<Recipe>(recipePath(id))),
+  get: async (id, options) => withImageDefaults(await apiGet<Recipe>(recipePath(id), options)),
   getMany: async (ids) =>
     ids.length === 0
       ? []
@@ -128,6 +133,7 @@ export const recipesService: RecipesService = {
   save: (id) => apiPut(savePath(id)),
   unsave: (id) => apiDelete(savePath(id)),
   putImage: (id, upload, options) => apiUpload(imagePath(id), imageForm(upload), options),
-  setImageCrop: (id, req) => apiPutJson(`${imagePath(id)}/crop`, req),
-  removeImage: (id, baseSeq) => apiDeleteWithResponse(`${imagePath(id)}?baseSeq=${baseSeq}`),
+  setImageCrop: (id, req, options) => apiPutJson(`${imagePath(id)}/crop`, req, options),
+  removeImage: (id, baseSeq, options) =>
+    apiDeleteWithResponse(`${imagePath(id)}?baseSeq=${baseSeq}`, options),
 }

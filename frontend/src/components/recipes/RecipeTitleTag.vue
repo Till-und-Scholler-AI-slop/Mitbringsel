@@ -25,7 +25,8 @@ const length = computed(() => {
 <template>
   <div class="tag">
     <span class="hole" aria-hidden="true" />
-    <h1 :class="['title', `title--${length}`]" :lang="lang">{{ title }}</h1>
+    <!-- tabindex: takes the focus where the page has no better place for it. -->
+    <h1 :class="['title', `title--${length}`]" :lang="lang" tabindex="-1">{{ title }}</h1>
   </div>
 </template>
 

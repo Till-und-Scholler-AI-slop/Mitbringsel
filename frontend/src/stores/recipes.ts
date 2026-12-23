@@ -223,6 +223,9 @@ export function defineRecipesStore(
     // a reload, sync() finds them again by their drafts.
     const goneElsewhere = ref(new Set<string>())
 
+    // Told how sending an image went (onImageResult).
+    const imageListeners = new Set<(id: string, result: ImageResult) => void>()
+
     const persistQueue = createPersistQueue()
     // Recipes whose stored copy has to be written or removed.
     const dirtyRecipes = new Set<string>()
@@ -243,6 +246,9 @@ export function defineRecipesStore(
         const draftStays = drafts.value[id] !== undefined || stored !== undefined
         if (recipes.value[id]) dropRecipe(id, draftStays)
         goneElsewhere.value.add(id)
+      },
+      sendingEnded(id, result) {
+        for (const listener of [...imageListeners]) listener(id, result)
       },
       // Another tab did it, or a change here (changeDraftImage then also
       // stores the draft).
@@ -1198,6 +1204,17 @@ export function defineRecipesStore(
       return images.shown(id)
     }
 
+    /**
+     * Calls `listener` whenever sending the image of a recipe ended, after
+     * saving it or with sendImage() or takeMyImage(), so that the outcome is
+     * told also where the caller is gone (useRecipeImageResults). Returns the
+     * function that stops it.
+     */
+    function onImageResult(listener: (id: string, result: ImageResult) => void): () => void {
+      imageListeners.add(listener)
+      return () => imageListeners.delete(listener)
+    }
+
     return {
       recipes,
       drafts,
@@ -1238,6 +1255,7 @@ export function defineRecipesStore(
       discardImage: images.discard,
       takeMyImage: images.takeMine,
       takeOtherImage: images.takeOther,
+      onImageResult,
       reset,
     }
   })

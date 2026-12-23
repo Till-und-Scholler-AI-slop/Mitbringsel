@@ -78,6 +78,10 @@ export interface DraftImage extends ShownImage {
 export type ImageMark = 'imageWaits' | 'changeWaits' | 'sending' | 'refused'
 
 export interface ImageStatus {
+  /** The change that waits: another one has another key. */
+  key: string
+  /** What the user did here. */
+  kind: ImageChangeKind
   mark: ImageMark
   /** The device could not store the change (it is full): closing this tab loses it. */
   onlyInThisTab: boolean
@@ -86,6 +90,18 @@ export interface ImageStatus {
   /** The error code with `refused`. */
   code: string | null
   conflict: ImageConflict | null
+}
+
+/**
+ * Whether the user still has the same before them: the same change waits,
+ * and next to it, if there is a question, the same image of the server. What
+ * they answer only counts then: another tab may have saved another image.
+ */
+export function isSameChange(a: ImageStatus | null, b: ImageStatus | null): boolean {
+  if (!a || !b) return a === b
+  if (a.key !== b.key || a.kind !== b.kind) return false
+  if (!a.conflict || !b.conflict) return a.conflict === b.conflict
+  return sameImage(a.conflict.theirs.picture.image, b.conflict.theirs.picture.image)
 }
 
 export type RecipeImagesLocal = Pick<LocalData, 'readRecipeImages' | 'updateRecipeImage'>
@@ -103,6 +119,11 @@ export interface RecipeImagesHost {
   adoptImage(id: string, now: RecipeImageState, heldSeq: number): void
   /** The server says that the recipe is gone. */
   recipeGone(id: string): Promise<void>
+  /**
+   * Sending ended, once per send() that did something: whoever asked for it
+   * may be gone from the screen by then. Not after a reset (another user).
+   */
+  sendingEnded(id: string, result: ImageResult): void
   /** The draft of a recipe has another change of the image now, or none (draftChange). */
   draftImageChanged(id: string): void
 }
@@ -527,10 +548,10 @@ export function createRecipeImages(
 
   function request(id: string, sent: ImageChange, signal: AbortSignal): Promise<RecipeImageState> {
     const baseSeq = sent.base.imageSeq
-    if (sent.kind === 'removed') return service.removeImage(id, baseSeq)
+    if (sent.kind === 'removed') return service.removeImage(id, baseSeq, { signal })
     const { id: imageId, focusX, focusY, zoom } = sent.image
     const crop = { baseSeq, focusX, focusY, zoom }
-    if (sent.kind === 'crop') return service.setImageCrop(id, { imageId, ...crop })
+    if (sent.kind === 'crop') return service.setImageCrop(id, { imageId, ...crop }, { signal })
     const { large, preview } = sent
     const onProgress = (percent: number) => {
       if (!signal.aborted) progress.value = { ...progress.value, [id]: percent }
@@ -552,6 +573,7 @@ export function createRecipeImages(
     if (!key) return Promise.resolve({ kind: 'nothing' })
     const previous = sending.get(id)
     if (previous?.key === key && !previous.controller.signal.aborted) return previous.promise
+    const started = generation
     const controller = new AbortController()
     const promise = (async () => {
       // One request per recipe at a time: the next one starts from its answer.
@@ -571,6 +593,9 @@ export function createRecipeImages(
       })
     sending.set(id, { key, controller, promise, previous })
     progress.value = { ...progress.value, [id]: null }
+    void promise.then((result) => {
+      if (started === generation) host.sendingEnded(id, result)
+    })
     return promise
   }
 
@@ -609,7 +634,7 @@ export function createRecipeImages(
           // The answer has no state, and the store may be ahead of a server
           // whose database was restored: ask for the number.
           outdated = true
-          const { image, imageSeq } = await service.get(id)
+          const { image, imageSeq } = await service.get(id, { signal })
           now = { image, imageSeq }
           await refresh()
         }
@@ -670,11 +695,13 @@ export function createRecipeImages(
     stop(id)
   }
 
+  // What the user answers is about `seen` (status()), and only about that.
+
   /** Throws away what waits, without asking the server ("Verwerfen"). */
-  function discard(id: string) {
+  function discard(id: string, seen: ImageStatus) {
+    if (!isSameChange(status(id), seen)) return
     stop(id)
-    const key = entries.value[id]?.waiting?.key
-    if (!key) return
+    const { key } = seen
     void change(id, (e) => {
       if (e.waiting?.key !== key) return e
       // A removal leaves no trace that tells whose it was. Thrown away here,
@@ -687,20 +714,26 @@ export function createRecipeImages(
    * After a conflict: replaces the image the user saw in it. If it changed
    * again since, that is a new conflict.
    */
-  function takeMine(id: string): Promise<ImageResult> {
-    const waits = entries.value[id]?.waiting
-    if (waits?.conflict) {
-      const { conflict, base } = waits
-      void change(id, (e) => rebased(e, base.imageSeq, conflict))
+  function takeMine(id: string, seen: ImageStatus): Promise<ImageResult> {
+    if (!isSameChange(status(id), seen)) return Promise.resolve({ kind: 'nothing' })
+    const { key, conflict, base } = entries.value[id]!.waiting!
+    if (conflict) {
+      // Not for an image another tab has saved since: that asks on its own.
+      void change(id, (e) => (e.waiting?.key === key ? rebased(e, base.imageSeq, conflict) : e))
     }
     return send(id)
   }
 
   /** After a conflict: throws away what waits. Works offline. */
-  function takeOther(id: string) {
-    const waits = entries.value[id]?.waiting
-    if (!waits?.conflict) return
-    void settle(id, waits, waits.conflict)
+  function takeOther(id: string, seen: ImageStatus) {
+    if (!isSameChange(status(id), seen)) return
+    const { key, conflict, base } = entries.value[id]!.waiting!
+    if (!conflict) return
+    void change(id, (e) => {
+      if (e.waiting?.key !== key) return e
+      const rest = rebased({ ...e, waiting: undefined }, base.imageSeq, conflict)
+      return { ...rest, attempts: [] }
+    })
   }
 
   // ---- Reading ----
@@ -737,6 +770,8 @@ export function createRecipeImages(
     const isSending = id in progress.value
     const waitsMark = waits.kind === 'new' ? 'imageWaits' : 'changeWaits'
     return {
+      key: waits.key,
+      kind: waits.kind,
       mark: waits.refused ? 'refused' : isSending ? 'sending' : waitsMark,
       onlyInThisTab: onlyHere(id, 'waiting'),
       progress: progress.value[id] ?? null,

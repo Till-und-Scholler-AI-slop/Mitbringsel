@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 
 import { createAppI18n, type Locale } from '@/i18n'
 import { fold, searchEntries, type CollectionEntry } from '@/services/recipeCollection'
-import { makeRecipeImage } from '@/test/fixtures'
+import type { ImageMark, ImageStatus, ShownImage } from '@/stores/recipeImages'
+import { makeNewImage, makeRecipeImage } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 
 import RecipeTile from '../RecipeTile.vue'
 
@@ -37,6 +39,18 @@ function entry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
 }
 
 let wrapper: VueWrapper | undefined
+let fake: FakeStoresContext
+// What the store says about the image of the own recipe `r1`.
+let shown: ShownImage
+let status: ImageStatus | null
+
+beforeEach(() => {
+  shown = { key: '', image: null, files: null }
+  status = null
+  fake = createFakeStores({
+    overrides: { recipes: { shownImage: () => shown, imageStatus: () => status } },
+  })
+})
 
 afterEach(() => {
   wrapper?.unmount()
@@ -50,7 +64,7 @@ async function mountTile(e: CollectionEntry, locale: Locale = 'en', query = '') 
   const hit = query ? (searchEntries([e], query)[0]?.hit ?? null) : null
   wrapper = mount(RecipeTile, {
     props: { entry: e, hit, query },
-    global: { plugins: [createAppI18n([locale], null), router] },
+    global: { plugins: [createAppI18n([locale], null), router, fake.pinia] },
     attachTo: document.body,
   })
   return wrapper
@@ -83,8 +97,60 @@ describe('RecipeTile', () => {
     expect(cover.text()).toBe('Li')
   })
 
+  describe('image not sent yet', () => {
+    const waiting = (mark: ImageMark): ImageStatus => ({
+      key: 'k',
+      kind: 'new',
+      mark,
+      onlyInThisTab: false,
+      progress: 40,
+      code: null,
+      conflict: null,
+    })
+
+    beforeEach(() => {
+      Object.assign(URL, { createObjectURL: () => 'blob:mine', revokeObjectURL: vi.fn() })
+      shown = { key: 'local/i2', image: makeRecipeImage({ id: 'i2' }), files: makeNewImage() }
+    })
+
+    afterEach(() => {
+      wrapper?.unmount()
+      wrapper = undefined
+      Reflect.deleteProperty(URL, 'createObjectURL')
+      Reflect.deleteProperty(URL, 'revokeObjectURL')
+    })
+
+    it.each<[ImageMark, string]>([
+      ['imageWaits', 'Bild wartet'],
+      ['changeWaits', 'Änderung wartet'],
+      ['sending', 'Wird gesendet'],
+      ['refused', 'Nicht gesendet'],
+    ])('shows it in place of the old one, with the mark %s after the title', async (mark, text) => {
+      status = waiting(mark)
+      const w = await mountTile(entry({ image: makeRecipeImage({ id: 'i1' }) }), 'de')
+
+      expect(w.findAll('img').map((img) => img.attributes('src'))).toEqual(['blob:mine'])
+      const found = w.get('.image-mark')
+      expect(found.text()).toBe(text)
+      expect(found.find('button').exists()).toBe(false)
+      const afterTitle =
+        w.get('h2').element.compareDocumentPosition(found.element) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+      expect(afterTitle).toBeTruthy()
+    })
+
+    it("asks the store only about the user's own recipes", async () => {
+      status = waiting('imageWaits')
+      const image = makeRecipeImage({ id: 'i1' })
+      const w = await mountTile(entry({ mine: false, image }))
+
+      expect(w.get('img').attributes('src')).toContain('/images/i1/')
+      expect(w.find('.image-mark').exists()).toBe(false)
+    })
+  })
+
   it('shows the image of the entry; its title stays all a screen reader hears', async () => {
-    const w = await mountTile(entry({ image: makeRecipeImage({ id: 'i1' }) }))
+    const w = await mountTile(entry({ mine: false, image: makeRecipeImage({ id: 'i1' }) }))
 
     const img = w.get('img')
     expect(img.attributes('src')).toBe('/api/v1/recipes/r1/images/i1/preview')

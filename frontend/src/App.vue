@@ -11,6 +11,7 @@ import { useItemRejections } from '@/composables/useItemRejections'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { provideModalStack } from '@/composables/useModalStack'
 import { usePreferenceRejections } from '@/composables/usePreferenceRejections'
+import { useRecipeImageResults } from '@/composables/useRecipeImageResults'
 import { isOverlayRoute, overlayBackground, overlayFallback } from '@/router/overlayReturn'
 import { applyTheme } from '@/services/theme'
 import { useAuthStore } from '@/stores/auth'
@@ -23,6 +24,7 @@ const { hasSidebar, hasBottomBar } = provideAppFrameLayout()
 const { topDialog } = provideModalStack()
 useItemRejections()
 usePreferenceRejections()
+useRecipeImageResults()
 
 const router = useRouter()
 const route = useRoute()

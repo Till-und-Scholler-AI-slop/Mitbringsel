@@ -1099,6 +1099,123 @@
         "noHits": "No list or household with this name."
       }
     },
+    "waitingImage": {
+      "mark": {
+        "imageWaits": "Picture waiting",
+        "changeWaits": "Change waiting",
+        "sending": "Sending",
+        "refused": "Not sent"
+      },
+      "sendingImage": "Sending picture",
+      "sendingChange": "Sending change",
+      "sendingText": "You can keep browsing as long as the app stays open.",
+      "cancel": "Cancel",
+      "cancelLabel": "Cancel sending the picture",
+      "imageTitle": "Picture not sent yet",
+      "imageText": "The recipe is saved. So far, the new picture is only on this device.",
+      "imageOffline": "Offline. You can send it once you have a connection. Until then, the new picture stays on this device.",
+      "changeTitle": "Picture change not sent yet",
+      "changeText": "The recipe is saved. So far, the change to the picture is only on this device.",
+      "changeOffline": "Offline. You can send it once you have a connection. Until then, the change stays on this device.",
+      "onlyInThisTab": "Your device could not store the picture. If you close or reload the app, it is gone.",
+      "changeOnlyInThisTab": "Your device could not store the change. If you close or reload the app, it is gone.",
+      "retry": "Try again",
+      "discard": "Discard",
+      "refusedTitle": "This picture doesn't work",
+      "refusedText": "The server does not accept it, and trying again won't help. The recipe is saved.",
+      "refusedChangeTitle": "This change doesn't work",
+      "refusedChangeText": "The server does not accept the change to the picture, and trying again won't help. The recipe is saved.",
+      "chooseOther": "Choose another picture",
+      "said": {
+        "sent": "The picture change was sent",
+        "canceled": "Sending canceled",
+        "discarded": "Discarded",
+        "theirs": "The change from the other device stays"
+      },
+      "discardDialog": {
+        "newTitle": "Discard new picture?",
+        "newOverOld": "Your new picture is only on this device and will be gone. “{title}” will show the old picture again.",
+        "newOverNone": "Your new picture is only on this device and will be gone. “{title}” will have no picture again.",
+        "cropTitle": "Discard new crop?",
+        "crop": "Your new crop is only on this device. “{title}” will show the old one again.",
+        "cropPointless": "Your new crop was for a picture that is gone. “{title}” stays as it is.",
+        "removedTitle": "Keep the picture after all?",
+        "removed": "You removed the picture on this device. “{title}” will show it again.",
+        "removedConfirm": "Keep picture",
+        "keep": "Keep",
+        "back": "Back",
+        "confirm": "Discard"
+      },
+      "conflict": {
+        "cardTwo": "Two pictures, one stays",
+        "cardCrops": "Two crops, one stays",
+        "cardRemoved": "With or without a picture?",
+        "look": "Take a look",
+        "image": "Which picture should stay?",
+        "crop": "Which crop should stay?",
+        "here": "From this device",
+        "there": "From another device",
+        "new": "New",
+        "cropped": "New crop",
+        "removed": "Removed",
+        "offline": "Needs a connection.",
+        "newNew": {
+          "text": "You also chose a new picture on another device. A recipe has only one.",
+          "mine": "Use the picture from this device",
+          "mineDetail": "Replaces the one from the other device.",
+          "theirs": "Use the picture from the other device",
+          "theirsDetail": "Your picture from this device will be lost."
+        },
+        "newRemoved": {
+          "text": "You removed the picture on another device before your new one was sent.",
+          "mine": "Use the picture from this device",
+          "mineDetail": "The recipe will have a picture again.",
+          "theirs": "Leave it without a picture",
+          "theirsDetail": "Your picture from this device will be lost."
+        },
+        "newCrop": {
+          "text": "You cropped the old picture again on another device before your new one was sent.",
+          "mine": "Use the picture from this device",
+          "mineDetail": "Replaces the old picture.",
+          "theirs": "Keep the old picture",
+          "theirsDetail": "Your picture from this device will be lost."
+        },
+        "removedNew": {
+          "text": "You removed the picture here and chose a new one on another device.",
+          "mine": "Leave it without a picture",
+          "mineDetail": "Removes the picture from the other device.",
+          "theirs": "Use the picture from the other device",
+          "theirsDetail": "The recipe will have a picture again."
+        },
+        "removedCrop": {
+          "text": "You removed the picture here and cropped it again on another device.",
+          "mine": "Leave it without a picture",
+          "mineDetail": "Removes the picture for everyone.",
+          "theirs": "Keep the picture",
+          "theirsDetail": "With the crop from the other device."
+        },
+        "cropCrop": {
+          "text": "You cropped the same picture again here and on another device.",
+          "mine": "Use the crop from this device",
+          "mineDetail": "Replaces the one from the other device.",
+          "theirs": "Use the crop from the other device",
+          "theirsDetail": "Your crop from this device will be lost."
+        }
+      },
+      "toast": {
+        "imageMissing": "The picture of “{title}” is still missing",
+        "changeMissing": "The picture change of “{title}” is still missing",
+        "refused": "The server does not accept it.",
+        "refusedImage": "The server does not accept it.",
+        "choose": "You also changed the picture on another device. Choose what stays.",
+        "toRecipe": "To the recipe",
+        "replaced": "“{title}” already has a new picture",
+        "replacedDetail": "You chose it on another device. Your crop was for the old one.",
+        "removed": "“{title}” no longer has a picture",
+        "removedDetail": "You removed it on another device. Your crop no longer applies.",
+        "adjust": "Adjust"
+      }
+    },
     "delete": {
       "title": "Delete “{title}”?",
       "households": "It will also be gone for everyone in {names}, even if they saved it. Copies others made will stay. This cannot be undone.",
