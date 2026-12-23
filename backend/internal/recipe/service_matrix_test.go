@@ -90,7 +90,7 @@ func boolToInt(b bool) int {
 
 func TestService_readRule(t *testing.T) {
 	pool := dbtest.NewPool(t)
-	svc := recipe.NewService(recipe.NewPostgresRepository(pool))
+	svc := recipe.NewService(recipe.NewPostgresRepository(pool), nil)
 	ctx := context.Background()
 
 	author := newUser(t, pool, "author")
@@ -215,7 +215,7 @@ func TestService_readRule(t *testing.T) {
 // its row while the mate cannot read it and is back after rejoining.
 func TestService_readRuleFollowsMembership(t *testing.T) {
 	pool := dbtest.NewPool(t)
-	svc := recipe.NewService(recipe.NewPostgresRepository(pool))
+	svc := recipe.NewService(recipe.NewPostgresRepository(pool), nil)
 	ctx := context.Background()
 
 	author := newUser(t, pool, "author")
@@ -285,7 +285,7 @@ func TestService_readRuleFollowsMembership(t *testing.T) {
 // and an outdated replace.
 func TestService_againstPostgres(t *testing.T) {
 	pool := dbtest.NewPool(t)
-	svc := recipe.NewService(recipe.NewPostgresRepository(pool))
+	svc := recipe.NewService(recipe.NewPostgresRepository(pool), nil)
 	ctx := context.Background()
 
 	author := newUser(t, pool, "author")

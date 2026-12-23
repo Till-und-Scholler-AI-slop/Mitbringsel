@@ -1380,6 +1380,18 @@ paths:
         wants to keep. If the original is readable, the new recipe points to
         it (`copiedFrom`); if it is not (any more), the recipe is created
         without that pointer instead of failing.
+
+        With `copyImage` the new recipe also gets its own copy of the image
+        of the original, together with the recipe or not at all. The image
+        never keeps the recipe from being created: if the original is not
+        readable (any more), has another image by now or none, or if the
+        files cannot be copied (the disk is nearly full, for example), the
+        recipe is created without an image. The answer says so: `image` is
+        `null` and `imageSeq` is 0. Repeating the request then does not try
+        the image again. A crop outside its limits is `400`
+        `RECIPE_IMAGE_INVALID`. Such a request also counts towards the limit
+        of `putRecipeImage`; beyond it the answer is `429` and nothing is
+        created.
       tags: [recipes]
       security:
         - sessionCookie: []
@@ -3467,8 +3479,43 @@ components:
           description: |
             Optional. The recipe this one is a copy of; ignored if it is not
             readable.
+        copyImage:
+          $ref: "#/components/schemas/CopyRecipeImage"
         recipe:
           $ref: "#/components/schemas/RecipeContent"
+
+    CopyRecipeImage:
+      type: object
+      description: |
+        Optional. Copies the image of the original (`copiedFromId`, without
+        which it is ignored) to the new recipe. Left out, the recipe starts
+        without an image.
+      required: [id, originalId, focusX, focusY, zoom]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: |
+            The `id` of the new image, chosen by the client (UUIDv7) as for
+            an upload. The nil UUID is `INVALID_REQUEST`.
+        originalId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: |
+            The `id` of the image of the original as the user saw it. If the
+            original has another one by now, nothing is copied.
+        focusX:
+          $ref: "#/components/schemas/RecipeImageFocus"
+        focusY:
+          $ref: "#/components/schemas/RecipeImageFocus"
+        zoom:
+          $ref: "#/components/schemas/RecipeImageZoom"
 
     ReplaceRecipeRequest:
       type: object

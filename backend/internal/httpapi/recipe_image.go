@@ -42,22 +42,31 @@ type RecipeImageService interface {
 	Open(ctx context.Context, actor, recipeID, imageID uuid.UUID, size recipe.ImageSize) (recipe.ImageContent, error)
 }
 
-// imageChange are the fields an upload and a new crop have in common. As in
-// replaceRecipeRequest, the pointers tell "left out" from 0. The structs
-// below embed it, and encoding/json treats its fields as theirs.
+// imageCrop is the part of an image to show. As in replaceRecipeRequest, the
+// pointers tell "left out" from 0. The structs below embed it, and
+// encoding/json treats its fields as theirs.
+type imageCrop struct {
+	FocusX *float64 `json:"focusX"`
+	FocusY *float64 `json:"focusY"`
+	Zoom   *float64 `json:"zoom"`
+}
+
+func (c imageCrop) complete() bool {
+	return c.FocusX != nil && c.FocusY != nil && c.Zoom != nil
+}
+
+func (c imageCrop) crop() recipe.Crop {
+	return recipe.Crop{FocusX: *c.FocusX, FocusY: *c.FocusY, Zoom: *c.Zoom}
+}
+
+// imageChange are the fields an upload and a new crop have in common.
 type imageChange struct {
-	BaseSeq *int64   `json:"baseSeq"`
-	FocusX  *float64 `json:"focusX"`
-	FocusY  *float64 `json:"focusY"`
-	Zoom    *float64 `json:"zoom"`
+	BaseSeq *int64 `json:"baseSeq"`
+	imageCrop
 }
 
 func (c imageChange) complete() bool {
-	return c.BaseSeq != nil && c.FocusX != nil && c.FocusY != nil && c.Zoom != nil
-}
-
-func (c imageChange) crop() recipe.Crop {
-	return recipe.Crop{FocusX: *c.FocusX, FocusY: *c.FocusY, Zoom: *c.Zoom}
+	return c.BaseSeq != nil && c.imageCrop.complete()
 }
 
 // imageMeta is the part meta of an upload (RecipeImageMeta).

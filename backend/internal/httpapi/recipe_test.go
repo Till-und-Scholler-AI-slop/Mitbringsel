@@ -416,6 +416,40 @@ func TestCreateRecipe(t *testing.T) {
 		}
 	})
 
+	// copyBody is a create with this copyImage.
+	copyBody := func(copyImage string) string {
+		return fmt.Sprintf(`{"id":%q,"copiedFromId":%q,"copyImage":%s,"recipe":%s}`,
+			testRecipeID, testOriginID, copyImage, minimalRecipeContentJSON)
+	}
+
+	t.Run("copyImage is passed on", func(t *testing.T) {
+		recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+		body := copyBody(fmt.Sprintf(`{"id":%q,"originalId":%q,"focusX":0,"focusY":0.25,"zoom":2}`, testRecipeID, testOriginID))
+
+		rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, body)
+
+		want := recipe.CopyImage{ID: testRecipeID, OriginalID: testOriginID, Crop: recipe.Crop{FocusX: 0, FocusY: 0.25, Zoom: 2}}
+		if rec.Code != http.StatusCreated || recipes.gotNew.CopyImage == nil || *recipes.gotNew.CopyImage != want {
+			t.Errorf("status = %d, CopyImage = %+v, want 201 and %+v", rec.Code, recipes.gotNew.CopyImage, want)
+		}
+	})
+
+	for name, copyImage := range map[string]string{
+		"without id":         fmt.Sprintf(`{"originalId":%q,"focusX":0,"focusY":0,"zoom":1}`, testOriginID),
+		"nil id":             fmt.Sprintf(`{"id":%q,"originalId":%q,"focusX":0,"focusY":0,"zoom":1}`, uuid.Nil, testOriginID),
+		"without originalId": fmt.Sprintf(`{"id":%q,"focusX":0,"focusY":0,"zoom":1}`, testRecipeID),
+		"without a crop":     fmt.Sprintf(`{"id":%q,"originalId":%q}`, testRecipeID, testOriginID),
+		"a boolean":          `true`,
+	} {
+		t.Run("an incomplete copyImage is 400: "+name, func(t *testing.T) {
+			recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+			rec := recipeRequest(t, recipes, http.MethodPost, recipesPath, copyBody(copyImage))
+			if rec.Code != http.StatusBadRequest || len(recipes.calls) != 0 {
+				t.Errorf("status = %d, calls = %q, want 400 and none", rec.Code, recipes.calls)
+			}
+		})
+	}
+
 	// The service reads the zero UUID as "no copy", and the contract
 	// ignores a copiedFromId that is not readable, so none of these is an
 	// error.
@@ -1115,5 +1149,40 @@ func TestRecipeWrites_rateLimitedPerUser(t *testing.T) {
 		if rec := sendFrom("192.0.2.1", http.MethodGet, path, ""); rec.Code != http.StatusOK {
 			t.Errorf("GET %s after the limit: status = %d, want 200", path, rec.Code)
 		}
+	}
+}
+
+// TestCreateRecipe_copyImageCountsAsUpload: a copy with its image writes the
+// same files as an upload, so both share one budget. A copy without it does
+// not use it up.
+func TestCreateRecipe_copyImageCountsAsUpload(t *testing.T) {
+	recipes := &fakeRecipes{recipe: testRecipe(), created: true}
+	router := NewRouter(recipeDeps(config.EnvDevelopment, recipes))
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.AddCookie(&http.Cookie{Name: sessionCookieName(config.EnvDevelopment), Value: groupToken})
+		req.Header.Set("Content-Type", contentTypeOf(body))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(deadlineRecorder{rec}, req)
+		return rec
+	}
+	withImage := fmt.Sprintf(`{"copiedFromId":%q,"copyImage":{"id":%q,"originalId":%q,"focusX":0,"focusY":0,"zoom":1},"recipe":%s}`,
+		testOriginID, testRecipeID, testOriginID, minimalRecipeContentJSON)
+
+	for i := range recipeImageUploadRateLimit - 1 {
+		if rec := send(http.MethodPost, recipesPath, withImage); rec.Code != http.StatusCreated {
+			t.Fatalf("copy %d: status = %d, want 201", i+1, rec.Code)
+		}
+	}
+	if rec := send(http.MethodPut, recipeImagePathFor(), uploadBody()); rec.Code != http.StatusOK {
+		t.Fatalf("upload: status = %d, want 200", rec.Code)
+	}
+	calls := len(recipes.calls)
+	requireRateLimited(t, send(http.MethodPost, recipesPath, withImage))
+	if len(recipes.calls) != calls {
+		t.Error("the refused copy reached the service")
+	}
+	if rec := send(http.MethodPost, recipesPath, createRecipeBody(minimalRecipeContentJSON)); rec.Code != http.StatusCreated {
+		t.Errorf("recipe without an image: status = %d, want 201", rec.Code)
 	}
 }

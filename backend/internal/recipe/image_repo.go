@@ -51,6 +51,21 @@ func (r *PostgresRepository) PutImage(ctx context.Context, recipeID uuid.UUID, b
 	return n > 0, err
 }
 
+func (r *PostgresRepository) InsertImageCopy(ctx context.Context, id, author, original uuid.UUID, img CopyImage, files CopiedFiles) (bool, error) {
+	n, err := r.q.CopyRecipeImage(ctx, sqlcgen.CopyRecipeImageParams{
+		RecipeID:       id,
+		ImageID:        img.ID,
+		FileID:         files.Copy,
+		FocusX:         img.Crop.FocusX,
+		FocusY:         img.Crop.FocusY,
+		Zoom:           img.Crop.Zoom,
+		OriginalID:     original,
+		OriginalFileID: files.Original,
+		Viewer:         author,
+	})
+	return n > 0, err
+}
+
 func (r *PostgresRepository) SetImageCrop(ctx context.Context, recipeID, imageID uuid.UUID, baseSeq int64, crop Crop) (bool, error) {
 	n, err := r.q.SetRecipeImageCrop(ctx, sqlcgen.SetRecipeImageCropParams{
 		RecipeID: recipeID,

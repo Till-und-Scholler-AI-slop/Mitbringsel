@@ -319,6 +319,23 @@ SET seq      = nextval('change_seq'),
     zoom     = excluded.zoom
 WHERE recipe_images.seq = sqlc.arg(base_seq)::bigint;
 
+-- name: CopyRecipeImage :execrows
+-- The image of a recipe that was just created as a copy, with files of its
+-- own. The original is checked again here, as the files were copied before
+-- the transaction began: 0 rows if the author of the copy may not read it
+-- (any more), or if its image is another one by now. Only reads the
+-- original, so it locks no row of it. Uses the primary keys.
+INSERT INTO recipe_images (recipe_id, image_id, file_id, width, height, focus_x, focus_y, zoom)
+SELECT sqlc.arg(recipe_id)::uuid, sqlc.arg(image_id)::uuid, sqlc.arg(file_id)::uuid,
+       im.width, im.height,
+       sqlc.arg(focus_x)::double precision, sqlc.arg(focus_y)::double precision,
+       sqlc.arg(zoom)::double precision
+FROM recipe_images im
+JOIN recipes o ON o.id = im.recipe_id
+WHERE im.recipe_id = sqlc.arg(original_id)::uuid
+  AND im.file_id = sqlc.arg(original_file_id)::uuid
+  AND recipe_readable(o.author_id, o.visibility, o.hidden_at, sqlc.arg(viewer));
+
 -- name: SetRecipeImageCrop :execrows
 -- 0 rows: another image, changed since base_seq, or none.
 UPDATE recipe_images
