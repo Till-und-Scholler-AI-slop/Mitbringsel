@@ -284,6 +284,7 @@
     "RECIPE_IMAGE_INVALID": "This image cannot be used. Choose a different one.",
     "RECIPE_IMAGE_OUTDATED": "The image was changed elsewhere in the meantime. Reload the recipe before changing it.",
     "RECIPE_IMAGE_NOT_FOUND": "This image does not exist (any more), or you are not allowed to see it.",
+    "RECIPE_IMAGE_NO_SPACE": "The server has no space for new pictures right now. Please try again later.",
     "LIST_NAME_INVALID": "The list name must be 1 to 50 characters long.",
     "LIST_ICON_INVALID": "This icon does not exist.",
     "TOO_MANY_LISTS": "This household already has 100 lists, archived ones included. Delete one to create a new one.",
@@ -1316,7 +1317,7 @@
       "end": {
         "steps": "Steps",
         "stepCount": "no steps | 1 step | {count} steps",
-        "hint": "Duration and tags are optional.",
+        "hint": "Picture, duration and tags are optional.",
         "hintMissing": "Something is still missing, see above.",
         "hintOffline": "Offline. Saving works again with a connection.",
         "save": "Save",
@@ -1331,6 +1332,62 @@
         "ingredients": "At least one ingredient",
         "stepText": "Step {n} still needs a text",
         "toStep": "To step {n}"
+      },
+      "image": {
+        "add": "Add picture",
+        "change": "Change picture",
+        "optional": "optional",
+        "title": "Recipe picture",
+        "inCollection": "In the collection",
+        "inRecipe": "At the top of the recipe",
+        "camera": "Take a photo",
+        "gallery": "Choose from gallery",
+        "file": "Choose a photo",
+        "adjust": "Adjust crop",
+        "adjustDetail": "What the collection and the recipe show",
+        "adjustOffline": "Offline. The picture is not on this device.",
+        "remove": "Remove picture",
+        "removeDetail": "The colored cover is shown again",
+        "without": "Without a picture, the colored cover with “{letters}” is shown. A recipe is complete without one.",
+        "withoutUntitled": "Without a picture, a colored cover is shown. A recipe is complete without one.",
+        "note": "One picture per recipe. It is made smaller on your device; location and camera data are removed.",
+        "shrinking": "Making the photo smaller …",
+        "unreadable": {
+          "title": "This photo can't be opened",
+          "text": "Pick another one. Or take a screenshot of it and choose that."
+        },
+        "notPicture": {
+          "title": "This isn't a picture",
+          "text": "Choose a photo, for example a JPEG or PNG."
+        },
+        "removed": "Picture removed",
+        "undo": "Undo",
+        "onlyInThisTab": {
+          "title": "Picture only in this tab",
+          "titleChange": "Picture change only in this tab",
+          "text": "Your device couldn't store it. Keep this tab open until the recipe is saved and the picture has been sent.",
+          "textChange": "Your device couldn't store it. Keep this tab open until the recipe is saved and the change has been sent."
+        },
+        "crop": {
+          "title": "Crop",
+          "back": "Back to “Recipe picture”",
+          "close": "Close without applying the crop",
+          "hint": "Tap the most important spot in the picture.",
+          "hintKeys": "The arrow keys move the point.",
+          "pointX": "Most important spot, left to right",
+          "pointXValue": "{percent}% from the left",
+          "pointY": "Most important spot, top to bottom",
+          "pointYValue": "{percent}% from the top",
+          "reset": "Reset",
+          "zoom": "Zoom",
+          "zoomValue": "{zoom}×",
+          "zoomIn": "Zoom in",
+          "zoomOut": "Zoom out",
+          "other": "Other picture",
+          "apply": "Apply",
+          "failed": "The picture can't be loaded right now."
+        },
+        "reloadDetail": "Your changes here will be lost, including the new photo."
       },
       "duration": {
         "label": "Time",

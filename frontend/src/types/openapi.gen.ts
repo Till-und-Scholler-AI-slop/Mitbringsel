@@ -944,6 +944,11 @@ export interface paths {
          *     `REQUEST_TIMEOUT`: nothing is wrong with the image, sending it again
          *     on a faster connection can work.
          *
+         *     While the disk of the server is nearly full, the answer to a new
+         *     image is `507` `RECIPE_IMAGE_NO_SPACE` and nothing changes. Nothing
+         *     is wrong with the image: keep it and send it again later. Changing
+         *     the crop and removing the image still work.
+         *
          *     `baseSeq` is the `imageSeq` the change started from. If the image
          *     changed since (for example from another device), the answer is `409`
          *     `RECIPE_IMAGE_OUTDATED` and nothing changes. Repeating an upload is
@@ -2168,7 +2173,7 @@ export interface components {
          * @description Machine-readable error; the frontend translates it.
          * @enum {string}
          */
-        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID" | "LIST_ORDER_FULL" | "DISPLAY_NAME_INVALID" | "RECIPE_NOT_FOUND" | "RECIPE_TITLE_INVALID" | "RECIPE_SERVINGS_INVALID" | "RECIPE_INGREDIENTS_INVALID" | "RECIPE_STEPS_INVALID" | "RECIPE_FIELD_INVALID" | "RECIPE_VISIBILITY_INVALID" | "RECIPE_PUBLIC_DISABLED" | "RECIPE_OUTDATED" | "RECIPE_ID_TAKEN" | "TOO_MANY_RECIPES" | "TOO_MANY_RECIPE_SAVES" | "ITEM_CATEGORY_INVALID" | "RECIPE_IMAGE_INVALID" | "RECIPE_IMAGE_OUTDATED" | "RECIPE_IMAGE_NOT_FOUND" | "REQUEST_TIMEOUT";
+        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID" | "LIST_ORDER_FULL" | "DISPLAY_NAME_INVALID" | "RECIPE_NOT_FOUND" | "RECIPE_TITLE_INVALID" | "RECIPE_SERVINGS_INVALID" | "RECIPE_INGREDIENTS_INVALID" | "RECIPE_STEPS_INVALID" | "RECIPE_FIELD_INVALID" | "RECIPE_VISIBILITY_INVALID" | "RECIPE_PUBLIC_DISABLED" | "RECIPE_OUTDATED" | "RECIPE_ID_TAKEN" | "TOO_MANY_RECIPES" | "TOO_MANY_RECIPE_SAVES" | "ITEM_CATEGORY_INVALID" | "RECIPE_IMAGE_INVALID" | "RECIPE_IMAGE_OUTDATED" | "RECIPE_IMAGE_NOT_FOUND" | "REQUEST_TIMEOUT" | "RECIPE_IMAGE_NO_SPACE";
         /** @description Client to server: keeps the connection alive. Sent every 25 seconds; the server disconnects after 60 seconds of silence. */
         PingMessage: {
             /**
@@ -3806,6 +3811,7 @@ export interface operations {
             409: components["responses"]["Error"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Error"];
+            507: components["responses"]["Error"];
         };
     };
     deleteRecipeImage: {

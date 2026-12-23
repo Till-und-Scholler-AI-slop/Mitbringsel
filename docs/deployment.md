@@ -41,7 +41,7 @@ Im Repo unter `deploy/`:
 | `.env.example` | Vorlage für die `.env` auf dem Server, Werte für Staging, Abweichungen für Production als Kommentar |
 | `deploy.sh` | Läuft beim Deployment auf dem Server: Dateien installieren, Images ziehen, starten, bei Fehler zurückrollen |
 | `docker-compose.dev.yml` | Nur lokale Entwicklung (Postgres), kommt nie auf den Server |
-| `check-backup.sh`, `docker-compose.check.yml` | Prüfen Volume, Sicherung und Restore mit einem lokalen `restic`-Repository (CI und von Hand), kommen nie auf den Server |
+| `check-backup.sh`, `docker-compose.check.yml` | Prüfen Volume, Sicherung, Warnung vor voller Platte und Restore mit einem lokalen `restic`-Repository (CI und von Hand), kommen nie auf den Server |
 
 Auf dem VPS liegt je Umgebung ein Ordner (der Pfad steht als `DEPLOY_DIR` im GitHub Environment). Der Deploy-Workflow kopiert die Compose-Dateien aus dem deployten Commit dorthin und überschreibt sie dabei; auf dem Server wird nur die `.env` von Hand gepflegt.
 
@@ -58,7 +58,7 @@ Auf dem VPS liegt je Umgebung ein Ordner (der Pfad steht als `DEPLOY_DIR` im Git
 - **Eindeutige Namen:** Traefik-Router und -Services tragen den Projektnamen (`mitbringsel-staging-api`, `tuolino-prod-api`), weil beide Umgebungen am selben Traefik hängen. Die Datenbank ist über den Alias `<projekt>-db` erreichbar statt über `db`, weil im gemeinsamen `proxy`-Netz andere Projekte ebenfalls einen `db`-Container haben können.
 - **Netze:** `db` hängt nur am projekteigenen Netz `internal` (`internal: true`, also auch ohne Internetzugang). `backend` hängt an `internal` und `proxy`, `web` nur an `proxy`.
 - **Volumes:** `pgdata` (Datenbank) und `recipe-images` (Bilder von Rezepten, [ADR 0018](adr/0018-bilder-fuer-rezepte.md)), je Umgebung eigene. Docker legt sie beim ersten Start an. `recipe-images` hängt im `backend` unter `/data/images` (`IMAGE_DIR`, fest in `docker-compose.yml`). Kann das Backend dort nicht schreiben, startet es nicht, und `deploy.sh` rollt zurück. Der Ordner liegt mit dem Besitzer `nonroot` schon im Image: Ein leeres Volume übernimmt ihn von dort, sonst gehörte es `root`, und das Backend dürfte nicht schreiben. Deployment, Rollback und `--remove-orphans` lassen Volumes stehen; `docker compose down -v` löscht beide.
-- **Volle Platte:** Ein laufendes Backend zeigt vorhandene Bilder weiter, neue scheitern mit `500`. Neu starten kann es nicht mehr, weil es beim Start eine Testdatei in `recipe-images` schreibt. Dann hilft auch der Rollback nicht: erst Platz schaffen. Eine Warnung vorher gibt es noch nicht ([#551](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/551)).
+- **Volle Platte:** Sind auf der Platte mit `recipe-images` weniger als 5 GiB frei, nimmt das Backend keine neuen Bilder mehr an (`507`), damit der Datenbank Platz bleibt; alles andere geht weiter. Der Wert steht als `IMAGE_MIN_FREE_GIB` in der `.env` und ist freiwillig, `0` schaltet die Sperre ab. Im Log steht dann höchstens einmal pro Stunde `the disk is nearly full`. Ist die Platte ganz voll, stehen Staging und Production beide still, denn sie liegen auf demselben Server. Zuerst scheitern nur einzelne Schreibvorgänge. Muss das Transaktionsprotokoll (WAL) wachsen, beendet sich PostgreSQL ganz und startet in einer Schleife neu; auch Lesen geht dann nicht mehr (ausprobiert mit PostgreSQL 18, nach dem Freiräumen war die Datenbank ohne Verlust wieder da). Das Backend kann nicht neu starten, weil es beim Start eine Testdatei in `recipe-images` schreibt, deshalb hilft auch der Rollback nicht. Production [warnt vorher](#warnung-vor-voller-platte), dann heißt es [Platz schaffen](#platz-schaffen).
 - **Härtung:** `backend` und `web` laufen mit schreibgeschütztem Dateisystem (`backend` schreibt nur in sein Volume, `web` hat `tmpfs` für `/tmp`), ohne Linux-Capabilities und mit `no-new-privileges`.
 - **Logs** werden rotiert (3 × 10 MB je Container).
 - **Pflichtwerte** sind mit `${VAR:?…}` markiert: Fehlt einer in der `.env`, verweigert Compose den Start mit einer klaren Meldung.
@@ -105,6 +105,7 @@ Secrets liegen ausschließlich in den GitHub Environments `staging` und `product
 
 `deploy.sh` auf dem Server:
 
+- bricht ab, bevor es etwas ändert, wenn auf der Platte des Ordners oder der von Docker weniger als 2 GiB frei sind: Läuft sie mittendrin voll, scheitert auch das Zurückrollen. Das gilt auch, wenn man von Hand auf eine ältere Version zurückgeht, deren `deploy.sh` die Prüfung schon enthält. Lässt sich der Platz nicht lesen, warnt es nur,
 - meldet sich mit einer temporären Docker-Konfiguration bei GHCR an, sodass kein Token liegen bleibt und Logins anderer Projekte desselben Users unberührt bleiben,
 - sichert die aktiven Compose-Dateien nach `previous/` und merkt sich das bisherige `IMAGE_TAG`,
 - installiert die neuen Dateien, setzt `IMAGE_TAG` in der `.env`, zieht nur `backend` und `web` (PostgreSQL wird bewusst nicht bei jedem Deployment aktualisiert, weil das die Datenbank neu startet),
@@ -144,7 +145,7 @@ docker stop nginx-api-check
 Nur Production. Zwei getrennte Services in `docker-compose.production.yml` teilen sich die Aufgabe nach dem Prinzip minimaler Rechte:
 
 1. **`backup`** (`postgres:18`): nutzt dasselbe Image wie `db`, damit `pg_dump` immer zur Server-Version passt. Wartet bis 03:00 UTC, schreibt den Dump und löscht lokale Dumps, die 14 Tage oder älter sind. Hängt nur am Netz `internal` (kein Internetzugang).
-2. **`backup-offsite`** (`restic/restic:0.20.0`): sichert täglich um 03:30 UTC clientseitig verschlüsselt auf einen S3-kompatiblen Objektspeicher, erst den neuesten frischen `.dump` aus `BACKUP_DIR` (`--tag db-dump`), dann das Volume mit den Bildern (`--tag recipe-images`, ohne `.tmp`-Dateien). Für beide getrennt begrenzt es die Historie strikt auf 14 Tage (`restic forget --tag <tag> --group-by host --keep-within-daily 14d --prune`), am Ende meldet es Erfolg oder Fehler an einen externen Heartbeat-Dienst. Hängt nur am eigenen Netz `offsite` (kein Zugang zu `db` oder `proxy`) und bindet `BACKUP_DIR` und das Volume nur lesend ein.
+2. **`backup-offsite`** (`restic/restic:0.20.0`): sichert täglich um 03:30 UTC clientseitig verschlüsselt auf einen S3-kompatiblen Objektspeicher, erst den neuesten frischen `.dump` aus `BACKUP_DIR` (`--tag db-dump`), dann das Volume mit den Bildern (`--tag recipe-images`, ohne `.tmp`-Dateien). Für beide getrennt begrenzt es die Historie strikt auf 14 Tage (`restic forget --tag <tag> --group-by host --keep-within-daily 14d --prune`), am Ende meldet es Erfolg oder Fehler an einen externen Heartbeat-Dienst. Vor der Sicherung prüft es den freien Platz (siehe [Warnung vor voller Platte](#warnung-vor-voller-platte)). Hängt nur am eigenen Netz `offsite` (kein Zugang zu `db` oder `proxy`) und bindet `BACKUP_DIR` und das Volume nur lesend ein.
 
 Dump und Bilder hängen nicht voneinander ab: Scheitert eines, wird das andere trotzdem gesichert. Vor jedem Lauf entfernt `restic unlock` verwaiste Sperren. Eine solche bleibt liegen, wenn ein Lauf mittendrin beendet wird (z.B. weil ein Deployment den Container ersetzt), und ohne diesen Schritt könnte danach jede Sicherung scheitern.
 
@@ -183,7 +184,7 @@ docker compose run --rm backup-offsite now       # Off-Site-Sync + Heartbeat sof
 docker compose run --rm backup-offsite check     # Repository-Integrität prüfen
 ```
 
-**Prüfen ohne Server:** `deploy/check-backup.sh` startet die echten Compose-Dateien mit einem lokalen `restic`-Repository und prüft den Besitzer des Volumes, das leere Volume, die Frist von 14 Tagen, den Restore von Bildern und Dump und den Ausfall von je einem der beiden. Es läuft in der CI und von Hand in etwa einer Minute; der Aufruf steht im Kopf der Datei. Den S3-Speicher und den echten Heartbeat-Dienst prüft es nicht.
+**Prüfen ohne Server:** `deploy/check-backup.sh` startet die echten Compose-Dateien mit einem lokalen `restic`-Repository und prüft den Besitzer des Volumes, das leere Volume, die Frist von 14 Tagen, den Restore von Bildern und Dump, den Ausfall von je einem der beiden und die Warnung vor voller Platte. Es läuft in der CI und von Hand in etwa einer Minute; der Aufruf steht im Kopf der Datei. Den S3-Speicher und den echten Heartbeat-Dienst prüft es nicht.
 
 **Wiederherstellen** (lokal ausprobiert, der Weg über den Objektspeicher mit einem lokalen `restic`-Repository)
 
@@ -281,6 +282,65 @@ WantedBy=timers.target
 
 Aktivieren mit `systemctl --user enable --now tuolino-backup-pull.timer`.
 
+## Volle Platte
+
+### Warnung vor voller Platte
+
+Nur Production, deckt aber Staging mit ab, solange beide auf derselben Platte liegen. `backup-offsite` liest täglich um 03:30 UTC, vor der Sicherung, den freien Platz der Platten mit den Dumps (`/backups`) und mit den Docker-Volumes (`/data/images`, dort liegt auch die Datenbank). Das Ergebnis geht an einen **eigenen** Check beim Heartbeat-Dienst:
+
+- **Genug frei** → Ping an `DISK_HEARTBEAT_URL`.
+- **Weniger als `DISK_MIN_FREE_GIB`** (ganze Zahl, Standard 10) → Ping an `${DISK_HEARTBEAT_URL}/fail`, es kommt eine E-Mail. Ein nicht lesbarer Platz oder ein ungültiger Grenzwert zählt ebenfalls als Fehler.
+- **Meldung bleibt aus** → Alarm nach etwa 26 Stunden, wie beim Backup.
+
+Die Zahlen stehen im Log (`docker compose logs backup-offsite`) und gehen mit der Meldung mit; mehr erfährt der Dienst nicht. Die Prüfung ändert nichts an der Sicherung und an deren Check: Die Sicherung läuft auch dann, wenn die Prüfung scheitert.
+
+**Grenze:** Geprüft wird einmal am Tag. Füllt etwas die Platte innerhalb weniger Stunden, kommt die Warnung zu spät.
+
+**Einmalige Einrichtung,** in dieser Reihenfolge:
+
+> **`DISK_HEARTBEAT_URL` ist ein Pflichtwert.** Fehlt er in der `.env` von Production, bricht das erste Release mit dieser Prüfung ab und rollt auf den vorigen Stand zurück. Schritt 1 bis 4 gehören deshalb **vor** dieses Release. Den Wert früher einzutragen schadet nicht.
+
+1. Auf dem Server nachsehen, ob der Grenzwert passt: `df -h` und `docker info --format '{{.DockerRootDir}}'`. Sind kaum mehr als 10 GiB frei, zuerst [Platz schaffen](#platz-schaffen) oder einen kleineren Wert wählen, sonst ist der Check sofort oder bald rot. Liegen Docker und `backups/` auf verschiedenen Platten, werden beide geprüft.
+2. Bei Healthchecks.io einen **zweiten** Check anlegen: Period `1 day`, Grace Time `2 hours`, E-Mail an. Nicht den vom Backup mitbenutzen: Der Dienst schreibt nur, wenn sich ein Zustand ändert, eine volle Platte würde also ein kaputtes Backup verdecken.
+3. Die tägliche Erinnerung einschalten (*Account Settings › Email Reports*), sonst kommt nur eine einzige E-Mail. Sie gilt für alle Checks des Kontos.
+4. Die Adresse des neuen Checks in `/opt/personal-projects/slop/tuolino/prod/.env` eintragen: `DISK_HEARTBEAT_URL=…`, bei Bedarf auch `DISK_MIN_FREE_GIB=…`. Die Adresse ist ein Secret: Wer sie kennt, kann falsche Meldungen schicken. Danach zeigt `grep -c '^DISK_HEARTBEAT_URL=https://' .env` eine `1`, ohne die Adresse auszugeben.
+5. Release veröffentlichen.
+6. Danach ausprobieren, nicht um 03:30 UTC. Beide Läufe sichern auch wirklich.
+
+   ```bash
+   cd /opt/personal-projects/slop/tuolino/prod
+   docker compose run --rm -e DISK_MIN_FREE_GIB=1000000 backup-offsite now   # E-Mail, der neue Check wird rot
+   docker compose run --rm backup-offsite now                                # der neue Check wird wieder grün
+   ```
+
+### Platz schaffen
+
+1. **Nachsehen, was die Platte füllt:**
+
+   ```bash
+   df -h
+   docker system df                                       # Images, Volumes, Build-Cache aller Projekte
+   docker system df -v | grep -E 'pgdata|recipe-images'   # unsere Volumes
+   sudo journalctl --disk-usage                           # System-Logs
+   du -sh /opt/personal-projects/slop/tuolino/prod/backups
+   ```
+
+2. **Freiräumen,** was sich neu holen oder verschmerzen lässt, von oben nach unten:
+
+   ```bash
+   docker image prune --all --filter "label=org.opencontainers.image.source=https://github.com/Till-und-Scholler-AI-slop/Mitbringsel"   # unsere alten Images, liegen auch in GHCR
+   docker builder prune                                   # Build-Cache aller Projekte
+   sudo journalctl --vacuum-size=200M                     # alte System-Logs
+   ```
+
+   Danach alte Dumps in `backups/` einzeln löschen, nie den neuesten. Scheitert der tägliche Dump, bleiben alte liegen, denn gelöscht wird erst nach einem gelungenen neuen.
+
+   > **Nie:** `docker system prune --volumes`, `docker volume prune`, `docker compose down -v`, Dateien in `pg_wal` oder in einem der Volumes löschen. Das kann die Datenbank oder die Bilder vernichten, auch die anderer Projekte.
+
+3. **Nur wenn die Platte mitten in einem Deployment volllief:** `docker-compose.yml` kann leer sein, und in der `.env` steht vielleicht schon das neue `IMAGE_TAG`. Dann `cp previous/docker-compose*.yml .` und in der `.env` das alte `IMAGE_TAG` eintragen (es steht im Log des Jobs hinter `currently`). Erst danach neu deployen, denn das nächste Deployment überschreibt `previous/`.
+4. **Wieder starten,** in beiden Umgebungen: `docker compose up -d --wait`, dann `docker compose ps`. Die Datenbank fängt sich auch von selbst wieder.
+5. **In Production** die ausgefallene Sicherung nachholen: `docker compose run --rm backup now`, dann `docker compose run --rm backup-offsite now`. Damit werden auch beide Checks wieder grün.
+
 ## Einrichtung
 
 Einmalig je Umgebung, hier am Beispiel Staging; die Unterschiede für Production stehen [darunter](#production).
@@ -330,7 +390,7 @@ Unter *Deployment branches and tags* nur `main` erlauben, damit kein anderer Bra
 
 Wie Staging, mit diesen Unterschieden (Checkliste: [#200](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/200)):
 
-- **Server:** Ordner `/opt/personal-projects/slop/tuolino/prod` (Owner `deploy`), `.env` aus `deploy/.env.example` mit den Production-Werten aus den Kommentaren (`tuolino-prod`, `tuolino.de`, Datenbank `tuolino`, `COMPOSE_FILE` mit `docker-compose.production.yml`, `BACKUP_USER`, sowie `RESTIC_*`, `BACKUP_S3_*` und `BACKUP_HEARTBEAT_URL` für das Off-Site-Backup und Alerting) und einem eigenen Passwort, `chmod 600`. `RESTIC_PASSWORD` und die S3-Zugangsdaten zusätzlich im Passwortmanager sichern. Den Ordner für die Dumps vorher als `deploy` anlegen (`mkdir backups`); sonst legt Docker ihn als root an, und der Backup-Container darf nicht hineinschreiben. Der SSH-Key und der Server-User können dieselben sein wie bei Staging.
+- **Server:** Ordner `/opt/personal-projects/slop/tuolino/prod` (Owner `deploy`), `.env` aus `deploy/.env.example` mit den Production-Werten aus den Kommentaren (`tuolino-prod`, `tuolino.de`, Datenbank `tuolino`, `COMPOSE_FILE` mit `docker-compose.production.yml`, `BACKUP_USER`, sowie `RESTIC_*`, `BACKUP_S3_*`, `BACKUP_HEARTBEAT_URL` und `DISK_HEARTBEAT_URL` für das Off-Site-Backup und Alerting) und einem eigenen Passwort, `chmod 600`. `RESTIC_PASSWORD` und die S3-Zugangsdaten zusätzlich im Passwortmanager sichern. Den Ordner für die Dumps vorher als `deploy` anlegen (`mkdir backups`); sonst legt Docker ihn als root an, und der Backup-Container darf nicht hineinschreiben. Der SSH-Key und der Server-User können dieselben sein wie bei Staging.
 - **Google:** eigener OAuth-Client für Production mit der Redirect-URI `https://tuolino.de/api/v1/auth/google/callback`. Solange die OAuth-App im Testmodus ist, können sich nur die dort eingetragenen Testnutzer anmelden. Vor dem öffentlichen Start: Datenschutzerklärung und Impressum ([#97](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/97)), dann die App veröffentlichen ([#98](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/98)).
 - **GitHub Environment** `production` mit denselben Secrets und Variablen wie Staging; `DEPLOY_DIR` ist `/opt/personal-projects/slop/tuolino/prod`, `APP_URL` `https://tuolino.de`. Unter *Deployment branches and tags* nur Tags `v*` erlauben, nicht `main`.
 - **DNS:** `A`- und `AAAA`-Eintrag von `tuolino.de` auf den VPS. Das TLS-Zertifikat holt Traefik beim ersten Request. Dazu ein `A`-Eintrag für `www`: `docker-compose.production.yml` leitet `www.tuolino.de` mit eigenem Zertifikat auf `tuolino.de` um.

@@ -116,7 +116,7 @@ Die Leseregel deckt öffentliche und ausgeblendete Rezepte schon ab, und jedes B
 - **Alter Client:** Er zeigt die Farbfläche. Speichert er ein Rezept, bleibt das Bild, weil `RecipeContent` es nicht enthält.
 - **Sicherung:** Dump und Bilder entstehen nicht im selben Moment, nach einem Restore können Bilder fehlen. Die Zeile bleibt dann, gezeigt wird die Farbfläche. Einzelheiten im Nachtrag zu [ADR 0010](0010-offsite-backups-und-alerting.md).
 - **Restore nur mit gestopptem Backend:** Startet es mit leerer Datenbank neben gefülltem Volume, löscht der Aufräum-Job alle Bilder.
-- **Plattenplatz:** Ein Nutzer belegt im schlimmsten Fall 400 MiB (200 Rezepte zu 2 MiB), üblich ist unter 100 MB. Die Datenbank liegt auf derselben Platte und stünde mit still, wenn sie voll ist ([#551](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/551)).
+- **Plattenplatz:** Ein Nutzer belegt im schlimmsten Fall 400 MiB (200 Rezepte zu 2 MiB), üblich ist unter 100 MB. Die Datenbank liegt auf derselben Platte und stünde mit still, wenn sie voll ist. Davor warnt `backup-offsite` in Production (Nachtrag #551 in [ADR 0010](0010-offsite-backups-und-alerting.md)).
 - **Viele kleine Anfragen:** Eine Sammlung mit 200 Kacheln fragt für jedes sichtbare Bild nach. Die Kacheln laden Bilder deshalb erst, wenn sie in die Nähe kommen (`loading="lazy"`).
 - **Vertrag:** Für die Dateien im Multipart-Body braucht `api/openapi.yaml` `x-go-type: "[]byte"`, sonst verlangt der erzeugte Code das Modul `github.com/oapi-codegen/runtime`.
 - **Nach dem Hochladen** zeigt auch das eigene Gerät das Bild offline nicht mehr ([#552](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/552)).
@@ -140,6 +140,13 @@ Die Leseregel deckt öffentliche und ausgeblendete Rezepte schon ab, und jedes B
   - Zum Text gehört alles außer dem Bild, also auch Sichtbarkeit, Dauer und Einordnung. Sobald hier ein Wort davon anders ist, fragt die App wie bisher; ebenso im Zweifel, wenn das Gerät die Ausgangsfassung nicht mehr hat.
   - Wurde auch das Bild anderswo geändert, folgt danach die Frage zwischen den beiden Bildern (Punkt 8). Ein anderswo gelöschtes Rezept bleibt gelöscht.
 - **Volles Gerät:** Kann das Gerät ein Foto nicht speichern, bleibt es im geöffneten Tab und lässt sich senden; nach dem Neuladen ist es weg. Die App weiß das (`onlyInThisTab`) und sagt es ab Schritt 7.
+
+**Nachtrag (Sperre bei wenig Platz, [#557](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/557)):** Sind auf der Platte von `IMAGE_DIR` weniger als 5 GiB frei, lehnt das Backend neue Bilder mit `507 RECIPE_IMAGE_NO_SPACE` ab. So bleibt der Datenbank Platz, auch wenn viele Konten zugleich hochladen.
+
+- **Alles andere geht weiter:** Bilder ansehen, Ausschnitt ändern, entfernen. Auch ein wiederholtes Hochladen, dessen Bild schon gespeichert ist, bleibt ein Erfolg. Das Foto wartet auf dem Gerät wie nach jedem `5xx`, „Erneut versuchen“ geht. Eine App, die den Code nicht kennt, macht dasselbe und sagt nur „Etwas ist schiefgelaufen.“
+- **Einstellen:** `IMAGE_MIN_FREE_GIB`, ohne Angabe 5, in der Entwicklung 0 (aus).
+- **Lässt sich der Platz nicht lesen,** nimmt das Backend Bilder an und meldet einen Fehler im Log. Die Sperre ist nur Vorsorge, und „kein Platz“ wäre geraten. Ist die Platte wirklich kaputt, scheitert gleich danach das Schreiben.
+- **Verworfen:** ein zweites Limit pro Stunde oder Tag (hilft nicht gegen viele Konten zugleich) und den Aufräum-Job öfter laufen lassen (eine Datei muss eine Stunde alt sein, sonst träfe er laufende Uploads).
 
 ## Auf einem echten iPhone zu prüfen
 

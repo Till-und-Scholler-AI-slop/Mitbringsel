@@ -27,7 +27,14 @@ import TitleCard from './TitleCard.vue'
 // missing stands above the name. The same draft as in EditorScreens; the
 // sheets are dialogs here.
 defineProps<{ status: string; saving: boolean; resumed: Resumed | null; deletable: boolean }>()
-defineEmits<{ save: []; close: []; delete: []; keep: []; discard: [] }>()
+defineEmits<{
+  save: []
+  close: []
+  image: []
+  delete: []
+  keep: []
+  discard: []
+}>()
 
 const { t } = useI18n()
 const { online } = useOnlineStatus()
@@ -130,6 +137,7 @@ defineExpose<EditorLayout>({
           :hint="endHint"
           :alert="endAlert"
           :deletable="deletable"
+          @image="$emit('image')"
           @change="open"
           @delete="$emit('delete')"
         />

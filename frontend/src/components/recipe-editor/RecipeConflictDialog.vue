@@ -12,7 +12,8 @@ import DialogChoice from './DialogChoice.vue'
 // "rezepte-zustand2-konflikt-a"): save this version over that one, or throw
 // the draft away and go on from the other version. Closing the sheet keeps
 // the draft as it is. Saving over it is locked offline and then says why.
-const props = defineProps<{ current: Recipe | null; locked: boolean }>()
+// `newPhoto`: throwing the draft away loses a photo as well, so it says so.
+const props = defineProps<{ current: Recipe | null; locked: boolean; newPhoto: boolean }>()
 const emit = defineEmits<{ keep: []; reload: []; close: [] }>()
 
 const { t, locale } = useI18n()
@@ -61,7 +62,11 @@ const version = computed(() => savedAt(at.value, new Date(), locale.value))
     />
     <DialogChoice
       :title="t('recipes.editor.conflict.reload')"
-      :detail="t('recipes.editor.conflict.reloadDetail')"
+      :detail="
+        newPhoto
+          ? t('recipes.editor.image.reloadDetail')
+          : t('recipes.editor.conflict.reloadDetail')
+      "
       @choose="emit('reload')"
     />
   </ChoiceSheet>

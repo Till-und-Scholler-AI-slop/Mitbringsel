@@ -1259,6 +1259,16 @@ export function defineRecipesStore(
       return inDraft(id, () => images.remove(id))
     }
 
+    /**
+     * Removes the image like removeImage() and returns the way back
+     * ("Rückgängig"), null without a draft. The way back does nothing once
+     * the draft is saved, thrown away or has another image.
+     */
+    function removeImageWithUndo(id: string): (() => boolean) | null {
+      const undo = images.undoOfRemoval(id)
+      return removeImage(id) ? () => inDraft(id, undo) : null
+    }
+
     /** The image as the editor shows it: with the change of the draft. */
     function draftImage(id: string): DraftImage {
       return images.shownInDraft(id)
@@ -1314,6 +1324,7 @@ export function defineRecipesStore(
       chooseImage,
       cropImage,
       removeImage,
+      removeImageWithUndo,
       draftImage,
       shownImage,
       imageStatus: images.status,

@@ -42,13 +42,21 @@ let wrapper: VueWrapper | undefined
 let fake: FakeStoresContext
 // What the store says about the image of the own recipe `r1`.
 let shown: ShownImage
+let ofDraft: ShownImage
 let status: ImageStatus | null
 
 beforeEach(() => {
   shown = { key: '', image: null, files: null }
+  ofDraft = shown
   status = null
   fake = createFakeStores({
-    overrides: { recipes: { shownImage: () => shown, imageStatus: () => status } },
+    overrides: {
+      recipes: {
+        shownImage: () => shown,
+        draftImage: () => ({ ...ofDraft, onlyInThisTab: false }),
+        imageStatus: () => status,
+      },
+    },
   })
 })
 
@@ -137,6 +145,20 @@ describe('RecipeTile', () => {
         w.get('h2').element.compareDocumentPosition(found.element) &
         Node.DOCUMENT_POSITION_FOLLOWING
       expect(afterTitle).toBeTruthy()
+    })
+
+    // The tile has the title of the draft: with the old picture, or none,
+    // a photo chosen for it would look lost.
+    it('shows the image of the draft on the tile of a draft, and only there', async () => {
+      ofDraft = shown
+      shown = { key: 'i1', image: makeRecipeImage({ id: 'i1' }), files: null }
+
+      const draft = await mountTile(entry({ draft: true }))
+      expect(draft.findAll('img').map((img) => img.attributes('src'))).toEqual(['blob:mine'])
+      draft.unmount()
+
+      const saved = await mountTile(entry())
+      expect(saved.get('img').attributes('src')).toContain('/images/i1/')
     })
 
     it("asks the store only about the user's own recipes", async () => {

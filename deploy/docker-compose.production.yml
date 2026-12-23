@@ -1,7 +1,8 @@
 # Production only, loaded on top of docker-compose.yml: a redirect from
 # www.<APP_DOMAIN>, a daily database dump (backup), and an encrypted off-site
-# sync with heartbeat alerting (backup-offsite). Named after the GitHub
-# Environment, because deploy.yml uploads docker-compose.<environment>.yml.
+# sync with heartbeat alerting, which also watches the free disk space
+# (backup-offsite). Named after the GitHub Environment, because deploy.yml
+# uploads docker-compose.<environment>.yml.
 #
 # The backup service uses the same postgres image as db, so pg_dump always matches
 # the server version and gets the same updates. Dumps go to a folder on the
@@ -111,7 +112,8 @@ services:
 
   # Syncs the latest daily dump and the recipe images, both mounted read-only,
   # to an encrypted restic S3 repository at 03:30 UTC (30 min after backup)
-  # and pings an external heartbeat endpoint.
+  # and pings an external heartbeat endpoint. Before that it reports the free
+  # disk space to a second one.
   backup-offsite:
     image: restic/restic:0.20.0
     restart: unless-stopped
@@ -122,16 +124,48 @@ services:
       - -c
       - |
         set -eu
+        # ping_heartbeat <kind> <url> [text]: the text is sent along (POST).
         ping_heartbeat() {
           kind=$$1
           url=$$2
+          # The address is a secret, and wget prints it if this part is wrong.
+          case $$url in
+            http://* | https://*) ;;
+            *)
+              echo "backup-offsite: WARNING heartbeat address ($$kind) must start with https://" >&2
+              return 0
+              ;;
+          esac
           for attempt in 1 2 3; do
-            if wget -qO- -T 10 "$$url" >/dev/null; then
+            if timeout 30 wget -qO- -T 10 $${3:+--post-data "$$3"} "$$url" >/dev/null; then
               return 0
             fi
             [ "$$attempt" -lt 3 ] && sleep 10
           done
           echo "backup-offsite: WARNING heartbeat ping ($$kind) failed" >&2
+        }
+        # Free space of the disks with the dumps and with the Docker volumes
+        # (images, database). It has its own heartbeat: the service only
+        # writes when a state changes, so with a shared one a full disk would
+        # hide a broken backup.
+        check_disk() {
+          report=
+          enough=yes
+          for path in /backups /data/images; do
+            free=$$(timeout 1m df -Pk "$$path" | awk 'NR == 2 { print int($$4 / 1048576) }')
+            report="$${report:+$$report, }$$path: $${free:-unknown} GiB free"
+            # An unreadable disk or an invalid limit counts as too little:
+            # a false alarm is better than none.
+            [ -n "$$free" ] && [ "$$free" -ge "$$DISK_MIN_FREE_GIB" ] || enough=
+          done
+          report="$$report (limit: $$DISK_MIN_FREE_GIB GiB)"
+          if [ -n "$$enough" ]; then
+            echo "backup-offsite: disk ok, $$report"
+            ping_heartbeat disk-ok "$$DISK_HEARTBEAT_URL" "$$report"
+          else
+            echo "backup-offsite: ERROR disk space low or unknown, $$report" >&2
+            ping_heartbeat disk-fail "$${DISK_HEARTBEAT_URL%/}/fail" "$$report"
+          fi
         }
         # save <tag> <path> [restic options]: one snapshot, then drop those of
         # this tag older than 14 days. The tag keeps dumps and images apart.
@@ -160,6 +194,10 @@ services:
           save recipe-images /data/images --exclude '*.tmp'
         }
         sync_once() {
+          # First, because a sync can take hours. In a subshell, so that not
+          # even a fatal shell error in it keeps the backup from running; if
+          # it breaks, its heartbeat stays away and the service raises the alarm.
+          (check_disk) || echo "backup-offsite: ERROR disk check broke" >&2
           # A run killed halfway (e.g. by a deploy) leaves a lock that would
           # make every later run fail, for the dump as well. This removes only
           # stale locks; if it fails, the backups below report the reason.
@@ -211,6 +249,8 @@ services:
       AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?BACKUP_S3_ACCESS_KEY_ID is required}
       AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?BACKUP_S3_SECRET_ACCESS_KEY is required}
       BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:?BACKUP_HEARTBEAT_URL is required}
+      DISK_HEARTBEAT_URL: ${DISK_HEARTBEAT_URL:?DISK_HEARTBEAT_URL is required}
+      DISK_MIN_FREE_GIB: ${DISK_MIN_FREE_GIB:-10}
     user: ${BACKUP_USER:?BACKUP_USER is required, e.g. the uid:gid of deploy}
     volumes:
       - ${BACKUP_DIR:-./backups}:/backups:ro

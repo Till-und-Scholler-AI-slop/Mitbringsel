@@ -880,6 +880,7 @@ func TestRecipeErrors(t *testing.T) {
 		{recipe.ErrImageInvalid, http.StatusBadRequest, apigen.ErrorCodeRecipeImageInvalid},
 		{recipe.ErrImageOutdated, http.StatusConflict, apigen.ErrorCodeRecipeImageOutdated},
 		{recipe.ErrImageNotFound, http.StatusNotFound, apigen.ErrorCodeRecipeImageNotFound},
+		{recipe.ErrImageNoSpace, http.StatusInsufficientStorage, apigen.ErrorCodeRecipeImageNoSpace},
 		{recipe.ErrTooManyRecipes, http.StatusConflict, apigen.ErrorCodeTooManyRecipes},
 		{recipe.ErrTooManySaves, http.StatusConflict, apigen.ErrorCodeTooManyRecipeSaves},
 		{recipe.ErrSaveOwn, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest},

@@ -37,7 +37,14 @@ const props = defineProps<{
   resumed: Resumed | null
   deletable: boolean
 }>()
-const emit = defineEmits<{ save: []; close: []; delete: []; keep: []; discard: [] }>()
+const emit = defineEmits<{
+  save: []
+  close: []
+  image: []
+  delete: []
+  keep: []
+  discard: []
+}>()
 
 const { t } = useI18n()
 const { online } = useOnlineStatus()
@@ -216,7 +223,13 @@ defineExpose<EditorLayout>({
     </template>
 
     <template v-else>
-      <FinishOverview ref="end" @steps="toSteps" @change="open" @fix="fix" />
+      <FinishOverview
+        ref="end"
+        @steps="toSteps"
+        @image="$emit('image')"
+        @change="open"
+        @fix="fix"
+      />
       <DeleteRecipeButton v-if="deletable" @delete="$emit('delete')" />
     </template>
   </main>

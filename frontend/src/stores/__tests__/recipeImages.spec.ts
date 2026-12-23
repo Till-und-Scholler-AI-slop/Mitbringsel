@@ -316,6 +316,36 @@ describe('in a draft', () => {
     expect(store.draft(id)?.imageChange).toBeUndefined()
   })
 
+  it('comes back after it was removed, unless another one was chosen since', async () => {
+    const { store, data } = await openTab()
+    expect(store.removeImageWithUndo(R1)).toBeNull()
+    await store.startEdit(R1)
+
+    store.removeImageWithUndo(R1)!()
+    expect(store.draftImage(R1).image).toEqual(OLD)
+    expect(store.draft(R1)?.imageChange).toBeUndefined()
+
+    store.chooseImage(R1, photo(1), CROP)
+    const chosen = store.draftImage(R1)
+    const undo = store.removeImageWithUndo(R1)!
+    expect(undo()).toBe(true)
+    expect(store.draftImage(R1)).toEqual(chosen)
+    await flushPromises()
+    await vi.waitFor(async () => {
+      expect((await data.readRecipeImages(ME))?.[0]?.draft?.kind).toBe('new')
+    })
+
+    const late = store.removeImageWithUndo(R1)!
+    store.chooseImage(R1, photo(2))
+    const second = store.draftImage(R1).image?.id
+    late()
+    expect(store.draftImage(R1).image?.id).toBe(second)
+
+    store.discardDraft(R1)
+    expect(late()).toBe(false)
+    expect(store.draftImage(R1).image).toEqual(OLD)
+  })
+
   it('goes with the draft, also from the device', async () => {
     const { store, data } = await openTab()
     await store.startEdit(R1)
@@ -433,6 +463,7 @@ describe('sending', () => {
     ['408', apiError('REQUEST_TIMEOUT', 408)],
     ['429', new ApiError('RATE_LIMITED', 429, 7)],
     ['500', apiError('INTERNAL', 500)],
+    ['a nearly full disk of the server', apiError('RECIPE_IMAGE_NO_SPACE', 507)],
     ['401', apiError('UNAUTHENTICATED', 401)],
     ['a proxy during a deployment', apiError(ERROR_CODE_UNKNOWN, 404)],
     ['a backend without the route', apiError('NOT_FOUND', 404)],
@@ -1656,6 +1687,60 @@ describe('while it is being sent', () => {
     const result = await store.saveDraft(R1)
     expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
     expect(server.image()).toBeNull()
+  })
+
+  it('brings a removed image back on top of what arrived meanwhile', async () => {
+    const { store } = await openTab()
+    const { held, image } = await uploading(store)
+    await store.startEdit(R1)
+    store.cropImage(R1, CROP)
+    const undo = store.removeImageWithUndo(R1)!
+    held.resolve()
+    expect(await image).toEqual({ kind: 'sent' })
+
+    undo()
+
+    expect(store.draftImage(R1).image).toMatchObject(CROP)
+    const result = await store.saveDraft(R1)
+    expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
+    // The photo is there already, so only its crop goes.
+    expect(server.log.map((entry) => entry.split(' ')[0])).toEqual(['put', 'crop'])
+    expect(server.image()).toMatchObject(CROP)
+  })
+
+  it('brings a new photo back after the removal before it arrived', async () => {
+    const { store } = await openTab()
+    const held = server.hold()
+    await store.startEdit(R1)
+    store.removeImage(R1)
+    const saved = await store.saveDraft(R1)
+    await store.startEdit(R1)
+    store.chooseImage(R1, photo(1))
+    const undo = store.removeImageWithUndo(R1)!
+    held.resolve()
+    expect(saved.kind === 'saved' && (await saved.image)).toEqual({ kind: 'sent' })
+
+    undo()
+
+    const result = await store.saveDraft(R1)
+    expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
+  })
+
+  it('still asks if someone else added an image before the photo came back', async () => {
+    server.setImage(R1, null)
+    const { store } = await openTab()
+    await store.fetch(R1)
+    await store.startEdit(R1)
+    store.chooseImage(R1, photo(1))
+    const undo = store.removeImageWithUndo(R1)!
+    server.setImage(R1, makeRecipeImage({ id: 'theirs' }))
+    await store.fetch(R1)
+
+    undo()
+
+    const result = await store.saveDraft(R1)
+    expect(result.kind === 'saved' && (await result.image)).toMatchObject({ kind: 'conflict' })
+    expect(server.image()?.id).toBe('theirs')
   })
 
   it('ends when the recipe is deleted here, without a word from elsewhere', async () => {

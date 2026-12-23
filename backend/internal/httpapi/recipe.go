@@ -466,6 +466,9 @@ func writeRecipeError(w http.ResponseWriter, op string, err error) {
 		// The browser then also drops the image it has stored.
 		w.Header().Set("Cache-Control", "no-store")
 		writeError(w, http.StatusNotFound, apigen.ErrorCodeRecipeImageNotFound)
+	case errors.Is(err, recipe.ErrImageNoSpace):
+		// Not logged here: the service does, without a line per upload.
+		writeError(w, http.StatusInsufficientStorage, apigen.ErrorCodeRecipeImageNoSpace)
 	case errors.Is(err, recipe.ErrTooManyRecipes):
 		writeError(w, http.StatusConflict, apigen.ErrorCodeTooManyRecipes)
 	case errors.Is(err, recipe.ErrTooManySaves):

@@ -9,7 +9,7 @@ import RecipeGoneDialog from './RecipeGoneDialog.vue'
 // editor, #285): the recipe was saved elsewhere meanwhile (conflict) or
 // deleted there (gone). Their ways out live in useRecipeSave; closing
 // either sheet keeps the draft as it is. Saving from them is locked offline.
-defineProps<{ saver: RecipeSaver; title: string }>()
+defineProps<{ saver: RecipeSaver; title: string; newPhoto: boolean }>()
 
 const { online } = useOnlineStatus()
 </script>
@@ -18,6 +18,7 @@ const { online } = useOnlineStatus()
   <RecipeConflictDialog
     :current="saver.conflict.value"
     :locked="!online"
+    :new-photo="newPhoto"
     @keep="saver.overwrite"
     @reload="saver.reload"
     @close="saver.dismiss"

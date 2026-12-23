@@ -40,6 +40,7 @@ const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
+const panel = useTemplateRef<HTMLElement>('panel')
 const titleId = useId()
 const { register, unregister } = useModalStack()
 const { onPointerDown, onClick, onPointerCancel } = useDialogBackdrop(dialog, () => {
@@ -78,6 +79,13 @@ function onClose() {
   if (dialog.value) unregister(dialog.value)
   open.value = false
 }
+
+defineExpose({
+  /** For a dialog that swaps its content: shows the new one from its title on. */
+  scrollToTop() {
+    if (panel.value) panel.value.scrollTop = 0
+  },
+})
 </script>
 
 <template>
@@ -94,7 +102,7 @@ function onClose() {
     @click="onClick"
     @pointercancel="onPointerCancel"
   >
-    <div :class="['panel', { 'panel--inner-scroll': innerScroll }]">
+    <div ref="panel" :class="['panel', { 'panel--inner-scroll': innerScroll }]">
       <span class="handle" aria-hidden="true" />
       <header :class="['header', { 'header--leading': $slots.leading }]">
         <!-- e.g. the house in front of a household's name -->

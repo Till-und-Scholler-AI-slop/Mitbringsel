@@ -21,8 +21,9 @@ import {
   type EditorState,
   type SaveProblem,
 } from '@/services/recipeEditor'
+import type { DraftImage } from '@/stores/recipeImages'
 import { useRecipesStore } from '@/stores/recipes'
-import type { Recipe, RecipeContent, RecipeImage, RecipeIngredientInput } from '@/types/api'
+import type { Recipe, RecipeContent, RecipeIngredientInput } from '@/types/api'
 
 // They live below the store, which needs draftChanges too (sync()); the
 // views and the editor go on taking them from here.
@@ -52,8 +53,16 @@ export interface RecipeDraftControl {
    * recipe, and for a draft based on a version this device no longer holds.
    */
   base: Recipe | null
-  /** The image of the saved recipe; null without one and for a new recipe. */
-  image: ComputedRef<RecipeImage | null>
+  /**
+   * The image with the change of the draft, which the store keeps
+   * (chooseImage, cropImage, removeImage): it is no part of `content`.
+   */
+  image: ComputedRef<DraftImage>
+  /**
+   * Whether throwing the draft away loses a photo chosen in it. One that
+   * waits since an earlier save stays, whatever happens to the draft.
+   */
+  hasNewPhoto: ComputedRef<boolean>
   /** The recipe as the editor shows it; change it only through change(). */
   content: ShallowRef<RecipeContent>
   editor: ShallowRef<EditorState>
@@ -243,7 +252,13 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const missing = computed(() => missingForSave(content.value))
   const gone = computed(() => edit && recipes.wasDeletedElsewhere(draft.id))
   // From the store, not from `base`: an image changes on its own (imageSeq).
-  const image = computed(() => recipes.get(draft.id)?.image ?? null)
+  const image = computed(() => recipes.draftImage(draft.id))
+  const hasNewPhoto = computed(
+    () =>
+      changesImage() &&
+      image.value.files !== null &&
+      image.value.image?.id !== recipes.shownImage(draft.id).image?.id,
+  )
 
   function onVisibilityChange() {
     if (document.visibilityState === 'hidden') flush()
@@ -262,6 +277,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     edit,
     base,
     image,
+    hasNewPhoto,
     content,
     editor,
     hasInput,

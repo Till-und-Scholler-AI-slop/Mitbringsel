@@ -47,13 +47,14 @@ const details = computed(() => {
 })
 
 // An own recipe shows the image this device has not sent yet, with a mark.
+// The tile of a draft has the draft's title, so it shows its image too.
 // The mark is read here and not by the page: while an image is sent it is
 // asked for many times a second, and only this word can change.
-const picture = computed(() =>
-  props.entry.mine
-    ? recipes.shownImage(props.entry.id)
-    : { image: props.entry.image, files: undefined },
-)
+const picture = computed(() => {
+  const { id, mine, draft, image } = props.entry
+  if (!mine) return { image, files: undefined }
+  return draft ? recipes.draftImage(id) : recipes.shownImage(id)
+})
 const imageMark = computed(() =>
   props.entry.mine ? (recipes.imageStatus(props.entry.id)?.mark ?? null) : null,
 )
