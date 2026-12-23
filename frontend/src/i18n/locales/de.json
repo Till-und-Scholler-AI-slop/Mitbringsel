@@ -284,6 +284,7 @@
     "RECIPE_IMAGE_INVALID": "Dieses Bild lässt sich nicht verwenden. Wähle ein anderes.",
     "RECIPE_IMAGE_OUTDATED": "Das Bild wurde inzwischen anderswo geändert. Lade das Rezept neu, bevor du es änderst.",
     "RECIPE_IMAGE_NOT_FOUND": "Dieses Bild gibt es nicht (mehr), oder du darfst es nicht sehen.",
+    "RECIPE_IMAGE_NO_SPACE": "Der Server hat gerade keinen Platz für neue Bilder. Versuche es später noch einmal.",
     "LIST_NAME_INVALID": "Der Name der Liste muss 1 bis 50 Zeichen lang sein.",
     "LIST_ICON_INVALID": "Dieses Symbol gibt es nicht.",
     "TOO_MANY_LISTS": "Dieser Haushalt hat schon 100 Listen, archivierte mitgezählt. Lösche eine, um eine neue anzulegen.",

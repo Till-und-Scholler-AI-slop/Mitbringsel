@@ -5,6 +5,7 @@
 // checks and cleans what an author sends, service.go holds the rules of
 // create, get, replace and delete, and recipe_repo.go stores recipes in
 // PostgreSQL. The images of recipes (ADR 0018) have a service of their own in
-// image.go: image_check.go decides which files are accepted, image_dir.go
-// keeps them in a folder, image_repo.go stores the rest.
+// image.go: image_check.go decides which files are accepted, image_space.go
+// whether the disk has room for them, image_dir.go keeps them in a folder,
+// image_repo.go stores the rest.
 package recipe

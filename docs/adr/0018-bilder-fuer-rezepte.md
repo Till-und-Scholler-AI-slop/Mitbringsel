@@ -138,6 +138,13 @@ Die Leseregel deckt öffentliche und ausgeblendete Rezepte schon ab, und jedes B
 - **Nur das Bild geändert** (Punkt 6): Der Client ersetzt dann auch den Text nicht. Sonst bekäme das Rezept beim Speichern doch eine neue `serverSeq`, und ein Entwurf auf einem anderen Gerät fragte wegen eines Bildes. Statt zu ersetzen, lädt er das Rezept: Eine Änderung von anderswo fällt so weiter auf. Er lässt es nur aus, wenn der Entwurf wörtlich dasselbe sagt wie seine Ausgangsfassung und das Gerät diese noch hat, im Zweifel ersetzt er.
 - **Volles Gerät:** Kann das Gerät ein Foto nicht speichern, bleibt es im geöffneten Tab und lässt sich senden; nach dem Neuladen ist es weg. Die App weiß das (`onlyInThisTab`) und sagt es ab Schritt 7.
 
+**Nachtrag (Sperre bei wenig Platz, [#557](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/557)):** Sind auf der Platte von `IMAGE_DIR` weniger als 5 GiB frei, lehnt das Backend neue Bilder mit `507 RECIPE_IMAGE_NO_SPACE` ab. So bleibt der Datenbank Platz, auch wenn viele Konten zugleich hochladen.
+
+- **Alles andere geht weiter:** Bilder ansehen, Ausschnitt ändern, entfernen. Auch ein wiederholtes Hochladen, dessen Bild schon gespeichert ist, bleibt ein Erfolg. Das Foto wartet auf dem Gerät wie nach jedem `5xx`, „Erneut versuchen“ geht. Eine App, die den Code nicht kennt, macht dasselbe und sagt nur „Etwas ist schiefgelaufen.“
+- **Einstellen:** `IMAGE_MIN_FREE_GIB`, ohne Angabe 5, in der Entwicklung 0 (aus).
+- **Lässt sich der Platz nicht lesen,** nimmt das Backend Bilder an und meldet einen Fehler im Log. Die Sperre ist nur Vorsorge, und „kein Platz“ wäre geraten. Ist die Platte wirklich kaputt, scheitert gleich danach das Schreiben.
+- **Verworfen:** ein zweites Limit pro Stunde oder Tag (hilft nicht gegen viele Konten zugleich) und den Aufräum-Job öfter laufen lassen (eine Datei muss eine Stunde alt sein, sonst träfe er laufende Uploads).
+
 ## Auf einem echten iPhone zu prüfen
 
 - **HEIC:** Safari wandelt Fotos nur um, wenn `accept` die Formate einschränkt [4]. Geplant ist `accept="image/jpeg,image/png,image/webp"`. Kann ein Browser eine Datei nicht lesen, sagt das der Editor.

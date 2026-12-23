@@ -8,7 +8,8 @@
 # The workflow uploads the new compose files and this script to incoming/.
 # The script installs them, pulls and starts the new images and waits until
 # all containers are healthy. If that fails, it restores the previous compose
-# files and image tag and exits non-zero.
+# files and image tag and exits non-zero. With too little free disk space it
+# stops before it changes anything.
 #
 # Database migrations are not rolled back: the old backend then runs against
 # the migrated schema, so migrations must stay backward compatible.
@@ -18,6 +19,9 @@ set -euo pipefail
 readonly INCOMING=incoming
 readonly PREVIOUS=previous
 readonly WAIT_TIMEOUT=120
+# Room for the new images (about 115 MB) and for what the database writes
+# until the old ones are removed.
+readonly MIN_FREE_GIB=2
 # Only images built from this repository carry this label (see ci.yml), so
 # pruning never touches images of other projects on the server.
 readonly IMAGE_LABEL=org.opencontainers.image.source=https://github.com/Till-und-Scholler-AI-slop/Mitbringsel
@@ -32,6 +36,23 @@ ghcr_user=${2:-}
 [[ $tag =~ ^[A-Za-z0-9._-]+$ ]] || fail "invalid image tag: $tag"
 [[ -f .env ]] || fail "no .env in $PWD; create it from .env.example first"
 [[ -f $INCOMING/docker-compose.yml ]] || fail "no $INCOMING/docker-compose.yml; the workflow uploads it"
+
+# If the disk runs full halfway, the rollback fails as well: it can no longer
+# write the compose files. So check first, both the disk of this directory and
+# the one with Docker's images and volumes. A size that cannot be read is no
+# reason to block a deploy.
+check_disk() {
+  local path free_kib
+  for path in "$PWD" "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"; do
+    free_kib=$(df -Pk "$path" 2>/dev/null | awk 'NR == 2 { print $4 }') || true
+    if [[ ! $free_kib =~ ^[0-9]+$ ]]; then
+      log "WARNING: cannot read the free disk space of ${path:-the Docker directory}"
+    elif ((free_kib < MIN_FREE_GIB * 1024 * 1024)); then
+      fail "only $((free_kib / 1024)) MiB free on the disk of $path, a deploy needs $MIN_FREE_GIB GiB; nothing was changed, make room first (docs/deployment.md)"
+    fi
+  done
+}
+check_disk
 
 # Log in with a throwaway Docker config instead of ~/.docker: the short-lived
 # token never stays on disk, and logins of other projects that use the same
