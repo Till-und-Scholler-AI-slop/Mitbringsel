@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import { RouterView } from 'vue-router'
+import { createWebHistory, RouterView, type RouterHistory } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
@@ -135,16 +135,17 @@ async function click(el: HTMLElement) {
 }
 
 /** The editor of the saved recipe, opened with "Bearbeiten" on its read page. */
-async function editing() {
+async function editing(history?: RouterHistory) {
   fake.storage.readRecipes.mockResolvedValue([curry()])
   fake.storage.readRecipeDrafts.mockResolvedValue([])
   fake.services.recipes.get.mockResolvedValue(curry())
-  const router = createTestRouter([
+  const routes = [
     { path: '/', name: 'home', component: STUB },
     { path: '/recipes', name: 'recipes', component: STUB },
     { path: '/recipes/:id', name: 'recipe', component: STUB },
     { path: '/recipes/:id/edit', name: 'recipe-edit', component: RecipeEditorView, props: true },
-  ])
+  ]
+  const router = createTestRouter(routes, history)
   await router.push('/recipes')
   await router.push('/recipes/r1')
   await router.push('/recipes/r1/edit')
@@ -445,6 +446,161 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
       expect(lineField().value).toBe('2 Zwiebel')
       expect(stepText().value).toBe('Zwiebel schneiden.')
       expect(status()).toBe('Änderungen noch nicht gespeichert')
+    })
+  })
+
+  // A changed image is no changed word: the text of the other device and the
+  // image from here go together.
+  describe('only the image changed here', () => {
+    const photo = () => ({
+      width: 1600,
+      height: 1200,
+      large: new Uint8Array([1]).buffer,
+      preview: new Uint8Array([2]).buffer,
+    })
+    const imageHere = () => fake.stores.recipes.draftImage('r1').files
+    const choosePhoto = () => fake.stores.recipes.chooseImage('r1', photo())
+
+    beforeEach(() => {
+      fake.services.recipes.putImage.mockImplementation(async (_, { meta }) => ({
+        image: { ...meta, width: 1600, height: 1200 },
+        imageSeq: 9,
+      }))
+    })
+
+    it('follows the newer version with the photo, and saves it without a question', async () => {
+      const { router } = await editing()
+      await atStep(2)
+      choosePhoto()
+
+      await syncBrings(fromLaptop)
+
+      expect(stepText().value).toBe('Mit Linsen köcheln.')
+      expect(status()).toBe('Fassung von 18:42 geladen')
+      expect(imageHere()).not.toBeNull()
+      expect(stored()).toMatchObject({ baseSeq: 4, content: { title: 'Linsencurry vom Laptop' } })
+      expect(dialog()).toBeNull()
+
+      fake.services.recipes.get.mockResolvedValue(fromLaptop)
+      await click(header())
+      await click(saveButton())
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipe'))
+
+      expect(fake.services.recipes.replace).not.toHaveBeenCalled()
+      expect(fake.services.recipes.putImage).toHaveBeenCalledOnce()
+      expect(fake.stores.recipes.get('r1')?.title).toBe('Linsencurry vom Laptop')
+      expect(stored()).toBeNull()
+    })
+
+    it('still asks before the photo is lost when leaving', async () => {
+      const { router } = await editing()
+      choosePhoto()
+      await syncBrings(fromLaptop)
+
+      await close()
+
+      expect(router.currentRoute.value.name).toBe('recipe-edit')
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Änderungen nicht gespeichert')
+    })
+
+    it('saves without a question if it learns of the newer version only then', async () => {
+      const { router } = await editing()
+      choosePhoto()
+      fake.services.recipes.get.mockResolvedValue(fromLaptop)
+
+      await click(saveButton())
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipe'))
+
+      expect(dialog()).toBeNull()
+      expect(fake.services.recipes.replace).not.toHaveBeenCalled()
+      expect(fake.stores.recipes.get('r1')?.title).toBe('Linsencurry vom Laptop')
+      expect(toasts().map((t) => t.text)).toEqual(['Linsencurry vom Laptop gespeichert'])
+    })
+
+    it('stays with a changed word, and asks on saving', async () => {
+      await editing()
+      choosePhoto()
+      await change()
+      await syncBrings(fromLaptop)
+      expect(textOf(document.querySelector('.end h2'))).toBe('Linsencurry')
+      expect(status()).toBe('Änderungen noch nicht gespeichert')
+
+      fake.services.recipes.replace.mockRejectedValue(new ApiError('RECIPE_OUTDATED'))
+      fake.services.recipes.get.mockResolvedValue(fromLaptop)
+      await click(saveButton())
+
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Anderswo geändert')
+      expect(imageHere()).not.toBeNull()
+    })
+
+    it('saves both if the word was taken back after the version came', async () => {
+      const { router } = await editing()
+      choosePhoto()
+      await atStep(1)
+      await typeInto(stepText(), 'Zwiebel fein schneiden.')
+      await syncBrings(fromLaptop)
+      await typeInto(stepText(), 'Zwiebel schneiden.')
+      expect(stepText().value).toBe('Zwiebel schneiden.')
+
+      fake.services.recipes.get.mockResolvedValue(fromLaptop)
+      await click(header())
+      await click(saveButton())
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipe'))
+
+      expect(fake.services.recipes.replace).not.toHaveBeenCalled()
+      expect(fake.stores.recipes.get('r1')?.title).toBe('Linsencurry vom Laptop')
+    })
+
+    // A phone's keyboard hands over a word only when the field loses the
+    // focus: here because the editor is locked while it follows.
+    it.each([true, false])(
+      'stays if a word arrives while it reads the device (photo: %s)',
+      async (withPhoto) => {
+        await editing()
+        if (withPhoto) choosePhoto()
+        await atStep(1)
+        fake.services.recipes.collection.mockResolvedValueOnce([summary(fromLaptop)])
+        fake.services.recipes.getMany.mockResolvedValueOnce([fromLaptop])
+        const device = deferred<RecipeDraft[] | null>()
+        fake.storage.readRecipeDrafts
+          .mockResolvedValueOnce([]) // sync()
+          .mockReturnValueOnce(device.promise)
+        await fake.stores.recipes.sync()
+        await flushPromises()
+        expect(document.querySelector('[inert]')).not.toBeNull()
+
+        await typeInto(stepText(), 'Zwiebel fein schneiden.')
+        device.resolve([])
+        await flushPromises()
+
+        expect(document.querySelector('[inert]')).toBeNull()
+        expect(stepText().value).toBe('Zwiebel fein schneiden.')
+        stepText().dispatchEvent(new Event('focusout', { bubbles: true }))
+        expect(stored()).toMatchObject({
+          baseSeq: 3,
+          content: { title: 'Linsencurry', steps: ['Zwiebel fein schneiden.', 'Köcheln lassen.'] },
+        })
+      },
+    )
+
+    it('keeps the draft on the newer version, and asks once, when leaving meanwhile', async () => {
+      const { router } = await editing(createWebHistory())
+      choosePhoto()
+      await close()
+      await vi.waitFor(() => expect(dialog()).not.toBeNull())
+      await syncBrings(fromLaptop)
+      expect(textOf(dialog()?.querySelector('h2'))).toBe('Änderungen nicht gespeichert')
+
+      // In a browser, going back can take longer than following.
+      const go = window.history.go.bind(window.history)
+      vi.spyOn(window.history, 'go').mockImplementation((n) => void setTimeout(() => go(n), 20))
+      await click(dialog()!.querySelector<HTMLButtonElement>('.keep')!)
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipe'))
+      await flushPromises()
+
+      expect(dialog()).toBeNull()
+      expect(stored()).toMatchObject({ baseSeq: 4, content: { title: 'Linsencurry vom Laptop' } })
+      expect(imageHere()).not.toBeNull()
     })
   })
 

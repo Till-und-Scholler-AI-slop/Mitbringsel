@@ -85,6 +85,8 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<bool
 
   return {
     asking,
+    /** Whether the user chose to leave: the editor is still here for a moment. */
+    leaving: () => allowed,
     /** Keeps the draft on this device and leaves. */
     keep: goOn,
     /** Throws the draft away and leaves. */

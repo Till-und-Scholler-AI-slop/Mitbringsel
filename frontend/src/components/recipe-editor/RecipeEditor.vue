@@ -82,7 +82,11 @@ const saver = useRecipeSave(draft, {
   focusArea: () =>
     root.value?.contains(document.activeElement) ? (layout.value?.focusArea() ?? 'top') : null,
   sheetOpen: () => !!root.value?.querySelector('dialog[open]'),
-  replaceDraft: (next, how, focus) => emit('replace', next, how, focus),
+  // A sheet that closes to leave may let the draft follow a newer version: it
+  // does, but no new editor opens that would ask about leaving once more.
+  replaceDraft: (next, how, focus) => {
+    if (!leave.leaving()) emit('replace', next, how, focus)
+  },
 })
 const { saving } = saver
 const leave = useLeaveRecipeEditor(draft, saving)

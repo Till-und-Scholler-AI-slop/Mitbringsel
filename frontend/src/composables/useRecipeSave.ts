@@ -61,10 +61,10 @@ export type DraftSwap = 'reloaded' | 'followed' | 'saveAsNew'
  * whose ways out are overwrite() or reload(), keepAsNew() or discard(). The
  * draft stays in every case but `saved` and the ways that throw it away.
  *
- * Saved elsewhere while the draft changes nothing against its version
- * (`draft.unchanged`, `draft.base`), the editor follows: it goes on with a
- * fresh draft of the newer version, quietly, at the same view if it fits
- * (#401). Only when the store gets the newer version, and not while a save
+ * Saved elsewhere while the draft changes no word against its version
+ * (`draft.textUnchanged`, `draft.base`), the editor follows: it goes on with
+ * the text of the newer version, quietly, at the same view if it fits
+ * (#401). A change of the image stays and is saved with it. Only when the store gets the newer version, and not while a save
  * runs or a sheet is open (closing the sheet catches up: followIfBehind): a
  * change, even a keystroke still waiting, keeps the draft, and saving it
  * leads to the conflict sheet. A newer change another tab stored of it
@@ -167,13 +167,13 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     // What the server takes: blank steps out, a single step without text
     // none at all. The editor itself keeps its steps.
     recipes.updateDraft(draft.id, forSaving(draft.content.value))
-    await send()
+    await send({ base: draft.base })
   }
 
-  async function send(options?: SaveOptions) {
+  async function send(options: SaveOptions) {
     saving.value = true
     try {
-      answer(await recipes.saveDraft(draft.id, options), options?.overwrite !== undefined)
+      answer(await recipes.saveDraft(draft.id, options), options.overwrite !== undefined)
     } finally {
       saving.value = false
     }
@@ -187,13 +187,13 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     await send({ overwrite: current.serverSeq })
   }
 
-  // Throws this draft away (`throwAway`, false if it stays) and starts a
-  // new one from the version the store holds now, at `at` (the editor
+  // Lets this draft make way (`makeWay`, false if it stays) and starts the
+  // next one from the version the store holds now, at `at` (the editor
   // state for its content), and stores it. null if there is none: the
   // draft stays, or the recipe cannot be read any more (the editor goes to
   // the list).
   async function restart(
-    throwAway: () => boolean | Promise<boolean>,
+    makeWay: () => boolean | Promise<boolean>,
     at: (content: RecipeContent) => EditorState,
   ) {
     // Busy until the new draft is read: the editor stays locked (inert)
@@ -201,11 +201,11 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     saving.value = true
     try {
       draft.flush()
-      if (!(await throwAway())) return null
-      // Nothing of this draft may be written after it is gone: the new
-      // draft has the same ID, and a late write (a change in the window,
-      // the flush when this editor goes away) would put this version over
-      // it, on the base of the other one.
+      if (!(await makeWay())) return null
+      // Nothing of this draft may be written any more: the next one has the
+      // same ID, and a late write (a change in the window, the flush when
+      // this editor goes away) would put this version over it, on the base
+      // of the other one.
       draft.close()
       const started = await recipes.startEdit(draft.id)
       if (!started) {
@@ -245,17 +245,24 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     if (open) targets.replaceDraft(fresh, 'reloaded', 'top')
   }
 
-  // Saved elsewhere: an unchanged draft follows the newer version, at the
-  // view and step it was at if they fit it. No toast; the status line says
-  // which version it is. The focus is read first, as the locked editor
-  // loses it; the new editor puts it at the same place. Not if another tab
-  // stored a newer change of this draft: throwing it away would lose that.
+  // Saved elsewhere: a draft without a changed word follows the newer
+  // version, at the view and step it was at if they fit it; a change of the
+  // image comes along. No toast; the status line says which version it is.
+  // The focus is read first, as the locked editor loses it; the new editor
+  // puts it at the same place. Not if a word was typed until then (a
+  // keyboard may hand one over only when the editor is locked), nor if
+  // another tab stored a newer change of the text: it would be lost.
   async function follow() {
     const focus = targets.focusArea()
     const at = { ...draft.editor.value, line: '' }
     let landed = at
     const fresh = await restart(
-      () => recipes.discardDraftUnlessNewerStored(draft.id, draft.storedChanges),
+      () =>
+        recipes.followNewest(
+          draft.id,
+          (newer) =>
+            !draft.textUnchanged.value || (newer !== null && draft.storedChangesText(newer)),
+        ),
       (content) => (landed = editorStateOf(at, forEditing(content).steps?.length ?? 0, 'end')),
     )
     if (!fresh || !open) return
@@ -273,7 +280,8 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
   let missed = false
 
   function followIfAllowed() {
-    if (!behind() || !draft.unchanged.value || saving.value || conflict.value || gone.value) return
+    if (!behind() || !draft.textUnchanged.value) return
+    if (saving.value || conflict.value || gone.value) return
     if (targets.sheetOpen()) {
       missed = true
       return

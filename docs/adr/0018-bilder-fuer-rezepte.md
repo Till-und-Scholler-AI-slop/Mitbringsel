@@ -135,7 +135,10 @@ Die Leseregel deckt öffentliche und ausgeblendete Rezepte schon ab, und jedes B
 
 **Nachtrag (Umsetzung von Schritt 6):**
 
-- **Nur das Bild geändert** (Punkt 6): Der Client ersetzt dann auch den Text nicht. Sonst bekäme das Rezept beim Speichern doch eine neue `serverSeq`, und ein Entwurf auf einem anderen Gerät fragte wegen eines Bildes. Statt zu ersetzen, lädt er das Rezept: Eine Änderung von anderswo fällt so weiter auf. Er lässt es nur aus, wenn der Entwurf wörtlich dasselbe sagt wie seine Ausgangsfassung und das Gerät diese noch hat, im Zweifel ersetzt er.
+- **Nur das Bild geändert** (Punkt 6): Der Client ersetzt dann auch den Text nicht. Sonst bekäme das Rezept beim Speichern doch eine neue `serverSeq`, und ein Entwurf auf einem anderen Gerät fragte wegen eines Bildes. Statt zu ersetzen, lädt er das Rezept. Er lässt das Ersetzen nur aus, wenn der Entwurf wörtlich dasselbe sagt wie seine Ausgangsfassung und das Gerät diese noch hat, im Zweifel ersetzt er.
+- **Hier nur das Bild, anderswo der Text geändert:** Beides gilt, ohne Frage. Der Client übernimmt den neuen Text und sendet das Bild, den Ausschnitt oder das Entfernen. Vorher kam die Frage nach dem Text, und beide Antworten waren falsch: Die eine setzte den Text des anderen Geräts zurück, obwohl ihn hier niemand geändert hatte, die andere warf das Foto weg.
+  - Zum Text gehört alles außer dem Bild, also auch Sichtbarkeit, Dauer und Einordnung. Sobald hier ein Wort davon anders ist, fragt die App wie bisher; ebenso im Zweifel, wenn das Gerät die Ausgangsfassung nicht mehr hat.
+  - Wurde auch das Bild anderswo geändert, folgt danach die Frage zwischen den beiden Bildern (Punkt 8). Ein anderswo gelöschtes Rezept bleibt gelöscht.
 - **Volles Gerät:** Kann das Gerät ein Foto nicht speichern, bleibt es im geöffneten Tab und lässt sich senden; nach dem Neuladen ist es weg. Die App weiß das (`onlyInThisTab`) und sagt es ab Schritt 7.
 
 ## Auf einem echten iPhone zu prüfen

@@ -13,7 +13,8 @@ import type { RecipeDraftControl } from './useRecipeDraft'
  * change whether there is anything to save and when the recipe was saved
  * ("Zuletzt gespeichert heute, 18:20"; after a reload, or once it followed
  * the version saved elsewhere, that version, "Fassung von 18:42 geladen",
- * when `reloaded`). A recipe deleted elsewhere says so ("Anderswo gelöscht",
+ * when `reloaded`: also next to a changed image, as the text is another one
+ * than before). A recipe deleted elsewhere says so ("Anderswo gelöscht",
  * #409), changed or not.
  *
  * Called by the editor's root component, below provideRecipeDraft.
@@ -26,11 +27,12 @@ export function useEditorStatus(draft: RecipeDraftControl, reloaded: () => boole
   const editStatus = computed(() => {
     // Deleted elsewhere, an unchanged draft still says what its base says (#401).
     const recipe = recipes.get(draft.id) ?? draft.base
-    if (!recipe || !draft.unchanged.value) return t('recipes.editor.status.changed')
+    if (!recipe) return t('recipes.editor.status.changed')
     const at = new Date(recipe.updatedAt)
-    if (reloaded()) {
+    if (reloaded() && draft.textUnchanged.value) {
       return t('recipes.editor.status.reloaded', { when: savedAt(at, new Date(), locale.value) })
     }
+    if (!draft.unchanged.value) return t('recipes.editor.status.changed')
     return t('recipes.editor.status.lastSaved', { when: formatWhen(at, new Date(), locale.value) })
   })
 
