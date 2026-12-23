@@ -74,7 +74,11 @@ const noteInline = computed(() => noteShown.value && !noteBelow.value)
           <span v-if="quantityBelow" class="quantity quantity--below">{{ quantity }}</span>
           <span v-if="noteInline" class="note">{{ item.note }}</span>
         </span>
-        <RecipeOriginTag class="origin" :name="origin.title ?? t('list.row.unknownRecipe')" />
+        <RecipeOriginTag
+          class="origin"
+          :name="origin.title ?? t('list.row.unknownRecipe')"
+          :pending="origin.pending"
+        />
         <span v-if="noteBelow" class="note note--below">{{ item.note }}</span>
       </span>
       <span v-else-if="quantityBelow || noteShown" class="sub">

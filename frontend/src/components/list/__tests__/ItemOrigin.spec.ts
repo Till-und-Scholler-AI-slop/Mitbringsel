@@ -18,6 +18,7 @@ import ItemRow from '../ItemRow.vue'
 const JONAS = { name: 'Jonas', avatarUrl: null }
 const LASAGNE: RecipeOrigin = { recipeId: 'r1', title: 'Lasagne' }
 const UNKNOWN: RecipeOrigin = { recipeId: 'r2', title: null }
+const PENDING: RecipeOrigin = { ...UNKNOWN, pending: true }
 
 function mountRow(
   item: Partial<Item>,
@@ -74,6 +75,17 @@ describe('ItemRow with a recipe', () => {
     )
   })
 
+  it('keeps its place while the name may still come, but says nothing', () => {
+    const wrapper = mountRow({ quantity: 500, unit: 'g' }, PENDING)
+
+    // Unseen (visibility), so the row is as high as with a name.
+    expect(wrapper.get('.sub .origin').classes()).toContain('origin--pending')
+    expect(wrapper.get('button').attributes('aria-label')).toBe(
+      'Hackfleisch, 500 g, von Jonas – abhaken',
+    )
+    expect(mountRow({}, UNKNOWN).find('.origin--pending').exists()).toBe(false)
+  })
+
   it('has no link: the whole row checks the item off', () => {
     expect(mountRow({}, LASAGNE).find('a').exists()).toBe(false)
   })
@@ -106,6 +118,13 @@ describe('CompactItemRow with a recipe', () => {
     expect(wrapper.get('.sr-only').text()).toBe('aus Rezept Lasagne')
   })
 
+  it('keeps its place while the name may still come, but says nothing', () => {
+    const wrapper = mountCompact({}, PENDING)
+
+    expect(wrapper.get('.origin').classes()).toContain('origin--pending')
+    expect(wrapper.find('.sr-only').exists()).toBe(false)
+  })
+
   it('has no second line without both', () => {
     expect(mountCompact({}, null).find('.line').exists()).toBe(false)
   })
@@ -136,9 +155,14 @@ describe('ItemForm with a recipe', () => {
     expect(link.element.compareDocumentPosition(field)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
-  it('only says that there is one if it cannot name it', () => {
+  it('only says that there is one if it cannot name it, once that is known', async () => {
+    ctx.services.recipes.collection.mockResolvedValue([])
     const wrapper = mountForm('r1')
+    expect(wrapper.get('p.origin').classes()).toContain('origin--pending')
 
+    await ctx.stores.recipes.sync()
+
+    expect(wrapper.get('p.origin').classes()).not.toContain('origin--pending')
     expect(wrapper.get('p.origin').text()).toBe('Aus einem Rezept')
     expect(wrapper.find('a').exists()).toBe(false)
   })

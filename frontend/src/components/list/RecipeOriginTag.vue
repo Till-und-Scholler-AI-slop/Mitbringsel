@@ -10,11 +10,14 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 // One element and no texts of its own, because a list may have hundreds.
 // The line around it is a flex row that may wrap; there it moves to a line of
 // its own rather than getting narrower than 5.5rem.
-defineProps<{ name: string }>()
+//
+// pending: the name may still come, just after a start. The tag then keeps
+// its place unseen, so no row changes its height when the names are there.
+defineProps<{ name: string; pending?: boolean }>()
 </script>
 
 <template>
-  <span class="origin" aria-hidden="true" :title="name"
+  <span :class="['origin', { 'origin--pending': pending }]" aria-hidden="true" :title="name"
     ><BaseIcon class="origin-icon" name="chefHat" :size="15" :stroke-width="2.25" />{{ name }}</span
   >
 </template>
@@ -30,6 +33,10 @@ defineProps<{ name: string }>()
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.origin--pending {
+  visibility: hidden;
 }
 
 /* 15px beside the 14px text of the row; grows with the font. */

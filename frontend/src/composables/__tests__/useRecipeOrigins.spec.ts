@@ -75,6 +75,28 @@ describe('useRecipeOrigins', () => {
     expect(collection).toHaveBeenCalledOnce()
   })
 
+  it('makes only the one of the start for a recipe the user cannot read', async () => {
+    const { recipes, collection, items } = setup([from('r-private')])
+    await flushPromises()
+
+    // As the preload does once the app is connected.
+    await recipes.sync()
+    await flushPromises()
+    items.value = [...items.value, from(undefined)]
+    await flushPromises()
+
+    expect(collection).toHaveBeenCalledOnce()
+  })
+
+  it('tells a row when its recipe turns out to be unknown', async () => {
+    const { recipes, originOf } = setup([from('r1')])
+    expect(originOf(from('r1'))).toEqual({ recipeId: 'r1', title: null, pending: true })
+
+    await recipes.sync()
+
+    expect(originOf(from('r1'))).toEqual({ recipeId: 'r1', title: null })
+  })
+
   it('makes none for known ones, or without a network', async () => {
     const { recipes, collection, items } = setup([], [summary('r1', 'Lasagne')])
     await recipes.sync()

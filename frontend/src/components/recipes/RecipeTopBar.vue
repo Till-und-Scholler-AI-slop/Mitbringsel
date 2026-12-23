@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import { useInBackground } from '@/composables/useBackgroundScope'
 import { useViewportChange } from '@/composables/useViewportChange'
 import { backOrReplace, entryBefore } from '@/router/historyNav'
 import { useListsStore } from '@/stores/lists'
@@ -71,9 +72,11 @@ const backTexts = computed(() => {
 })
 
 // The page stays for another recipe, whose entry before is another one. Not
-// useRoute(): the page may stay behind a window (App.vue).
+// useRoute(): the page may stay behind a window (App.vue). There the entry
+// before is the one of the window, so the way back stays as it was.
+const inBackground = useInBackground()
 watch(router.currentRoute, () => {
-  back.value = wayBack()
+  if (!inBackground.value) back.value = wayBack()
   goingBack = false
 })
 

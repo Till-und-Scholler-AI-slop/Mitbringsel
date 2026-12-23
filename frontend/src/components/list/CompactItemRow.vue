@@ -48,8 +48,11 @@ const quantity = computed(() => quantityText(props.item))
       <span v-if="item.note || origin" class="line">
         <span v-if="item.note" class="note">{{ item.note }}</span>
         <template v-if="origin">
-          <RecipeOriginTag :name="origin.title ?? t('list.row.unknownRecipe')" />
-          <span class="sr-only">{{
+          <RecipeOriginTag
+            :name="origin.title ?? t('list.row.unknownRecipe')"
+            :pending="origin.pending"
+          />
+          <span v-if="!origin.pending" class="sr-only">{{
             origin.title === null
               ? t('list.row.fromUnknownRecipe')
               : t('list.row.fromRecipe', { name: origin.title })

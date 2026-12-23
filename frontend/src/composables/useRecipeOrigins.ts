@@ -8,8 +8,9 @@ import type { Item } from '@/types/api'
 /**
  * Which recipe each of the open `items` of a list comes from (issue #527).
  * One look-up per recipe and list, not per row, and rows keep the same object
- * while its name stays the same. If a recipe is unknown here, the store asks
- * the server once for all of them (findTitles); never per item.
+ * while its name stays the same. The store hears of all these recipes and
+ * asks the server once for the unknown ones together (findTitles); never per
+ * item.
  */
 export function useRecipeOrigins(items: () => readonly Item[]) {
   const recipes = useRecipesStore()
@@ -24,18 +25,16 @@ export function useRecipeOrigins(items: () => readonly Item[]) {
       if (!recipeId || found.has(recipeId)) continue
       const origin = recipes.originOf(recipeId)
       const before = previous?.get(recipeId)
-      found.set(recipeId, before && before.title === origin?.title ? before : origin)
+      const same = before && before.title === origin?.title && before.pending === origin?.pending
+      found.set(recipeId, same ? before : origin)
     }
     return found
   })
 
-  const unknown = computed(() =>
-    [...origins.value].filter(([, origin]) => origin?.title === null).map(([id]) => id),
-  )
   watch(
-    [unknown, online],
-    ([ids, isOnline]) => {
-      if (isOnline && ids.length > 0) void recipes.findTitles(ids)
+    [origins, online],
+    ([found, isOnline]) => {
+      if (isOnline && found.size > 0) void recipes.findTitles([...found.keys()])
     },
     { immediate: true },
   )

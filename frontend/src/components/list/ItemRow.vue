@@ -79,6 +79,14 @@ const recentShown = computed(() => props.recent !== null && !done.value)
 const recentName = computed(() => (recentShown.value ? (props.recent?.name ?? null) : null))
 const editingShown = computed(() => props.editing && !done.value)
 const originShown = computed(() => (done.value ? null : props.origin))
+// Says nothing while the name may still come.
+const originText = computed(() => {
+  const origin = originShown.value
+  if (!origin || origin.pending) return null
+  return origin.title === null
+    ? t('list.row.fromUnknownRecipe')
+    : t('list.row.fromRecipe', { name: origin.title })
+})
 const pendingShown = computed(() => props.pending && !done.value)
 // A done item comes back with a tap first, so it keeps the plain row.
 const selectableShown = computed(() => props.selectable && !done.value)
@@ -94,11 +102,6 @@ const avatarSize = computed(() => {
 // the label of its button.
 const details = computed(() => {
   const parts = [props.item.name, quantity.value, done.value ? null : props.item.note]
-  const from = originShown.value
-    ? originShown.value.title === null
-      ? t('list.row.fromUnknownRecipe')
-      : t('list.row.fromRecipe', { name: originShown.value.title })
-    : null
   const by = props.person
     ? t(done.value ? 'list.row.checkedBy' : 'list.row.addedBy', { name: props.person.name })
     : null
@@ -109,7 +112,7 @@ const details = computed(() => {
     : null
   const editing = editingShown.value ? t('list.row.editingLabel') : null
   const pending = pendingShown.value ? t('list.row.pendingLabel') : null
-  return [...parts, from, by, recent, editing, pending].filter(Boolean).join(', ')
+  return [...parts, originText.value, by, recent, editing, pending].filter(Boolean).join(', ')
 })
 const label = computed(
   () => `${details.value} – ${t(done.value ? 'list.row.uncheck' : 'list.row.check')}`,

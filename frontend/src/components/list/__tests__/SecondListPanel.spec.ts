@@ -7,8 +7,9 @@ import { ApiError } from '@/services/api/client'
 import { rememberTab } from '@/services/contextOverview'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
+import { useRecipesStore } from '@/stores/recipes'
 import { provideContextOverview } from '@/composables/useContextOverview'
-import { makeItem, makeList } from '@/test/fixtures'
+import { makeItem, makeList, makeRecipe } from '@/test/fixtures'
 import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { Item, List } from '@/types/api'
 
@@ -84,6 +85,20 @@ describe('SecondListPanel', () => {
     expect(rows.map((r) => r.get('.name').text())).toEqual(['Brötchen', 'Kuchen'])
     expect(rows[0]!.get('.note').text()).toBe('Vollkorn')
     expect(rows[1]!.get('.quantity').text()).toBe('2 Stück')
+  })
+
+  it('names the recipe an item comes from (#527)', async () => {
+    useRecipesStore().recipes.r1 = makeRecipe({ id: 'r1', title: 'Lasagne' })
+    itemsService.list.mockResolvedValue([
+      item('i1', 'Hackfleisch', { recipeId: 'r1' }),
+      item('i2', 'Kuchen'),
+    ])
+
+    const wrapper = await mountPanel()
+
+    const rows = wrapper.get('ul[aria-label="Bäcker"]').findAll('li')
+    expect(rows[0]!.get('.origin').text()).toBe('Lasagne')
+    expect(rows[1]!.find('.origin').exists()).toBe(false)
   })
 
   it('adds to the pinned list with a bar named after it', async () => {

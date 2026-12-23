@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { computed, defineComponent, h, type VNode } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createWebHistory, RouterView, type Router, type RouterHistory } from 'vue-router'
+import {
+  createWebHistory,
+  RouterView,
+  type RouteLocationNormalizedLoaded,
+  type Router,
+  type RouterHistory,
+} from 'vue-router'
 
+import BackgroundScope from '@/components/layout/BackgroundScope.vue'
 import { createAppI18n } from '@/i18n'
 import { makeList, makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
@@ -47,11 +54,31 @@ async function open(...paths: string[]) {
       { path: '/recipes', name: 'recipes', component: STUB },
       { path: '/recipes/:id', name: 'recipe', component: RecipeReadView, props: true },
       { path: '/recipes/:id/edit', name: 'recipe-edit', component: STUB },
+      { path: '/settings', name: 'settings', component: STUB },
     ],
     history,
   )
   for (const path of paths) await router.push(path)
-  mount(defineComponent({ setup: () => () => h(RouterView) }), {
+  // Like App.vue: the page stays behind the window of the settings.
+  let page: RouteLocationNormalizedLoaded = router.currentRoute.value
+  const background = computed(() => {
+    const route = router.currentRoute.value
+    if (route.name === 'settings') return page
+    page = route
+    return null
+  })
+  const App = defineComponent({
+    setup: () => () =>
+      h(
+        RouterView,
+        { route: background.value ?? undefined },
+        {
+          default: ({ Component }: { Component: VNode }) =>
+            h(BackgroundScope, { active: background.value !== null }, () => h(Component)),
+        },
+      ),
+  })
+  mount(App, {
     global: { plugins: [createAppI18n(['de'], null), router, fake.pinia] },
     attachTo: document.body,
   })
@@ -141,6 +168,21 @@ describe('the back button of a recipe', () => {
 
       expect(toList().getAttribute('aria-label')).toBe('Zurück zur Liste')
       expect(toList().textContent?.trim()).toBe('Liste')
+    })
+
+    it('stays as it is behind the window of the settings', async () => {
+      const router = await open(LIST, '/recipes/r1')
+      const at = position()
+
+      await router.push('/settings')
+      await flushPromises()
+      expect(toList().getAttribute('href')).toBe(LIST)
+      expect(toList().textContent?.trim()).toBe('Liste')
+
+      router.back()
+      await isAt(router, '/recipes/r1', at)
+      toList().click()
+      await isAt(router, LIST, at - 1)
     })
 
     it('leads there again after changing the recipe in the editor', async () => {

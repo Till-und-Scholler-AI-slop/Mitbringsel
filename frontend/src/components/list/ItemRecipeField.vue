@@ -9,7 +9,8 @@ import { useRecipesStore } from '@/stores/recipes'
 // The recipe an item comes from, at the top of its form (design
 // "rezept-formular-*"): a link that opens the recipe. Without a name (the user
 // cannot read it, or this device does not know it) it only says that there is
-// one. Nothing for an own recipe that was deleted.
+// one. Nothing for an own recipe that was deleted. While the name may still
+// come (just after a start), that line keeps its place unseen.
 const props = defineProps<{ recipeId: string }>()
 
 const { t } = useI18n()
@@ -34,7 +35,7 @@ const origin = computed(() => recipes.originOf(props.recipeId))
       </span>
       <BaseIcon class="chevron" name="chevronRight" :size="20" />
     </RouterLink>
-    <p v-else class="origin origin--unknown">
+    <p v-else :class="['origin', 'origin--unknown', { 'origin--pending': origin.pending }]">
       <span class="icon" aria-hidden="true">
         <BaseIcon class="hat" name="chefHat" :size="20" :stroke-width="2.25" />
       </span>
@@ -66,6 +67,10 @@ const origin = computed(() => recipes.originOf(props.recipeId))
 
 .origin--unknown {
   min-height: 3rem;
+}
+
+.origin--pending {
+  visibility: hidden;
 }
 
 .icon {

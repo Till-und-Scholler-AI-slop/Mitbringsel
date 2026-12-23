@@ -10,7 +10,7 @@ import { createAppI18n } from '@/i18n'
 import { rememberGrouped } from '@/services/groupedLists'
 import { categoryFromName } from '@/services/itemCategory/match'
 import { formatHLC } from '@/services/sync/hlc'
-import { makeItem, makeList, makeSuggestion } from '@/test/fixtures'
+import { makeItem, makeList, makeRecipe, makeSuggestion } from '@/test/fixtures'
 import { createFakeStores } from '@/test/stores'
 import type { Item, List } from '@/types/api'
 
@@ -130,6 +130,23 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   localStorage.clear()
+})
+
+describe.each([
+  ['flat', false],
+  ['grouped', true],
+])('ListItems: where an item comes from (#527), %s', (_, isGrouped) => {
+  it('names the recipe in the row of the item, and nothing without one', async () => {
+    rememberGrouped('l1', isGrouped)
+    const items = [{ ...item('milk', 'Milch', 'a0'), recipeId: 'r1' }, item('bread', 'Brot', 'a1')]
+    const { wrapper, stores } = await setup({ items })
+    stores.recipes.recipes.r1 = makeRecipe({ id: 'r1', title: 'Pfannkuchen' })
+    await flushPromises()
+
+    expect(wrapper.findAll('section.group h2').length > 0).toBe(isGrouped)
+    expect(wrapper.get('[data-sort-id="milk"] .origin').text()).toBe('Pfannkuchen')
+    expect(wrapper.find('[data-sort-id="bread"] .origin').exists()).toBe(false)
+  })
 })
 
 describe('ListItems: a list grouped by category', () => {
