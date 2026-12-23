@@ -206,7 +206,7 @@ describe('RecipeEditor in two columns', () => {
     for (const part of ['Dein Zutaten-Zettel', 'Dauer', 'Einordnen', 'Wer sieht es?']) {
       expect(aside).toContain(part)
     }
-    expect(aside).toContain('Dauer und Einordnen sind freiwillig.')
+    expect(aside).toContain('Bild, Dauer und Einordnen sind freiwillig.')
   })
 
   it('names the saved recipe in the head of a change and deletes it from the side', async () => {

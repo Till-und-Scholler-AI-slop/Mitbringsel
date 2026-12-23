@@ -3,12 +3,12 @@ import { useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import RecipePicture from '@/components/recipes/RecipePicture.vue'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 
 import ClassifyCard from './ClassifyCard.vue'
 import DeleteRecipeButton from './DeleteRecipeButton.vue'
 import DurationRow from './DurationRow.vue'
+import EditorPicture from './EditorPicture.vue'
 import IngredientSlip from './IngredientSlip.vue'
 import VisibilityPicker from './VisibilityPicker.vue'
 
@@ -20,7 +20,7 @@ import VisibilityPicker from './VisibilityPicker.vue'
 withDefaults(defineProps<{ hint: string; deletable: boolean; alert?: boolean }>(), {
   alert: false,
 })
-defineEmits<{ change: [step: number]; delete: [] }>()
+defineEmits<{ image: []; change: [step: number]; delete: [] }>()
 
 const { t } = useI18n()
 const draft = useRecipeDraft()
@@ -32,11 +32,7 @@ const headingId = useId()
        not under the one of the open step. -->
   <aside class="finish" :aria-labelledby="headingId">
     <h2 :id="headingId" class="sr-only">{{ t('recipes.editor.aside') }}</h2>
-    <RecipePicture
-      :recipe-id="draft.id"
-      :title="draft.content.value.title"
-      :image="draft.image.value"
-    />
+    <EditorPicture @open="$emit('image')" />
     <IngredientSlip heading :content="draft.content.value" @change="$emit('change', $event)" />
     <DurationRow />
     <ClassifyCard />

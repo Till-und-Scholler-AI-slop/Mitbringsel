@@ -298,6 +298,35 @@ describe('in a draft', () => {
     expect(store.draft(id)?.imageChange).toBeUndefined()
   })
 
+  it('comes back after it was removed, unless another one was chosen since', async () => {
+    const { store, data } = await openTab()
+    expect(store.removeImageWithUndo(R1)).toBeNull()
+    await store.startEdit(R1)
+
+    store.removeImageWithUndo(R1)!()
+    expect(store.draftImage(R1).image).toEqual(OLD)
+    expect(store.draft(R1)?.imageChange).toBeUndefined()
+
+    store.chooseImage(R1, photo(1), CROP)
+    const chosen = store.draftImage(R1)
+    const undo = store.removeImageWithUndo(R1)!
+    expect(undo()).toBe(true)
+    expect(store.draftImage(R1)).toEqual(chosen)
+    await flushPromises()
+    await vi.waitFor(async () => {
+      expect((await data.readRecipeImages(ME))?.[0]?.draft?.kind).toBe('new')
+    })
+
+    const late = store.removeImageWithUndo(R1)!
+    store.chooseImage(R1, photo(2))
+    late()
+    expect(store.draftImage(R1).files?.large).toEqual(photo(2).large)
+
+    store.discardDraft(R1)
+    expect(late()).toBe(false)
+    expect(store.draftImage(R1).image).toEqual(OLD)
+  })
+
   it('goes with the draft, also from the device', async () => {
     const { store, data } = await openTab()
     await store.startEdit(R1)

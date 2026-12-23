@@ -401,6 +401,18 @@ export function createRecipeImages(
     )
   }
 
+  /**
+   * The way back to the image the draft has now, for "Rückgängig" after
+   * taking it away. It does nothing once the draft has an image again.
+   */
+  function undoOfRemoval(id: string): () => void {
+    const before = entries.value[id]?.draft
+    return () => {
+      if (entries.value[id]?.draft && topChange(id, { draft: true })?.kind !== 'removed') return
+      setDraft(id, (key, changedAt) => (before ? { ...before, key, changedAt } : null))
+    }
+  }
+
   // ---- Drafts and recipes come and go ----
 
   /**
@@ -732,6 +744,7 @@ export function createRecipeImages(
     choose,
     crop,
     remove,
+    undoOfRemoval,
     dropDraft,
     promote,
     dropRecipe,
