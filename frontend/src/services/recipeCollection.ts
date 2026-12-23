@@ -33,6 +33,7 @@ import type {
   RecipeCuisine,
   RecipeDiet,
   RecipeDifficulty,
+  RecipeImage,
   RecipeSeason,
   RecipeSummary,
   RecipeVisibility,
@@ -58,6 +59,8 @@ export interface CollectionEntry {
   servings: number
   durationMinutes: number | null
   visibility: RecipeVisibility
+  /** null without one: the tile shows the cover. */
+  image: RecipeImage | null
   /** null for a draft never saved. */
   author: Recipe['author'] | null
   /** The author of the original of an own copy ("nach Sophie"), else null. */
@@ -129,6 +132,7 @@ function ownEntry(
       servings: c.servings,
       durationMinutes: c.durationMinutes ?? null,
       visibility: c.visibility,
+      image: recipe?.image ?? null,
       author: recipe?.author ?? null,
       copiedFrom: recipe?.copiedFrom?.authorName ?? null,
       saved: false,
@@ -154,6 +158,7 @@ function ownEntry(
     servings: recipe.servings,
     durationMinutes: recipe.durationMinutes,
     visibility: recipe.visibility,
+    image: recipe.image,
     author: recipe.author,
     copiedFrom: recipe.copiedFrom?.authorName ?? null,
     saved: recipe.saved,
@@ -179,6 +184,7 @@ function summaryEntry(s: RecipeSummary): CollectionEntry {
     servings: s.servings,
     durationMinutes: s.durationMinutes,
     visibility: s.visibility,
+    image: s.image,
     author: s.author,
     // The summary does not name the original; only own copies show it.
     copiedFrom: null,

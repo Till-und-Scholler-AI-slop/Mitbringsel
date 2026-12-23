@@ -33,6 +33,7 @@ function entry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
     servings: 4,
     durationMinutes: null,
     visibility: 'private',
+    image: null,
     author: null,
     copiedFrom: null,
     saved: false,

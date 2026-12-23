@@ -77,10 +77,10 @@ Mit den echten Images ausprobiert (Docker 29, Dezember 2026):
 
 ### Cache im Browser
 
-- **Bilder** kommen mit `Cache-Control: private, no-cache` und einem `ETag` aus `file_id` und Größe. Der Browser fragt jedes Mal nach, das Backend prüft Sitzung und Leseregel und antwortet meist `304` ohne Inhalt. Dazu `X-Content-Type-Options: nosniff`. Ein `404` trägt `no-store`; Chrome und Firefox verwerfen damit auch ihr gespeichertes Bild (ausprobiert).
+- **Bilder** kommen mit `Cache-Control: private, no-cache` und einem `ETag` aus `file_id` und Größe. Nach jedem Laden der Seite fragt der Browser nach, bevor er ein Bild zeigt; das Backend prüft Sitzung und Leseregel und antwortet meist `304` ohne Inhalt. Innerhalb einer geöffneten Seite darf er ein schon geladenes Bild ohne neue Anfrage wieder zeigen (gemessen mit Chrome 159). Wird der Zugriff entzogen, ist das Bild dort also so lange zu sehen wie der Text des Rezepts, längstens bis zum Neuladen. Dazu `X-Content-Type-Options: nosniff`. Ein `404` trägt `no-store`; Chrome und Firefox verwerfen damit auch ihr gespeichertes Bild (ausprobiert).
 - **Beim Abmelden und beim Löschen des Kontos** schickt das Backend `Clear-Site-Data: "cache"`. Das leert den HTTP-Cache, nicht IndexedDB und nicht die App-Shell des Service Workers (ausprobiert mit Chrome 159 und Firefox 162). `"storage"` darf nicht dabeistehen, es löschte beides.
 - **Unterstützung** [3]: Safari ab 17, Firefox ab 138, Chrome nur teilweise und mit dem Hinweis, dass es sekundenlang hängen kann. Am Desktop waren es mit 400 Bildern höchstens 30 ms. Schritt 4 misst es auf Android: Das Abmelden bricht im Client nach 15 Sekunden ab, und dann blieben die Daten auf dem Gerät. Dauert es dort merklich, bekommt das Leeren eine eigene Anfrage, auf die das Abmelden nicht wartet.
-- **Ohne Unterstützung** bleiben Bilder im Browser-Cache, bis er sie verdrängt. Die App zeigt sie nicht, weil jede Anzeige erst beim Backend nachfragt. Lesen könnte sie nur, wer an die Dateien des Browsers kommt. Dasselbe gilt, wenn eine Sitzung nur abläuft.
+- **Ohne Unterstützung** bleiben Bilder im Browser-Cache, bis er sie verdrängt. Die App zeigt sie nicht: Sie zeigt nur Bilder von Rezepten, die der angemeldete Nutzer lesen darf, und nach dem Laden der Seite fragt der Browser vor jedem Bild beim Backend nach. Lesen könnte sie nur, wer an die Dateien des Browsers kommt. Dasselbe gilt, wenn eine Sitzung nur abläuft.
 
 ### Auf dem Gerät
 

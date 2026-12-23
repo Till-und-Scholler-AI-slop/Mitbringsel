@@ -981,6 +981,10 @@
         "saved": "The saved recipes could not be loaded."
       }
     },
+    "picture": {
+      "alt": "Picture of {title}",
+      "altUntitled": "Picture of the recipe"
+    },
     "tile": {
       "servings": "{count} serving | {count} servings",
       "draft": "Draft",

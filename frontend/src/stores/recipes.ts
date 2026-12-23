@@ -10,13 +10,20 @@ import {
   type RecipeDraft,
 } from '@/services/recipeContent'
 import { draftChanges } from '@/services/recipeEditor'
+import { newerImage } from '@/services/recipeImage'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
 import { newerByServerSeq, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
-import type { ApiErrorCode, Recipe, RecipeContent, RecipeSummary } from '@/types/api'
+import type {
+  ApiErrorCode,
+  Recipe,
+  RecipeContent,
+  RecipeImageState,
+  RecipeSummary,
+} from '@/types/api'
 
 export type { RecipeDraft } from '@/services/recipeContent'
 
@@ -253,13 +260,26 @@ export function defineRecipesStore(
       })
     }
 
+    // Text and image have a number each (serverSeq, imageSeq): the newer one
+    // of both stays, so a late answer brings back neither.
     function setRecipe(recipe: Recipe) {
-      recipes.value[recipe.id] = newerByServerSeq(recipes.value[recipe.id], recipe)
+      const held = toRaw(recipes.value[recipe.id])
+      recipes.value[recipe.id] = { ...newerByServerSeq(held, recipe), ...newerImage(held, recipe) }
       // The server just delivered it, so it exists: a mark was a false alarm.
       goneElsewhere.value.delete(recipe.id)
       touchedRecipes.add(recipe.id)
       changedAtClock.set(recipe.id, ++clock)
       persistRecipes([recipe.id])
+    }
+
+    // Takes over the image an answer names for an own recipe, if it is newer
+    // than the one held. A new image does not change the serverSeq, so
+    // nothing else would load it.
+    function adoptImage(id: string, server: RecipeImageState) {
+      const held = toRaw(recipes.value[id])
+      if (!held || held.imageSeq >= server.imageSeq) return
+      recipes.value[id] = { ...held, ...newerImage(held, server) }
+      persistRecipes([id])
     }
 
     function dropRecipe(id: string) {
@@ -387,7 +407,8 @@ export function defineRecipesStore(
     /**
      * Brings the own recipes up to date: asks for the collection and loads
      * the own recipes that are missing or changed (serverSeq), in batches of
-     * MAX_RECIPES_PER_GET. Own recipes the collection no longer names are
+     * MAX_RECIPES_PER_GET. An image that is new since (imageSeq) comes from
+     * the collection itself. Own recipes the collection no longer names are
      * removed here, unless they were saved while it ran; a recipe removed
      * here while it ran does not come back. A draft of a recipe that changed
      * or was removed goes with the old version if it loses nothing and no
@@ -450,6 +471,7 @@ export function defineRecipesStore(
           if (own.has(id) || (changedAtClock.get(id) ?? 0) >= startedAt) continue
           replaceOwnRecipe(id, null, storedDrafts.get(id))
         }
+        for (const s of summaries) if (own.has(s.id)) adoptImage(s.id, s)
         // The draft of a saved recipe this device no longer holds (gone
         // before this sync, e.g. before a reload) is a deleted one too. One
         // saved while the sync ran is held here, so it is left out.

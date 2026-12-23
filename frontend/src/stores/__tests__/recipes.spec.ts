@@ -10,7 +10,7 @@ import type { RecipesService } from '@/services/api/recipes'
 import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { createLocalData, LOCAL_DATA_DB_NAME, type LocalData } from '@/services/storage/localData'
 import { COLLECTION_MAX_AGE_MS, defineRecipesStore } from '@/stores/recipes'
-import { makeRecipe, makeUser } from '@/test/fixtures'
+import { makeRecipe, makeRecipeImage, makeUser } from '@/test/fixtures'
 import { deferred } from '@/test/helpers'
 import { createFakeStores } from '@/test/stores'
 import type { Recipe, RecipeContent, RecipeSummary } from '@/types/api'
@@ -1235,6 +1235,111 @@ describe('recipes store', () => {
       await Promise.all([stores.recipes.sync(), stores.recipes.sync()])
 
       expect(services.recipes.collection).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('image (imageSeq)', () => {
+    const A = makeRecipeImage({ id: 'a' })
+    const B = makeRecipeImage({ id: 'b', focusX: 0.2, zoom: 2 })
+
+    // The store holds the recipe with image A (imageSeq 5).
+    async function holding(overrides: Partial<Recipe> = {}) {
+      const ctx = setup()
+      const held = recipe({ serverSeq: 3, image: A, imageSeq: 5, ...overrides })
+      ctx.services.recipes.get.mockResolvedValueOnce(held)
+      await ctx.stores.recipes.fetch(R1)
+      await flushPromises()
+      ctx.storage.writeRecipes.mockClear()
+      return { ...ctx, held }
+    }
+
+    it.each([
+      ['another image', { image: B, imageSeq: 8 }],
+      ['another crop', { image: { ...A, focusY: 0.9 }, imageSeq: 8 }],
+      ['no image any more', { image: null, imageSeq: 8 }],
+    ])('takes %s from the collection, without loading the recipe', async (_, next) => {
+      const { stores, services, storage, held } = await holding()
+      services.recipes.collection.mockResolvedValueOnce([summary({ ...held, ...next })])
+
+      await stores.recipes.sync()
+      await flushPromises()
+
+      const now = { ...held, ...next }
+      expect(stores.recipes.get(R1)).toEqual(now)
+      expect(services.recipes.getMany).not.toHaveBeenCalled()
+      expect(storage.writeRecipes).toHaveBeenCalledExactlyOnceWith(ME, [now], [])
+    })
+
+    it.each([
+      ['an older one', { image: B, imageSeq: 4 }],
+      ['the same one', { image: A, imageSeq: 5 }],
+      ['none, as a server from before the images answers', { image: null, imageSeq: 0 }],
+    ])('leaves its image when the collection has %s', async (_, next) => {
+      const { stores, services, storage, held } = await holding()
+      services.recipes.collection.mockResolvedValueOnce([summary({ ...held, ...next })])
+
+      await stores.recipes.sync()
+      await flushPromises()
+
+      expect(stores.recipes.get(R1)).toEqual(held)
+      expect(storage.writeRecipes).not.toHaveBeenCalled()
+    })
+
+    it('takes the text of an answer and keeps its newer image, and the other way round', async () => {
+      const { stores, services, storage, held } = await holding()
+      const text = { ...held, serverSeq: 9, title: 'Crêpes' }
+
+      services.recipes.get.mockResolvedValueOnce({ ...text, image: null, imageSeq: 0 })
+      await stores.recipes.fetch(R1)
+      expect(stores.recipes.get(R1)).toEqual(text)
+
+      services.recipes.get.mockResolvedValueOnce({ ...held, image: B, imageSeq: 8 })
+      await stores.recipes.fetch(R1)
+      await flushPromises()
+      const both = { ...text, image: B, imageSeq: 8 }
+      expect(stores.recipes.get(R1)).toEqual(both)
+      expect(storage.writeRecipes).toHaveBeenLastCalledWith(ME, [both], [])
+    })
+
+    it('takes the newer image if it changed between collection and batch', async () => {
+      const { stores, services, held } = await holding()
+      const inCollection = { ...held, serverSeq: 9, image: B, imageSeq: 8 }
+      const loaded = { ...inCollection, image: null, imageSeq: 10 }
+      services.recipes.collection.mockResolvedValueOnce([summary(inCollection)])
+      services.recipes.getMany.mockResolvedValueOnce([loaded])
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.get(R1)).toEqual(loaded)
+    })
+
+    it('does not bring back a recipe removed while the sync ran', async () => {
+      const { stores, services, held } = await holding()
+      const answer = deferred<RecipeSummary[]>()
+      services.recipes.collection.mockReturnValueOnce(answer.promise)
+      const syncing = stores.recipes.sync()
+      services.recipes.remove.mockResolvedValueOnce(undefined)
+      await stores.recipes.remove(R1)
+
+      answer.resolve([summary({ ...held, image: B, imageSeq: 8 })])
+      await syncing
+
+      expect(stores.recipes.get(R1)).toBeNull()
+    })
+
+    it('leaves an unsaved draft and its base alone', async () => {
+      const { stores, services, held } = await holding()
+      await stores.recipes.startEdit(R1)
+      stores.recipes.updateDraft(R1, content('Neu'))
+      const before = stores.recipes.draft(R1)
+      services.recipes.collection.mockResolvedValueOnce([
+        summary({ ...held, image: B, imageSeq: 8 }),
+      ])
+
+      await stores.recipes.sync()
+
+      expect(stores.recipes.get(R1)?.image).toEqual(B)
+      expect(stores.recipes.draft(R1)).toEqual(before)
     })
   })
 
@@ -2536,6 +2641,24 @@ describe('recipes store: after a reload', () => {
     expect(sent).toEqual([R2, R2])
     expect(server.held.size).toBe(1)
     await expect(third.data.readRecipeDrafts(ME)).resolves.toEqual([])
+  })
+
+  it('keeps an image taken from the collection on the device', async () => {
+    const server = fakeServer()
+    const image = makeRecipeImage({ id: 'b' })
+    const first = openApp(server.service)
+    vi.mocked(server.service.get).mockResolvedValueOnce(recipe())
+    await first.store.fetch(R1)
+    vi.mocked(server.service.collection).mockResolvedValueOnce([
+      summary(recipe({ image, imageSeq: 8 })),
+    ])
+    await first.store.sync()
+    await written(first.data)
+
+    const second = openApp(server.service)
+    await second.store.loadLocal()
+
+    expect(second.store.get(R1)).toEqual(recipe({ image, imageSeq: 8 }))
   })
 
   it('keeps the collection in memory only: nothing of it reaches IndexedDB', async () => {

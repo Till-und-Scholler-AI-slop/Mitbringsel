@@ -981,6 +981,10 @@
         "saved": "Die gemerkten Rezepte konnten nicht geladen werden."
       }
     },
+    "picture": {
+      "alt": "Bild zu {title}",
+      "altUntitled": "Bild zum Rezept"
+    },
     "tile": {
       "servings": "{count} Portion | {count} Portionen",
       "draft": "Entwurf",

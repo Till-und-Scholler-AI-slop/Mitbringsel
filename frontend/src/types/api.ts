@@ -177,6 +177,15 @@ export type ReplaceRecipeRequest = Schemas['ReplaceRecipeRequest']
 /** Who may read a recipe besides its author. */
 export type RecipeVisibility = Schemas['RecipeVisibility']
 
+/** The one image of a recipe and which part of it is shown (ADR 0018). */
+export type RecipeImage = Schemas['RecipeImage']
+
+/** `image` and `imageSeq` as every answer with a recipe has them. */
+export type RecipeImageState = Schemas['RecipeImageState']
+
+/** The two files of an image: `large` and `preview`. */
+export type RecipeImageSize = Schemas['RecipeImageSize']
+
 /** Why a recipe is in the collection (mine, saved, household). */
 export type RecipeRelation = Schemas['RecipeRelation']
 

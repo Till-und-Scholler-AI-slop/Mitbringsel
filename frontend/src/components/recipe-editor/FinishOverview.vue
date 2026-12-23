@@ -3,7 +3,7 @@ import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import RecipeCover from '@/components/recipes/RecipeCover.vue'
+import RecipePicture from '@/components/recipes/RecipePicture.vue'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 import { useMissingCard } from '@/composables/useRecipeFinish'
 import { trimSpace } from '@/services/recipeContent'
@@ -16,10 +16,9 @@ import MissingCard from './MissingCard.vue'
 import VisibilityPicker from './VisibilityPicker.vue'
 
 // The end of the editor, "Zum Schluss" (designs "rezepte-weg3b-a7", "c1",
-// "d2", "d5"): the cover, the name with what the recipe has and the way
+// "d2", "d5"): the picture, the name with what the recipe has and the way
 // back to the steps, after a try to save what is still missing, the slip,
-// and what is optional: duration, classification, who sees it. The picture
-// comes later in place of the cover.
+// and what is optional: duration, classification, who sees it.
 defineEmits<{ steps: []; change: [step: number]; fix: [problem: SaveProblem] }>()
 
 const { t } = useI18n()
@@ -46,7 +45,11 @@ defineExpose({
 
 <template>
   <section class="end">
-    <RecipeCover :recipe-id="draft.id" :title="draft.content.value.title" />
+    <RecipePicture
+      :recipe-id="draft.id"
+      :title="draft.content.value.title"
+      :image="draft.image.value"
+    />
     <div class="top">
       <div class="names">
         <h2 ref="heading" :class="['title', { 'title--untitled': !named }]" tabindex="-1">

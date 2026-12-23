@@ -9,10 +9,10 @@ import AppFrame from '@/components/layout/AppFrame.vue'
 import RecipeActions from '@/components/recipes/RecipeActions.vue'
 import RecipeAddToList from '@/components/recipes/RecipeAddToList.vue'
 import RecipeCopyButton from '@/components/recipes/RecipeCopyButton.vue'
-import RecipeCover from '@/components/recipes/RecipeCover.vue'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
 import RecipeDraftHint from '@/components/recipes/RecipeDraftHint.vue'
 import RecipeFacts from '@/components/recipes/RecipeFacts.vue'
+import RecipePicture from '@/components/recipes/RecipePicture.vue'
 import RecipeSaveButton from '@/components/recipes/RecipeSaveButton.vue'
 import RecipeSlip from '@/components/recipes/RecipeSlip.vue'
 import RecipeSteps from '@/components/recipes/RecipeSteps.vue'
@@ -197,7 +197,11 @@ function toList() {
 <template>
   <AppFrame section="recipes" :bottom-bar="addable !== null">
     <div class="read">
-      <RecipeTopBar :title="recipe?.title ?? ''" :title-element="desktop ? null : head">
+      <RecipeTopBar
+        :title="recipe?.title ?? ''"
+        :title-element="desktop ? null : head"
+        :photo="Boolean(recipe?.image)"
+      >
         <RecipeActions
           v-if="own && !leaving"
           :recipe-id="id"
@@ -223,8 +227,13 @@ function toList() {
           <div v-if="recipe || draft" class="intro">
             <template v-if="recipe">
               <div ref="head" class="head">
-                <div class="picture">
-                  <RecipeCover :recipe-id="recipe.id" :title="recipe.title" size="head" />
+                <div :class="['picture', { 'picture--photo': recipe.image }]">
+                  <RecipePicture
+                    :recipe-id="recipe.id"
+                    :title="recipe.title"
+                    :image="recipe.image"
+                    size="head"
+                  />
                 </div>
                 <RecipeTitleTag :title="recipe.title" :lang="recipe.locale" />
               </div>
@@ -336,6 +345,14 @@ function toList() {
   border: var(--border-width-lg) solid var(--color-on-accent);
   border-radius: 28px;
   box-shadow: 0 5px 0 var(--color-shadow);
+}
+
+/* A photo gets more height on the phone (board "rezepte-ansicht-d-fremd"),
+   also while it loads or cannot be loaded, so nothing moves. */
+@media (width < 48rem) {
+  .picture--photo {
+    min-height: 236px;
+  }
 }
 
 .missing {

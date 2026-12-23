@@ -150,6 +150,8 @@
   --duration-toast-out: 0.16s;
   /* A row in the list column rises a little under the pointer. */
   --duration-lift: 0.15s;
+  /* The picture of a recipe fades in over its cover. */
+  --duration-picture: 0.2s;
   --easing-toast-in: cubic-bezier(0.2, 0.9, 0.3, 1);
   /* Cards of the context column collapse to a bar and open again: the card
      changes its height, its content fades out fast and in a little later. */

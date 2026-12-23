@@ -4,7 +4,7 @@ import { makeRecipe } from '@/test/fixtures'
 import { stubFetch, withSignal } from '@/test/helpers'
 import type { RecipeContent, RecipeSummary } from '@/types/api'
 
-import { recipesService } from '../recipes'
+import { recipeImageUrl, recipesService } from '../recipes'
 
 const ID = '0190a8c4-0000-7000-8000-0000000000e1'
 const OTHER = '0190a8c4-0000-7000-8000-0000000000e2'
@@ -96,6 +96,25 @@ describe('recipesService', () => {
 
     await expect(recipesService.collection()).resolves.toEqual([summary])
     expect(fetch).toHaveBeenCalledWith('/api/v1/me/recipes', withSignal())
+  })
+
+  it('fills in the image fields a server from before the images leaves out', async () => {
+    const { image, imageSeq, ...old } = makeRecipe({ id: ID })
+    const filled = { ...old, image: null, imageSeq: 0 }
+    expect(filled).toEqual({ ...old, image, imageSeq })
+
+    stubFetch(() => Response.json(old))
+    await expect(recipesService.get(ID)).resolves.toEqual(filled)
+    await expect(recipesService.create({ id: ID, recipe: content })).resolves.toEqual(filled)
+    await expect(recipesService.replace(ID, 4, content)).resolves.toEqual(filled)
+
+    stubFetch(() => Response.json({ recipes: [old] }))
+    await expect(recipesService.getMany([ID])).resolves.toEqual([filled])
+    await expect(recipesService.collection()).resolves.toEqual([filled])
+  })
+
+  it('builds the address of an image', () => {
+    expect(recipeImageUrl(ID, 'i1', 'preview')).toBe(`/api/v1/recipes/${ID}/images/i1/preview`)
   })
 
   it('replaces a recipe with the serverSeq the edit started from', async () => {

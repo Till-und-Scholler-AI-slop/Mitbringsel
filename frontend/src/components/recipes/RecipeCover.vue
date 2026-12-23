@@ -7,9 +7,10 @@ import { coverColor, coverLetters } from '@/services/recipeCover'
 // boards "rezepte-weg3b-*"): a colored area with a few things drawn on it
 // and two letters of the title. The color comes from the ID, so it stays
 // while the title is typed. Only decoration: the title stands next to it.
-// Later the picture of a recipe takes its place. As a tile (the recipe
-// collection) and as the head of the recipe view it fills the frame its
-// parent draws; the head keeps its lower edge free for the title.
+// RecipePicture shows it, also below a picture that is still loading. As a
+// tile (the recipe collection) and as the head of the recipe view it fills
+// the frame its parent draws; the head keeps its lower edge free for the
+// title.
 const props = defineProps<{
   recipeId: string
   title: string
