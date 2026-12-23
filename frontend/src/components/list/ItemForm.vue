@@ -7,6 +7,7 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 import BaseInput from '@/components/base/BaseInput.vue'
 import BaseTextarea from '@/components/base/BaseTextarea.vue'
 import CategoryField from '@/components/list/CategoryField.vue'
+import ItemRecipeField from '@/components/list/ItemRecipeField.vue'
 import ItemSuggestions from '@/components/list/ItemSuggestions.vue'
 import QuantityStepper from '@/components/list/QuantityStepper.vue'
 import UnitPicker from '@/components/list/UnitPicker.vue'
@@ -141,6 +142,7 @@ defineExpose({ focusName, editChanges, changedCategory })
 <template>
   <form ref="form" class="form" novalidate @submit.prevent="onSubmit">
     <p v-if="!hideMeta" class="meta">{{ meta }}</p>
+    <ItemRecipeField v-if="item?.recipeId" :recipe-id="item.recipeId" />
     <div ref="nameField" class="name-field">
       <BaseInput
         v-model="name"

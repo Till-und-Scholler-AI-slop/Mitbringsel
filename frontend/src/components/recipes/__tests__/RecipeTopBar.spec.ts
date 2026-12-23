@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import { createAppI18n } from '@/i18n'
 import { createTestRouter } from '@/test/helpers'
+import { createFakeStores } from '@/test/stores'
 
 import RecipeTopBar from '../RecipeTopBar.vue'
 
@@ -13,6 +14,7 @@ const at = (element: Element, bottom: () => number) => {
 }
 
 beforeEach(() => {
+  createFakeStores()
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     queueMicrotask(() => callback(0))
     return 1

@@ -14,14 +14,16 @@ import { isOverlayRoute } from './overlayReturn'
  *
  * The recipes area changes its query while one stays on it (the search,
  * later the filters): that keeps the position. Into the area, out of it (a
- * recipe) and to another area the new content starts at its top. Every
- * other navigation keeps the position, as before there was a
+ * recipe) and to another area the new content starts at its top. So does a
+ * recipe opened from a shopping list (#527), however far that was scrolled.
+ * Every other navigation keeps the position, as before there was a
  * scrollBehavior. Into and out of a window (settings, manage household)
  * keeps it too: on the desktop the page stays behind the window.
  */
 export const scrollBehavior: RouterScrollBehavior = (to, from, savedPosition) => {
   if (savedPosition) return savedPosition
   if (isOverlayRoute(to) || isOverlayRoute(from)) return false
+  if (to.name === 'recipe' && from.name === 'list') return { top: 0 }
   if (!isRecipes(to) && !isRecipes(from)) return false
   if (isRecipes(to) && isRecipes(from) && recipeAreaOf(to.query) === recipeAreaOf(from.query)) {
     return false
