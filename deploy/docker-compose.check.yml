@@ -1,7 +1,7 @@
 # Only for check-backup.sh, loaded on top of the production files; never on
 # the server. Replaces the outside world of backup-offsite: a restic
 # repository in a volume instead of S3, and a heartbeat service that only
-# notes which URL was called.
+# notes which URL was called and what was sent along.
 services:
   backup-offsite:
     volumes:
@@ -10,7 +10,7 @@ services:
   heartbeat:
     image: restic/restic:0.20.0
     # BusyBox nc runs this script for each connection. The request line is
-    # "GET <path> HTTP/1.1".
+    # "GET <path> HTTP/1.1", or POST with a body after the headers.
     entrypoint:
       - nc
       - -lk
@@ -21,7 +21,12 @@ services:
       - -c
       - |
         read -r _ path _
-        echo "$$path" >>/tmp/pings
+        length=0
+        while read -r name value && [ "$${name%?}" ]; do
+          [ "$$name" != Content-Length: ] || length=$${value%?}
+        done
+        body=$$(head -c "$$length")
+        echo "$$path$${body:+ $$body}" >>/tmp/pings
         printf 'HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
     tmpfs: [/tmp]
     networks: [offsite]
