@@ -184,6 +184,20 @@ watch(
   line-height: 1rem;
 }
 
+/* A narrow window, as with a large font on the phone: as many columns as the
+   longest role ("Gründer:in") leaves room for, instead of four. */
+@media (width < 18rem) {
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr));
+  }
+
+  .role {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+}
+
 /* From transparent to the box color, so the cut-off row fades out. */
 .fade {
   position: absolute;

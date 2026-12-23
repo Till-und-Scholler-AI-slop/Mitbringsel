@@ -80,4 +80,18 @@ const { t } = useI18n()
 .chevron {
   flex: none;
 }
+
+/* A narrow window, as with a large font on the phone: the text has a line of
+   its own, icon and arrow stand above it, as in a household card. */
+@media (width < 18rem) {
+  .recipes-card {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .text {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
 </style>

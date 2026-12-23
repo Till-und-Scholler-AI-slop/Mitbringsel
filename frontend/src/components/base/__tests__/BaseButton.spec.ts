@@ -32,6 +32,16 @@ describe('BaseButton', () => {
     expect(style).toContain(`height: ${expectedSize}`)
   })
 
+  // Only on request: two buttons side by side must not wrap inside a word.
+  it('lets a long label wrap only with `wraps`', () => {
+    expect(mount(BaseButton).get('button').classes()).not.toContain('base-button--wraps')
+    expect(
+      mount(BaseButton, { props: { wraps: true } })
+        .get('button')
+        .classes(),
+    ).toContain('base-button--wraps')
+  })
+
   it('combines size and variant classes without dropping press feedback', () => {
     const classes = mount(BaseButton, {
       props: { variant: 'danger-solid', size: 'sm' },

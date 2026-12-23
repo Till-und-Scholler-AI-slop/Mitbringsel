@@ -221,6 +221,11 @@ function also(steps: number[]): string {
 /* A narrow slip, as with a large font: no columns, the quantity and then
    the name flow as text, so a name wraps as a whole and not inside a word. */
 @container (width < 18rem) {
+  .title {
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
   .rows {
     display: block;
   }

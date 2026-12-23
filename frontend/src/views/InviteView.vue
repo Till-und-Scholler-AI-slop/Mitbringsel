@@ -323,6 +323,30 @@ async function retry() {
   font-weight: var(--font-weight-semibold);
 }
 
+/* A narrow window, as with a large font on the phone: the title stops growing
+   just before "eingeladen!" and "durchatmen" would be wider than the bar. A
+   longer word breaks. */
+@media (width < 18rem) {
+  .heading {
+    max-width: 100%;
+  }
+
+  .title {
+    font-size: min(var(--font-size-3xl), 12.5vw);
+  }
+
+  .wait {
+    flex-wrap: wrap;
+    max-width: 100%;
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-lg);
+  }
+
+  .wait :deep(svg) {
+    flex: none;
+  }
+}
+
 /* Narrow desktop (48rem to 55rem): desktop header stacked above content, full
    width with rounded bottom corners like on the phone, so it does not look
    squeezed. */

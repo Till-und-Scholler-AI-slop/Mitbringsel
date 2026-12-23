@@ -52,7 +52,7 @@ Alles, was mehr als einmal vorkommt, wird eine Komponente in `components/base/` 
 
 | Komponente | Zweck |
 | --- | --- |
-| `BaseButton` | Varianten primary, secondary, ghost, danger, danger-solid (endgültiges „Ja“ in Bestätigungsdialogen); Größen; Lade- und Disabled-Zustand. `lg` steht am Handy allein in seiner Zeile: Nur dort darf bei großer Schrift ein zu langes Wort im Knopf brechen ([Design](design.md), „Große Schrift“) |
+| `BaseButton` | Varianten primary, secondary, ghost, danger, danger-solid (endgültiges „Ja“ in Bestätigungsdialogen); Größen; Lade- und Disabled-Zustand. `lg` steht am Handy allein in seiner Zeile: Nur dort darf bei großer Schrift ein zu langes Wort im Knopf brechen, bei `sm` und `md` nur mit `wraps`, wenn der Knopf ebenfalls allein in seiner Zeile steht ([Design](design.md), „Große Schrift“) |
 | `BaseIconButton` | Button nur mit Icon und verpflichtendem `aria-label` |
 | `BaseField` | Rahmen eines Formularfelds: Label (mit Zusatz wie „optional“), Hinweis oder Fehler darunter; gibt dem Control im Slot `id`, `aria-invalid` und `aria-describedby` |
 | `BaseInput` / `BaseTextarea` | Label, Fehlermeldung, `v-model`; beide in `BaseField` |

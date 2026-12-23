@@ -151,6 +151,18 @@ async function submit() {
   border-radius: var(--radius-md);
 }
 
+/* A narrow window, as with a large font on the phone: "Einfügen" stands
+   below the field, in full width. */
+@media (width < 18rem) {
+  .form :deep(.control) {
+    flex-direction: column;
+  }
+
+  .form :deep(.input) {
+    flex: none;
+  }
+}
+
 .limit,
 .no-link {
   display: flex;

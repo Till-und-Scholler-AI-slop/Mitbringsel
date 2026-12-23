@@ -201,4 +201,18 @@ const SHOPS: { key: string; icon: IconName }[] = [
 .chip.shop--hardware .chip-dot {
   background: var(--color-accent-sky);
 }
+
+/* A narrow window, as with a large font on the phone: logo and stickers do
+   not fit side by side. The stickers are only decoration, so they go. A
+   320px phone at 100 % (20rem) keeps them. */
+@media (width < 19rem) {
+  .stack {
+    display: none;
+  }
+
+  /* The logo stops growing before it is wider than a 320px phone. */
+  .brand .logo--phone {
+    font-size: min(1.75rem, 14vw);
+  }
+}
 </style>

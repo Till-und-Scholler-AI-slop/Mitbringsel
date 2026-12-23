@@ -90,7 +90,7 @@ async function loadAndContinue() {
     >
       {{ errorMessage }}
       <template #actions>
-        <BaseButton class="retry" @click="loadAndContinue">
+        <BaseButton class="retry" wraps @click="loadAndContinue">
           <BaseIcon name="retry" />{{ t('login.retry') }}
         </BaseButton>
       </template>
@@ -105,7 +105,7 @@ async function loadAndContinue() {
     <LoginNotice v-else-if="notice === 'loginFailed'" kind="error" :title="t('login.failed.title')">
       {{ t('login.failed.body') }}
       <template #actions>
-        <BaseButton class="retry" @click="signInWithGoogle">
+        <BaseButton class="retry" wraps @click="signInWithGoogle">
           <BaseIcon name="retry" />{{ t('login.retry') }}
         </BaseButton>
       </template>
@@ -208,6 +208,14 @@ h1 {
 @media (min-width: 48rem) {
   .tagline {
     display: none;
+  }
+}
+
+/* The title stops growing just before "Anmelden" would break: a 320px phone
+   from about 155 %. */
+@media (width < 18rem) {
+  h1 {
+    font-size: min(var(--font-size-2xl), 16.5vw);
   }
 }
 </style>

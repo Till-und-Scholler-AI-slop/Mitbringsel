@@ -22,6 +22,8 @@ const PRESS: Record<ButtonVariant, string | undefined> = {
   ghost: undefined,
 }
 
+// wraps: a long label may wrap and break in a narrow window (large fonts),
+// for an sm or md button that has its line to itself. lg always does.
 // While loading the button is disabled too, so a second click cannot start
 // the same action twice.
 withDefaults(
@@ -31,15 +33,29 @@ withDefaults(
     type?: 'button' | 'submit' | 'reset'
     loading?: boolean
     disabled?: boolean
+    wraps?: boolean
   }>(),
-  { variant: 'primary', size: 'md', type: 'button', loading: false, disabled: false },
+  {
+    variant: 'primary',
+    size: 'md',
+    type: 'button',
+    loading: false,
+    disabled: false,
+    wraps: false,
+  },
 )
 </script>
 
 <template>
   <button
     :type="type"
-    :class="['base-button', `base-button--${variant}`, `base-button--${size}`, PRESS[variant]]"
+    :class="[
+      'base-button',
+      `base-button--${variant}`,
+      `base-button--${size}`,
+      { 'base-button--wraps': wraps },
+      PRESS[variant],
+    ]"
     :disabled="disabled || loading"
     :aria-busy="loading || undefined"
   >
@@ -99,6 +115,16 @@ withDefaults(
     padding-inline: var(--space-3);
     overflow-wrap: anywhere;
     hyphens: auto;
+  }
+
+  /* An icon goes above the label once both do not fit on one line. */
+  .base-button--wraps {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    max-width: 100%;
+    padding: var(--space-1) var(--space-2);
+    border-radius: calc(var(--size-touch) / 2);
+    overflow-wrap: anywhere;
   }
 }
 

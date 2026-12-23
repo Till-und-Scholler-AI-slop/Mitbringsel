@@ -234,9 +234,9 @@ function goHome() {
 /* A narrow card (SettingsCard is the container), as with a large font on
    the phone: the house stands above the name, so the name gets the whole
    width and wraps between words, not after a few letters. "Umbenennen"
-   (below the heading there) is never wider than the card either: at 200 %
-   its word breaks (with a hyphen where the browser can), the pencil keeps
-   its size. */
+   (below the heading there) is never wider than the card either: the pencil
+   goes above the word once both do not fit on one line, and on a 320px phone
+   at 200 % the word breaks (with a hyphen where the browser can). */
 @container (width < 15rem) {
   .name-row {
     flex-direction: column;
@@ -245,6 +245,11 @@ function goHome() {
 
   .rename {
     max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px var(--space-1-5);
+    padding: var(--space-1) var(--space-2);
+    border-radius: 1.375rem;
     overflow-wrap: anywhere;
     hyphens: auto;
   }

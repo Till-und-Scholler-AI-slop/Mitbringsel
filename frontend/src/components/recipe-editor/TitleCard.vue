@@ -197,6 +197,18 @@ async function unfold() {
   font-weight: var(--font-weight-heavy);
 }
 
+/* A narrow window, as with a large font on the phone: "Pflicht" goes below
+   the label, and the stepper gets the room of the card's edges. */
+@media (width < 18rem) {
+  .card {
+    padding-inline: var(--space-2);
+  }
+
+  .label {
+    flex-wrap: wrap;
+  }
+}
+
 .folded {
   display: flex;
   align-items: center;
