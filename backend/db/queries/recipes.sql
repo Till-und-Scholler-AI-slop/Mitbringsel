@@ -171,7 +171,8 @@ WHERE id = $1 AND author_id = $2;
 
 -- name: DeleteRecipesByAuthor :exec
 -- All recipes of an account that is about to be deleted. Items that came
--- from them have lost the reference already (DetachItemsFromAccount). No row is fine: most users have no recipe.
+-- from them have lost the reference already (DetachItemsFromAccount). No row
+-- is fine: most users have no recipe.
 DELETE FROM recipes
 WHERE author_id = $1;
 

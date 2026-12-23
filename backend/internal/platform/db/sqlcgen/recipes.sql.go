@@ -103,7 +103,8 @@ WHERE author_id = $1
 `
 
 // All recipes of an account that is about to be deleted. Items that came
-// from them have lost the reference already (DetachItemsFromAccount). No row is fine: most users have no recipe.
+// from them have lost the reference already (DetachItemsFromAccount). No row
+// is fine: most users have no recipe.
 func (q *Queries) DeleteRecipesByAuthor(ctx context.Context, authorID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteRecipesByAuthor, authorID)
 	return err
