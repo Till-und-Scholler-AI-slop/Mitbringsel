@@ -102,7 +102,7 @@ export interface RecipeImagesHost {
    */
   adoptImage(id: string, now: RecipeImageState, heldSeq: number): void
   /** The server says that the recipe is gone. */
-  recipeGone(id: string): void
+  recipeGone(id: string): Promise<void>
   /** The draft of a recipe has another change of the image now, or none (draftChange). */
   draftImageChanged(id: string): void
 }
@@ -593,7 +593,7 @@ export function createRecipeImages(
         if (replaced()) return { kind: 'nothing' }
         const failure = failureOf(err)
         if (failure === 'gone') {
-          host.recipeGone(id)
+          await host.recipeGone(id)
           return { kind: 'gone' }
         }
         if (failure === 'refused') {

@@ -234,8 +234,13 @@ export function defineRecipesStore(
         return { image: copyOf(image), imageSeq }
       },
       adoptImage,
-      recipeGone(id) {
-        if (recipes.value[id]) dropRecipe(id)
+      async recipeGone(id) {
+        const started = generation
+        // A draft another tab writes keeps the photo as well.
+        const stored = await readStoredDraft(id)
+        if (started !== generation) return
+        const draftStays = drafts.value[id] !== undefined || stored !== undefined
+        if (recipes.value[id]) dropRecipe(id, draftStays)
         goneElsewhere.value.add(id)
       },
       // Another tab did it, or a change here (changeDraftImage then also
@@ -383,12 +388,13 @@ export function defineRecipesStore(
 
     // The drafts as stored on this device, e.g. by another tab, and with
     // them the images. These last: a tab stores an image before the draft.
-    async function readStoredDrafts(): Promise<RecipeDraft[]> {
+    // null if they cannot be read: that is not the same as none.
+    async function readStoredDrafts(): Promise<RecipeDraft[] | null> {
       const userId = currentUserId()
-      if (!userId) return []
-      const stored = (await storage.readRecipeDrafts(userId)) ?? []
+      if (!userId) return null
+      const stored = await storage.readRecipeDrafts(userId)
       await images.refresh()
-      return stored.map(withImageChange)
+      return stored && stored.map(withImageChange)
     }
 
     // A draft of a saved recipe that changes nothing yet.
@@ -407,7 +413,7 @@ export function defineRecipesStore(
     }
 
     async function readStoredDraft(id: string): Promise<RecipeDraft | undefined> {
-      return (await readStoredDrafts()).find((d) => d.id === id)
+      return (await readStoredDrafts())?.find((d) => d.id === id)
     }
 
     // The storage opened only now (#489): loadLocal() found nothing in it, and
@@ -419,9 +425,11 @@ export function defineRecipesStore(
     // Its first change replaces the one on the device, the last writer wins;
     // without one, that one is taken over when the editor goes away.
     // The recipes need nothing, the next sync() finds what is outdated.
+    // The images merge by themselves (images.refresh(), in
+    // readStoredDrafts()), before a draft here gets the key of one.
     async function mergeStoredDrafts() {
       const started = generation
-      const stored = await readStoredDrafts()
+      const stored = (await readStoredDrafts()) ?? []
       if (started !== generation) return
       const olderHere = new Set<string>()
       for (const draft of stored) {
@@ -600,7 +608,8 @@ export function defineRecipesStore(
         const loaded = (await Promise.all(batches.map((ids) => service.getMany(ids)))).flat()
         if (started !== generation) return
         // Read last: another tab may have changed a draft since loadLocal().
-        const storedDrafts = new Map((await readStoredDrafts()).map((d) => [d.id, d]))
+        const readDrafts = await readStoredDrafts()
+        const storedDrafts = new Map((readDrafts ?? []).map((d) => [d.id, d]))
         if (started !== generation) return
 
         for (const recipe of loaded) {
@@ -619,8 +628,9 @@ export function defineRecipesStore(
         for (const s of summaries) if (own.has(s.id)) adoptImage(s.id, s)
         // Images of recipes that are gone, e.g. deleted in another tab. Only
         // those known before the collection was asked for: it cannot name a
-        // recipe another tab has saved since.
-        for (const id of withImages) {
+        // recipe another tab has saved since. And only if the drafts could be
+        // read: the image may belong to one of them.
+        for (const id of readDrafts ? withImages : []) {
           if (own.has(id) || recipes.value[id] || drafts.value[id] || storedDrafts.has(id)) continue
           images.dropRecipe(id, false)
           images.dropDraft(id)

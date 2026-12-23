@@ -1109,7 +1109,12 @@ describe('localData', () => {
     })
 
     it('does not hold up signing out, and removes the data once it can', async () => {
-      expect(await readUnsentData(data, ANNA)).toEqual({ pending: 0, drafts: 0, recipes: [] })
+      expect(await readUnsentData(data, ANNA)).toEqual({
+        pending: 0,
+        drafts: 0,
+        images: 0,
+        recipes: [],
+      })
       await data.clear(ANNA)
       expect(readPendingWipes()).toEqual([ANNA])
 

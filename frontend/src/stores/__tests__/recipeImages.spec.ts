@@ -10,7 +10,12 @@ import type { ImageUpload, RecipesService } from '@/services/api/recipes'
 import { contentOf } from '@/services/recipeContent'
 import type { ImageEntry } from '@/services/recipeImageChange'
 import type { ShrunkPhoto } from '@/services/shrinkPhoto'
-import { createLocalData, type LocalData } from '@/services/storage/localData'
+import {
+  createLocalData,
+  LOCAL_DATA_DB_NAME,
+  LOCAL_DATA_DB_VERSION,
+  type LocalData,
+} from '@/services/storage/localData'
 import { readUnsentData } from '@/services/unsentData'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { defineRecipesStore } from '@/stores/recipes'
@@ -682,6 +687,237 @@ describe('on a device that cannot store the photo', () => {
       vi.useRealTimers()
     }
   })
+
+  describe('next to a newer photo of another tab', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 23, 10) })
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it('leaves it in the draft', async () => {
+      const { device, storage } = fullDevice()
+      const { store: a } = await openTab({ storage })
+      const { store: b } = await openTab()
+      await a.startEdit(R1)
+      choose(1)(a)
+      await b.startEdit(R1)
+      vi.setSystemTime(Date.UTC(2026, 11, 23, 11))
+      choose(2)(b)
+      await flushPromises()
+
+      device.full = false
+      await a.sync()
+
+      expect(bytes(a.draftImage(R1))).toEqual([2, 1])
+      expect((await stored(storage))[0]?.draft?.key).toBe(b.draft(R1)?.imageChange)
+    })
+
+    it('does not mark it as refused, although its own was', async () => {
+      const { device, storage } = fullDevice()
+      const { store: a } = await openTab({ storage })
+      const { store: b } = await openTab()
+      server.fail('putImage', apiError('RECIPE_IMAGE_INVALID', 400))
+      await edit(a, choose(1))
+      vi.setSystemTime(Date.UTC(2026, 11, 23, 11))
+      server.fail('putImage')
+      await edit(b, choose(2))
+
+      device.full = false
+      await a.sync()
+
+      expect(bytes(a.shownImage(R1))).toEqual([2, 1])
+      expect(a.imageStatus(R1)?.mark).toBe('imageWaits')
+    })
+  })
+})
+
+// #489: the database does not open at first, and later it does.
+describe('when the storage opens late', () => {
+  // A device that can be out of reach. `tell` is what localData does once it
+  // opened, `open` makes it work.
+  function lateDevice(blocked = true) {
+    const data = createLocalData()
+    const listeners = new Set<() => void>()
+    const state = { blocked }
+    const storage: LocalData = {
+      ...data,
+      readRecipes: async (...args) => (state.blocked ? null : data.readRecipes(...args)),
+      writeRecipes: async (...args) => (state.blocked ? undefined : data.writeRecipes(...args)),
+      readRecipeDrafts: async (...args) => (state.blocked ? null : data.readRecipeDrafts(...args)),
+      writeRecipeDraft: async (...args) =>
+        state.blocked ? undefined : data.writeRecipeDraft(...args),
+      removeRecipeDraft: async (...args) =>
+        state.blocked ? undefined : data.removeRecipeDraft(...args),
+      readRecipeImages: async (...args) => (state.blocked ? null : data.readRecipeImages(...args)),
+      updateRecipeImage: async (...args) =>
+        state.blocked ? false : data.updateRecipeImage(...args),
+      onOpenedLate(listener) {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+    }
+    async function tell() {
+      for (const listener of listeners) listener()
+      // Several transactions, one after the other.
+      for (let i = 0; i < 20; i++) await flushPromises()
+    }
+    return {
+      storage,
+      data,
+      tell,
+      block: () => (state.blocked = true),
+      open: () => ((state.blocked = false), tell()),
+    }
+  }
+
+  // A tab that never reached the device, with the recipes from the server.
+  async function blindTab() {
+    const device = lateDevice()
+    const { store } = await openTab({ storage: device.storage })
+    await store.sync()
+    return { ...device, store }
+  }
+
+  it('stores the photo of a draft with the draft, for the next start', async () => {
+    const { store, open } = await blindTab()
+    await store.startEdit(R1)
+    choose(7)(store)
+    await vi.waitFor(() => expect(store.draftImage(R1).onlyInThisTab).toBe(true))
+
+    await open()
+
+    expect(store.draftImage(R1).onlyInThisTab).toBe(false)
+    const { store: reloaded } = await openTab()
+    expect(reloaded.draft(R1)?.imageChange).toBe(store.draft(R1)?.imageChange)
+    expect(bytes(reloaded.draftImage(R1))).toEqual([7, 1])
+  })
+
+  it('stands two calls, also if the first one cannot store anything', async () => {
+    const { store, open, tell, data } = await blindTab()
+    server.fail('putImage')
+    await edit(store, choose(7))
+
+    await tell()
+    expect(store.imageStatus(R1)?.onlyInThisTab).toBe(true)
+    await open()
+    await tell()
+
+    const entries = await stored(data)
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({ waiting: { kind: 'new' }, attempts: [{}] })
+    expect(entries[0]!.attempts).toHaveLength(1)
+    expect(await store.sendImage(R1)).toEqual({ kind: 'sent' })
+    expect(await stored(data)).toEqual([])
+  })
+
+  it('merges place by place with what the device holds', async () => {
+    const { store: before } = await openTab()
+    server.fail('putImage')
+    await edit(before, choose(1))
+    const { store, open, data } = await blindTab()
+    await store.startEdit(R1)
+    choose(2)(store)
+
+    await open()
+
+    // The photo that waited there, and on top of it the one of the draft.
+    expect(bytes(store.shownImage(R1))).toEqual([1, 1])
+    expect(bytes(store.draftImage(R1))).toEqual([2, 1])
+    const [entry] = await stored(data)
+    expect(entry).toMatchObject({ draft: { kind: 'new' }, waiting: { kind: 'new' } })
+  })
+
+  it('remembers the tries of both', async () => {
+    const { store: before } = await openTab()
+    server.lose('putImage')
+    await edit(before, choose(1))
+    const { store, open, data } = await blindTab()
+    server.fail('putImage')
+    await edit(store, choose(2))
+
+    await open()
+
+    expect(bytes(store.shownImage(R1))).toEqual([2, 1])
+    expect((await stored(data))[0]?.attempts).toHaveLength(2)
+  })
+
+  it('makes up for what was removed, but only for that', async () => {
+    const { store: before } = await openTab()
+    server.fail('putImage')
+    await edit(before, choose(1))
+    const { storage, block, open, data } = lateDevice(false)
+    const { store } = await openTab({ storage })
+    block()
+    expect(await store.sendImage(R1)).toEqual({ kind: 'sent' })
+    expect(await stored(data)).toHaveLength(1)
+
+    await open()
+    expect(await stored(data)).toEqual([])
+  })
+
+  it.each<[string, (store: Store) => unknown]>([
+    ['the draft', (s) => s.discardDraft(R1)],
+    ['the photo that waited', (s) => s.discardImage(R1)],
+  ])('throwing away %s here leaves the newer photo of the device', async (_name, discard) => {
+    const { store: before } = await openTab()
+    server.fail('putImage')
+    await edit(before, choose(1))
+    await before.startEdit(R1)
+    choose(2)(before)
+    await flushPromises()
+    const { storage, block, open, data } = lateDevice(false)
+    const { store } = await openTab({ storage })
+    block()
+    discard(store)
+    // Meanwhile the other tab replaces both.
+    server.fail('putImage')
+    const saved = await before.saveDraft(R1)
+    expect(saved.kind === 'saved' && (await saved.image)).toMatchObject({ kind: 'waiting' })
+    await before.startEdit(R1)
+    choose(3)(before)
+    await flushPromises()
+
+    await open()
+
+    expect(bytes(store.shownImage(R1))).toEqual([2, 1])
+    expect((await stored(data))[0]?.draft).toBeDefined()
+  })
+
+  describe('with a real database that another tab blocks', () => {
+    let blockingTab: IDBDatabase
+
+    beforeEach(async () => {
+      for (const store of opened.splice(0)) store.$dispose()
+      indexedDB = new IDBFactory()
+      const older = LOCAL_DATA_DB_VERSION - 1
+      await createLocalData(LOCAL_DATA_DB_NAME, older).claim(makeUser({ id: ME }))
+      blockingTab = await new Promise((resolve, reject) => {
+        const req = indexedDB.open(LOCAL_DATA_DB_NAME, older)
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error as Error)
+      })
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+    })
+    afterEach(() => blockingTab.close())
+
+    it('sends the photo all the same, and stores the next one once it is open', async () => {
+      const data = createLocalData(LOCAL_DATA_DB_NAME, LOCAL_DATA_DB_VERSION, 10)
+      const { store } = await openTab({ storage: data })
+      await store.sync()
+
+      expect(await edit(store, choose(1))).toEqual({ kind: 'sent' })
+      await store.startEdit(R1)
+      choose(2)(store)
+      await vi.waitFor(() => expect(store.draftImage(R1).onlyInThisTab).toBe(true))
+
+      blockingTab.close()
+
+      await vi.waitFor(() => expect(store.draftImage(R1).onlyInThisTab).toBe(false))
+      const { store: reloaded } = await openTab()
+      expect(bytes(reloaded.draftImage(R1))).toEqual([2, 1])
+      expect(reloaded.imageStatus(R1)).toBeNull()
+    })
+  })
 })
 
 describe('after an answer that was lost', () => {
@@ -1242,23 +1478,42 @@ describe('two tabs', () => {
 
     await b.sync()
 
-    await a.saveDraft(R1)
-    expect(bytes(a.draftImage(a.keepAsNew(R1)!.id))).toEqual([7, 1])
+    // After a reload, with what the device has.
+    const { store: reloaded } = await openTab()
+    expect(await reloaded.saveDraft(R1)).toEqual({ kind: 'gone' })
+    expect(bytes(reloaded.draftImage(reloaded.keepAsNew(R1)!.id))).toEqual([7, 1])
   })
 
-  it('an answer about one photo does not mark the newer one of the other tab', async () => {
+  it('nor is it lost if this tab learns it by sending', async () => {
     const { store: a } = await openTab()
-    const { store: b, data } = await openTab()
-    const { held } = await uploading(a)
     server.fail('putImage')
-    await edit(b, choose(2))
-    server.fail('putImage', apiError('RECIPE_IMAGE_INVALID', 400))
-    held.resolve()
+    await edit(a, choose(7))
+    const { store: b } = await openTab()
+    await a.startEdit(R1)
+    alsoText(a)
+    await flushPromises()
+    server.recipes.delete(R1)
+
+    expect(await b.sendImage(R1)).toEqual({ kind: 'gone' })
+
+    // After a reload, with what the device has.
+    const { store: reloaded } = await openTab()
+    expect(await reloaded.saveDraft(R1)).toEqual({ kind: 'gone' })
+    expect(bytes(reloaded.draftImage(reloaded.keepAsNew(R1)!.id))).toEqual([7, 1])
+  })
+
+  it('a sync that cannot read the drafts leaves their photos', async () => {
+    const { store: a, data } = await openTab()
+    const { id } = a.startNew()
+    a.chooseImage(id, photo(7))
+    await flushPromises()
+    const storage: LocalData = { ...data, readRecipeDrafts: async () => null }
+    const { store: b } = await openTab({ storage })
+
+    await b.sync()
     await flushPromises()
 
-    const [entry] = await stored(data)
-    expect(entry?.waiting?.image?.id).toBe(b.shownImage(R1).image?.id)
-    expect(entry?.waiting?.refused).toBeUndefined()
+    expect((await stored(data)).map((e) => e.id)).toEqual([id])
   })
 
   it('has nothing to do once the other tab has sent it', async () => {
