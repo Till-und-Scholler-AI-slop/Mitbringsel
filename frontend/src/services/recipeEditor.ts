@@ -426,7 +426,15 @@ export function editorStateOf(
  * without its leave guard (the app was closed).
  */
 export function draftChanges(draft: RecipeDraft, recipe: Recipe | null): boolean {
-  if (!recipe || draft.imageChange) return true
+  return !recipe || draft.imageChange !== undefined || draftChangesText(draft, recipe)
+}
+
+/**
+ * Whether a draft changes anything but the image: its content or the typed
+ * line, by the same rule. If it does not, it can take over the text of a
+ * newer version and keep its image (ADR 0018, point 6).
+ */
+export function draftChangesText(draft: RecipeDraft, recipe: Recipe): boolean {
   const content = forEditing(draft.content)
   const { line } = editorStateOf(draft.editor, content.steps?.length ?? 0)
   return trimSpace(line) !== '' || !unchangedFrom(recipe, content)

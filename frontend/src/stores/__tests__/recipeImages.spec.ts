@@ -115,7 +115,8 @@ function fakeServer() {
         serve('get', 'get', () => recipe(id)),
         options?.signal,
       ),
-    replace: vi.fn(async (id, _baseSeq, content) => {
+    replace: vi.fn(async (id, baseSeq, content) => {
+      if (recipe(id).serverSeq !== baseSeq) throw apiError('RECIPE_OUTDATED', 409)
       const next = { ...recipe(id), title: content.title, serverSeq: ++seq }
       recipes.set(id, next)
       return structuredClone(next)
@@ -648,26 +649,6 @@ describe('saving a draft that only changes the image', () => {
     expect(server.image()?.id).toBe(store.get(R1)?.image?.id)
   })
 
-  it('still notices that the recipe was changed elsewhere', async () => {
-    const { store } = await openTab()
-    await store.startEdit(R1)
-    choose()(store)
-    const theirs = { ...server.recipes.get(R1)!, title: 'Anderswo', serverSeq: 99 }
-    server.recipes.set(R1, theirs)
-
-    expect(await store.saveDraft(R1)).toMatchObject({
-      kind: 'conflict',
-      current: { title: 'Anderswo' },
-    })
-
-    expect(server.log).toEqual([])
-    expect(store.draftImage(R1).files).not.toBeNull()
-    // "Meine behalten" sends the text, and the photo with it.
-    const result = await store.saveDraft(R1, { overwrite: 99 })
-    expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
-    expect(server.recipes.get(R1)?.title).not.toBe('Anderswo')
-  })
-
   it('does not claim to have saved without the network', async () => {
     const { store } = await openTab()
     await store.startEdit(R1)
@@ -675,6 +656,287 @@ describe('saving a draft that only changes the image', () => {
     server.fail('get')
     expect(await store.saveDraft(R1)).toEqual({ kind: 'offline' })
     expect(store.draft(R1)?.imageChange).toBeDefined()
+  })
+})
+
+// The rule: a draft that changes only the image takes over a text changed
+// elsewhere, without a question. One changed word, and it asks as always.
+describe('the text changed elsewhere while only the image changed here', () => {
+  // The other device saves a text, on the version it finds.
+  function textElsewhere(title: string, more: Partial<Recipe> = {}) {
+    const now = server.recipes.get(R1)!
+    const next: Recipe = { ...now, ...more, title, serverSeq: now.serverSeq + 1 }
+    server.recipes.set(R1, next)
+    return next
+  }
+
+  async function withPhoto() {
+    const tab = await openTab()
+    await tab.store.startEdit(R1)
+    choose()(tab.store)
+    return tab
+  }
+
+  async function imageOf(saving: ReturnType<Store['saveDraft']>) {
+    const result = await saving
+    if (result.kind !== 'saved') throw new Error(result.kind)
+    return result.image
+  }
+
+  it.each<[string, (store: Store) => void, RegExp]>([
+    ['a photo', choose(), /^put /],
+    ['a crop', (s) => void s.cropImage(R1, CROP), /^crop old/],
+    ['the removal', (s) => void s.removeImage(R1), /^remove/],
+  ])('saves %s and takes the new text', async (_, change, request) => {
+    const { store, data } = await openTab()
+    await store.startEdit(R1)
+    change(store)
+    const theirs = textElsewhere('Anderswo', { visibility: 'private', durationMinutes: 50 })
+
+    const result = await store.saveDraft(R1)
+
+    expect(result).toMatchObject({ kind: 'saved', recipe: { title: 'Anderswo' } })
+    expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
+    expect(server.log).toEqual([expect.stringMatching(request)])
+    expect(server.service.replace).not.toHaveBeenCalled()
+    // The page of the recipe shows the text of the other device at once.
+    expect(contentOf(store.get(R1)!)).toEqual(contentOf(theirs))
+    expect(store.get(R1)!.serverSeq).toBe(theirs.serverSeq)
+    expect(store.draft(R1)).toBeNull()
+    await flushPromises()
+    expect(await data.readRecipeDrafts(ME)).toEqual([])
+  })
+
+  it('takes the new text into the draft when a sync brings it, also on the device', async () => {
+    const { store } = await withPhoto()
+    const { updatedAt } = store.draft(R1)!
+    const theirs = textElsewhere('Anderswo', { visibility: 'private' })
+
+    await store.sync()
+
+    const draft = store.draft(R1)!
+    expect(draft).toMatchObject({ baseSeq: theirs.serverSeq, updatedAt })
+    expect(draft.content).toEqual(contentOf(theirs))
+    expect(bytes(store.draftImage(R1))).toEqual([1, 1])
+    await flushPromises()
+
+    const { store: reloaded } = await openTab()
+    expect(reloaded.draft(R1)).toMatchObject({
+      baseSeq: theirs.serverSeq,
+      content: { title: 'Anderswo' },
+    })
+    expect(await imageOf(reloaded.saveDraft(R1))).toEqual({ kind: 'sent' })
+    expect(server.service.replace).not.toHaveBeenCalled()
+    expect(server.recipes.get(R1)?.title).toBe('Anderswo')
+  })
+
+  it('does the same when the recipe is opened (fetch)', async () => {
+    const { store } = await withPhoto()
+    const theirs = textElsewhere('Anderswo')
+    await store.fetch(R1)
+    expect(store.draft(R1)).toMatchObject({
+      baseSeq: theirs.serverSeq,
+      content: { title: 'Anderswo' },
+    })
+    expect(store.draft(R1)?.imageChange).toBeDefined()
+  })
+
+  it.each([false, true])('asks as soon as one word was changed here (sync: %s)', async (synced) => {
+    const { store } = await withPhoto()
+    alsoText(store)
+    const base = store.draft(R1)!.baseSeq
+    const theirs = textElsewhere('Anderswo')
+    if (synced) await store.sync()
+
+    expect(store.draft(R1)).toMatchObject({ baseSeq: base, content: { title: 'Neu' } })
+    expect(await store.saveDraft(R1)).toMatchObject({
+      kind: 'conflict',
+      current: { title: 'Anderswo' },
+    })
+
+    expect(server.log).toEqual([])
+    expect(bytes(store.draftImage(R1))).toEqual([1, 1])
+    // "Diese Fassung speichern" sends the text, and the photo with it.
+    const saving = store.saveDraft(R1, { overwrite: theirs.serverSeq })
+    expect(await imageOf(saving)).toEqual({ kind: 'sent' })
+    expect(server.recipes.get(R1)?.title).toBe('Neu')
+  })
+
+  it.each<Partial<Recipe>>([
+    { visibility: 'households' },
+    { servings: 9 },
+    { durationMinutes: 35 },
+    { seasons: ['winter'] },
+  ])('asks as well about %o, which belongs to the text', async (change) => {
+    const { store } = await withPhoto()
+    const content = contentOf(store.get(R1)!)
+    expect(content).not.toMatchObject(change)
+    store.updateDraft(R1, { ...content, ...change })
+    textElsewhere('Anderswo')
+    expect(await store.saveDraft(R1)).toMatchObject({ kind: 'conflict' })
+  })
+
+  it('asks if nothing tells any more what the draft is based on, unless the editor does', async () => {
+    const { store: first, data } = await withPhoto()
+    const base = structuredClone(server.recipes.get(R1)!)
+    await flushPromises()
+    first.$dispose()
+    // Another tab without this draft stored the newer version.
+    await data.writeRecipes(ME, [textElsewhere('Anderswo')], [])
+
+    const { store } = await openTab()
+    expect(await store.saveDraft(R1)).toMatchObject({ kind: 'conflict' })
+    expect(await imageOf(store.saveDraft(R1, { base }))).toEqual({ kind: 'sent' })
+    expect(server.recipes.get(R1)?.title).toBe('Anderswo')
+  })
+
+  it('leaves the draft an editor shows to the editor', async () => {
+    const { store } = await withPhoto()
+    const before = store.draft(R1)!
+    const release = store.holdDraft(R1)
+    textElsewhere('Anderswo')
+    await store.sync()
+    expect(store.draft(R1)).toMatchObject({ baseSeq: before.baseSeq, content: before.content })
+    release()
+  })
+
+  it('takes the last text if it changes once more while the photo is on its way', async () => {
+    const { store } = await withPhoto()
+    textElsewhere('Zweite')
+    const held = server.hold()
+    const saved = await store.saveDraft(R1)
+    await vi.waitFor(() => expect(server.log).toHaveLength(1))
+    textElsewhere('Dritte')
+    held.resolve()
+
+    expect(saved.kind === 'saved' && (await saved.image)).toEqual({ kind: 'sent' })
+    expect(server.recipes.get(R1)?.title).toBe('Dritte')
+    await store.sync()
+    expect(store.get(R1)?.title).toBe('Dritte')
+    expect(store.get(R1)?.image).toEqual(server.image())
+    expect(server.service.replace).not.toHaveBeenCalled()
+  })
+
+  it('takes the last text if a sync brings it before the answer to the save', async () => {
+    const { store } = await withPhoto()
+    const second = structuredClone(textElsewhere('Zweite'))
+    const answer = deferred<Recipe>()
+    vi.spyOn(server.service, 'get').mockReturnValueOnce(answer.promise)
+    const saving = store.saveDraft(R1)
+    const third = textElsewhere('Dritte')
+    await store.sync()
+    answer.resolve(second)
+
+    expect(await saving).toMatchObject({ kind: 'saved', recipe: { title: 'Dritte' } })
+    expect(await imageOf(saving)).toEqual({ kind: 'sent' })
+    expect(store.get(R1)?.serverSeq).toBe(third.serverSeq)
+    expect(store.draft(R1)).toBeNull()
+  })
+
+  it('a word another tab typed while it saves keeps its base, and asks', async () => {
+    const { store: a } = await withPhoto()
+    const { baseSeq, updatedAt } = a.draft(R1)!
+    await flushPromises()
+    const { store: b } = await openTab()
+    textElsewhere('Anderswo')
+    vi.spyOn(Date.prototype, 'toISOString').mockReturnValue(
+      new Date(Date.parse(updatedAt) + 1000).toJSON(),
+    )
+    b.updateDraft(R1, { ...b.draft(R1)!.content, title: 'Aus Tab B' })
+    vi.mocked(Date.prototype.toISOString).mockRestore()
+    await flushPromises()
+
+    expect(await imageOf(a.saveDraft(R1))).toEqual({ kind: 'sent' })
+
+    expect(a.draft(R1)).toMatchObject({ baseSeq, content: { title: 'Aus Tab B' } })
+    expect(await a.saveDraft(R1)).toMatchObject({ kind: 'conflict' })
+    expect(server.recipes.get(R1)?.title).toBe('Anderswo')
+  })
+
+  it('a photo chosen while it saves goes on with the new text', async () => {
+    const { store } = await withPhoto()
+    const theirs = textElsewhere('Anderswo')
+    const saving = store.saveDraft(R1)
+    choose(2)(store)
+    await imageOf(saving)
+
+    expect(store.draft(R1)).toMatchObject({
+      baseSeq: theirs.serverSeq,
+      content: { title: 'Anderswo' },
+    })
+    expect(await imageOf(store.saveDraft(R1))).toEqual({ kind: 'sent' })
+    expect(server.recipes.get(R1)?.title).toBe('Anderswo')
+    expect(server.service.replace).not.toHaveBeenCalled()
+  })
+
+  it('leaves the draft that stays to an editor that shows it, with the old text', async () => {
+    const { store } = await withPhoto()
+    const { baseSeq, content } = store.draft(R1)!
+    const base = structuredClone(server.recipes.get(R1)!)
+    const release = store.holdDraft(R1)
+    textElsewhere('Anderswo')
+    const saving = store.saveDraft(R1)
+    choose(2)(store)
+    await imageOf(saving)
+
+    expect(store.draft(R1)).toMatchObject({ baseSeq, content })
+    expect(await imageOf(store.saveDraft(R1, { base }))).toEqual({ kind: 'sent' })
+    expect(server.recipes.get(R1)?.title).toBe('Anderswo')
+    expect(server.service.replace).not.toHaveBeenCalled()
+    release()
+  })
+
+  it('asks which image stays if that was changed elsewhere as well', async () => {
+    const { store } = await withPhoto()
+    textElsewhere('Anderswo')
+    server.setImage(R1, makeRecipeImage({ id: 'theirs' }))
+
+    expect(await imageOf(store.saveDraft(R1))).toMatchObject({ kind: 'conflict' })
+
+    expect(store.get(R1)?.title).toBe('Anderswo')
+    expect(server.image()?.id).toBe('theirs')
+    expect(await store.takeMyImage(R1, seen(store))).toEqual({ kind: 'sent' })
+    expect(server.recipes.get(R1)?.title).toBe('Anderswo')
+  })
+
+  it('also asks that if a sync brought both', async () => {
+    const { store } = await withPhoto()
+    textElsewhere('Anderswo')
+    server.setImage(R1, makeRecipeImage({ id: 'theirs' }))
+    await store.sync()
+    expect(await imageOf(store.saveDraft(R1))).toMatchObject({ kind: 'conflict' })
+    expect(server.image()?.id).toBe('theirs')
+  })
+
+  it('keeps the photo when the recipe was deleted elsewhere', async () => {
+    const { store } = await withPhoto()
+    server.recipes.delete(R1)
+    expect(await store.saveDraft(R1)).toEqual({ kind: 'gone' })
+    expect(bytes(store.draftImage(R1))).toEqual([1, 1])
+  })
+
+  it('two devices end with the text of one and the photo of the other', async () => {
+    const { store: phone } = await withPhoto()
+    const phoneDb = indexedDB
+    indexedDB = new IDBFactory()
+    const laptopData = createLocalData()
+    await laptopData.claim(makeUser({ id: ME }))
+    const { store: laptop } = await openTab({ storage: laptopData })
+    await laptop.sync()
+    await laptop.startEdit(R1)
+    alsoText(laptop)
+    expect(await laptop.saveDraft(R1)).toMatchObject({ kind: 'saved' })
+    indexedDB = phoneDb
+
+    expect(await imageOf(phone.saveDraft(R1))).toEqual({ kind: 'sent' })
+    await laptop.sync()
+
+    for (const store of [phone, laptop]) {
+      expect(store.get(R1)?.title).toBe('Neu')
+      expect(store.get(R1)?.image).toEqual(server.image())
+      expect(store.draft(R1)).toBeNull()
+    }
+    expect(server.image()?.id).not.toBe('old')
   })
 })
 

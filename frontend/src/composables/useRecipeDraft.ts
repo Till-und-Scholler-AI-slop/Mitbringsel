@@ -13,7 +13,7 @@ import {
 
 import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
 import {
-  draftChanges,
+  draftChangesText,
   editorStateOf,
   forEditing,
   missingForSave,
@@ -88,12 +88,21 @@ export interface RecipeDraftControl {
    */
   unchanged: ComputedRef<boolean>
   /**
+   * Whether a change of a saved recipe leaves everything but the image as it
+   * is: `unchanged`, without asking about the image. Then the editor can go
+   * on with the text of a version saved elsewhere. Always false for a new
+   * recipe.
+   */
+  textUnchanged: ComputedRef<boolean>
+  /**
    * Whether a draft of this recipe as stored on the device changes anything
    * (draftChanges): neither against `base`, if it is based on it, nor
    * against the version the store holds. The leave guard asks it before
    * throwing the stored draft away.
    */
   storedChanges(stored: RecipeDraft): boolean
+  /** The same without the image: whether it changes anything else. */
+  storedChangesText(stored: RecipeDraft): boolean
   /** What is still missing before saving (missingForSave), as the content is now. */
   missing: ComputedRef<SaveProblem[]>
   /**
@@ -120,10 +129,11 @@ export interface RecipeDraftControl {
   /** Stores a change that is still waiting, now. */
   flush(): void
   /**
-   * Stores a change that is still waiting and then nothing more: change(),
-   * setEditor() and flush() do nothing from then on. For a draft that is
-   * thrown away while its editor is still shown (reloaded after a conflict):
-   * a late write would land in the next draft with the same ID.
+   * Stores nothing more, not even a change that is still waiting (flush()
+   * first): change(), setEditor() and flush() do nothing from then on. For a
+   * draft that is thrown away or goes on with another text while its editor
+   * is still shown: a late write would put the old text over the next draft
+   * with the same ID, on the base of the new one.
    */
   close(): void
 }
@@ -183,7 +193,6 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   }
 
   function close() {
-    flush()
     closed.value = true
   }
 
@@ -218,17 +227,26 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   // A closed draft is thrown away already: nothing to throw away again
   // (the next draft may have the same ID).
   const unchanged = computed(() => {
-    if (closed.value || correcting.value) return false
-    if (!edit) return !hasInput.value
-    if (trimSpace(editor.value.line) !== '' || changesImage()) return false
+    if (edit) return textUnchanged.value && !changesImage()
+    return !closed.value && !correcting.value && !hasInput.value
+  })
+
+  const textUnchanged = computed(() => {
+    if (!edit || closed.value || correcting.value) return false
+    if (trimSpace(editor.value.line) !== '') return false
     // Its base, or the version saved now: e.g. by this editor itself.
     const saved = recipes.get(draft.id)
     return [base, saved].some((r) => r !== null && unchangedFrom(r, content.value))
   })
 
   function storedChanges(stored: RecipeDraft): boolean {
-    if (base && stored.baseSeq === base.serverSeq && !draftChanges(stored, base)) return false
-    return draftChanges(stored, recipes.get(draft.id))
+    return stored.imageChange !== undefined || storedChangesText(stored)
+  }
+
+  function storedChangesText(stored: RecipeDraft): boolean {
+    if (base && stored.baseSeq === base.serverSeq && !draftChangesText(stored, base)) return false
+    const saved = recipes.get(draft.id)
+    return !saved || draftChangesText(stored, saved)
   }
 
   const missing = computed(() => missingForSave(content.value))
@@ -266,7 +284,9 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     correction,
     correcting,
     unchanged,
+    textUnchanged,
     storedChanges,
+    storedChangesText,
     missing,
     gone,
     tried,
