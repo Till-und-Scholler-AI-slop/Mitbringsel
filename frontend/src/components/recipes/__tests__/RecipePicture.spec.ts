@@ -17,6 +17,7 @@ interface Props {
   title: string
   image: RecipeImage | null
   files?: { large: ArrayBuffer; preview: ArrayBuffer } | null
+  source?: { recipeId: string; imageId: string }
   size?: 'tile' | 'head'
 }
 
@@ -100,6 +101,18 @@ describe('RecipePicture', () => {
     vi.unstubAllGlobals()
 
     expect(w.get('img').attributes('src')).toBe('/api/v1/recipes/r1/images/i1/large')
+  })
+
+  it('loads the picture of a copy not saved yet from the original', async () => {
+    const wrapper = await mountPicture({
+      image: makeRecipeImage({ id: 'own' }),
+      source: { recipeId: 'r9', imageId: 'theirs' },
+    })
+    expect(wrapper.get('img').attributes('src')).toBe('/api/v1/recipes/r9/images/theirs/large')
+
+    // Saved: the server has it at the copy itself.
+    await wrapper.setProps({ source: undefined })
+    expect(wrapper.get('img').attributes('src')).toMatch(/images\/own\/large$/)
   })
 
   it('hands the crop to the styles and moves the same picture for another one', async () => {

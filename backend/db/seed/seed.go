@@ -113,7 +113,7 @@ func newSeeder(pool *pgxpool.Pool, images *recipe.ImageDir) (*seeder, error) {
 		invites: group.NewInviteService(groupRepo, nil),
 		lists:   lists,
 		items:   item.NewService(item.NewPostgresRepository(pool), lists, nil),
-		recipes: recipe.NewService(recipeRepo),
+		recipes: recipe.NewService(recipeRepo, nil),
 		// 0: a few small pictures fit on any disk.
 		images:  recipe.NewImageService(recipeRepo, images, 0),
 		clock:   clock,

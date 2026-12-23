@@ -830,6 +830,18 @@ export interface paths {
          *     wants to keep. If the original is readable, the new recipe points to
          *     it (`copiedFrom`); if it is not (any more), the recipe is created
          *     without that pointer instead of failing.
+         *
+         *     With `copyImage` the new recipe also gets its own copy of the image
+         *     of the original, together with the recipe or not at all. The image
+         *     never keeps the recipe from being created: if the original is not
+         *     readable (any more), has another image by now or none, or if the
+         *     files cannot be copied (the disk is nearly full, for example), the
+         *     recipe is created without an image. The answer says so: `image` is
+         *     `null` and `imageSeq` is 0. Repeating the request then does not try
+         *     the image again. A crop outside its limits is `400`
+         *     `RECIPE_IMAGE_INVALID`. Such a request also counts towards the limit
+         *     of `putRecipeImage`; beyond it the answer is `429` and nothing is
+         *     created.
          */
         post: operations["createRecipe"];
         delete?: never;
@@ -1925,7 +1937,30 @@ export interface components {
              *     readable.
              */
             copiedFromId?: string;
+            copyImage?: components["schemas"]["CopyRecipeImage"];
             recipe: components["schemas"]["RecipeContent"];
+        };
+        /**
+         * @description Optional. Copies the image of the original (`copiedFromId`, without
+         *     which it is ignored) to the new recipe. Left out, the recipe starts
+         *     without an image.
+         */
+        CopyRecipeImage: {
+            /**
+             * Format: uuid
+             * @description The `id` of the new image, chosen by the client (UUIDv7) as for
+             *     an upload. The nil UUID is `INVALID_REQUEST`.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The `id` of the image of the original as the user saw it. If the
+             *     original has another one by now, nothing is copied.
+             */
+            originalId: string;
+            focusX: components["schemas"]["RecipeImageFocus"];
+            focusY: components["schemas"]["RecipeImageFocus"];
+            zoom: components["schemas"]["RecipeImageZoom"];
         };
         ReplaceRecipeRequest: {
             /**

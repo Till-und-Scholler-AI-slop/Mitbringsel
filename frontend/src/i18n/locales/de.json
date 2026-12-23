@@ -1428,7 +1428,9 @@
         "offline": "Keine Verbindung. Dein Entwurf bleibt auf diesem Gerät.",
         "noDraft": "Dieser Entwurf wurde verworfen.",
         "overwritten": "Gespeichert",
-        "overwrittenDetail": "Deine Fassung gilt jetzt auf allen Geräten."
+        "overwrittenDetail": "Deine Fassung gilt jetzt auf allen Geräten.",
+        "imageMissing": "Das Bild ist nicht dabei",
+        "imageMissingDetail": "Es ließ sich nicht vom Original übernehmen. Unter „Bearbeiten“ kannst du ein eigenes hinzufügen."
       },
       "conflict": {
         "title": "Anderswo geändert",

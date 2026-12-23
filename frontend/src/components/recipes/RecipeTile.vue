@@ -52,7 +52,7 @@ const details = computed(() => {
 // asked for many times a second, and only this word can change.
 const picture = computed(() => {
   const { id, mine, draft, image } = props.entry
-  if (!mine) return { image, files: undefined }
+  if (!mine) return { image, files: undefined, source: undefined }
   return draft ? recipes.draftImage(id) : recipes.shownImage(id)
 })
 const imageMark = computed(() =>
@@ -94,6 +94,7 @@ const to = computed<RouteLocationRaw>(() => ({
         :title="entry.title"
         :image="picture.image"
         :files="picture.files"
+        :source="picture.source"
         size="tile"
       />
     </div>

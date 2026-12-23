@@ -31,7 +31,8 @@ const (
 	// stays far below this; a script that writes in a loop does not.
 	recipeWriteRateLimit = 30
 	// Uploads of recipe images (contract of putRecipeImage). Each one is up
-	// to 2 MiB and is decoded to check it.
+	// to 2 MiB and is decoded to check it. A copied recipe that takes its
+	// image along counts here too.
 	recipeImageUploadRateLimit = 10
 	// "Auf die Liste" is one tap per recipe, so even planning a whole week
 	// stays below this. A batch writes up to 100 items in one transaction.
@@ -205,7 +206,7 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 
 	// The limit comes after requireUser because it counts per user; reading
 	// is not limited.
-	r.handle(http.MethodPost, recipesPath, protect(recipeWriteLimit(createRecipeHandler(deps.Recipes))))
+	r.handle(http.MethodPost, recipesPath, protect(recipeWriteLimit(createRecipeHandler(deps.Recipes, imageUploadLimit))))
 	r.handle(http.MethodGet, recipePath, protect(getRecipeHandler(deps.Recipes)))
 	r.handle(http.MethodPut, recipePath, protect(recipeWriteLimit(replaceRecipeHandler(deps.Recipes))))
 	r.handle(http.MethodDelete, recipePath, protect(recipeWriteLimit(deleteRecipeHandler(deps.Recipes))))

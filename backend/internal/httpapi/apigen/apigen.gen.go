@@ -1140,6 +1140,30 @@ type BatchNoteChange struct {
 	To string `json:"to"`
 }
 
+// CopyRecipeImage Optional. Copies the image of the original (`copiedFromId`, without
+// which it is ignored) to the new recipe. Left out, the recipe starts
+// without an image.
+type CopyRecipeImage struct {
+	// FocusX One coordinate of the focus point: 0 is the left or upper edge of the
+	// picture, 1 the right or lower one, 0.5 the middle.
+	FocusX RecipeImageFocus `json:"focusX"`
+
+	// FocusY One coordinate of the focus point: 0 is the left or upper edge of the
+	// picture, 1 the right or lower one, 0.5 the middle.
+	FocusY RecipeImageFocus `json:"focusY"`
+
+	// ID The `id` of the new image, chosen by the client (UUIDv7) as for
+	// an upload. The nil UUID is `INVALID_REQUEST`.
+	ID uuid.UUID `json:"id"`
+
+	// OriginalID The `id` of the image of the original as the user saw it. If the
+	// original has another one by now, nothing is copied.
+	OriginalID uuid.UUID `json:"originalId"`
+
+	// Zoom How far the picture is enlarged; 1 just fills the frame.
+	Zoom RecipeImageZoom `json:"zoom"`
+}
+
 // CreateItemRequest defines model for CreateItemRequest.
 type CreateItemRequest struct {
 	// Clock Optional. The hybrid logical clock (HLC) of the change,
@@ -1181,6 +1205,11 @@ type CreateRecipeRequest struct {
 	// CopiedFromID Optional. The recipe this one is a copy of; ignored if it is not
 	// readable.
 	CopiedFromID *uuid.UUID `json:"copiedFromId,omitempty"`
+
+	// CopyImage Optional. Copies the image of the original (`copiedFromId`, without
+	// which it is ignored) to the new recipe. Left out, the recipe starts
+	// without an image.
+	CopyImage *CopyRecipeImage `json:"copyImage,omitempty"`
 
 	// ID Optional. A UUID chosen by the client (UUIDv7); the server picks
 	// one if it is left out. The nil UUID is `INVALID_REQUEST`.

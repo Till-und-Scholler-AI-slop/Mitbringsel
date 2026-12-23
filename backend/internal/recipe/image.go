@@ -203,6 +203,45 @@ func (s *ImageService) Put(ctx context.Context, actor, recipeID uuid.UUID, in Ne
 	return s.stateAfter(ctx, recipeID, changed, isThis)
 }
 
+// CopiedFiles are the file IDs of an image and of its copy.
+type CopiedFiles struct {
+	Original, Copy uuid.UUID
+}
+
+// CopyFiles copies the two files of an image the actor may read, under a new
+// file ID. No image uses them yet: the caller stores the row
+// (InsertImageCopy), and if it does not, DeleteOrphans finds the files. The
+// error is ErrImageNotFound if the actor cannot have the image, for any
+// reason, and ErrImageNoSpace if the disk is nearly full. The files are not
+// checked again: Put did when they were uploaded.
+func (s *ImageService) CopyFiles(ctx context.Context, actor, recipeID, imageID uuid.UUID) (CopiedFiles, error) {
+	original, err := s.repo.ReadableImageFile(ctx, actor, recipeID, imageID)
+	if err != nil {
+		return CopiedFiles{}, fmt.Errorf("file of image: %w", err)
+	}
+	if !s.space.hasRoom() {
+		return CopiedFiles{}, ErrImageNoSpace
+	}
+	large, errLarge := s.files.read(original, ImageLarge)
+	preview, errPreview := s.files.read(original, ImagePreview)
+	// errors.Join is nil if both are, and errors.Is looks into both.
+	if err := errors.Join(errLarge, errPreview); errors.Is(err, fs.ErrNotExist) {
+		// After a restore, as in Open.
+		slog.Warn("recipe image has no file to copy", "recipe", recipeID)
+		return CopiedFiles{}, ErrImageNotFound
+	} else if err != nil {
+		return CopiedFiles{}, fmt.Errorf("read image files: %w", err)
+	}
+	fileID, err := uuid.NewRandom()
+	if err != nil {
+		return CopiedFiles{}, fmt.Errorf("new file ID: %w", err)
+	}
+	if err := s.files.Write(fileID, large, preview); err != nil {
+		return CopiedFiles{}, fmt.Errorf("write image files: %w", err)
+	}
+	return CopiedFiles{Original: original, Copy: fileID}, nil
+}
+
 // check runs checkImage as soon as a place is free.
 func (s *ImageService) check(ctx context.Context, in NewImage) (width, height int, err error) {
 	select {
