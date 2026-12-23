@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"tuolino/internal/account"
 	"tuolino/internal/group"
@@ -26,9 +27,18 @@ const (
 // overlap runs the functions while a third transaction holds the row that
 // lockSQL locks: each starts once the one before it waits. The row is free
 // again when all of them wait. It returns their errors in the same order.
+//
+// The third transaction has a connection of its own: the pool has only as
+// many as the machine has CPUs, but at least 4, and all functions and
+// waitForLocks need one, too.
 func (d batchDB) overlap(ctx context.Context, t *testing.T, lockSQL string, id uuid.UUID, fns ...func() error) []error {
 	t.Helper()
-	tx, err := d.pool.Begin(ctx)
+	conn, err := pgx.ConnectConfig(ctx, d.pool.Config().ConnConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	tx, err := conn.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
