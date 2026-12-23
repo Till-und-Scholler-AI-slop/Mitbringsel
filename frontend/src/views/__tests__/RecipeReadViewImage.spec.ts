@@ -3,12 +3,13 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 
 import { useRecipeImageResults } from '@/composables/useRecipeImageResults'
+import { UNREAD_MS } from '@/composables/useUnreadPause'
 import { createAppI18n } from '@/i18n'
 import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
 import type { ImageChange, ImageEntry } from '@/services/recipeImageChange'
 import { useToastsStore } from '@/stores/toasts'
 import { makeNewImage, makeRecipe, makeRecipeImage, makeUser } from '@/test/fixtures'
-import { createTestRouter, deferred } from '@/test/helpers'
+import { createTestRouter, deferred, stopReadingClock, tap as tapOn } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { Recipe, RecipeImage, RecipeImageState } from '@/types/api'
 
@@ -24,10 +25,8 @@ const OLD = makeRecipeImage({ id: 'old' })
 const MINE = makeRecipeImage({ id: 'mine' })
 const THEIRS = makeRecipeImage({ id: 'theirs' })
 
-// As in useWaitingImage: a window takes no answer before.
-const UNREAD_MS = 500
-
-let now: number
+// Windows and the card take no answer at first (useUnreadPause).
+let clock: ReturnType<typeof stopReadingClock>
 let fake: FakeStoresContext
 let wrapper: VueWrapper | undefined
 let device: Map<string, ImageEntry>
@@ -56,8 +55,7 @@ function setOnline(online: boolean) {
 }
 
 beforeEach(() => {
-  now = 10_000
-  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  clock = stopReadingClock()
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
   Object.assign(URL, { createObjectURL: () => 'blob:mine', revokeObjectURL: vi.fn() })
   device = new Map()
@@ -126,15 +124,13 @@ const dialogButton = (text: string) =>
   [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.includes(text))!
 // Once the window has been open for a moment.
 async function answerWindow(text: string) {
-  now += UNREAD_MS
+  clock.pass()
   await tap(text)
 }
-async function tap(text: string) {
-  dialogButton(text).click()
-  await flushPromises()
-}
+const tap = (text: string) => tapOn(dialogButton(text))
 const focus = () => plain(document.activeElement?.textContent ?? '')
 
+// On the card, with a key.
 async function press(w: VueWrapper, label: string) {
   const button = buttons(w).find((b) => b.text() === label)!
   ;(button.element as HTMLElement).focus()
@@ -232,12 +228,40 @@ describe('RecipeReadView, image not sent yet', () => {
   it('stopped, it waits again', async () => {
     const w = await mountPage(newImage())
     await press(w, 'Erneut versuchen')
+    clock.pass()
     await press(w, 'Abbrechen')
 
     expect(mark(w)).toBe('Bild wartet')
     expect(labels(w)).toEqual(['Erneut versuchen', 'Verwerfen'])
     expect(focus()).toBe('Erneut versuchen')
     expect(said(w)).toBe('Senden abgebrochen')
+  })
+
+  // "Abbrechen" takes the place of "Erneut versuchen", and the focus.
+  it.each([
+    ['tap', 1],
+    ['Enter', 0],
+  ])('a double %s on "Erneut versuchen" does not stop it again', async (_, detail) => {
+    const w = await mountPage(newImage())
+    await tapOn(buttons(w)[0]!.element, detail)
+    clock.pass(UNREAD_MS - 1)
+    await tapOn(buttons(w)[0]!.element, detail)
+    expect(labels(w)).toEqual(['Abbrechen'])
+
+    clock.pass(1)
+    await tapOn(buttons(w)[0]!.element, detail)
+    expect(labels(w)).toEqual(['Erneut versuchen', 'Verwerfen'])
+  })
+
+  it('a tap on "Abbrechen" does not send it again if it has just failed', async () => {
+    const w = await mountPage(newImage())
+    await press(w, 'Erneut versuchen')
+    clock.pass(5_000)
+    await answerWith(new ApiError(ERROR_CODE_NETWORK))
+    await tapOn(buttons(w)[0]!.element)
+
+    expect(labels(w)).toEqual(['Erneut versuchen', 'Verwerfen'])
+    expect(fake.services.recipes.putImage).toHaveBeenCalledOnce()
   })
 
   it('failed again, it says why, on the card and aloud', async () => {
@@ -304,7 +328,7 @@ describe('RecipeReadView, image not sent yet', () => {
     expect(w.find('.image-mark button').exists()).toBe(false)
   })
 
-  it('a removal can be stopped at once', async () => {
+  it('a removal can be stopped as well', async () => {
     fake.services.recipes.removeImage.mockImplementation(
       (_id, _seq, options) =>
         new Promise((_, reject) =>
@@ -315,6 +339,7 @@ describe('RecipeReadView, image not sent yet', () => {
     )
     const w = await mountPage(removal)
     await press(w, 'Erneut versuchen')
+    clock.pass()
     await press(w, 'Abbrechen')
 
     expect(labels(w)).toEqual(['Erneut versuchen', 'Verwerfen'])
@@ -368,13 +393,13 @@ describe('RecipeReadView, image not sent yet', () => {
     it('takes no answer from the second tap of a double tap', async () => {
       const w = await mountPage(newImage())
       await press(w, 'Verwerfen')
-      now += UNREAD_MS - 1
+      clock.pass(UNREAD_MS - 1)
       await tap('Verwerfen')
 
       expect(dialog()?.textContent).toContain('Neues Bild verwerfen?')
       expect(device.get('r1')?.waiting).toBeDefined()
 
-      now += 1
+      clock.pass(1)
       await tap('Verwerfen')
       expect(dialog()).toBeNull()
       expect(device.get('r1')?.waiting).toBeUndefined()
@@ -383,7 +408,7 @@ describe('RecipeReadView, image not sent yet', () => {
     it('can be closed at once', async () => {
       const w = await mountPage(newImage())
       await press(w, 'Verwerfen')
-      await tap('Behalten')
+      await tapOn(dialog()!.querySelector('.close')!)
 
       expect(dialog()).toBeNull()
       expect(mark(w)).toBe('Bild wartet')
@@ -502,7 +527,7 @@ describe('RecipeReadView, image not sent yet', () => {
     it('a tap meant for "Abbrechen" does not choose when the question opens by itself', async () => {
       const w = await mountPage(newImage())
       await press(w, 'Erneut versuchen')
-      now += 5_000
+      clock.pass(5_000)
       await outdated(THEIRS)
       await tap('Bild vom anderen Gerät nehmen')
 
