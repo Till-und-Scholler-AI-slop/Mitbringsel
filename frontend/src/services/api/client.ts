@@ -98,13 +98,19 @@ const noBody = () => Promise.resolve()
 // The timer covers reading the body too, since an answer can stall halfway.
 // AbortController with setTimeout instead of AbortSignal.timeout(): Vitest's
 // fake timers control setTimeout, and older Safari versions lack the latter.
+// The signal of the caller is passed on by hand for the same reason
+// (AbortSignal.any()).
 async function request<T>(
   path: string,
   init: RequestInit | undefined,
   read: ResponseReader<T>,
 ): Promise<T> {
+  const signal = init?.signal
+  if (signal?.aborted) throw new ApiError(ERROR_CODE_NETWORK)
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const abort = () => controller.abort()
+  const timer = setTimeout(abort, REQUEST_TIMEOUT_MS)
+  signal?.addEventListener('abort', abort)
   try {
     let response: Response
     try {
@@ -133,11 +139,17 @@ async function request<T>(
     }
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener('abort', abort)
   }
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-  return request(path, undefined, readJson<T>)
+export interface RequestOptions {
+  /** Aborts the request; it then fails as NETWORK. It may have arrived all the same. */
+  signal?: AbortSignal
+}
+
+export async function apiGet<T>(path: string, options?: RequestOptions): Promise<T> {
+  return request(path, options, readJson<T>)
 }
 
 // The request options for `method`, with `body` sent as JSON if there is one.
@@ -176,8 +188,12 @@ export async function apiPut(path: string, body?: unknown): Promise<void> {
 }
 
 /** Like apiPut, for endpoints that answer with a JSON body. */
-export async function apiPutJson<T>(path: string, body: unknown): Promise<T> {
-  return request(path, jsonInit('PUT', body), readJson<T>)
+export async function apiPutJson<T>(
+  path: string,
+  body: unknown,
+  options?: RequestOptions,
+): Promise<T> {
+  return request(path, { ...jsonInit('PUT', body), ...options }, readJson<T>)
 }
 
 /** Sends DELETE. Resolves without a value (204 No Content). */
@@ -186,8 +202,8 @@ export async function apiDelete(path: string): Promise<void> {
 }
 
 /** Sends DELETE without a body, for endpoints that answer with JSON (unlike apiDeleteJson, which sends JSON). */
-export async function apiDeleteWithResponse<T>(path: string): Promise<T> {
-  return request(path, jsonInit('DELETE'), readJson<T>)
+export async function apiDeleteWithResponse<T>(path: string, options?: RequestOptions): Promise<T> {
+  return request(path, { ...jsonInit('DELETE'), ...options }, readJson<T>)
 }
 
 /** DELETEs with `body` as JSON. Resolves without a value (204 No Content). */
@@ -202,11 +218,9 @@ export async function apiDeleteJson(path: string, body: unknown): Promise<void> 
  */
 export const UPLOAD_TIMEOUT_MS = 90_000
 
-export interface UploadOptions {
+export interface UploadOptions extends RequestOptions {
   /** Called with 0 to 100 while the body is on its way. */
   onProgress?: (percent: number) => void
-  /** Aborts the upload; it then fails as NETWORK. It may have arrived all the same. */
-  signal?: AbortSignal
 }
 
 /**
