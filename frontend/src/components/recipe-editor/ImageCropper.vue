@@ -117,6 +117,7 @@ defineExpose({ focus: () => stage.value?.focus() })
 .reset {
   flex: none;
   min-height: 44px;
+  margin: 0 calc(-1 * var(--space-1));
   padding: 0 var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);

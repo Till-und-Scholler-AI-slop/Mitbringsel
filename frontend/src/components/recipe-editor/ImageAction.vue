@@ -103,6 +103,15 @@ function onClick(event: MouseEvent) {
   border-style: dashed;
 }
 
+/* A large font on the phone: the words get the whole width. */
+@media (width < 18rem) {
+  .action {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1-5);
+  }
+}
+
 @media (hover: hover) {
   .action:not([aria-disabled='true']):hover {
     background: var(--color-bg);

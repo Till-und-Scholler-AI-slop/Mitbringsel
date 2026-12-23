@@ -37,6 +37,7 @@ const title = computed(() => draft.content.value.title)
 const cropping = ref(false)
 const shrinking = ref(false)
 const problem = ref<Exclude<ShrinkResult['kind'], 'ok'> | null>(null)
+const dialog = useTemplateRef<InstanceType<typeof BaseDialog>>('dialog')
 const cropper = useTemplateRef<InstanceType<typeof ImageCropper>>('cropper')
 const menu = useTemplateRef<InstanceType<typeof ImageMenu>>('menu')
 const gallery = useTemplateRef<HTMLInputElement>('gallery')
@@ -66,8 +67,7 @@ async function onFile(event: Event) {
   start()
   const mine = attempt
   shrinking.value = true
-  await nextTick()
-  menu.value?.focus()
+  await showFromTop(() => menu.value?.focus())
   const result = await shrinkPhoto(file)
   if (mine !== attempt) return
   shrinking.value = false
@@ -80,18 +80,23 @@ async function onFile(event: Event) {
   await toCrop()
 }
 
-// The rows of the menu go away with the focus on one of them.
+// What had the focus goes away with its view. The new view shows its title
+// first: the focus by itself would scroll the point into the middle.
+async function showFromTop(focus: () => void) {
+  await nextTick()
+  focus()
+  dialog.value?.scrollToTop()
+}
+
 async function toCrop() {
   problem.value = null
   cropping.value = true
-  await nextTick()
-  cropper.value?.focus()
+  await showFromTop(() => cropper.value?.focus())
 }
 
 async function toMenu() {
   cropping.value = false
-  await nextTick()
-  menu.value?.focus()
+  await showFromTop(() => menu.value?.focus())
 }
 
 function apply(crop: ImageCrop) {
@@ -141,6 +146,7 @@ const ACCEPT = 'image/jpeg,image/png,image/webp'
 
 <template>
   <BaseDialog
+    ref="dialog"
     v-model:open="open"
     :title="cropView ? t('recipes.editor.image.crop.title') : t('recipes.editor.image.title')"
     :close-label="cropView ? t('recipes.editor.image.crop.close') : undefined"

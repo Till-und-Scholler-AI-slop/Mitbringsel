@@ -120,7 +120,8 @@ const { t } = useI18n()
 
 .caption {
   color: var(--color-text-muted);
-  font-size: 0.8125rem;
+  /* Stops growing where "Sammlung" would not fit under its picture. */
+  font-size: min(0.8125rem, 4.4vw);
   font-weight: var(--font-weight-heavy);
   line-height: 1.2;
   overflow-wrap: break-word;

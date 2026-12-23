@@ -266,7 +266,7 @@ describe('RecipeEditor, choosing a picture', () => {
     await click(button('Übernehmen'))
 
     expect(textOf(live)).toBe(
-      'Bild nur in diesem Tab Das Gerät konnte es nicht speichern. Lass den Tab offen, bis du das Rezept gespeichert hast.',
+      'Bild nur in diesem Tab Das Gerät konnte es nicht speichern. Lass den Tab offen, bis das Rezept gespeichert und das Bild gesendet ist.',
     )
   })
 })
@@ -411,6 +411,8 @@ describe('RecipeEditor, cropping the picture', () => {
 
       await pointer('pointerdown', [210, 170])
       expect(said().slice(0, 2)).toEqual(['50 % von links', '50 % von oben'])
+      await pointer('pointermove', [290, 200])
+      expect(said().slice(0, 2)).toEqual(['70 % von links', '60 % von oben'])
       await pointer('pointermove', [600, 0])
       expect(said().slice(0, 2)).toEqual(['100 % von links', '0 % von oben'])
     })

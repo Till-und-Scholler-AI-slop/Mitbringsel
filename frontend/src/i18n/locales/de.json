@@ -1247,8 +1247,8 @@
         "onlyInThisTab": {
           "title": "Bild nur in diesem Tab",
           "titleChange": "Bildänderung nur in diesem Tab",
-          "text": "Das Gerät konnte es nicht speichern. Lass den Tab offen, bis du das Rezept gespeichert hast.",
-          "textChange": "Das Gerät konnte sie nicht speichern. Lass den Tab offen, bis du das Rezept gespeichert hast."
+          "text": "Das Gerät konnte es nicht speichern. Lass den Tab offen, bis das Rezept gespeichert und das Bild gesendet ist.",
+          "textChange": "Das Gerät konnte sie nicht speichern. Lass den Tab offen, bis das Rezept gespeichert und die Änderung gesendet ist."
         },
         "crop": {
           "title": "Ausschnitt",

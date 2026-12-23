@@ -69,8 +69,9 @@ function onPointerDown(event: PointerEvent) {
   const onPoint = event.target instanceof Node && point.value?.contains(event.target)
   if (!onPoint && event.pointerType !== 'mouse') return
   handled = true
+  const { focusX, focusY } = crop.value
+  grip.value = onPoint ? { x: at.x - focusX, y: at.y - focusY } : { x: 0, y: 0 }
   if (!onPoint) moveTo(at.x, at.y)
-  grip.value = { x: at.x - crop.value.focusX, y: at.y - crop.value.focusY }
   photo.value?.setPointerCapture?.(event.pointerId)
 }
 

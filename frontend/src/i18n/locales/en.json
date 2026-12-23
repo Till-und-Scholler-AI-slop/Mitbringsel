@@ -1247,8 +1247,8 @@
         "onlyInThisTab": {
           "title": "Picture only in this tab",
           "titleChange": "Picture change only in this tab",
-          "text": "Your device couldn't store it. Keep this tab open until you've saved the recipe.",
-          "textChange": "Your device couldn't store it. Keep this tab open until you've saved the recipe."
+          "text": "Your device couldn't store it. Keep this tab open until the recipe is saved and the picture has been sent.",
+          "textChange": "Your device couldn't store it. Keep this tab open until the recipe is saved and the change has been sent."
         },
         "crop": {
           "title": "Crop",
