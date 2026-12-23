@@ -1,4 +1,4 @@
-import { computed, ref, toRaw, watch } from 'vue'
+import { computed, ref, shallowRef, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 
 import { ApiError, apiErrorCode, ERROR_CODE_NETWORK } from '@/services/api/client'
@@ -12,6 +12,7 @@ import {
 import { draftChanges } from '@/services/recipeEditor'
 import { newerImage } from '@/services/recipeImage'
 import type { ImageCrop, ImageEntry } from '@/services/recipeImageChange'
+import type { RecipeOrigin, RecipeTitle } from '@/services/recipeOrigin'
 import type { ShrunkPhoto } from '@/services/shrinkPhoto'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
@@ -80,7 +81,13 @@ export interface MineEntry {
 /** The part of the local storage the recipes store uses. */
 export type RecipesLocal = Pick<
   LocalData,
-  'readRecipes' | 'writeRecipes' | 'readRecipeDrafts' | 'writeRecipeDraft' | 'removeRecipeDraft'
+  | 'readRecipes'
+  | 'writeRecipes'
+  | 'readRecipeDrafts'
+  | 'writeRecipeDraft'
+  | 'removeRecipeDraft'
+  | 'readRecipeTitles'
+  | 'writeRecipeTitles'
 > &
   RecipeImagesLocal &
   Partial<Pick<LocalData, 'onOpenedLate'>>
@@ -92,6 +99,7 @@ const RECIPE_OUTDATED: ApiErrorCode = 'RECIPE_OUTDATED'
 const RECIPE_NOT_FOUND: ApiErrorCode = 'RECIPE_NOT_FOUND'
 // The persistQueue key of the own recipes; drafts have one key each.
 const RECIPES_KEY = 'recipes'
+const TITLES_KEY = 'titles'
 const draftKey = (id: string) => `draft:${id}`
 // Older than any draft on the device.
 const LONG_AGO = new Date(0).toISOString()
@@ -158,7 +166,9 @@ function changedAt(entry: MineEntry): number {
  *
  * sync() also keeps the summaries of the whole collection (own, households'
  * and saved recipes) as `collection`, in memory only: only the own recipes
- * live on the device. Membership and bookmarks decide what the collection
+ * live on the device. Of the others it keeps the names there and nothing
+ * else, so an item can say offline which recipe it comes from (originOf).
+ * Membership and bookmarks decide what the collection
  * holds, so `groupChanged` and `groupRemoved` (from `events`) and setSaved()
  * sync again.
  *
@@ -222,6 +232,15 @@ export function defineRecipesStore(
     // tab), for an editor that still shows one (#409). Only in memory: after
     // a reload, sync() finds them again by their drafts.
     const goneElsewhere = ref(new Set<string>())
+    // Own recipes known to be gone without that mark (deleted in this tab, or
+    // kept as a new one): their items come from no recipe.
+    const deletedHere = ref(new Set<string>())
+    // The names of others' recipes as the device had them, until the first
+    // answer of the server replaces them (then null).
+    const storedTitles = shallowRef<RecipeTitle[] | null>(null)
+    let titlesFromServer = false
+    // Recipes nobody here knew and the server was asked for (findTitles).
+    const askedTitles = new Set<string>()
 
     // Told how sending an image went (onImageResult).
     const imageListeners = new Set<(id: string, result: ImageResult) => void>()
@@ -291,6 +310,10 @@ export function defineRecipesStore(
       dirtyRecipes.clear()
       persistQueue.clear()
       goneElsewhere.value.clear()
+      deletedHere.value.clear()
+      storedTitles.value = null
+      titlesFromServer = false
+      askedTitles.clear()
     }
 
     watch(currentUserId, reset)
@@ -325,6 +348,14 @@ export function defineRecipesStore(
           ? storage.writeRecipeDraft(userId, { ...toRaw(draft), imageChange: undefined })
           : storage.removeRecipeDraft(userId, id)
       })
+    }
+
+    // Writes the names of others' recipes as `titles` has them then. Only
+    // with an answer of the server: before it there is nothing newer to write.
+    function persistTitles(titles: () => RecipeTitle[] = () => foreignTitles.value) {
+      const userId = currentUserId()
+      if (!userId) return
+      persistQueue.schedule(TITLES_KEY, () => storage.writeRecipeTitles(userId, titles()))
     }
 
     // Text and image have a number each (serverSeq, imageSeq): the newer one
@@ -459,7 +490,22 @@ export function defineRecipesStore(
       for (const id of changedDrafts) if (!olderHere.has(id)) persistDraft(id)
     }
 
-    const stopListening = storage.onOpenedLate?.(() => void mergeStoredDrafts())
+    // The names of the device, or those of the server if it was faster.
+    async function mergeStoredTitles() {
+      if (titlesFromServer) {
+        persistTitles()
+        return
+      }
+      const started = generation
+      const userId = currentUserId()
+      const stored = userId && (await storage.readRecipeTitles(userId))
+      if (stored && started === generation && !titlesFromServer) storedTitles.value = stored
+    }
+
+    const stopListening = storage.onOpenedLate?.(() => {
+      void mergeStoredDrafts()
+      void mergeStoredTitles()
+    })
     if (stopListening) unsubscribeOnDispose([stopListening])
 
     // Replaces an own recipe with the version the server has now (`next`),
@@ -519,6 +565,7 @@ export function defineRecipesStore(
           storage.readRecipes(userId),
           storage.readRecipeDrafts(userId),
           images.refresh(),
+          mergeStoredTitles(),
         ])
         if (started !== generation) return
         for (const recipe of storedRecipes ?? []) {
@@ -569,6 +616,56 @@ export function defineRecipesStore(
      */
     function wasDeletedElsewhere(id: string): boolean {
       return goneElsewhere.value.has(id)
+    }
+
+    // ---- Where items come from ----
+
+    // The names of the recipes of others the user can read. The own entries
+    // of the collection go stale, `recipes` has those.
+    const foreignTitles = computed<RecipeTitle[]>(
+      () =>
+        storedTitles.value ??
+        collection.value
+          .filter((s) => !s.relations.includes('mine'))
+          .map(({ id, title }) => ({ id, title })),
+    )
+    const foreignTitleById = computed(
+      () => new Map(foreignTitles.value.map(({ id, title }) => [id, title])),
+    )
+
+    /**
+     * The recipe an item comes from (`recipeId` of the item), with its name
+     * if the user can read it. null for an item without one and for an own
+     * recipe known to be deleted: the server forgets it, but tells nobody,
+     * so the item here names it until its list loads again. Reactive.
+     */
+    function originOf(recipeId: string | null | undefined): RecipeOrigin | null {
+      if (!recipeId) return null
+      const own = recipes.value[recipeId]
+      if (own) return { recipeId, title: own.title }
+      if (deletedHere.value.has(recipeId) || goneElsewhere.value.has(recipeId)) return null
+      return { recipeId, title: foreignTitleById.value.get(recipeId) ?? null }
+    }
+
+    /**
+     * Asks the server once for the names of recipes nobody here knows, e.g.
+     * when someone put a recipe on a list right after writing it: recipes
+     * have no live events (ADR 0016). One sync for all of them, and only one
+     * ever per recipe: one that stays unknown is not for this user to read.
+     * Before the first sync it does nothing, that one is about to come.
+     */
+    async function findTitles(recipeIds: string[]) {
+      const started = generation
+      const unknown = () =>
+        recipeIds.filter((id) => !askedTitles.has(id) && originOf(id)?.title === null)
+      if (collectionStatus.value === 'idle' || unknown().length === 0) return
+      // A running one may name them already.
+      if (syncing) await syncing
+      if (started !== generation) return
+      const missing = unknown()
+      if (missing.length === 0) return
+      for (const id of missing) askedTitles.add(id)
+      syncAfterChange()
     }
 
     /**
@@ -674,6 +771,9 @@ export function defineRecipesStore(
           else bookmarks.delete(id)
         }
         collection.value = current
+        storedTitles.value = null
+        titlesFromServer = true
+        persistTitles()
         status.value = 'ready'
         collectionStatus.value = 'ready'
         syncedAt = Date.now()
@@ -721,7 +821,12 @@ export function defineRecipesStore(
 
     unsubscribeOnDispose([
       events.on('groupChanged', syncAfterChange),
-      events.on('groupRemoved', syncAfterChange),
+      events.on('groupRemoved', () => {
+        // The recipes of that household are not for this device any more. The
+        // sync brings back the names of the others; if it fails, none stay.
+        persistTitles(() => [])
+        syncAfterChange()
+      }),
     ])
 
     /**
@@ -749,7 +854,12 @@ export function defineRecipesStore(
       } catch (err) {
         if (!isNotFound(err)) throw err
         await restored
-        if (started !== generation || !recipes.value[id]) return null
+        if (started !== generation) return null
+        if (!recipes.value[id]) {
+          // Someone else's, private or deleted by now: its name goes too.
+          if (foreignTitleById.value.has(id)) syncAfterChange()
+          return null
+        }
         const stored = await readStoredDraft(id)
         if (started === generation && recipes.value[id]) replaceOwnRecipe(id, null, stored)
         return null
@@ -961,6 +1071,7 @@ export function defineRecipesStore(
       }
       dropDraft(id)
       goneElsewhere.value.delete(id)
+      deletedHere.value.add(id)
       setDraft(renamed, true)
       return drafts.value[newId]!
     }
@@ -1147,6 +1258,7 @@ export function defineRecipesStore(
       }
       if (started !== generation) return
       dropRecipe(id)
+      deletedHere.value.add(id)
       goneElsewhere.value.delete(id)
       if (drafts.value[id]) dropDraft(id)
     }
@@ -1226,6 +1338,8 @@ export function defineRecipesStore(
       get,
       draft,
       wasDeletedElsewhere,
+      originOf,
+      findTitles,
       loadLocal,
       sync,
       syncIfStale,

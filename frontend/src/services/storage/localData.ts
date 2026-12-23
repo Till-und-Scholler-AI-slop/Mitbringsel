@@ -3,6 +3,7 @@ import { openDB, type DBSchema, type IDBPDatabase, type IDBPObjectStore } from '
 import type { RecipeDraft } from '@/services/recipeContent'
 import { withImageDefaults } from '@/services/recipeImage'
 import type { ImageEntry } from '@/services/recipeImageChange'
+import type { RecipeTitle } from '@/services/recipeOrigin'
 import { keyBetween } from '@/services/sortKey'
 import {
   addPendingWipe,
@@ -109,6 +110,12 @@ export interface LocalData {
   writeRecipeDraft(userId: string, draft: RecipeDraft): Promise<void>
   removeRecipeDraft(userId: string, id: string): Promise<void>
 
+  // The names of the recipes of others the user may read, and nothing else of
+  // them (issue #527). Writing replaces all of them, so a recipe that is no
+  // longer readable leaves the device with the next state.
+  readRecipeTitles(userId: string): Promise<RecipeTitle[] | null>
+  writeRecipeTitles(userId: string, titles: RecipeTitle[]): Promise<void>
+
   // The changes of recipe images not sent yet, one entry per recipe.
   readRecipeImages(userId: string, options?: ReadOptions): Promise<ImageEntry[] | null>
   // Replaces the entry of a recipe with what `change` makes of it (undefined:
@@ -152,7 +159,8 @@ export const LOCAL_DATA_DB_NAME = 'mitbringsel'
 //    from opening another one, so it cannot reach the entry.
 // 6: no new store either: the outbox may hold a setCategory (ADR 0020).
 // 7: added the recipeImages store.
-export const LOCAL_DATA_DB_VERSION = 7
+// 8: added the recipeTitles store.
+export const LOCAL_DATA_DB_VERSION = 8
 // How long a call waits for the database to open. Opening takes a few
 // milliseconds; only if another tab blocks an upgrade it may take for ever.
 // If that tab is frozen, no `blocked` event comes (seen in Chrome), nor does
@@ -161,6 +169,8 @@ export const OPEN_TIMEOUT_MS = 3000
 const ME_KEY = 'me'
 // The single key of the groups store: the user has one list of households.
 const GROUPS_KEY = 'all'
+// The single key of the recipeTitles store.
+const TITLES_KEY = 'all'
 
 // The object stores. Keys are out of line: a value is a whole array, its key
 // the household or list it belongs to. The recipe stores are the exception:
@@ -177,6 +187,7 @@ interface Schema extends DBSchema {
   recipes: { key: string; value: StoredRecipe } // by recipe ID
   recipeDrafts: { key: string; value: RecipeDraft } // by recipe ID
   recipeImages: { key: string; value: ImageEntry } // by recipe ID
+  recipeTitles: { key: typeof TITLES_KEY; value: RecipeTitle[] }
 }
 
 // An item as stored on the device: older app versions lacked updatedBy and
@@ -228,7 +239,8 @@ type StoredRecipe = Omit<Recipe, 'image' | 'imageSeq'> & Partial<RecipeImageStat
 // An outbox entry as stored; its seq is the key.
 type StoredChange = Omit<OutboxEntry, 'seq'>
 
-type DataStore = 'groups' | 'lists' | 'items' | 'outbox' | 'suggestions' | RecipeStore
+type DataStore =
+  'groups' | 'lists' | 'items' | 'outbox' | 'suggestions' | 'recipeTitles' | RecipeStore
 // The stores with one value per recipe.
 type RecipeStore = 'recipes' | 'recipeDrafts' | 'recipeImages'
 
@@ -339,6 +351,9 @@ export function createLocalData(
         // `version` too: a test that opens an older one gets it without this.
         if (oldVersion < 7 && version >= 7) {
           database.createObjectStore('recipeImages', { keyPath: 'id' })
+        }
+        if (oldVersion < 8 && version >= 8) {
+          database.createObjectStore('recipeTitles')
         }
       },
       // Another tab was asked to close its connection and did not. Our own
@@ -654,6 +669,9 @@ export function createLocalData(
         undefined,
         (target) => target.delete(id),
       ),
+
+    readRecipeTitles: (userId) => read('recipeTitles', userId, TITLES_KEY),
+    writeRecipeTitles: (userId, titles) => write('recipeTitles', userId, TITLES_KEY, titles),
 
     readRecipeImages: (userId, options) =>
       onRecipeStore(
