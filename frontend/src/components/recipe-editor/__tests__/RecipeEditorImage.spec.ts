@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 
 import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
-import { contentOf } from '@/services/recipeContent'
 import type { ShrinkResult, ShrunkPhoto } from '@/services/shrinkPhoto'
 import { useToastsStore } from '@/stores/toasts'
 import { makeRecipe, makeRecipeImage } from '@/test/fixtures'
@@ -671,7 +670,6 @@ describe('RecipeEditor, saving with a picture', () => {
     ['only the removal', 'Deine Änderungen hier gehen verloren.'],
     ['a photo that waits since before', 'Deine Änderungen hier gehen verloren.'],
   ])('says what reloading throws away: %s', async (what, detail) => {
-    const { recipes } = fake.stores
     if (what.includes('waits')) {
       fake.storage.readRecipeImages.mockResolvedValue([
         {
@@ -699,7 +697,10 @@ describe('RecipeEditor, saving with a picture', () => {
       await press('ArrowRight')
       await click(button('Übernehmen'))
     }
-    recipes.updateDraft('r1', { ...contentOf(saved!), title: 'Dal' })
+    // Without a changed word it would not ask.
+    const duration = document.querySelector<HTMLInputElement>('.duration input')!
+    duration.value = '30'
+    duration.dispatchEvent(new Event('input'))
     const newer = { ...saved!, title: 'Vom Handy', serverSeq: saved!.serverSeq + 1 }
     fake.services.recipes.get.mockResolvedValue(newer)
     fake.services.recipes.replace.mockRejectedValue(new ApiError('RECIPE_OUTDATED', 409))

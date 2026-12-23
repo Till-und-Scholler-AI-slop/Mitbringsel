@@ -971,33 +971,34 @@ export function defineRecipesStore(
     /**
      * For an editor whose draft changes nothing, or only the image, when the
      * store has a newer version: the draft goes, or with a change of the
-     * image goes on from that version, with its text. startEdit() then gives
-     * the draft to go on with. `stays` is asked right before, so a word
-     * typed while the device was read still counts; it gets the draft
-     * another tab stored on the device, if that is newer. Resolves to
-     * whether the draft here made way.
+     * image goes on from that version, with its text. `stays` is asked right
+     * before, so a word typed while the device was read still counts; it gets
+     * the draft another tab stored on the device, if that is newer. Resolves
+     * to the draft to go on with, null if the one here stays.
      */
     async function followNewest(
       id: string,
       stays: (newer: RecipeDraft | null) => boolean,
-    ): Promise<boolean> {
+    ): Promise<RecipeDraft | null> {
       const started = generation
       const revision = draftRevisions.get(id)
       const stored = await readStoredDraft(id)
       const here = drafts.value[id]
       const newest = recipes.value[id]
-      if (started !== generation || !here || !newest) return false
-      if (draftRevisions.get(id) !== revision) return false
+      if (started !== generation || !here || !newest) return null
+      if (draftRevisions.get(id) !== revision) return null
       const newer = stored && Date.parse(stored.updatedAt) > Date.parse(here.updatedAt)
-      if (stays(newer ? stored : null)) return false
+      if (stays(newer ? stored : null)) return null
       if (here.imageChange) {
-        // Newer than the one on the device, which startEdit() would take.
+        // Newer than the one on the device, or startEdit() would take that.
         const updatedAt = new Date().toISOString()
         setDraft({ ...onVersion(toRaw(here), newest), updatedAt }, true)
       } else {
         dropDraft(id)
+        // Stored with its first change, like a new draft.
+        setDraft(draftFrom(newest), false)
       }
-      return true
+      return drafts.value[id]!
     }
 
     /**
@@ -1176,14 +1177,19 @@ export function defineRecipesStore(
     ) {
       // A draft that stays: on the saved version. If that has a text from
       // elsewhere, the draft takes it over as well, unless it changes a word
-      // by now: then it keeps its base, and saving it asks.
+      // by now: then it keeps its base, and saving it asks. An editor that
+      // shows the draft still has the old text: on the new base, that would
+      // replace the text from elsewhere without a question.
       const textFromElsewhere = untouched !== null && !sameContent(recipe, contentOf(untouched))
       const goOn = (draft: RecipeDraft) => {
         if (!textFromElsewhere) {
           setDraft({ ...draft, baseSeq: recipe.serverSeq }, true)
           return
         }
-        const follows = draft.baseSeq === untouched.serverSeq && !draftChangesText(draft, untouched)
+        const follows =
+          !heldOpen.has(sent.id) &&
+          draft.baseSeq === untouched.serverSeq &&
+          !draftChangesText(draft, untouched)
         setDraft(follows ? onVersion(draft, recipe) : draft, true)
       }
       if (draftRevisions.get(sent.id) === revision) {

@@ -14,7 +14,8 @@ import type { RecipeDraftControl } from './useRecipeDraft'
  * thrown away and the editor closes without a question; otherwise `asking`
  * opens the sheet ("Noch nicht gespeichert", for a change "Änderungen
  * nicht gespeichert"), and keep() or discard() go on to where the user
- * wanted to go. Closing the sheet stays in the editor.
+ * wanted to go. Closing the sheet stays in the editor. A word the keyboard
+ * is still putting together counts as well: `finishWord` hands it over first.
  *
  * A window that opens over the editor (the settings on the desktop) is no
  * leaving: the editor stays open behind it. If the editor goes away without
@@ -31,7 +32,11 @@ import type { RecipeDraftControl } from './useRecipeDraft'
  * does a newer change another tab stored on the device meanwhile
  * (discardDraftUnlessNewerStored).
  */
-export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<boolean>) {
+export function useLeaveRecipeEditor(
+  draft: RecipeDraftControl,
+  saving: Ref<boolean>,
+  finishWord: () => void,
+) {
   const router = useRouter()
   const recipes = useRecipesStore()
   const asking = ref(false)
@@ -40,8 +45,10 @@ export function useLeaveRecipeEditor(draft: RecipeDraftControl, saving: Ref<bool
 
   onBeforeRouteLeave(async (to) => {
     if (allowed || saving.value) return true
+    const overlay = isOverlayRoute(to)
+    if (!overlay) finishWord()
     draft.flush()
-    if (isOverlayRoute(to)) return true
+    if (overlay) return true
     // Gone meanwhile (reset() after the user changed): nothing left to ask about.
     if (!recipes.draft(draft.id)) return true
     if (draft.unchanged.value) {

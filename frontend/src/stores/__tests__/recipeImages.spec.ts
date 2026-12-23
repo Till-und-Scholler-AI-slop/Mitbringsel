@@ -857,6 +857,23 @@ describe('the text changed elsewhere while only the image changed here', () => {
     expect(server.service.replace).not.toHaveBeenCalled()
   })
 
+  it('leaves the draft that stays to an editor that shows it, with the old text', async () => {
+    const { store } = await withPhoto()
+    const { baseSeq, content } = store.draft(R1)!
+    const base = structuredClone(server.recipes.get(R1)!)
+    const release = store.holdDraft(R1)
+    textElsewhere('Anderswo')
+    const saving = store.saveDraft(R1)
+    choose(2)(store)
+    await imageOf(saving)
+
+    expect(store.draft(R1)).toMatchObject({ baseSeq, content })
+    expect(await imageOf(store.saveDraft(R1, { base }))).toEqual({ kind: 'sent' })
+    expect(server.recipes.get(R1)?.title).toBe('Anderswo')
+    expect(server.service.replace).not.toHaveBeenCalled()
+    release()
+  })
+
   it('asks which image stays if that was changed elsewhere as well', async () => {
     const { store } = await withPhoto()
     textElsewhere('Anderswo')
