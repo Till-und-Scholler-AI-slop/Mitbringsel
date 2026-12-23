@@ -6,10 +6,11 @@ import { createAppI18n } from '@/i18n'
 import type { AccountDeletionService } from '@/services/api/accountDeletion'
 import { ApiError } from '@/services/api/client'
 import { contentOf, type RecipeDraft } from '@/services/recipeContent'
+import type { ImageEntry } from '@/services/recipeImageChange'
 import type { OutboxEntry } from '@/services/sync/outbox'
 import type { UnsentReader } from '@/services/unsentData'
 import { useAuthStore } from '@/stores/auth'
-import { makeMember, makeRecipe, makeUser } from '@/test/fixtures'
+import { makeMember, makeNewImage, makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred } from '@/test/helpers'
 import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { AccountDeletionPreview, Recipe } from '@/types/api'
@@ -72,7 +73,7 @@ function setOnline(value: boolean) {
 async function setup(
   previews: AccountDeletionPreview[] = [WITH_GROUPS],
   outbox: OutboxEntry[] = [],
-  local: { recipes?: Recipe[]; drafts?: RecipeDraft[] } = {},
+  local: { recipes?: Recipe[]; drafts?: RecipeDraft[]; images?: ImageEntry[] } = {},
 ) {
   const queue = [...previews]
   const service = {
@@ -86,6 +87,9 @@ async function setup(
     readRecipeDrafts: vi
       .fn<UnsentReader['readRecipeDrafts']>()
       .mockResolvedValue(local.drafts ?? null),
+    readRecipeImages: vi
+      .fn<UnsentReader['readRecipeImages']>()
+      .mockResolvedValue(local.images ?? null),
   }
   const router = createTestRouter()
   await router.push('/settings/account')
@@ -138,6 +142,7 @@ describe('useAccountDeletion', () => {
     const { d, storage } = await setup([WITH_GROUPS], [entry(1), entry(2), lasagne], {
       recipes: [SAVED],
       drafts: [draftOf(SAVED, 'Pfannkuchen mit Apfel')],
+      images: [{ id: SAVED.id, waiting: makeNewImage(), attempts: [] }],
     })
 
     d.open()
@@ -147,8 +152,10 @@ describe('useAccountDeletion', () => {
     expect(d.pendingCount.value).toBe(3)
     expect(d.unsentRecipes.value).toEqual(['Lasagne'])
     expect(d.unsavedDrafts.value).toBe(1)
+    expect(d.unsentImages.value).toBe(1)
 
     d.close()
+    expect(d.unsentImages.value).toBe(0)
     expect(d.unsentRecipes.value).toEqual([])
   })
 

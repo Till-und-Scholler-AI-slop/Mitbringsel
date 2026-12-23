@@ -3,14 +3,35 @@ import type {
   Recipe,
   RecipeCollection,
   RecipeContent,
+  RecipeImageMeta,
   RecipeImageSize,
+  RecipeImageState,
   RecipeList,
   RecipeSummary,
   ReplaceRecipeRequest,
+  SetRecipeImageCropRequest,
 } from '@/types/api'
 
 import { withImageDefaults } from '../recipeImage'
-import { API_BASE, apiDelete, apiGet, apiPostJson, apiPut, apiPutJson } from './client'
+import {
+  API_BASE,
+  apiDelete,
+  apiDeleteWithResponse,
+  apiGet,
+  apiPostJson,
+  apiPut,
+  apiPutJson,
+  apiUpload,
+  type UploadOptions,
+} from './client'
+
+/** An image to upload: what it is called, which part is shown, and its two files. */
+export interface ImageUpload {
+  meta: RecipeImageMeta
+  /** JPEG files without metadata (withoutMetadata), anything else is refused. */
+  large: ArrayBuffer
+  preview: ArrayBuffer
+}
 
 /** What the recipes store needs from the backend; tests replace it with a fake. */
 export interface RecipesService {
@@ -45,6 +66,17 @@ export interface RecipesService {
   save(id: string): Promise<void>
   /** Takes the bookmark away; fine without one and for a recipe that is gone. */
   unsave(id: string): Promise<void>
+  /**
+   * Uploads the image of an own recipe. All three changes of an image name
+   * in `baseSeq` the imageSeq they started from, RECIPE_IMAGE_OUTDATED (409)
+   * if it changed since, and repeating them is harmless. Repeating an upload
+   * does not change the crop: compare it with the one in the answer.
+   */
+  putImage(id: string, upload: ImageUpload, options?: UploadOptions): Promise<RecipeImageState>
+  /** Changes which part of the image is shown. */
+  setImageCrop(id: string, req: SetRecipeImageCropRequest): Promise<RecipeImageState>
+  /** Removes the image. */
+  removeImage(id: string, baseSeq: number): Promise<RecipeImageState>
 }
 
 /** The most IDs one getMany() call may send (api/openapi.yaml, getRecipes). */
@@ -54,6 +86,7 @@ const RECIPES_PATH = '/recipes'
 const COLLECTION_PATH = '/me/recipes'
 const recipePath = (id: string) => `${RECIPES_PATH}/${id}`
 const savePath = (id: string) => `${recipePath(id)}/save`
+const imagePath = (id: string) => `${recipePath(id)}/image`
 // The contract sends the IDs as one comma-separated parameter (style form,
 // explode false). UUIDs need no encoding, the comma stays a comma.
 const manyPath = (ids: string[]) => `${RECIPES_PATH}?ids=${ids.join(',')}`
@@ -64,6 +97,16 @@ const manyPath = (ids: string[]) => `${RECIPES_PATH}?ids=${ids.join(',')}`
  */
 export function recipeImageUrl(recipeId: string, imageId: string, size: RecipeImageSize): string {
   return `${API_BASE}${recipePath(recipeId)}/images/${imageId}/${size}`
+}
+
+// The server reads the parts in this order. As Blobs, so they have a type;
+// their file name is always "blob" and never the one of the photo.
+function imageForm({ meta, large, preview }: ImageUpload): FormData {
+  const form = new FormData()
+  form.append('meta', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
+  form.append('large', new Blob([large], { type: 'image/jpeg' }))
+  form.append('preview', new Blob([preview], { type: 'image/jpeg' }))
+  return form
 }
 
 // Every recipe and summary goes through withImageDefaults: a server from
@@ -84,4 +127,7 @@ export const recipesService: RecipesService = {
   remove: (id) => apiDelete(recipePath(id)),
   save: (id) => apiPut(savePath(id)),
   unsave: (id) => apiDelete(savePath(id)),
+  putImage: (id, upload, options) => apiUpload(imagePath(id), imageForm(upload), options),
+  setImageCrop: (id, req) => apiPutJson(`${imagePath(id)}/crop`, req),
+  removeImage: (id, baseSeq) => apiDeleteWithResponse(`${imagePath(id)}?baseSeq=${baseSeq}`),
 }

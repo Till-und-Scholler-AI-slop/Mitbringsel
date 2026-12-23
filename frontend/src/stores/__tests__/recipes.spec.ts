@@ -2555,6 +2555,9 @@ describe('recipes store: after a reload', () => {
       remove: vi.fn(() => Promise.resolve()),
       save: vi.fn(() => Promise.resolve()),
       unsave: vi.fn(() => Promise.resolve()),
+      putImage: vi.fn(() => notFound()),
+      setImageCrop: vi.fn(() => notFound()),
+      removeImage: vi.fn(() => notFound()),
     }
     return {
       service,

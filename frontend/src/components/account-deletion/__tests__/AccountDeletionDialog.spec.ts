@@ -5,7 +5,7 @@ import { ApiError } from '@/services/api/client'
 import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import type { OutboxEntry } from '@/services/sync/outbox'
 import { useAuthStore } from '@/stores/auth'
-import { makeMember, makeUser } from '@/test/fixtures'
+import { makeMember, makeNewImage, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred, mountDialog } from '@/test/helpers'
 import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { AccountDeletionPreview } from '@/types/api'
@@ -16,6 +16,7 @@ const getPreview = vi.fn<() => Promise<AccountDeletionPreview>>()
 const readOutbox = vi.fn()
 const readRecipes = vi.fn()
 const readRecipeDrafts = vi.fn()
+const readRecipeImages = vi.fn()
 
 vi.mock('@/services/api/accountDeletion', () => ({
   accountDeletionService: { getPreview: () => getPreview() },
@@ -25,6 +26,7 @@ vi.mock('@/services/storage/localData', () => ({
     readOutbox: (userId: string) => readOutbox(userId),
     readRecipes: (userId: string) => readRecipes(userId),
     readRecipeDrafts: (userId: string) => readRecipeDrafts(userId),
+    readRecipeImages: (userId: string) => readRecipeImages(userId),
   },
 }))
 
@@ -100,6 +102,7 @@ beforeEach(() => {
   readOutbox.mockResolvedValue([])
   readRecipes.mockResolvedValue([])
   readRecipeDrafts.mockResolvedValue([])
+  readRecipeImages.mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -186,6 +189,16 @@ describe('AccountDeletionDialog', () => {
     expect(box).toContain('1 unsaved recipe draft on this device is deleted too.')
     expect(box).not.toContain('not been sent')
     expect(box).not.toContain('All synced')
+  })
+
+  it('warns about a recipe image that is not sent yet', async () => {
+    readRecipeImages.mockResolvedValue([{ id: 'r1', waiting: makeNewImage(), attempts: [] }])
+
+    const { wrapper } = await openDialog()
+
+    expect(wrapper.findAll('.outbox-text > *').map((line) => line.text())).toEqual([
+      '1 recipe picture on this device that has not been sent yet is deleted too.',
+    ])
   })
 
   it('names unsent changes and unsaved drafts together', async () => {

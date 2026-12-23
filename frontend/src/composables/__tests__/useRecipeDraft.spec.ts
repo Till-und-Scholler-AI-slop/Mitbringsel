@@ -4,7 +4,7 @@ import { mount } from '@vue/test-utils'
 
 import { contentOf, type RecipeDraft } from '@/services/recipeContent'
 import { addStep, setStepText } from '@/services/recipeEditor'
-import { makeRecipe } from '@/test/fixtures'
+import { makeRecipe, makeRecipeImage } from '@/test/fixtures'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { Recipe } from '@/types/api'
 
@@ -63,6 +63,23 @@ describe('useRecipeDraft', () => {
     expect(update.mock.calls[0]![1].steps).toEqual(['Zwiebeln'])
     expect(fake.stores.recipes.draft(draft.id)?.content.steps).toEqual(['Zwiebeln'])
     expect(control.hasInput.value).toBe(true)
+  })
+
+  it('takes an image for input, and typing afterwards keeps it', () => {
+    const { draft, control } = mountDraft()
+
+    fake.stores.recipes.chooseImage(draft.id, {
+      width: 4,
+      height: 3,
+      large: new ArrayBuffer(1),
+      preview: new ArrayBuffer(1),
+    })
+    expect(control.hasInput.value).toBe(true)
+    expect(control.unchanged.value).toBe(false)
+
+    control.change({ ...control.content.value, title: 'Dal' })
+    vi.advanceTimersByTime(DRAFT_SAVE_DELAY_MS)
+    expect(fake.stores.recipes.draft(draft.id)?.imageChange).toBeDefined()
   })
 
   it('stores the editor state with the content', () => {
@@ -216,6 +233,16 @@ describe('useRecipeDraft, a change to a saved recipe (#401)', () => {
     expect(control.unchanged.value).toBe(true)
     expect(control.storedChanges(fake.stores.recipes.draft('r1')!)).toBe(false)
     control.change({ ...control.content.value, title: 'Dal' })
+    expect(control.unchanged.value).toBe(false)
+  })
+
+  it('is a change if only the image is another one', async () => {
+    await holds({ ...v1, image: makeRecipeImage(), imageSeq: 1 })
+    const control = await mountEdit()
+    expect(control.unchanged.value).toBe(true)
+
+    fake.stores.recipes.removeImage('r1')
+
     expect(control.unchanged.value).toBe(false)
   })
 

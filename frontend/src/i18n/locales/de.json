@@ -168,6 +168,7 @@
       "title": "Abmelden?",
       "body": "{count} Änderung ist noch nicht beim Server angekommen. Wenn du dich jetzt abmeldest, geht sie verloren. | {count} Änderungen sind noch nicht beim Server angekommen. Wenn du dich jetzt abmeldest, gehen sie verloren.",
       "drafts": "{count} Rezeptentwurf ist noch nicht gespeichert und geht beim Abmelden verloren. Willst du ihn behalten, speichere ihn vorher unter „Rezepte“. | {count} Rezeptentwürfe sind noch nicht gespeichert und gehen beim Abmelden verloren. Willst du sie behalten, speichere sie vorher unter „Rezepte“.",
+      "images": "{count} Rezeptbild ist noch nicht gesendet und geht beim Abmelden verloren. Willst du es behalten, öffne vorher das Rezept und tippe auf „Erneut versuchen“. | {count} Rezeptbilder sind noch nicht gesendet und gehen beim Abmelden verloren. Willst du sie behalten, öffne vorher die Rezepte und tippe auf „Erneut versuchen“.",
       "confirm": "Trotzdem abmelden",
       "cancel": "Abbrechen"
     }
@@ -1428,7 +1429,8 @@
     "outbox": {
       "title": "{n} Änderung ist noch nicht gesendet und geht verloren. | {n} Änderungen sind noch nicht gesendet und gehen verloren.",
       "hint": "Willst du sie behalten, warte, bis „Alles synchron“ angezeigt wird.",
-      "drafts": "{n} ungespeicherter Rezeptentwurf auf diesem Gerät wird ebenfalls gelöscht. | {n} ungespeicherte Rezeptentwürfe auf diesem Gerät werden ebenfalls gelöscht."
+      "drafts": "{n} ungespeicherter Rezeptentwurf auf diesem Gerät wird ebenfalls gelöscht. | {n} ungespeicherte Rezeptentwürfe auf diesem Gerät werden ebenfalls gelöscht.",
+      "images": "{n} noch nicht gesendetes Rezeptbild auf diesem Gerät wird ebenfalls gelöscht. | {n} noch nicht gesendete Rezeptbilder auf diesem Gerät werden ebenfalls gelöscht."
     },
     "loading": {
       "title": "Lade deine Haushalte …",

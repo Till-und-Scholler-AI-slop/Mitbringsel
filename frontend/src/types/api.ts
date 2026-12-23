@@ -186,6 +186,12 @@ export type RecipeImageState = Schemas['RecipeImageState']
 /** The two files of an image: `large` and `preview`. */
 export type RecipeImageSize = Schemas['RecipeImageSize']
 
+/** The JSON part of PUT /api/v1/recipes/{recipeId}/image. */
+export type RecipeImageMeta = Schemas['RecipeImageMeta']
+
+/** Body of PUT /api/v1/recipes/{recipeId}/image/crop. */
+export type SetRecipeImageCropRequest = Schemas['SetRecipeImageCropRequest']
+
 /** Why a recipe is in the collection (mine, saved, household). */
 export type RecipeRelation = Schemas['RecipeRelation']
 

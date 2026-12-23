@@ -2,6 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase, type IDBPObjectStore } from '
 
 import type { RecipeDraft } from '@/services/recipeContent'
 import { withImageDefaults } from '@/services/recipeImage'
+import type { ImageEntry } from '@/services/recipeImageChange'
 import { keyBetween } from '@/services/sortKey'
 import type { OutboxChange, OutboxEntry } from '@/services/sync/outbox'
 import { compareCreatedAt } from '@/stores/storeHelpers'
@@ -95,6 +96,17 @@ export interface LocalData {
   writeRecipeDraft(userId: string, draft: RecipeDraft): Promise<void>
   removeRecipeDraft(userId: string, id: string): Promise<void>
 
+  // The changes of recipe images not sent yet, one entry per recipe.
+  readRecipeImages(userId: string, options?: ReadOptions): Promise<ImageEntry[] | null>
+  // Replaces the entry of a recipe with what `change` makes of it (undefined:
+  // none), in one transaction, so another tab cannot write in between.
+  // Answers whether it is stored: a photo is large enough for a full device.
+  updateRecipeImage(
+    userId: string,
+    id: string,
+    change: (entry: ImageEntry | undefined) => ImageEntry | undefined,
+  ): Promise<boolean>
+
   // Removes everything, the owner too (explicit logout), also from a
   // database of a newer app version.
   clear(): Promise<void>
@@ -116,13 +128,14 @@ export const LOCAL_DATA_DB_NAME = 'mitbringsel'
 //    unsent. The newer version closes its connection (blocking) and keeps it
 //    from opening another one, so it cannot reach the entry.
 // 6: no new store either: the outbox may hold a setCategory (ADR 0020).
-export const LOCAL_DATA_DB_VERSION = 6
+// 7: added the recipeImages store.
+export const LOCAL_DATA_DB_VERSION = 7
 const ME_KEY = 'me'
 // The single key of the groups store: the user has one list of households.
 const GROUPS_KEY = 'all'
 
 // The object stores. Keys are out of line: a value is a whole array, its key
-// the household or list it belongs to. Recipes and drafts are the exception:
+// the household or list it belongs to. The recipe stores are the exception:
 // one value per recipe, with its ID as the key (in line, keyPath id).
 interface Schema extends DBSchema {
   meta: { key: typeof ME_KEY; value: MeResponse }
@@ -135,6 +148,7 @@ interface Schema extends DBSchema {
   suggestions: { key: string; value: ItemSuggestion[] } // by group ID
   recipes: { key: string; value: StoredRecipe } // by recipe ID
   recipeDrafts: { key: string; value: RecipeDraft } // by recipe ID
+  recipeImages: { key: string; value: ImageEntry } // by recipe ID
 }
 
 // An item as stored on the device: older app versions lacked updatedBy and
@@ -186,10 +200,9 @@ type StoredRecipe = Omit<Recipe, 'image' | 'imageSeq'> & Partial<RecipeImageStat
 // An outbox entry as stored; its seq is the key.
 type StoredChange = Omit<OutboxEntry, 'seq'>
 
-type DataStore =
-  'groups' | 'lists' | 'items' | 'outbox' | 'suggestions' | 'recipes' | 'recipeDrafts'
+type DataStore = 'groups' | 'lists' | 'items' | 'outbox' | 'suggestions' | RecipeStore
 // The stores with one value per recipe.
-type RecipeStore = 'recipes' | 'recipeDrafts'
+type RecipeStore = 'recipes' | 'recipeDrafts' | 'recipeImages'
 
 type DB = IDBPDatabase<Schema>
 type OutboxStore<Mode extends 'readonly' | 'readwrite'> = IDBPObjectStore<
@@ -246,6 +259,10 @@ export function createLocalData(
         if (oldVersion < 4) {
           database.createObjectStore('recipes', { keyPath: 'id' })
           database.createObjectStore('recipeDrafts', { keyPath: 'id' })
+        }
+        // `version` too: a test that opens an older one gets it without this.
+        if (oldVersion < 7 && version >= 7) {
+          database.createObjectStore('recipeImages', { keyPath: 'id' })
         }
       },
       // Another tab wants a newer version (a new app version): close this
@@ -528,6 +545,32 @@ export function createLocalData(
         'readwrite',
         undefined,
         (target) => target.delete(id),
+      ),
+
+    readRecipeImages: (userId, options) =>
+      onRecipeStore(
+        'recipeImages',
+        'read recipe images',
+        userId,
+        'readonly',
+        null,
+        (target) => target.getAll(),
+        options,
+      ),
+    updateRecipeImage: (userId, id, change) =>
+      onRecipeStore(
+        'recipeImages',
+        'update recipe image',
+        userId,
+        'readwrite',
+        false,
+        async (target) => {
+          const next = change(await target.get(id))
+          // Not through plain(): JSON has no files. The store keeps these
+          // entries out of Vue's reactive proxies.
+          await (next ? target.put(next) : target.delete(id))
+          return true
+        },
       ),
 
     clear() {

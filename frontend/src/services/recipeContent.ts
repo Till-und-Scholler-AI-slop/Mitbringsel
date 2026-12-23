@@ -35,6 +35,12 @@ export interface RecipeDraft {
    * is created. Drafts stored before copying existed do not have it.
    */
   copiedFromId?: string
+  /**
+   * The change of the image that belongs to this draft (ImageChange.key),
+   * stored next to it with its files. Left out while the draft leaves the
+   * image as it is.
+   */
+  imageChange?: string
   content: RecipeContent
   /**
    * Free state of the editor (e.g. the step the user was at). The store

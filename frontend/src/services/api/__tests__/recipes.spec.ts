@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { makeRecipe } from '@/test/fixtures'
-import { stubFetch, withSignal } from '@/test/helpers'
+import { stubXhr, stubFetch, withSignal } from '@/test/helpers'
 import type { RecipeContent, RecipeSummary } from '@/types/api'
 
 import { recipeImageUrl, recipesService } from '../recipes'
@@ -169,5 +169,43 @@ describe('recipesService', () => {
       code: 'TOO_MANY_RECIPE_SAVES',
       status: 409,
     })
+  })
+
+  it('uploads an image: meta, large, preview, in this order and without a file name', async () => {
+    const requests = stubXhr()
+    const meta = { id: 'img1', baseSeq: 3, focusX: 0.25, focusY: 0.5, zoom: 2 }
+    const large = new Uint8Array([1, 2, 3]).buffer
+    const preview = new Uint8Array([4]).buffer
+
+    const answer = recipesService.putImage(ID, { meta, large, preview })
+    const [xhr] = requests
+    xhr!.answer(200, { image: null, imageSeq: 4 })
+
+    await expect(answer).resolves.toEqual({ image: null, imageSeq: 4 })
+    expect(xhr!.url).toBe(`/api/v1/recipes/${ID}/image`)
+    const parts = [...xhr!.body!.entries()] as [string, File][]
+    expect(parts.map(([name, file]) => [name, file.type, file.name, file.size])).toEqual([
+      ['meta', 'application/json', 'blob', JSON.stringify(meta).length],
+      ['large', 'image/jpeg', 'blob', 3],
+      ['preview', 'image/jpeg', 'blob', 1],
+    ])
+    expect(JSON.parse(await parts[0]![1].text())).toEqual(meta)
+  })
+
+  it('changes the crop and removes the image', async () => {
+    stubFetch(() => Response.json({ image: null, imageSeq: 5 }))
+    const crop = { imageId: 'img1', baseSeq: 3, focusX: 0.25, focusY: 0.5, zoom: 2 }
+
+    await expect(recipesService.setImageCrop(ID, crop)).resolves.toEqual({
+      image: null,
+      imageSeq: 5,
+    })
+    await expect(recipesService.removeImage(ID, 4)).resolves.toMatchObject({ imageSeq: 5 })
+
+    expect(vi.mocked(fetch).mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      [`/api/v1/recipes/${ID}/image/crop`, 'PUT'],
+      [`/api/v1/recipes/${ID}/image?baseSeq=4`, 'DELETE'],
+    ])
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[0]![1]!.body as string)).toEqual(crop)
   })
 })

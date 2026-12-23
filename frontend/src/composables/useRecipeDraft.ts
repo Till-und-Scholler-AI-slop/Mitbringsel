@@ -57,7 +57,7 @@ export interface RecipeDraftControl {
   /** The recipe as the editor shows it; change it only through change(). */
   content: ShallowRef<RecipeContent>
   editor: ShallowRef<EditorState>
-  /** Whether anything was written: a title, a step text, an ingredient or a typed line. */
+  /** Whether there is anything: a title, a step text, an ingredient, a typed line or an image. */
   hasInput: ComputedRef<boolean>
   /**
    * The correction running in the ingredient field. Only in memory, not in
@@ -74,7 +74,8 @@ export interface RecipeDraftControl {
   /**
    * Whether leaving loses nothing: a new recipe without input, a change
    * that still says what `base` or the version the store holds now says
-   * (unchangedFrom), and no correction running in the ingredient field.
+   * (unchangedFrom) and leaves the image as it is, and no correction
+   * running in the ingredient field.
    */
   unchanged: ComputedRef<boolean>
   /**
@@ -192,13 +193,16 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     if (screenChanged) flush()
   }
 
+  const changesImage = () => recipes.draft(draft.id)?.imageChange !== undefined
+
   const hasInput = computed(() => {
     const c = content.value
     return (
       trimSpace(c.title) !== '' ||
       (c.steps ?? []).some((s) => trimSpace(s) !== '') ||
       c.ingredients.length > 0 ||
-      trimSpace(editor.value.line) !== ''
+      trimSpace(editor.value.line) !== '' ||
+      changesImage()
     )
   })
 
@@ -207,7 +211,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const unchanged = computed(() => {
     if (closed.value || correcting.value) return false
     if (!edit) return !hasInput.value
-    if (trimSpace(editor.value.line) !== '') return false
+    if (trimSpace(editor.value.line) !== '' || changesImage()) return false
     // Its base, or the version saved now: e.g. by this editor itself.
     const saved = recipes.get(draft.id)
     return [base, saved].some((r) => r !== null && unchangedFrom(r, content.value))
