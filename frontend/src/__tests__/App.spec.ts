@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, onMounted, onUnmounted, ref } from 'vue'
+import { defineComponent, h, onMounted, onUnmounted, ref, watch } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import BaseDialog from '@/components/base/BaseDialog.vue'
@@ -16,7 +16,7 @@ import {
   overlayBackground,
   START_BEHIND,
 } from '@/router/overlayReturn'
-import { ApiError } from '@/services/api/client'
+import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useToastsStore } from '@/stores/toasts'
 import { makeGroup, makeList, makeUser } from '@/test/fixtures'
@@ -27,6 +27,7 @@ import GroupSettingsView from '@/views/GroupSettingsView.vue'
 import ListView from '@/views/ListView.vue'
 import RecipesView from '@/views/RecipesView.vue'
 import SettingsView from '@/views/SettingsView.vue'
+import StartView from '@/views/StartView.vue'
 
 import App from '../App.vue'
 
@@ -224,6 +225,80 @@ describe('App', () => {
     expect(wrapper.get('.toast .text').text()).toBe(
       'Your setting could not be saved to your profile.',
     )
+  })
+})
+
+// The stored database opened only after the start had failed (#489).
+describe('App after a late start', () => {
+  // Without a network: only the device answers, once `open`.
+  async function mountStart(path: string) {
+    const userId = ref<string | null>(null)
+    fake = createFakeStores({ userId: () => userId.value })
+    const { services, storage, stores } = fake
+    const offline = new ApiError(ERROR_CODE_NETWORK)
+    services.auth.getMe.mockRejectedValue(offline)
+    services.groups.list.mockRejectedValue(offline)
+    services.lists.list.mockRejectedValue(offline)
+    services.items.list.mockRejectedValue(offline)
+    services.suggestions.list.mockRejectedValue(offline)
+    services.activity.list.mockRejectedValue(offline)
+    watch(
+      () => stores.auth.user?.id ?? null,
+      (id) => (userId.value = id),
+      { flush: 'sync' },
+    )
+    await stores.auth.load()
+
+    const router = createTestRouter([
+      { path: '/', name: 'home', component: StartView },
+      {
+        path: '/groups/:groupId/lists/:listId',
+        name: 'list',
+        component: ListView,
+        props: true,
+      },
+      { path: '/groups/:groupId', name: 'group', component: PlainPage },
+      { path: '/groups/:groupId/settings', name: 'group-settings', component: PlainPage },
+      { path: '/settings', name: 'settings', component: PlainPage },
+    ])
+    await router.push(path)
+    const wrapper = mount(App, {
+      global: {
+        plugins: [fake.pinia, createAppI18n(['en'], null), router],
+        stubs: { AppSidebar: true },
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    async function openLate() {
+      storage.readMe.mockResolvedValue(makeUser({ id: 'u1' }))
+      storage.readGroups.mockResolvedValue([makeGroup({ id: 'g1', name: 'Our flat' })])
+      storage.readLists.mockResolvedValue([makeList({ id: 'l1', groupId: 'g1', name: 'Weekly' })])
+      storage.readItems.mockResolvedValue([])
+      for (const [listener] of storage.onOpenedLate.mock.calls) listener()
+      await flushPromises()
+    }
+    return { wrapper, openLate }
+  }
+
+  it('shows the stored households by itself', async () => {
+    const { wrapper, openLate } = await mountStart('/')
+    expect(wrapper.text()).toContain('Nochmal versuchen')
+
+    await openLate()
+
+    expect(wrapper.text()).toContain('Our flat')
+    expect(wrapper.text()).not.toContain('Nochmal versuchen')
+  })
+
+  it('shows the stored list by itself', async () => {
+    const { wrapper, openLate } = await mountStart('/groups/g1/lists/l1')
+    expect(wrapper.text()).not.toContain('Weekly')
+
+    await openLate()
+
+    expect(wrapper.get('main h1').text()).toBe('Weekly')
   })
 })
 

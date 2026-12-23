@@ -543,8 +543,9 @@ describe('local profile', () => {
 
   // The stored database opened only after the sign-in (#489).
   describe('when the storage opens late', () => {
-    async function setupLate(loggedIn: string | null) {
+    async function setupLate(loggedIn: string | null, start?: Promise<MeResponse>) {
       const service = fakeService(loggedIn)
+      if (start) service.getMe.mockReturnValueOnce(start)
       const events = createFakeServerEvents()
       let openedLate!: () => void
       const local = {
@@ -555,11 +556,15 @@ describe('local profile', () => {
         },
       }
       const store = defineAuthStore(service, null, fakeMarker(), local, events)()
-      await store.load()
+      const loaded = store.load()
+      if (!start) await loaded
+      await flushPromises()
       service.getMe.mockClear()
       local.claim.mockClear()
       return { service, events, local, store, openedLate: () => openedLate() }
     }
+
+    const offline = () => new ApiError('NETWORK')
 
     it('asks who is signed in and claims it for them', async () => {
       const { service, local, openedLate } = await setupLate('anna@example.com')
@@ -601,6 +606,86 @@ describe('local profile', () => {
 
       expect(service.getMe).not.toHaveBeenCalled()
       expect(store.status).toBe('anonymous')
+    })
+
+    it('asks once more if a check that runs already fails', async () => {
+      const { service, events, local, openedLate } = await setupLate('anna@example.com')
+      const answer = deferred<MeResponse>()
+      service.getMe.mockReturnValueOnce(answer.promise)
+      events.emit(groupChanged('g1', ANNA_ID))
+
+      openedLate()
+      answer.reject(offline())
+      await flushPromises()
+
+      expect(service.getMe).toHaveBeenCalledTimes(2)
+      expect(local.claim).toHaveBeenCalledTimes(1)
+    })
+
+    it('makes up for a start that failed without a network, with the stored profile', async () => {
+      const { service, local, store, openedLate } = await setupLate(
+        'anna@example.com',
+        Promise.reject(offline()),
+      )
+      expect(store.status).toBe('error')
+      expect(store.lateStarts).toBe(0)
+      service.getMe.mockRejectedValue(offline())
+      local.readMe.mockResolvedValue(me('anna@example.com'))
+
+      openedLate()
+      await flushPromises()
+
+      expect(store.status).toBe('authenticated')
+      expect(store.user?.id).toBe(ANNA_ID)
+      expect(store.fromCache).toBe(true)
+      expect(store.lateStarts).toBe(1)
+    })
+
+    it('makes up for it too if the storage opens while the start waits for the server', async () => {
+      const start = deferred<MeResponse>()
+      const { service, local, store, openedLate } = await setupLate(
+        'anna@example.com',
+        start.promise,
+      )
+      service.getMe.mockRejectedValue(offline())
+      local.readMe.mockResolvedValue(me('anna@example.com'))
+
+      openedLate()
+      await flushPromises()
+      expect(store.status).toBe('loading')
+      start.reject(offline())
+      await flushPromises()
+
+      expect(store.status).toBe('authenticated')
+      expect(store.fromCache).toBe(true)
+      expect(store.lateStarts).toBe(1)
+    })
+
+    it('starts only once if the server answers after all', async () => {
+      const start = deferred<MeResponse>()
+      const { service, store, openedLate } = await setupLate('anna@example.com', start.promise)
+
+      openedLate()
+      start.resolve(me('anna@example.com'))
+      await flushPromises()
+
+      expect(store.status).toBe('authenticated')
+      expect(service.getMe).not.toHaveBeenCalled()
+      expect(store.lateStarts).toBe(0)
+    })
+
+    it('does not sign anyone in again after a logout', async () => {
+      const { service, local, store, openedLate } = await setupLate('anna@example.com')
+      await store.logout()
+      service.getMe.mockRejectedValue(offline())
+      await store.load()
+      expect(store.status).toBe('error')
+      local.readMe.mockResolvedValue(me('anna@example.com'))
+
+      openedLate()
+      await flushPromises()
+
+      expect(store.user).toBeNull()
     })
   })
 

@@ -46,7 +46,8 @@ function withDefaults(me: MeResponse): MeResponse {
  * is back (ready), to confirm a stored profile that could not be checked.
  * If the storage opens only after the sign-in (#489), the profile goes to the
  * device then; the server is asked first who that is, as another tab may have
- * changed it.
+ * changed it. If it opens after a start that failed (no network, a slow
+ * device), the start is made up for with the stored profile.
  */
 export function defineAuthStore(
   service: AuthService,
@@ -70,6 +71,9 @@ export function defineAuthStore(
     // remembers the count when it starts: if it changed, its answer may be
     // older than the profile on screen.
     const meLoads = ref(0)
+    // Counts starts made up for (startLate). The page on screen was built
+    // without a user, so App.vue builds it again.
+    const lateStarts = ref(0)
 
     // Recipes are shown only where the server routes them (features in
     // GET /me, #285); offline the stored profile decides. `?.` also covers
@@ -241,10 +245,26 @@ export function defineAuthStore(
 
     local.onOpenedLate?.(() => {
       // The claim itself calls this once more.
-      if (claiming || !user.value) return
+      if (claiming) return
+      if (!user.value) {
+        void startLate()
+        return
+      }
       claimDue = true
       void recheck()
     })
+
+    // The app could not start: the stored profile was not readable yet, and the
+    // server did not answer. Nothing else would start it, as the router asks
+    // only once. Now the profile can be read.
+    async function startLate() {
+      // The start may still wait for the server, which may answer after all.
+      while (running) await running
+      if (status.value !== 'error' || signOuts > 0) return
+      status.value = 'unknown'
+      await load()
+      if (user.value) lateStarts.value++
+    }
 
     // The user changed their display name on another device: the server
     // tells every household of theirs, with them as the actor. Also comes
@@ -385,6 +405,7 @@ export function defineAuthStore(
       sessionExpired,
       fromCache,
       meLoads,
+      lateStarts,
       recipesEnabled,
       devUserEmail,
       load,
