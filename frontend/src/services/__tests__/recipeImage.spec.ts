@@ -58,6 +58,7 @@ describe('imageSizeFor', () => {
     ['a portrait picture in it', portrait, phone, 3, 'preview'],
     ['a tile on a sharp desktop', landscape, { width: 245, height: 184 }, 2, 'preview'],
     ['a little zoom', { ...landscape, zoom: 1.5 }, phone, 3, 'preview'],
+    ['a portrait picture with a little zoom', { ...portrait, zoom: 1.5 }, phone, 3, 'large'],
     ['a strong zoom', { ...landscape, zoom: 2 }, phone, 3, 'large'],
     ['a strong zoom on a plain display', { ...landscape, zoom: 2 }, phone, 1, 'preview'],
     ['one tile per row (large font)', landscape, { width: 366, height: 274 }, 3, 'large'],

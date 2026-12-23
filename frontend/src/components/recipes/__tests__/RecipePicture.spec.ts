@@ -134,6 +134,22 @@ describe('RecipePicture', () => {
     expect(shown(w)).toBe(false)
   })
 
+  it.each(['error', 'load'])('ignores a late %s of the picture before', async (type) => {
+    const w = await mountPicture()
+    const old = w.get('img').element
+    await w.setProps({ image: makeRecipeImage({ id: 'i2' }) })
+
+    old.dispatchEvent(new Event(type))
+    await nextTick()
+
+    // Still loading: neither hidden nor taken for loaded.
+    expect(w.find('img').exists()).toBe(true)
+    expect(shown(w)).toBe(false)
+
+    await w.get('img').trigger('load')
+    expect(shown(w)).toBe(true)
+  })
+
   it('is the cover again once the image is removed', async () => {
     const w = await mountPicture()
     await w.get('img').trigger('load')
@@ -166,6 +182,10 @@ describe('RecipePicture', () => {
     await w.get('img').trigger('load')
     await setOnline(false)
     expect(shown(w)).toBe(true)
+    // It does not load a second time, so it must not wait for that.
+    await setOnline(true)
+    expect(shown(w)).toBe(true)
+    await setOnline(false)
 
     await w.setProps({ image: makeRecipeImage({ id: 'i2' }) })
     await w.get('img').trigger('error')

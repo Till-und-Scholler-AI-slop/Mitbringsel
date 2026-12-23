@@ -40,6 +40,12 @@ watch(online, (now) => {
   if (now && state.value === 'failed') state.value = 'loading'
 })
 
+// Only the picture that stands here now counts: the browser goes on loading
+// a replaced one, and its late 404 would hide the new picture.
+function settle(event: Event, to: 'shown' | 'failed') {
+  if (event.target === photo.value) state.value = to
+}
+
 // A tile takes the small file if it is sharp enough, so it is measured
 // first: once, as tiles hardly change their width. Head and editor show one
 // large picture, always from the large file, so both share it.
@@ -96,8 +102,8 @@ const crop = computed(
         :loading="size === 'tile' ? 'lazy' : undefined"
         :src="src"
         :style="crop"
-        @load="state = 'shown'"
-        @error="state = 'failed'"
+        @load="settle($event, 'shown')"
+        @error="settle($event, 'failed')"
       />
     </div>
   </div>

@@ -11,9 +11,10 @@ import RecipeMarks from './RecipeMarks.vue'
 import RecipePicture from './RecipePicture.vue'
 
 // One recipe of the collection as a tile (board "rezepte-bereich3-meine"):
-// the picture (4:3; without one a color and letters), the title, "35 Min. · 4 Portionen" and the marks. One link per tile: the
-// title is the link, so a screen reader hears only the title; its ::after
-// covers the whole tile, so the tile is clickable everywhere.
+// the picture (4:3; without one a color and letters), the title,
+// "35 Min. · 4 Portionen" and the marks. One link per tile: the title is the
+// link, so a screen reader hears only the title; its ::after covers the
+// whole tile, so the tile is clickable everywhere.
 //
 // A search hit (board "rezepte-bereich3-suche") is highlighted where it is:
 // in the title, or else in the line "Zutat: …" with the first ingredient
