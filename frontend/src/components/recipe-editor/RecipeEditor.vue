@@ -34,6 +34,7 @@ import {
   type Resumed,
 } from './editorLayout'
 import EditorScreens from './EditorScreens.vue'
+import ImageSheet from './ImageSheet.vue'
 import LeaveDialog from './LeaveDialog.vue'
 import SaveSheets from './SaveSheets.vue'
 
@@ -93,6 +94,7 @@ const editing = draft.edit
 const saved = computed(() => recipes.get(draft.id))
 const toDelete = shallowRef<Recipe | null>(null)
 const deleting = ref(false)
+const imageOpen = ref(false)
 // Said once when the editor learns that its recipe was deleted elsewhere,
 // also when it opens so (#409); the card itself is no live region.
 const announcement = ref('')
@@ -221,6 +223,7 @@ function deleted() {
       :deletable="editing && !!saved"
       @save="save"
       @close="close"
+      @image="imageOpen = true"
       @delete="askDelete"
       @keep="keepAsNew"
       @discard="saver.discard"
@@ -236,7 +239,12 @@ function deleted() {
       @discard="leave.discard"
       @save="saveAndClose"
     />
-    <SaveSheets :saver="saver" :title="draft.content.value.title" />
+    <SaveSheets
+      :saver="saver"
+      :title="draft.content.value.title"
+      :new-photo="draft.hasNewPhoto.value"
+    />
+    <ImageSheet v-model:open="imageOpen" :saving="saving" />
     <RecipeDeleteDialog
       v-if="toDelete"
       v-model:open="deleting"

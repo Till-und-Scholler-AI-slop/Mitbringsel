@@ -133,6 +133,13 @@
   --color-cover-berry: #e1492e;
   --color-cover-seed: #f7c25b;
 
+  /* Cropping a picture (CropStage), the same in both themes as it lies on a
+     photo: what is left out, the point (the photo shows through) and the
+     focus ring of the point. */
+  --color-crop-dim: rgb(22 24 29 / 0.6);
+  --color-crop-point: rgb(255 210 63 / 0.85);
+  --color-focus-on-photo: #2457f5;
+
   /* The strip of tape on the receipt of the recipe view. */
   --color-slip-tape: rgb(255 210 63 / 0.92);
 

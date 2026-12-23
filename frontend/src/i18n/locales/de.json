@@ -1317,7 +1317,7 @@
       "end": {
         "steps": "Schritte",
         "stepCount": "ohne Schritte | 1 Schritt | {count} Schritte",
-        "hint": "Dauer und Einordnen sind freiwillig.",
+        "hint": "Bild, Dauer und Einordnen sind freiwillig.",
         "hintMissing": "Es fehlt noch etwas, siehe oben.",
         "hintOffline": "Offline. Speichern geht wieder mit Verbindung.",
         "save": "Speichern",
@@ -1332,6 +1332,62 @@
         "ingredients": "Mindestens eine Zutat",
         "stepText": "Schritt {n} braucht noch einen Text",
         "toStep": "Zu Schritt {n}"
+      },
+      "image": {
+        "add": "Bild hinzufügen",
+        "change": "Bild ändern",
+        "optional": "freiwillig",
+        "title": "Bild zum Rezept",
+        "inCollection": "In der Sammlung",
+        "inRecipe": "Oben im Rezept",
+        "camera": "Foto aufnehmen",
+        "gallery": "Aus der Galerie wählen",
+        "file": "Foto auswählen",
+        "adjust": "Ausschnitt anpassen",
+        "adjustDetail": "Was in der Sammlung und im Rezept zu sehen ist",
+        "adjustOffline": "Offline. Das Bild liegt nicht auf diesem Gerät.",
+        "remove": "Bild entfernen",
+        "removeDetail": "Dann ist wieder die Farbfläche zu sehen",
+        "without": "Ohne Bild ist die Farbfläche mit „{letters}“ zu sehen. Ein Rezept ist auch so fertig.",
+        "withoutUntitled": "Ohne Bild ist eine Farbfläche zu sehen. Ein Rezept ist auch so fertig.",
+        "note": "Ein Bild pro Rezept. Es wird auf dem Gerät verkleinert, Ort und Kameradaten fallen weg.",
+        "shrinking": "Foto wird verkleinert …",
+        "unreadable": {
+          "title": "Dieses Foto lässt sich nicht öffnen",
+          "text": "Nimm ein anderes. Oder mach einen Screenshot davon und wähle den."
+        },
+        "notPicture": {
+          "title": "Das ist kein Bild",
+          "text": "Wähle ein Foto, zum Beispiel ein JPEG oder PNG."
+        },
+        "removed": "Bild entfernt",
+        "undo": "Rückgängig",
+        "onlyInThisTab": {
+          "title": "Bild nur in diesem Tab",
+          "titleChange": "Bildänderung nur in diesem Tab",
+          "text": "Das Gerät konnte es nicht speichern. Lass den Tab offen, bis das Rezept gespeichert und das Bild gesendet ist.",
+          "textChange": "Das Gerät konnte sie nicht speichern. Lass den Tab offen, bis das Rezept gespeichert und die Änderung gesendet ist."
+        },
+        "crop": {
+          "title": "Ausschnitt",
+          "back": "Zurück zu „Bild zum Rezept“",
+          "close": "Schließen, ohne den Ausschnitt zu übernehmen",
+          "hint": "Tippe auf das Wichtigste im Bild.",
+          "hintKeys": "Die Pfeiltasten verschieben den Punkt.",
+          "pointX": "Wichtigste Stelle, von links nach rechts",
+          "pointXValue": "{percent} % von links",
+          "pointY": "Wichtigste Stelle, von oben nach unten",
+          "pointYValue": "{percent} % von oben",
+          "reset": "Zurücksetzen",
+          "zoom": "Näher",
+          "zoomValue": "{zoom}-fach",
+          "zoomIn": "Näher heran",
+          "zoomOut": "Weiter weg",
+          "other": "Anderes Bild",
+          "apply": "Übernehmen",
+          "failed": "Das Bild lässt sich gerade nicht laden."
+        },
+        "reloadDetail": "Deine Änderungen hier gehen verloren, auch das neue Foto."
       },
       "duration": {
         "label": "Dauer",

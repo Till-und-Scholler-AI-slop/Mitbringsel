@@ -3,7 +3,6 @@ import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import RecipePicture from '@/components/recipes/RecipePicture.vue'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 import { useMissingCard } from '@/composables/useRecipeFinish'
 import { trimSpace } from '@/services/recipeContent'
@@ -11,6 +10,7 @@ import { forSaving, type SaveProblem } from '@/services/recipeEditor'
 
 import ClassifyCard from './ClassifyCard.vue'
 import DurationRow from './DurationRow.vue'
+import EditorPicture from './EditorPicture.vue'
 import IngredientSlip from './IngredientSlip.vue'
 import MissingCard from './MissingCard.vue'
 import VisibilityPicker from './VisibilityPicker.vue'
@@ -19,7 +19,7 @@ import VisibilityPicker from './VisibilityPicker.vue'
 // "d2", "d5"): the picture, the name with what the recipe has and the way
 // back to the steps, after a try to save what is still missing, the slip,
 // and what is optional: duration, classification, who sees it.
-defineEmits<{ steps: []; change: [step: number]; fix: [problem: SaveProblem] }>()
+defineEmits<{ steps: []; image: []; change: [step: number]; fix: [problem: SaveProblem] }>()
 
 const { t } = useI18n()
 const draft = useRecipeDraft()
@@ -45,11 +45,7 @@ defineExpose({
 
 <template>
   <section class="end">
-    <RecipePicture
-      :recipe-id="draft.id"
-      :title="draft.content.value.title"
-      :image="draft.image.value"
-    />
+    <EditorPicture @open="$emit('image')" />
     <div class="top">
       <div class="names">
         <h2 ref="heading" :class="['title', { 'title--untitled': !named }]" tabindex="-1">

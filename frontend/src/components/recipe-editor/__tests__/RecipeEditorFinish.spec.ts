@@ -113,7 +113,7 @@ describe('RecipeEditor, the end', () => {
     expect(durationHint()).toBe('Freiwillig')
     expect(wrapper.get('.classify .summary').text()).toBe('freiwillig')
     expect(wrapper.get('legend').text()).toBe('Wer sieht es?')
-    expect(hint()).toBe('Dauer und Einordnen sind freiwillig.')
+    expect(hint()).toBe('Bild, Dauer und Einordnen sind freiwillig.')
     expect(saveButton().getAttribute('aria-disabled')).toBeNull()
   })
 
@@ -442,7 +442,7 @@ describe('RecipeEditor, saving', () => {
     await flushPromises()
 
     expect(saveButton().getAttribute('aria-disabled')).toBeNull()
-    expect(hint()).toBe('Dauer und Einordnen sind freiwillig.')
+    expect(hint()).toBe('Bild, Dauer und Einordnen sind freiwillig.')
     await click(saveButton())
     expect(saveDraft).toHaveBeenCalledTimes(1)
   })

@@ -104,7 +104,7 @@ Jede Phase endet mit einem lauffähigen, getesteten Stand. Offene Schritte haben
     - **A20** Bilder im Editor und in der Anzeige:
         - Schritt 5: Anzeige in Kachel, Ansicht und Editor, mit Farbfläche beim Laden, bei Fehlern und offline. Erledigt ([#560](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/560))
         - Schritt 6: Client-Logik ohne neue Oberfläche: verkleinern, beim Entwurf auf dem Gerät halten, senden, wiederholen, Konflikt erkennen, beim Abmelden mitzählen. Erledigt ([#572](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/572))
-        - Schritt 7: Fenster „Bild zum Rezept“ im Editor; erst damit wird alles sichtbar. Zwei PRs: 7a das Fenster im Editor, 7b alles nach dem Speichern (wartendes Bild, Senden, Frage zwischen zwei Bildern)
+        - Schritt 7: Fenster „Bild zum Rezept“ im Editor; erst damit wird alles sichtbar. In zwei Teilen: 7a der Editor (wählen, zuschneiden, entfernen; erledigt, [#582](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/582)), 7b alles nach dem Speichern (wartendes Bild, Senden, Frage zwischen zwei Bildern; erledigt, [#581](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/581))
         - Schritt 8: „Kopieren und anpassen“ übernimmt das Bild (Backend und Client)
     - **A21** Prüfung auf Staging, Release mit Filter und Bildern (Test und OK des Owners)
 
