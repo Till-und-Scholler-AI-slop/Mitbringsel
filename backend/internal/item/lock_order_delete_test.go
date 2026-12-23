@@ -355,6 +355,79 @@ func TestLockOrder_household(t *testing.T) {
 	}
 }
 
+// TestLockOrder_acceptInvite: whoever accepts an invite waits for their own
+// account before they lock the household.
+func TestLockOrder_acceptInvite(t *testing.T) {
+	d := newBatchDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*batchTimeout)
+	defer cancel()
+	groups := group.NewService(d.groups, nil)
+	invites := group.NewInviteService(d.groups, nil)
+	accounts := account.NewService(account.NewPostgresRepository(d.pool), nil)
+	invite := func(t *testing.T, owner, groupID uuid.UUID) (token string) {
+		t.Helper()
+		token, _, err := invites.Create(ctx, owner, groupID)
+		if err != nil {
+			t.Fatalf("create invite: %v", err)
+		}
+		return token
+	}
+
+	// It takes three. Uma accepts an invite to the second household on one
+	// device and deletes her account on another. Olaf, a member of both
+	// households, deletes his account, too. If accepting locked the household
+	// first, it would hold the second one and wait for uma, whose deletion
+	// waits for the first household, which olaf's deletion holds while it
+	// waits for the second.
+	t.Run("while two accounts are deleted", func(t *testing.T) {
+		user := func(name string) uuid.UUID { return newTestUser(t, d.pool, name+"-"+uuid.NewString()) }
+		anna, uma, olaf := user("anna"), user("uma"), user("olaf")
+		firstID, _ := d.household(t, anna, olaf)
+		secondID, _ := d.household(t, anna, olaf)
+		// Olaf's deletion locks his households by ID.
+		if secondID.String() < firstID.String() {
+			firstID, secondID = secondID, firstID
+		}
+		if err := d.groups.AddMember(ctx, firstID, uma, group.RoleMember); err != nil {
+			t.Fatal(err)
+		}
+		token := invite(t, anna, secondID)
+
+		errs := d.overlap(ctx, t, lockGroup, firstID,
+			func() error { return accounts.Delete(ctx, olaf, account.Request{}) },
+			func() error { return accounts.Delete(ctx, uma, account.Request{}) },
+			func() error {
+				_, err := invites.Accept(ctx, uma, token)
+				return err
+			})
+		errOlaf, errUma, errAccept := errs[0], errs[1], errs[2]
+		if errOlaf != nil || errUma != nil {
+			t.Errorf("delete errors = %v and %v, want none", errOlaf, errUma)
+		}
+		if !errors.Is(errAccept, group.ErrNotFound) {
+			t.Errorf("accept error = %v, want %v", errAccept, group.ErrNotFound)
+		}
+	})
+
+	t.Run("after the household is deleted", func(t *testing.T) {
+		h := d.sharedHome(t)
+		token := invite(t, h.anna, h.groupID)
+		errs := d.overlap(ctx, t, lockItem, h.items[1].ID,
+			func() error { return groups.Delete(ctx, h.anna, h.groupID) },
+			func() error {
+				_, err := invites.Accept(ctx, h.carl, token)
+				return err
+			})
+		errDelete, errAccept := errs[0], errs[1]
+		if errDelete != nil {
+			t.Errorf("delete error = %v, want none", errDelete)
+		}
+		if !errors.Is(errAccept, group.ErrNotFound) {
+			t.Errorf("accept error = %v, want %v", errAccept, group.ErrNotFound)
+		}
+	})
+}
+
 // TestLockOrder_recipeImage: removing the image of a recipe locks one row and
 // waits for nothing else, so it cannot get in the way of a deletion.
 func TestLockOrder_recipeImage(t *testing.T) {

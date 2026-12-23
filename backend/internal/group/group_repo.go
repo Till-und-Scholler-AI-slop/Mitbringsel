@@ -40,10 +40,10 @@ var (
 
 // KeepIn keeps the actor's account and then the group from being deleted
 // until the transaction of q ends. Every write that locks a list or an item,
-// or stores who did something in a group, starts with it. The order is the
-// one of the deletions: an account locks the user, then their groups; a
-// group locks itself, then what is in it ("Sperrreihenfolge" in
-// docs/data-model.md). It returns ErrNotFound if one of the two is gone.
+// stores who did something in a group, or lets somebody join it, starts with
+// it. The order is the one of the deletions: an account locks the user, then
+// their groups; a group locks itself, then what is in it ("Sperrreihenfolge"
+// in docs/data-model.md). It returns ErrNotFound if one of the two is gone.
 func KeepIn(ctx context.Context, q *sqlcgen.Queries, actor, groupID uuid.UUID) error {
 	if _, err := q.KeepUser(ctx, actor); err != nil {
 		return notFoundIfNoRows(err)
@@ -296,10 +296,20 @@ func (r *PostgresRepository) PreviewMembers(ctx context.Context, groupID uuid.UU
 }
 
 func (r *PostgresRepository) AddMemberIfAbsent(ctx context.Context, groupID, userID uuid.UUID, role Role) (bool, error) {
-	n, err := r.q.AddGroupMemberIfAbsent(ctx, sqlcgen.AddGroupMemberIfAbsentParams{
-		GroupID: groupID,
-		UserID:  userID,
-		Role:    string(role),
+	var n int64
+	err := r.inTx(ctx, func(tx *PostgresRepository) error {
+		// As in CreateInvite: the INSERT alone would lock the group before
+		// the user.
+		if err := KeepIn(ctx, tx.q, userID, groupID); err != nil {
+			return err
+		}
+		var err error
+		n, err = tx.q.AddGroupMemberIfAbsent(ctx, sqlcgen.AddGroupMemberIfAbsentParams{
+			GroupID: groupID,
+			UserID:  userID,
+			Role:    string(role),
+		})
+		return err
 	})
 	return n == 1, err
 }

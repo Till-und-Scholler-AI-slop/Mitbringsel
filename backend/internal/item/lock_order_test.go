@@ -18,6 +18,7 @@ import (
 // What the third transaction of a lock order test holds.
 const (
 	lockUser  = `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`
+	lockGroup = `SELECT 1 FROM groups WHERE id = $1 FOR UPDATE`
 	lockList  = `SELECT 1 FROM lists WHERE id = $1 FOR UPDATE`
 	lockItem  = `SELECT 1 FROM items WHERE id = $1 FOR UPDATE`
 	lockSave  = `SELECT 1 FROM recipe_saves WHERE recipe_id = $1 FOR UPDATE`
