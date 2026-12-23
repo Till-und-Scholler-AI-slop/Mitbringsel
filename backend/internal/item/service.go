@@ -285,6 +285,16 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 		if err := tx.KeepGroup(ctx, actor, l.GroupID); err != nil {
 			return err
 		}
+		if change.ListID.Set {
+			// A move locks its target through the foreign key, but only
+			// after the item, against the lock order. So lock it here. A
+			// target that is gone is no error yet: the move may be outdated,
+			// see requireTarget below.
+			err := tx.LockList(ctx, actor, l.GroupID, change.ListID.Value)
+			if err != nil && !errors.Is(err, ErrListNotFound) {
+				return err
+			}
+		}
 		current, err := tx.GetForUpdate(ctx, found.ID)
 		if err != nil {
 			return err
@@ -480,8 +490,8 @@ func (s *Service) RemoveChecked(ctx context.Context, actor, listID uuid.UUID, it
 		recorded   activity.Entry
 	)
 	err = s.repo.InTx(ctx, func(tx Repository) error {
-		// The list, too: this locks several items by ID, and deleting the
-		// list would lock them in another order at the same time.
+		// The list, too, so a deletion at the same moment is over before
+		// this looks for the items, and the answer is ErrListNotFound.
 		err := tx.LockList(ctx, actor, l.GroupID, listID)
 		if err != nil {
 			return err

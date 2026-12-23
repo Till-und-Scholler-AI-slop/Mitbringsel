@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -546,6 +547,65 @@ func TestDelete_recipeItems(t *testing.T) {
 			}
 			if tt.benIsAuthor != (createdBy != nil && *createdBy == f.ben) || (!tt.benIsAuthor && createdBy != nil) {
 				t.Errorf("created_by = %v, want ben: %v", createdBy, tt.benIsAuthor)
+			}
+		})
+	}
+}
+
+// TestDelete_otherPeopleInItems: an item often names several people, and the
+// deletion of an account removes one of them from it. Each item here belongs
+// to anna in one column only; the others point to ben and must stay.
+func TestDelete_otherPeopleInItems(t *testing.T) {
+	pool := dbtest.NewPool(t)
+	ctx := context.Background()
+	f := newFixture(t, pool, "others")
+	listID := newList(t, pool, f.bens, "Supermarkt", false)
+	newRecipe := func(author uuid.UUID) (id uuid.UUID) {
+		err := pool.QueryRow(ctx, `INSERT INTO recipes (author_id, visibility, title, servings, locale)
+			VALUES ($1, 'households', 'Lasagne', 4, 'de') RETURNING id`, author).Scan(&id)
+		if err != nil {
+			t.Fatalf("create recipe: %v", err)
+		}
+		return id
+	}
+	annasRecipe, bensRecipe := newRecipe(f.anna), newRecipe(f.ben)
+
+	// The references of an item, in the order of these columns.
+	columns := []string{"created_by", "updated_by", "checked_by", "recipe_id"}
+	annas := []uuid.UUID{f.anna, f.anna, f.anna, annasRecipe}
+	bens := []uuid.UUID{f.ben, f.ben, f.ben, bensRecipe}
+	itemIDs := make([]uuid.UUID, len(columns))
+	for i := range columns {
+		refs := slices.Clone(bens)
+		refs[i] = annas[i]
+		itemIDs[i] = uuid.New()
+		exec(t, pool, `INSERT INTO items (id, list_id, name, checked, checked_at, created_by, updated_by, checked_by, recipe_id)
+			VALUES ($1, $2, 'Eier', true, now(), $3, $4, $5, $6)`, itemIDs[i], listID, refs[0], refs[1], refs[2], refs[3])
+	}
+
+	err := NewService(NewPostgresRepository(pool), nil).Delete(ctx, f.anna, Request{
+		Successors:     []Successor{{GroupID: f.wg, UserID: f.ben}},
+		DeleteGroupIDs: []uuid.UUID{f.solo},
+	})
+	if err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+
+	for i, annasColumn := range columns {
+		t.Run("only "+annasColumn, func(t *testing.T) {
+			got := make([]*uuid.UUID, len(columns))
+			err := pool.QueryRow(ctx, `SELECT created_by, updated_by, checked_by, recipe_id FROM items WHERE id = $1`, itemIDs[i]).
+				Scan(&got[0], &got[1], &got[2], &got[3])
+			if err != nil {
+				t.Fatalf("read item: %v", err)
+			}
+			for j, column := range columns {
+				switch {
+				case j == i && got[j] != nil:
+					t.Errorf("%s = %v, want NULL", column, got[j])
+				case j != i && (got[j] == nil || *got[j] != bens[j]):
+					t.Errorf("%s = %v, want ben's %v", column, got[j], bens[j])
+				}
 			}
 		})
 	}

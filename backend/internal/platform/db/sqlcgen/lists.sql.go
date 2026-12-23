@@ -134,14 +134,35 @@ func (q *Queries) ListListsForGroup(ctx context.Context, arg ListListsForGroupPa
 
 const lockList = `-- name: LockList :one
 SELECT id FROM lists
-WHERE id = $1
+WHERE id = $1 AND group_id = $2
 FOR KEY SHARE
 `
 
+type LockListParams struct {
+	ID      uuid.UUID
+	GroupID uuid.UUID
+}
+
 // Keeps a list from being deleted until the transaction ends; no row if it
-// is gone. FOR KEY SHARE as in KeepGroup, which has to come first.
-func (q *Queries) LockList(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, lockList, id)
+// is gone or in another group. FOR KEY SHARE as in KeepGroup, which has to
+// come first.
+func (q *Queries) LockList(ctx context.Context, arg LockListParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockList, arg.ID, arg.GroupID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockListForDeletion = `-- name: LockListForDeletion :one
+SELECT id FROM lists
+WHERE id = $1
+FOR UPDATE
+`
+
+// Locks the list before its items, so no other transaction can add one while
+// they are being locked; no row if it is gone. KeepGroup has to come first.
+func (q *Queries) LockListForDeletion(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockListForDeletion, id)
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err

@@ -43,6 +43,70 @@ WHERE id = ANY(sqlc.arg(item_ids)::uuid[])
 ORDER BY id
 FOR UPDATE;
 
+-- The four LockItemsOf... queries belong to the deletions that change or
+-- delete several items through a foreign key. PostgreSQL takes the rows of
+-- such a cascade in any order, so the deletion locks them itself before, in
+-- ID order like everybody else ("Sperrreihenfolge" in docs/data-model.md).
+-- Tombstones are included, because the cascade reaches them, too.
+
+-- name: LockItemsOfRecipe :exec
+-- The recipe has to be locked before (LockRecipesWithCopies), so no batch can
+-- add another item. Uses items_recipe_id_idx.
+SELECT id FROM items
+WHERE recipe_id = sqlc.arg(recipe_id)::uuid
+ORDER BY id
+FOR UPDATE;
+
+-- name: LockItemsOfList :exec
+-- The list has to be locked before (LockListForDeletion).
+SELECT id FROM items
+WHERE list_id = $1
+ORDER BY id
+FOR UPDATE;
+
+-- name: LockItemsOfGroup :exec
+-- The group has to be locked before (LockGroup). ARRAY(...) as in
+-- LockItemsInGroup.
+SELECT id FROM items
+WHERE list_id = ANY(ARRAY(SELECT l.id FROM lists l WHERE l.group_id = $1))
+ORDER BY id
+FOR UPDATE;
+
+-- name: LockItemsOfAccount :exec
+-- Everything the deletion of an account touches, in one statement: two of
+-- them would each be in order, but not both together. These are the items
+-- the user has added, changed or checked, also in groups they have left,
+-- those from their recipes, and those of the groups that go with the
+-- account. The user, their groups and their recipes have to be locked
+-- before. Like the deletion itself, this reads the whole table (ADR 0012).
+SELECT id FROM items
+WHERE created_by = sqlc.arg(user_id)::uuid
+   OR updated_by = sqlc.arg(user_id)::uuid
+   OR checked_by = sqlc.arg(user_id)::uuid
+   OR recipe_id = ANY(sqlc.arg(recipe_ids)::uuid[])
+   OR list_id = ANY(ARRAY(SELECT l.id FROM lists l WHERE l.group_id = ANY(sqlc.arg(group_ids)::uuid[])))
+ORDER BY id
+FOR UPDATE;
+
+-- name: DetachItemsFromAccount :exec
+-- Removes the user and their recipes from all items, before both are
+-- deleted. The foreign keys would do the same (ON DELETE SET NULL), but one
+-- column at a time, and when a row changes a second time in a transaction,
+-- PostgreSQL checks all its foreign keys again. Each check locks the row it
+-- points to: the list, or another user. That is against the lock order, so
+-- this changes every row only once. server_seq stays, as with the foreign
+-- keys. LockItemsOfAccount has to come before.
+UPDATE items
+SET created_by = NULLIF(created_by, sqlc.arg(user_id)::uuid),
+    updated_by = NULLIF(updated_by, sqlc.arg(user_id)::uuid),
+    checked_by = NULLIF(checked_by, sqlc.arg(user_id)::uuid),
+    recipe_id  = CASE WHEN recipe_id = ANY(ARRAY(SELECT r.id FROM recipes r WHERE r.author_id = sqlc.arg(user_id)::uuid))
+                      THEN NULL ELSE recipe_id END
+WHERE created_by = sqlc.arg(user_id)::uuid
+   OR updated_by = sqlc.arg(user_id)::uuid
+   OR checked_by = sqlc.arg(user_id)::uuid
+   OR recipe_id = ANY(ARRAY(SELECT r.id FROM recipes r WHERE r.author_id = sqlc.arg(user_id)::uuid));
+
 -- name: ListItemsForList :many
 -- In the shared order (ADR 0014): by sort key, equal keys by id (the order of
 -- uuids is the order of their hex strings, as clients compare them).
@@ -69,9 +133,17 @@ WHERE list_id = $1
 
 -- name: DeleteItemTombstones :execrows
 -- The cleanup job. Removes tombstones deleted before the cutoff for good;
--- items that are not deleted are never touched.
+-- items that are not deleted are never touched. Locked in ID order first, as
+-- in MarkCheckedItemsDeleted.
+WITH target AS (
+    SELECT i.id FROM items i
+    WHERE i.deleted_at < sqlc.arg(cutoff)::timestamptz
+    ORDER BY i.id
+    FOR UPDATE
+)
 DELETE FROM items
-WHERE deleted_at < sqlc.arg(cutoff)::timestamptz;
+USING target
+WHERE items.id = target.id;
 
 -- name: ApplyItemUpdate :one
 -- Writes only the fields that won the merge: a set_* flag says whether the

@@ -167,18 +167,51 @@ func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (Item, e
 }
 
 const deleteItemTombstones = `-- name: DeleteItemTombstones :execrows
+WITH target AS (
+    SELECT i.id FROM items i
+    WHERE i.deleted_at < $1::timestamptz
+    ORDER BY i.id
+    FOR UPDATE
+)
 DELETE FROM items
-WHERE deleted_at < $1::timestamptz
+USING target
+WHERE items.id = target.id
 `
 
 // The cleanup job. Removes tombstones deleted before the cutoff for good;
-// items that are not deleted are never touched.
+// items that are not deleted are never touched. Locked in ID order first, as
+// in MarkCheckedItemsDeleted.
 func (q *Queries) DeleteItemTombstones(ctx context.Context, cutoff time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteItemTombstones, cutoff)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const detachItemsFromAccount = `-- name: DetachItemsFromAccount :exec
+UPDATE items
+SET created_by = NULLIF(created_by, $1::uuid),
+    updated_by = NULLIF(updated_by, $1::uuid),
+    checked_by = NULLIF(checked_by, $1::uuid),
+    recipe_id  = CASE WHEN recipe_id = ANY(ARRAY(SELECT r.id FROM recipes r WHERE r.author_id = $1::uuid))
+                      THEN NULL ELSE recipe_id END
+WHERE created_by = $1::uuid
+   OR updated_by = $1::uuid
+   OR checked_by = $1::uuid
+   OR recipe_id = ANY(ARRAY(SELECT r.id FROM recipes r WHERE r.author_id = $1::uuid))
+`
+
+// Removes the user and their recipes from all items, before both are
+// deleted. The foreign keys would do the same (ON DELETE SET NULL), but one
+// column at a time, and when a row changes a second time in a transaction,
+// PostgreSQL checks all its foreign keys again. Each check locks the row it
+// points to: the list, or another user. That is against the lock order, so
+// this changes every row only once. server_seq stays, as with the foreign
+// keys. LockItemsOfAccount has to come before.
+func (q *Queries) DetachItemsFromAccount(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, detachItemsFromAccount, userID)
+	return err
 }
 
 const getItem = `-- name: GetItem :one
@@ -508,6 +541,81 @@ func (q *Queries) LockItemsInGroup(ctx context.Context, arg LockItemsInGroupPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockItemsOfAccount = `-- name: LockItemsOfAccount :exec
+SELECT id FROM items
+WHERE created_by = $1::uuid
+   OR updated_by = $1::uuid
+   OR checked_by = $1::uuid
+   OR recipe_id = ANY($2::uuid[])
+   OR list_id = ANY(ARRAY(SELECT l.id FROM lists l WHERE l.group_id = ANY($3::uuid[])))
+ORDER BY id
+FOR UPDATE
+`
+
+type LockItemsOfAccountParams struct {
+	UserID    uuid.UUID
+	RecipeIds []uuid.UUID
+	GroupIds  []uuid.UUID
+}
+
+// Everything the deletion of an account touches, in one statement: two of
+// them would each be in order, but not both together. These are the items
+// the user has added, changed or checked, also in groups they have left,
+// those from their recipes, and those of the groups that go with the
+// account. The user, their groups and their recipes have to be locked
+// before. Like the deletion itself, this reads the whole table (ADR 0012).
+func (q *Queries) LockItemsOfAccount(ctx context.Context, arg LockItemsOfAccountParams) error {
+	_, err := q.db.Exec(ctx, lockItemsOfAccount, arg.UserID, arg.RecipeIds, arg.GroupIds)
+	return err
+}
+
+const lockItemsOfGroup = `-- name: LockItemsOfGroup :exec
+SELECT id FROM items
+WHERE list_id = ANY(ARRAY(SELECT l.id FROM lists l WHERE l.group_id = $1))
+ORDER BY id
+FOR UPDATE
+`
+
+// The group has to be locked before (LockGroup). ARRAY(...) as in
+// LockItemsInGroup.
+func (q *Queries) LockItemsOfGroup(ctx context.Context, groupID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockItemsOfGroup, groupID)
+	return err
+}
+
+const lockItemsOfList = `-- name: LockItemsOfList :exec
+SELECT id FROM items
+WHERE list_id = $1
+ORDER BY id
+FOR UPDATE
+`
+
+// The list has to be locked before (LockListForDeletion).
+func (q *Queries) LockItemsOfList(ctx context.Context, listID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockItemsOfList, listID)
+	return err
+}
+
+const lockItemsOfRecipe = `-- name: LockItemsOfRecipe :exec
+
+SELECT id FROM items
+WHERE recipe_id = $1::uuid
+ORDER BY id
+FOR UPDATE
+`
+
+// The four LockItemsOf... queries belong to the deletions that change or
+// delete several items through a foreign key. PostgreSQL takes the rows of
+// such a cascade in any order, so the deletion locks them itself before, in
+// ID order like everybody else ("Sperrreihenfolge" in docs/data-model.md).
+// Tombstones are included, because the cascade reaches them, too.
+// The recipe has to be locked before (LockRecipesWithCopies), so no batch can
+// add another item. Uses items_recipe_id_idx.
+func (q *Queries) LockItemsOfRecipe(ctx context.Context, recipeID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockItemsOfRecipe, recipeID)
+	return err
 }
 
 const markCheckedItemsDeleted = `-- name: MarkCheckedItemsDeleted :many

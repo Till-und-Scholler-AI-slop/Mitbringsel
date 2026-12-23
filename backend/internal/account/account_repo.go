@@ -111,6 +111,32 @@ func (r *PostgresRepository) ListCounts(ctx context.Context, groupIDs []uuid.UUI
 	return out, nil
 }
 
+func (r *PostgresRepository) LockContent(ctx context.Context, userID uuid.UUID, deleteGroupIDs []uuid.UUID) error {
+	// With the user locked, nobody can add a recipe in their name.
+	recipeIDs, err := r.q.ListRecipeIDsByAuthor(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("list recipes: %w", err)
+	}
+	if err := r.q.LockRecipesWithCopies(ctx, recipeIDs); err != nil {
+		return fmt.Errorf("lock recipes: %w", err)
+	}
+	// No recipes or groups is a nil slice, which arrives as NULL and
+	// matches nothing.
+	err = r.q.LockItemsOfAccount(ctx, sqlcgen.LockItemsOfAccountParams{
+		UserID:    userID,
+		RecipeIds: recipeIDs,
+		GroupIds:  deleteGroupIDs,
+	})
+	if err != nil {
+		return fmt.Errorf("lock items: %w", err)
+	}
+	err = r.q.LockSavesOfAccount(ctx, sqlcgen.LockSavesOfAccountParams{UserID: userID, RecipeIds: recipeIDs})
+	if err != nil {
+		return fmt.Errorf("lock saves: %w", err)
+	}
+	return nil
+}
+
 func (r *PostgresRepository) RemoveMember(ctx context.Context, groupID, userID uuid.UUID) error {
 	n, err := r.q.RemoveGroupMember(ctx, sqlcgen.RemoveGroupMemberParams{GroupID: groupID, UserID: userID})
 	return errIfNone(n, err, "remove member")
@@ -128,6 +154,10 @@ func (r *PostgresRepository) SetRole(ctx context.Context, groupID, userID uuid.U
 func (r *PostgresRepository) DeleteGroup(ctx context.Context, groupID uuid.UUID) error {
 	n, err := r.q.DeleteGroup(ctx, groupID)
 	return errIfNone(n, err, "delete group")
+}
+
+func (r *PostgresRepository) DetachItems(ctx context.Context, userID uuid.UUID) error {
+	return r.q.DetachItemsFromAccount(ctx, userID)
 }
 
 func (r *PostgresRepository) DeleteRecipes(ctx context.Context, userID uuid.UUID) error {

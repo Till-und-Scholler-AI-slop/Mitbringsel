@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"tuolino/internal/activity"
+	"tuolino/internal/group"
 	"tuolino/internal/platform/db/sqlcgen"
 	"tuolino/internal/recipe"
 	"tuolino/internal/suggestion"
@@ -128,20 +129,17 @@ func (r *PostgresRepository) HasBatch(ctx context.Context, groupID uuid.UUID, cl
 }
 
 func (r *PostgresRepository) KeepGroup(ctx context.Context, actor, groupID uuid.UUID) error {
-	// The same order as the deletions: an account locks the user, then their
-	// groups; a group locks itself, then its lists, then their items. The
-	// other way round the two could wait for each other.
-	_, err := r.q.KeepUser(ctx, actor)
-	if err == nil {
-		_, err = r.q.KeepGroup(ctx, groupID)
+	err := group.KeepIn(ctx, r.q, actor, groupID)
+	if errors.Is(err, group.ErrNotFound) {
+		return ErrNotFound
 	}
-	return notFoundIfNoRows(err)
+	return err
 }
 
 func (r *PostgresRepository) LockList(ctx context.Context, actor, groupID, listID uuid.UUID) error {
 	err := r.KeepGroup(ctx, actor, groupID)
 	if err == nil {
-		_, err = r.q.LockList(ctx, listID)
+		_, err = r.q.LockList(ctx, sqlcgen.LockListParams{ID: listID, GroupID: groupID})
 	}
 	if errors.Is(err, ErrNotFound) || errors.Is(err, pgx.ErrNoRows) {
 		return ErrListNotFound

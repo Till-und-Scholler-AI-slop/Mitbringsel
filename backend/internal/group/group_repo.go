@@ -38,7 +38,27 @@ var (
 	_ InviteRepository = (*PostgresRepository)(nil)
 )
 
+// KeepIn keeps the actor's account and then the group from being deleted
+// until the transaction of q ends. Every write that locks a list or an item,
+// stores who did something in a group, or lets somebody join it, starts with
+// it. The order is the one of the deletions: an account locks the user, then
+// their groups; a group locks itself, then what is in it ("Sperrreihenfolge"
+// in docs/data-model.md). It returns ErrNotFound if one of the two is gone.
+func KeepIn(ctx context.Context, q *sqlcgen.Queries, actor, groupID uuid.UUID) error {
+	if _, err := q.KeepUser(ctx, actor); err != nil {
+		return notFoundIfNoRows(err)
+	}
+	_, err := q.KeepGroup(ctx, groupID)
+	return notFoundIfNoRows(err)
+}
+
 func (r *PostgresRepository) InTx(ctx context.Context, fn func(tx Repository) error) error {
+	return r.inTx(ctx, func(tx *PostgresRepository) error { return fn(tx) })
+}
+
+// inTx is InTx for the methods here, which need the queries of the
+// transaction.
+func (r *PostgresRepository) inTx(ctx context.Context, fn func(tx *PostgresRepository) error) error {
 	if r.db == nil {
 		return fn(r)
 	}
@@ -79,6 +99,9 @@ func (r *PostgresRepository) Rename(ctx context.Context, groupID uuid.UUID, name
 }
 
 func (r *PostgresRepository) Delete(ctx context.Context, groupID uuid.UUID) error {
+	if err := r.q.LockItemsOfGroup(ctx, groupID); err != nil {
+		return fmt.Errorf("lock items: %w", err)
+	}
 	n, err := r.q.DeleteGroup(ctx, groupID)
 	return notFoundIfNone(n, err)
 }
@@ -171,11 +194,21 @@ func notFoundIfNone(rowsAffected int64, err error) error {
 }
 
 func (r *PostgresRepository) CreateInvite(ctx context.Context, groupID, createdBy uuid.UUID, tokenHash []byte, expiresAt time.Time) (Invite, error) {
-	row, err := r.q.CreateGroupInvite(ctx, sqlcgen.CreateGroupInviteParams{
-		GroupID:   groupID,
-		TokenHash: tokenHash,
-		CreatedBy: &createdBy,
-		ExpiresAt: expiresAt,
+	var row sqlcgen.CreateGroupInviteRow
+	err := r.inTx(ctx, func(tx *PostgresRepository) error {
+		// The INSERT alone would lock the group before the user, through
+		// its foreign keys.
+		if err := KeepIn(ctx, tx.q, createdBy, groupID); err != nil {
+			return err
+		}
+		var err error
+		row, err = tx.q.CreateGroupInvite(ctx, sqlcgen.CreateGroupInviteParams{
+			GroupID:   groupID,
+			TokenHash: tokenHash,
+			CreatedBy: &createdBy,
+			ExpiresAt: expiresAt,
+		})
+		return err
 	})
 	if err != nil {
 		return Invite{}, err
@@ -263,10 +296,20 @@ func (r *PostgresRepository) PreviewMembers(ctx context.Context, groupID uuid.UU
 }
 
 func (r *PostgresRepository) AddMemberIfAbsent(ctx context.Context, groupID, userID uuid.UUID, role Role) (bool, error) {
-	n, err := r.q.AddGroupMemberIfAbsent(ctx, sqlcgen.AddGroupMemberIfAbsentParams{
-		GroupID: groupID,
-		UserID:  userID,
-		Role:    string(role),
+	var n int64
+	err := r.inTx(ctx, func(tx *PostgresRepository) error {
+		// As in CreateInvite: the INSERT alone would lock the group before
+		// the user.
+		if err := KeepIn(ctx, tx.q, userID, groupID); err != nil {
+			return err
+		}
+		var err error
+		n, err = tx.q.AddGroupMemberIfAbsent(ctx, sqlcgen.AddGroupMemberIfAbsentParams{
+			GroupID: groupID,
+			UserID:  userID,
+			Role:    string(role),
+		})
+		return err
 	})
 	return n == 1, err
 }

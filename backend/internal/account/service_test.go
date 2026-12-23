@@ -96,6 +96,18 @@ func (r *fakeRepo) DeleteGroup(_ context.Context, groupID uuid.UUID) error {
 	return r.write("delete group " + short(groupID))
 }
 
+func (r *fakeRepo) LockContent(_ context.Context, _ uuid.UUID, deleteGroupIDs []uuid.UUID) error {
+	desc := "lock content"
+	for _, id := range deleteGroupIDs {
+		desc += " " + short(id)
+	}
+	return r.write(desc)
+}
+
+func (r *fakeRepo) DetachItems(_ context.Context, userID uuid.UUID) error {
+	return r.write("detach items of " + short(userID))
+}
+
 func (r *fakeRepo) DeleteRecipes(_ context.Context, userID uuid.UUID) error {
 	return r.write("delete recipes of " + short(userID))
 }
@@ -198,9 +210,11 @@ func TestServiceDelete(t *testing.T) {
 
 		wantCalls := []string{
 			"lock user",
+			"lock content 0103",
 			"remove 00a0 from 0101",
 			"set 00b1 owner in 0101",
 			"delete group 0103",
+			"detach items of 00a0",
 			"delete recipes of 00a0",
 			"delete user 00a0",
 		}
@@ -229,7 +243,7 @@ func TestServiceDelete(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
-		if want := []string{"lock user", "delete recipes of 00a0", "delete user 00a0"}; !slices.Equal(repo.calls, want) {
+		if want := []string{"lock user", "lock content", "detach items of 00a0", "delete recipes of 00a0", "delete user 00a0"}; !slices.Equal(repo.calls, want) {
 			t.Errorf("calls = %q, want %q", repo.calls, want)
 		}
 		if len(pub.events) != 0 {
@@ -266,9 +280,11 @@ func TestServiceDelete(t *testing.T) {
 	}
 
 	failures := []string{
+		"lock content 0103",
 		"remove 00a0 from 0101",
 		"set 00b1 owner in 0101",
 		"delete group 0103",
+		"detach items of 00a0",
 		"delete recipes of 00a0",
 		"delete user 00a0",
 	}

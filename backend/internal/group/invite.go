@@ -113,7 +113,8 @@ type InviteRepository interface {
 	PreviewMembers(ctx context.Context, groupID uuid.UUID, max int) (count int, members []PreviewMember, err error)
 	// AddMemberIfAbsent makes the user a member, or does nothing if they
 	// already are one (their role stays). added tells which of the two
-	// happened.
+	// happened. It returns ErrNotFound if the user or the group was deleted
+	// in the meantime.
 	AddMemberIfAbsent(ctx context.Context, groupID, userID uuid.UUID, role Role) (added bool, err error)
 	// DeleteStaleInvites removes the invites that expired or were revoked
 	// before cutoff and returns how many there were.

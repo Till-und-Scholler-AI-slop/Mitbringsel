@@ -347,7 +347,8 @@ type Repository interface {
 	// returns ErrNotFound if one of them is gone.
 	KeepGroup(ctx context.Context, actor, groupID uuid.UUID) error
 	// LockList is KeepGroup and then keeps the list from being deleted, too.
-	// It returns ErrListNotFound if one of them is gone.
+	// It returns ErrListNotFound if one of them is gone, or if the list
+	// belongs to another group.
 	LockList(ctx context.Context, actor, groupID, listID uuid.UUID) error
 	// RecipeSource returns the recipe as the origin of items on a list of
 	// the group and keeps it from being deleted until the transaction ends.

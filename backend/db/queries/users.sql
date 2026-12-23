@@ -81,8 +81,8 @@ FOR KEY SHARE;
 -- name: DeleteUser :execrows
 -- Sessions, memberships and recipe saves go with the user (ON DELETE
 -- CASCADE); authors in groups, invites, items and activity become NULL (ON
--- DELETE SET NULL). Recipes would go, too, but must be deleted before, see
--- DeleteRecipesByAuthor.
+-- DELETE SET NULL). Items and recipes have been taken care of before, see
+-- DetachItemsFromAccount and DeleteRecipesByAuthor.
 DELETE FROM users
 WHERE id = $1;
 

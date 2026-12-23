@@ -116,6 +116,12 @@ type Repository interface {
 	// InTx runs fn inside one database transaction, passing a Repository
 	// bound to that transaction. Returning a non-nil error rolls back.
 	InTx(ctx context.Context, fn func(tx Repository) error) error
+	// KeepGroup keeps the actor's account and then the group from being
+	// deleted until the transaction ends. Every change that records an
+	// activity takes these locks before it locks a list, see group.KeepIn.
+	// It returns ErrNotFound if one of them is gone. Only meaningful inside
+	// InTx.
+	KeepGroup(ctx context.Context, actor, groupID uuid.UUID) error
 	Create(ctx context.Context, groupID uuid.UUID, name string, icon Icon) (List, error)
 	Get(ctx context.Context, listID uuid.UUID) (List, error)
 	// ListForGroup returns the group's lists, oldest first. Archived lists
@@ -133,7 +139,8 @@ type Repository interface {
 	SetArchived(ctx context.Context, listID uuid.UUID, archived bool) (l List, changed bool, err error)
 	// Delete removes the list together with its items and all existing
 	// activity entries of the list, returning the list's name at the moment
-	// of deletion.
+	// of deletion. Call it inside InTx: it locks the list and its items
+	// first.
 	Delete(ctx context.Context, listID uuid.UUID) (name string, err error)
 	// RecordActivity inserts an activity entry on the same connection or
 	// transaction and returns it enriched with the actor's profile.

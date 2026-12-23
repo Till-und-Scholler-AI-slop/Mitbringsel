@@ -86,7 +86,7 @@ func (s *Service) Create(ctx context.Context, actor, groupID uuid.UUID, name str
 	if count >= MaxListsPerGroup {
 		return List{}, ErrTooManyLists
 	}
-	l, entry, err := s.writeWithActivity(ctx, actor, func(tx Repository) (List, *activity.NewEntry, error) {
+	l, entry, err := s.writeWithActivity(ctx, actor, groupID, func(tx Repository) (List, *activity.NewEntry, error) {
 		created, err := tx.Create(ctx, groupID, name, icon)
 		if err != nil {
 			return List{}, nil, fmt.Errorf("create list: %w", err)
@@ -159,7 +159,7 @@ func (s *Service) Update(ctx context.Context, actor, listID uuid.UUID, name stri
 		s.pub.ListChanged(ctx, actor, l)
 		return l, nil
 	}
-	l, entry, err := s.writeWithActivity(ctx, actor, func(tx Repository) (List, *activity.NewEntry, error) {
+	l, entry, err := s.writeWithActivity(ctx, actor, current.GroupID, func(tx Repository) (List, *activity.NewEntry, error) {
 		updated, err := tx.Update(ctx, listID, name, icon)
 		if err != nil {
 			return List{}, nil, fmt.Errorf("update list: %w", err)
@@ -208,7 +208,7 @@ func (s *Service) setArchived(ctx context.Context, actor, listID uuid.UUID, arch
 	if archived {
 		kind = activity.KindListArchived
 	}
-	l, entry, err := s.writeWithActivity(ctx, actor, func(tx Repository) (List, *activity.NewEntry, error) {
+	l, entry, err := s.writeWithActivity(ctx, actor, current.GroupID, func(tx Repository) (List, *activity.NewEntry, error) {
 		updated, didChange, err := tx.SetArchived(ctx, listID, archived)
 		if err != nil {
 			return List{}, nil, fmt.Errorf("set list archived: %w", err)
@@ -245,7 +245,7 @@ func (s *Service) Delete(ctx context.Context, actor, listID uuid.UUID) error {
 	if role != group.RoleOwner && role != group.RoleAdmin {
 		return ErrForbidden
 	}
-	deleted, entry, err := s.writeWithActivity(ctx, actor, func(tx Repository) (List, *activity.NewEntry, error) {
+	deleted, entry, err := s.writeWithActivity(ctx, actor, l.GroupID, func(tx Repository) (List, *activity.NewEntry, error) {
 		// Two deletes at once: the second finds no row and returns ErrNotFound
 		// from the repository, so only the first one records and publishes.
 		// Using the name returned by DELETE reflects any concurrent rename.
@@ -277,9 +277,11 @@ func (s *Service) Delete(ctx context.Context, actor, listID uuid.UUID) error {
 // activity entry it returns in the same transaction, filling in ActorID and
 // CreatedAt. A nil NewEntry means nothing changed and skips recording; the
 // returned Entry is then nil as well so the caller knows not to publish events.
+// It returns ErrNotFound if the group or the actor's account was deleted since
+// the caller checked them.
 func (s *Service) writeWithActivity(
 	ctx context.Context,
-	actor uuid.UUID,
+	actor, groupID uuid.UUID,
 	write func(tx Repository) (List, *activity.NewEntry, error),
 ) (List, *activity.Entry, error) {
 	var (
@@ -287,6 +289,10 @@ func (s *Service) writeWithActivity(
 		entry *activity.Entry
 	)
 	if err := s.repo.InTx(ctx, func(tx Repository) error {
+		// Before any lock on a list, see Repository.KeepGroup.
+		if err := tx.KeepGroup(ctx, actor, groupID); err != nil {
+			return fmt.Errorf("keep group: %w", err)
+		}
 		written, newEntry, err := write(tx)
 		if err != nil {
 			return err
