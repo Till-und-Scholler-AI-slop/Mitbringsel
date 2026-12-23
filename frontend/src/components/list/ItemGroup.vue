@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { StyleValue } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -9,9 +10,18 @@ import { ITEM_CATEGORY_ICONS, type ItemCategory } from '@/services/itemCategory/
 // heading: off when "other" is the only group, as it would tell nothing; a
 // sentence says why instead.
 // assignable: shows "Zuordnen" next to it, for names nobody knows.
+// headStyle: the head moves aside while a row is dragged past it (useSortDrag,
+// which finds it by data-sort-head, right before the <ul> of the rows).
+// target: a dragged row of another group would land here.
 // data-group-head and data-group-assign: where the list puts the focus when
 // what had it is gone (ListItems).
-defineProps<{ category: ItemCategory; heading: boolean; assignable?: boolean }>()
+defineProps<{
+  category: ItemCategory
+  heading: boolean
+  assignable?: boolean
+  headStyle?: StyleValue
+  target?: boolean
+}>()
 defineEmits<{ assign: [] }>()
 
 const { t } = useI18n()
@@ -19,8 +29,17 @@ const { t } = useI18n()
 
 <template>
   <section class="group">
-    <div :class="['head', { 'head--sentence': !heading }]">
-      <h2 v-if="heading" class="heading" data-group-head tabindex="-1">
+    <div
+      :class="['head', { 'head--sentence': !heading }]"
+      :data-sort-head="category"
+      :style="headStyle"
+    >
+      <h2
+        v-if="heading"
+        :class="['heading', { 'heading--target': target }]"
+        data-group-head
+        tabindex="-1"
+      >
         <BaseIcon
           class="icon"
           :name="ITEM_CATEGORY_ICONS[category]"
@@ -64,6 +83,7 @@ const { t } = useI18n()
   gap: 0 var(--space-2);
   min-height: 1.625rem;
   padding: 0 var(--space-1) 0 var(--space-2);
+  transition: transform var(--sort-move, 0s) ease-out;
 }
 
 /* The sentence keeps the distance of a group. */
@@ -83,9 +103,24 @@ const { t } = useI18n()
   letter-spacing: -0.005em;
 }
 
+/* Filled like something chosen (design "kat-ziehen-andere"). The margins take
+   the padding back, so nothing moves or wraps in another way; a heading over
+   the whole width still ends inside the frame around the group. */
+.heading--target {
+  margin: -2px calc(-1 * var(--space-2));
+  padding: 2px var(--space-2);
+  border-radius: 0.75rem;
+  background: var(--color-selected-bg);
+  color: var(--color-selected-text);
+}
+
 .icon {
   flex: none;
   color: var(--color-text-muted);
+}
+
+.heading--target .icon {
+  color: inherit;
 }
 
 /* A long word on a small phone with a large font. */
@@ -123,6 +158,11 @@ const { t } = useI18n()
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
+}
+
+/* Out of the way while a row is dragged; it keeps its room and the focus. */
+:global(.sort-dragging .group .assign) {
+  opacity: 0;
 }
 
 /* As the flat list (ListItems), but not positioned: the rows are measured

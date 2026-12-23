@@ -14,15 +14,18 @@ import ItemRow from '@/components/list/ItemRow.vue'
 import QuickAddBar from '@/components/list/QuickAddBar.vue'
 import { useAddedItem } from '@/composables/useAddedItem'
 import { visibleArea } from '@/composables/useAnchoredPopover'
+import { useCategoryChange } from '@/composables/useCategoryChange'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useItemCategories } from '@/composables/useItemCategories'
 import { useItemFormControl } from '@/composables/useItemFormControl'
 import { useRemoveItems } from '@/composables/useRemoveItems'
 import { useSortDrag } from '@/composables/useSortDrag'
 import { type SortEdge, useSortKeyboard } from '@/composables/useSortKeyboard'
+import { isItemCategory, ITEM_CATEGORIES } from '@/services/itemCategory/categories'
 import { groupItems, unknownNames } from '@/services/itemCategory/grouping'
 import { listRest, rowControlNow } from '@/services/rowControl'
-import { useItemsStore } from '@/stores/items'
+import { moveInGroup, type Neighbours, neighboursInNewGroup } from '@/services/sortDrag'
+import { type ItemMove, useItemsStore } from '@/stores/items'
 import { useRecentChangesStore } from '@/stores/recentChanges'
 import type { GroupMember, Item, List, Unit } from '@/types/api'
 
@@ -84,10 +87,6 @@ const groups = computed(() =>
 const groupByItem = computed(
   () => new Map(groups.value?.flatMap((group) => group.items.map((i) => [i.id, group] as const))),
 )
-// Headings tell nothing if every item is in "other"; a sentence says why.
-const onlyOther = computed(
-  () => groups.value?.length === 1 && groups.value[0]?.category === 'other',
-)
 
 // "Zuordnen" at "other" goes through the names nobody knows (AssignCategoriesDialog).
 const unknown = computed(() => {
@@ -145,7 +144,7 @@ watch(
 
 // Sorting the open items with the keyboard and by dragging (issue #140); the
 // store finds the keys, this component only names the place. In the grouped
-// view an item only moves within its group.
+// view the keys only move an item within its group.
 const openList = ref<HTMLElement | null>(null)
 const groupList = ref<HTMLElement | null>(null)
 // Shallow: Vue takes each row out one by one when the groups go, and searching
@@ -162,7 +161,7 @@ async function announce(itemId: string, place: number, count: number, edge: Sort
   const name = open.value.find((i) => i.id === itemId)?.name ?? ''
   const key = edge === 'top' ? 'atTop' : edge === 'bottom' ? 'atBottom' : 'place'
   // Without a heading there is no group to name.
-  const category = onlyOther.value ? undefined : groupByItem.value.get(itemId)?.category
+  const category = !headings.value ? undefined : groupByItem.value.get(itemId)?.category
   const text = category
     ? t(`list.sort.inGroup.${key}`, { name, place, count, group: t(`itemCategories.${category}`) })
     : t(`list.sort.${key}`, { name, place, count })
@@ -179,7 +178,7 @@ const { onKeydown } = useSortKeyboard({
   list: sortArea,
   openIds,
   groupOf,
-  onMove: (itemId, toIndex) => items.reorder(props.list.id, itemId, toIndex),
+  onMove: (itemId, toIndex) => void items.reorder(props.list.id, itemId, toIndex),
   onAnnounce: (itemId, place, count, edge) => void announce(itemId, place, count, edge),
 })
 
@@ -204,13 +203,46 @@ function topEdge(): number {
   return Number.parseFloat(inset) || 0
 }
 
-const { displayedIds, liftOf, styleOf, slot, liftedId } = useSortDrag({
+// Dropped in another group: its name goes to that category for the whole
+// household, and then the item to its place there. Both show at once, and
+// "Undo" takes both back.
+const { changeCategory } = useCategoryChange()
+function dropInGroup(itemId: string, category: string, neighbours: Neighbours) {
+  const item = open.value.find((i) => i.id === itemId)
+  if (!item || !isItemCategory(category)) return
+  const idsIn = () =>
+    groups.value?.find((group) => group.category === category)?.items.map((i) => i.id) ?? []
+  const before = idsIn()
+  let move: Promise<ItemMove | null> | undefined
+  void changeCategory(props.list.groupId, item.name, category, {
+    place: async () => (await move)?.undo(),
+  })
+  const after = idsIn()
+  if (!after.includes(itemId)) return
+  const { beforeId, afterId } = neighboursInNewGroup(before, after, itemId, neighbours)
+  // Null if it stands there already, or if the group has no rows left.
+  const to = moveInGroup(openIds(), after, itemId, beforeId, afterId)
+  if (to) move = items.reorder(props.list.id, itemId, to.toIndex)
+  void announce(itemId, (to?.place ?? after.indexOf(itemId)) + 1, after.length, null)
+}
+
+const {
+  displayedIds,
+  heldGroups,
+  liftOf,
+  styleOf,
+  headingStyleOf,
+  slot,
+  target: dropTarget,
+  liftedId,
+} = useSortDrag({
   list: sortArea,
   openIds,
   groupOf,
   topEdge,
   bottomEdge,
   onDrop: (itemId, toIndex) => void items.reorder(props.list.id, itemId, toIndex),
+  onDropInGroup: dropInGroup,
   onAnnounce: (itemId, place, count) => void announce(itemId, place, count, null),
 })
 
@@ -257,17 +289,35 @@ function onHeldEnter(event: KeyboardEvent) {
 
 // While a row is dragged, the rows keep the order of the lift; the drop
 // changes it in the store.
-function displayed(rows: Item[]): Item[] {
+function displayed(rows: Item[], group?: string): Item[] {
   const byId = new Map(rows.map((i) => [i.id, i]))
-  return displayedIds(rows.map((i) => i.id)).flatMap((id) => byId.get(id) ?? [])
+  const ids = rows.map((i) => i.id)
+  return displayedIds(ids, group).flatMap((id) => byId.get(id) ?? [])
 }
 const displayedOpen = computed(() => displayed(open.value))
-const displayedGroups = computed(() =>
-  groups.value?.map(({ category, items: rows }) => ({ category, items: displayed(rows) })),
-)
-/** The category the dragged row stands in; its gap shows there. */
-const liftedCategory = computed(() =>
-  liftedId.value === null ? undefined : groupByItem.value.get(liftedId.value)?.category,
+// A group that someone else empties meanwhile stays until the drop, too: the row
+// may just be over it.
+const displayedGroups = computed(() => {
+  const now = groups.value
+  if (!now) return undefined
+  const byCategory = new Map(now.map((group) => [group.category, group.items]))
+  return ITEM_CATEGORIES.filter(
+    (category) => byCategory.has(category) || heldGroups.value.includes(category),
+  ).map((category) => ({
+    category,
+    items: displayed(byCategory.get(category) ?? [], category),
+  }))
+})
+// Headings tell nothing if every item is in "other"; a sentence says why.
+const headings = computed(() => displayedGroups.value?.some((g) => g.category !== 'other'))
+/** The other category the dragged row would land in. */
+const goal = computed(() => {
+  const category = dropTarget.value?.group
+  return category !== undefined && isItemCategory(category) ? category : null
+})
+/** The category that shows the gap for the dragged row. */
+const slotCategory = computed(
+  () => goal.value ?? (liftedId.value ? groupByItem.value.get(liftedId.value)?.category : null),
 )
 </script>
 
@@ -323,17 +373,27 @@ const liftedCategory = computed(() =>
         @keydown="onKeydown"
         @keydown.enter="onHeldEnter"
       >
+        <!-- Around the other group the dragged row would land in; first in the
+           DOM, so everything else paints above it. -->
+        <div
+          v-if="dropTarget"
+          class="sort-target"
+          aria-hidden="true"
+          :style="{ '--top': `${dropTarget.top}px`, '--height': `${dropTarget.height}px` }"
+        />
         <ItemGroup
           v-for="group in displayedGroups"
           :key="group.category"
           :category="group.category"
-          :heading="!onlyOther"
+          :heading="headings ?? false"
           :assignable="group.category === 'other' && unknown.length > 0"
+          :head-style="headingStyleOf(group.category)"
+          :target="goal === group.category"
           @assign="startAssigning"
         >
           <!-- As in the flat list below; placed relative to .groups. -->
           <li
-            v-if="slot && liftedCategory === group.category"
+            v-if="slot && slotCategory === group.category"
             class="sort-slot"
             aria-hidden="true"
             :style="{ top: `${slot.top}px`, height: `${slot.height}px` }"
@@ -352,6 +412,7 @@ const liftedCategory = computed(() =>
             :shown="shownId === item.id"
             sortable
             :lift="liftOf(item.id)"
+            :goal="liftedId === item.id ? goal : null"
             :style="styleOf(item.id)"
             @toggle="toggle(item)"
             @edit="openEditForm(item)"
@@ -468,6 +529,19 @@ const liftedCategory = computed(() =>
   right: 0;
   border: 2.5px dashed var(--color-text-muted);
   border-radius: var(--radius-md);
+  background: var(--color-sort-slot-bg);
+  pointer-events: none;
+}
+
+/* The group a row of another one would land in (design "kat-ziehen-andere"). */
+.sort-target {
+  position: absolute;
+  top: calc(var(--top) - var(--space-2));
+  left: calc(-1 * var(--space-1-5));
+  right: calc(-1 * var(--space-1-5));
+  height: calc(var(--height) + var(--space-2) + var(--space-1-5));
+  border: 2.5px solid var(--color-border);
+  border-radius: var(--radius-lg);
   background: var(--color-sort-slot-bg);
   pointer-events: none;
 }

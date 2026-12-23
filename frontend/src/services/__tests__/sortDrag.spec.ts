@@ -10,6 +10,7 @@ import {
   slotTop,
   targetIndex,
   toIndexAfter,
+  neighboursInNewGroup,
 } from '../sortDrag'
 
 describe('keyboardTarget', () => {
@@ -165,5 +166,97 @@ describe('toIndexAfter', () => {
     { name: 'to the end', ids: ['a', 'b', 'c'], item: 'a', before: 'c', after: null, expected: 2 },
   ])('$name', ({ ids, item, before, after, expected }) => {
     expect(toIndexAfter(ids, item, before, after)).toBe(expected)
+  })
+})
+
+// The grouped view: the headings stand between the rows. "frozen" is a group
+// that someone emptied during the drag, "x" a row that came after the lift.
+describe('a sequence with headings', () => {
+  const head = (id: string, top: number): RowBox => ({ id, top, height: 26, rowsTop: top + 30 })
+  const row = (id: string, top: number, height = 58): RowBox => ({ id, top, height })
+  const BOXES: RowBox[] = [
+    head('chilled', 0),
+    row('milk', 30),
+    row('eggs', 94, 90),
+    { ...row('x', 190), late: true },
+    head('pantry', 266),
+    row('rice', 296),
+    head('frozen', 372),
+  ]
+  const GAP = 6
+  const RICE = 5
+
+  it.each([
+    // Between Eier (middle 139) and the heading (top 266): never next to x.
+    { name: 'the end of the group above, not after a late row', dy: -31, to: 3, top: 190 },
+    { name: 'the middle of the group above', dy: -200, to: 2, top: 94 },
+    { name: 'the top, below the first heading', dy: -266, to: 1, top: 30 },
+    { name: 'its own place, on its own heading', dy: -29, to: RICE, top: 296 },
+    // Its heading moves up by 64px, and the row stands below it.
+    { name: 'an empty group below', dy: 42, to: 6, top: 338 },
+  ])('$name', ({ dy, to, top }) => {
+    expect(clampOffset(BOXES, RICE, dy, GAP)).toBe(dy)
+    expect(targetIndex(BOXES, RICE, dy)).toBe(to)
+    expect(slotTop(BOXES, RICE, to, GAP)).toBe(top)
+  })
+
+  it('goes no further than the first and the last place', () => {
+    expect(clampOffset(BOXES, RICE, -1000, GAP)).toBe(-266)
+    expect(clampOffset(BOXES, RICE, 1000, GAP)).toBe(42)
+  })
+
+  it('stops below the first heading of the lift, not below one that came later', () => {
+    const boxes = [
+      { ...head('late', 0), late: true },
+      { ...row('x', 30), late: true },
+      head('a', 106),
+      row('low', 136),
+      row('dragged', 200),
+    ]
+    const dy = clampOffset(boxes, 4, -1000, GAP)
+    expect(dy).toBe(136 - 200)
+    expect(targetIndex(boxes, 4, dy)).toBe(3)
+  })
+
+  it('reaches the first and the last place with a tall row', () => {
+    const boxes = [head('a', 0), row('low', 30), head('b', 106), row('tall', 136, 300)]
+    expect(targetIndex(boxes, 3, clampOffset(boxes, 3, -1000, GAP))).toBe(1)
+    const down = [head('a', 0), row('tall', 30, 300), head('b', 348), row('low', 378)]
+    expect(targetIndex(down, 1, clampOffset(down, 1, 1000, GAP))).toBe(3)
+  })
+})
+
+describe('neighboursInNewGroup', () => {
+  it.each([
+    {
+      name: 'the top goes above items that joined with it',
+      before: ['a', 'b'],
+      after: ['mate', 'a', 'item', 'b'],
+      drop: { beforeId: null, afterId: 'a' },
+      afterId: 'mate',
+    },
+    {
+      name: 'the top stays below what someone else put there',
+      before: ['new', 'a'],
+      after: ['new', 'mate', 'a', 'item'],
+      drop: { beforeId: null, afterId: 'a' },
+      afterId: 'mate',
+    },
+    {
+      name: 'the top without others',
+      before: ['a'],
+      after: ['item', 'a'],
+      drop: { beforeId: null, afterId: 'a' },
+      afterId: 'a',
+    },
+    {
+      name: 'below a row nothing changes',
+      before: ['a', 'b'],
+      after: ['mate', 'a', 'item', 'b'],
+      drop: { beforeId: 'a', afterId: 'b' },
+      afterId: 'b',
+    },
+  ])('$name', ({ before, after, drop, afterId }) => {
+    expect(neighboursInNewGroup(before, after, 'item', drop)).toEqual({ ...drop, afterId })
   })
 })

@@ -43,7 +43,7 @@ const ownClockKey = (groupId: string, name: string) => `${groupId} ${suggestionH
 
 /**
  * Changes the category of an item name for the whole household: from the item
- * form, from "Zuordnen" and later also by dragging (#139). Works offline; a
+ * form, from "Zuordnen" and by dragging (#139). Works offline; a
  * refusal reaches useItemRejections.
  */
 export function useCategoryChange() {

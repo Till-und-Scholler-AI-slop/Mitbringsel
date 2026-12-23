@@ -4,9 +4,11 @@ import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import ItemRowBody from '@/components/list/ItemRowBody.vue'
+import SortGoal from '@/components/list/SortGoal.vue'
 import SortGrip from '@/components/list/SortGrip.vue'
 import { useQuantityText } from '@/composables/useQuantityText'
 import type { SortLift } from '@/composables/useSortDrag'
+import type { ItemCategory } from '@/services/itemCategory/categories'
 import type { Item } from '@/types/api'
 
 const AVATAR_SIZE = 26
@@ -31,6 +33,7 @@ const AVATAR_SIZE_SELECTABLE = 28
 // row is tinted for a moment.
 // lift: the row is being dragged (useSortDrag). The list sets the transforms
 // as style.
+// goal: the other group the dragged row would land in, which a tag names.
 const props = withDefaults(
   defineProps<{
     item: Item
@@ -43,6 +46,7 @@ const props = withDefaults(
     sortable?: boolean
     shown?: boolean
     lift?: SortLift | null
+    goal?: ItemCategory | null
   }>(),
   {
     recent: null,
@@ -53,6 +57,7 @@ const props = withDefaults(
     sortable: false,
     shown: false,
     lift: null,
+    goal: null,
   },
 )
 // edit: only open items offer it (design "markt2-liste"); a done item comes
@@ -122,6 +127,7 @@ defineExpose({ focus: (options?: FocusOptions) => mainButton.value?.focus(option
     ]"
   >
     <SortGrip v-if="sortableShown" :name="item.name" :lifted="lifted" />
+    <SortGoal v-if="goal && lifted" :category="goal" />
     <template v-if="selectableShown">
       <button
         type="button"
