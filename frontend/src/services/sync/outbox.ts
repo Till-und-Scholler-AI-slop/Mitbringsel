@@ -105,7 +105,8 @@ const ERROR_CODE_NOT_FOUND = 'NOT_FOUND'
 const LOCK_NAME = 'mitbringsel-outbox'
 const CHANNEL_NAME = 'mitbringsel-outbox'
 
-export type OutboxStorage = Pick<LocalData, 'addOutbox' | 'readOutbox' | 'removeOutbox'>
+export type OutboxStorage = Pick<LocalData, 'addOutbox' | 'readOutbox' | 'removeOutbox'> &
+  Partial<Pick<LocalData, 'onOpenedLate'>>
 
 /** Runs fn while holding the lock with this name, for all tabs. */
 export type LockRunner = <T>(name: string, fn: () => Promise<T>) => Promise<T>
@@ -213,9 +214,11 @@ export function createOutbox(options: OutboxOptions): Outbox {
   const random = options.random ?? Math.random
   const newHoldId = options.newHoldId ?? (() => uuidv7())
 
-  // Changes that could not be stored (no IndexedDB): this tab keeps them in
-  // memory and sends them after the stored ones. Their seq is negative, so
-  // it never meets a stored one.
+  // Changes that could not be stored (no IndexedDB, or it does not open yet):
+  // this tab keeps them in memory and sends them after the stored ones. Their
+  // seq is negative, so it never meets a stored one. While there are any,
+  // later changes join them, so an edit never overtakes its create; they all
+  // move into the storage as soon as it takes them (moveToStorage).
   let memory: { userId: string; entry: OutboxEntry }[] = []
   let memorySeq = 0
   // Entries this tab is done with. If removing one from the storage fails,
@@ -241,6 +244,9 @@ export function createOutbox(options: OutboxOptions): Outbox {
   // Ends a retry delay early.
   let wake: (() => void) | null = null
 
+  // The running moveToStorage.
+  let moving: Promise<void> | null = null
+
   function notifyHere() {
     for (const listener of listeners) listener()
   }
@@ -254,6 +260,55 @@ export function createOutbox(options: OutboxOptions): Outbox {
     const stored = (await storage.readOutbox(user)) ?? []
     const kept = memory.filter((m) => m.userId === user).map((m) => m.entry)
     return [...stored, ...kept]
+  }
+
+  // Stores a change, or keeps it in memory. The entry is the one in memory:
+  // it gets its new seq when it moves into the storage.
+  async function add(
+    user: string,
+    change: OutboxChange,
+    queuedAt: number,
+    hold?: string,
+  ): Promise<OutboxEntry> {
+    const waiting = memory.some((m) => m.userId === user)
+    const seq = waiting ? null : await storage.addOutbox(user, change, queuedAt, hold)
+    const entry: OutboxEntry = { seq: seq ?? -++memorySeq, change, queuedAt }
+    if (hold) entry.hold = hold
+    if (seq === null) memory.push({ userId: user, entry })
+    if (waiting) void moveToStorage()
+    return entry
+  }
+
+  // Moves the changes in memory into the storage, oldest first, so they
+  // survive a closed tab again. Stops at the first one it does not take.
+  function moveToStorage(): Promise<void> {
+    moving ??= moveAll().finally(() => {
+      moving = null
+    })
+    return moving
+  }
+
+  async function moveAll() {
+    const user = userId()
+    let moved = false
+    while (user !== null && !stopped && userId() === user) {
+      const first = memory.find((m) => m.userId === user)
+      if (!first) break
+      const { entry } = first
+      const seq = await storage.addOutbox(user, entry.change, entry.queuedAt, entry.hold)
+      if (seq === null) break
+      if (memory.includes(first)) {
+        // In place: a send or a hold that has this entry goes on with it.
+        entry.seq = seq
+        memory = memory.filter((m) => m !== first)
+        moved = true
+      } else {
+        // Sent or cancelled while it was being stored.
+        done.add(seq)
+        await storage.removeOutbox(user, seq)
+      }
+    }
+    if (moved) notify()
   }
 
   async function next(user: string): Promise<OutboxEntry | undefined> {
@@ -409,6 +464,16 @@ export function createOutbox(options: OutboxOptions): Outbox {
     })
   }
 
+  // The storage works after all: it takes what this tab kept in memory, and
+  // what lay in it before goes out now.
+  const stopListening = storage.onOpenedLate?.(() => {
+    void moveToStorage().then(() => {
+      if (stopped) return
+      notifyHere()
+      start()
+    })
+  })
+
   function trigger() {
     if (stopped) return
     paused = false
@@ -420,11 +485,7 @@ export function createOutbox(options: OutboxOptions): Outbox {
     async enqueue(change) {
       const user = userId()
       if (user === null || stopped) return
-      const queuedAt = now()
-      const seq = await storage.addOutbox(user, change, queuedAt)
-      if (seq === null) {
-        memory.push({ userId: user, entry: { seq: -++memorySeq, change, queuedAt } })
-      }
+      await add(user, change, now())
       notify()
       start()
     },
@@ -466,14 +527,7 @@ export function createOutbox(options: OutboxOptions): Outbox {
 
         const queuedAt = now()
         for (const change of changes) {
-          const seq = await storage.addOutbox(user, change, queuedAt, holdId)
-          if (seq === null) {
-            const entry: OutboxEntry = { seq: -++memorySeq, change, queuedAt, hold: holdId }
-            memory.push({ userId: user, entry })
-            heldEntries.push(entry)
-          } else {
-            heldEntries.push({ seq, change, queuedAt, hold: holdId })
-          }
+          heldEntries.push(await add(user, change, queuedAt, holdId))
         }
         notify()
         if (currentDecision() === 'released' || stopped) {
@@ -528,6 +582,7 @@ export function createOutbox(options: OutboxOptions): Outbox {
 
     stop() {
       stopped = true
+      stopListening?.()
       wake?.()
       for (const release of [...activeHolds]) release()
       listeners.clear()

@@ -3,6 +3,11 @@ import { openDB, type DBSchema, type IDBPDatabase, type IDBPObjectStore } from '
 import type { RecipeDraft } from '@/services/recipeContent'
 import { withImageDefaults } from '@/services/recipeImage'
 import { keyBetween } from '@/services/sortKey'
+import {
+  addPendingWipe,
+  readPendingWipes,
+  removePendingWipes,
+} from '@/services/storage/pendingWipes'
 import type { OutboxChange, OutboxEntry } from '@/services/sync/outbox'
 import { compareCreatedAt } from '@/stores/storeHelpers'
 import type {
@@ -41,6 +46,14 @@ import type {
  * because the outbox may hold changes it does not know. The exceptions are
  * the ways out of the account (#483): `clear`, `claim` of another user, and
  * the reads with `anyVersion`.
+ *
+ * And the same goes, for a while, for a database that does not open: a tab
+ * of an older app version that does not close its connection, e.g. because
+ * the browser froze it in the background, blocks the upgrade (#489). Nobody
+ * waits longer than OPEN_TIMEOUT_MS for it. What is read then is null, what
+ * is written is dropped, only `clear` is made up for. The request to open
+ * stays, so the database opens as soon as the other tab is gone;
+ * `onOpenedLate` tells.
  */
 export interface LocalData {
   // The profile of the owner, or null if there is none. Needs no user: the
@@ -96,8 +109,15 @@ export interface LocalData {
   removeRecipeDraft(userId: string, id: string): Promise<void>
 
   // Removes everything, the owner too (explicit logout), also from a
-  // database of a newer app version.
-  clear(): Promise<void>
+  // database of a newer app version. If that fails, the data of userId (who
+  // signs out) goes as soon as any tab opens the database, before it is used.
+  clear(userId?: string): Promise<void>
+
+  // Calls listener once the database works after all, although calls gave up
+  // on it before: what this tab holds in memory can be stored now. Called
+  // again if it then gets another owner (claim), as writes for that user did
+  // nothing until then. Answers a function that ends this.
+  onOpenedLate(listener: () => void): () => void
 }
 
 export interface ReadOptions {
@@ -117,6 +137,11 @@ export const LOCAL_DATA_DB_NAME = 'mitbringsel'
 //    from opening another one, so it cannot reach the entry.
 // 6: no new store either: the outbox may hold a setCategory (ADR 0020).
 export const LOCAL_DATA_DB_VERSION = 6
+// How long a call waits for the database to open. Opening takes a few
+// milliseconds; only if another tab blocks an upgrade it may take for ever.
+// If that tab is frozen, no `blocked` event comes (seen in Chrome), nor does
+// one for the second tab that waits, so there only the time tells.
+export const OPEN_TIMEOUT_MS = 3000
 const ME_KEY = 'me'
 // The single key of the groups store: the user has one list of households.
 const GROUPS_KEY = 'all'
@@ -215,18 +240,66 @@ function plain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-// `version` is for tests, which open the database like an older app version.
+// Settles like p, but rejects if that takes longer than ms or giveUp() is
+// called before. p itself goes on.
+function withinTimeout<T>(p: Promise<T>, ms: number): { promise: Promise<T>; giveUp: () => void } {
+  let giveUp = () => {}
+  const promise = new Promise<T>((resolve, reject) => {
+    giveUp = () => reject(new Error('the database does not open, another tab may block it'))
+    const timer = setTimeout(giveUp, ms)
+    p.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+  return { promise, giveUp }
+}
+
+// Removes the data of a user who signed out while the database did not open
+// (pendingWipes). Only if it is still theirs: someone else may own it by now.
+async function wipeSignedOut(d: DB) {
+  if (readPendingWipes().length === 0) return
+  const stores = [...d.objectStoreNames]
+  const tx = d.transaction(stores, 'readwrite')
+  const wiped = await inTx(tx, async () => {
+    const owner = await tx.objectStore('meta').get(ME_KEY)
+    // Read again inside the transaction: another tab may have done it while
+    // this one waited for its turn.
+    const userIds = readPendingWipes()
+    if (owner && userIds.includes(owner.id)) {
+      await Promise.all(stores.map((s) => tx.objectStore(s).clear()))
+    }
+    return userIds
+  })
+  removePendingWipes(wiped)
+}
+
+// Waits for fn and for the transaction to commit. Both promises get a
+// handler at once, so a failed request does not leave the rejected
+// tx.done unhandled.
+async function inTx<T>(tx: { done: Promise<void> }, fn: () => Promise<T>): Promise<T> {
+  const [result] = await Promise.all([fn(), tx.done])
+  return result
+}
+
+// `version` is for tests, which open the database like an older app version,
+// and so is `openTimeoutMs`.
 export function createLocalData(
   name = LOCAL_DATA_DB_NAME,
   version = LOCAL_DATA_DB_VERSION,
+  openTimeoutMs = OPEN_TIMEOUT_MS,
 ): LocalData {
   // The open connection, shared by all calls. null after a failure or when
-  // the browser closed it, so the next call tries again.
-  let opening: Promise<DB> | null = null
+  // the browser closed it, so the next call tries again. While it opens, all
+  // calls share one time limit; after it they fail at once, until it is open.
+  let connection: { db: Promise<DB> } | null = null
+  const lateListeners = new Set<() => void>()
+  // Whether the database opened late and nobody claimed it since.
+  let unclaimed = false
 
   function db(): Promise<DB> {
-    if (opening) return opening
-    const p = openDB<Schema>(name, version, {
+    if (connection) return connection.db
+    const forget = () => {
+      if (connection === current) connection = null
+    }
+    const opened = openDB<Schema>(name, version, {
       // Runs for a new database (oldVersion 0) and for one of an older app
       // version. Each step adds what its version brought, so an upgrade
       // keeps the data of the steps before.
@@ -248,21 +321,42 @@ export function createLocalData(
           database.createObjectStore('recipeDrafts', { keyPath: 'id' })
         }
       },
+      // Another tab was asked to close its connection and did not. Our own
+      // tabs do so at once (blocking), so waiting on would hardly help.
+      blocked: () => limited.giveUp(),
       // Another tab wants a newer version (a new app version): close this
       // connection so it can upgrade. The next call opens the new version.
       blocking(_current, _blocked, event) {
         ;(event.target as IDBDatabase).close()
-        if (opening === p) opening = null
+        forget()
       },
-      terminated() {
-        if (opening === p) opening = null
-      },
+      terminated: forget,
+    }).then(async (d) => {
+      try {
+        await wipeSignedOut(d)
+      } catch (err) {
+        // Nobody may read what should be gone. The next call tries again.
+        d.close()
+        throw err
+      }
+      return d
     })
-    p.catch(() => {
-      if (opening === p) opening = null
-    })
-    opening = p
-    return p
+    const limited = withinTimeout(opened, openTimeoutMs)
+    const current = { db: limited.promise }
+    connection = current
+    let late = false
+    limited.promise.catch(() => (late = true))
+    opened.then(() => {
+      if (!late || connection !== current) return
+      current.db = opened
+      unclaimed = true
+      notifyLate()
+    }, forget)
+    return current.db
+  }
+
+  function notifyLate() {
+    for (const listener of [...lateListeners]) listener()
   }
 
   // Runs fn on the database even if a newer app version has upgraded it.
@@ -274,7 +368,15 @@ export function createLocalData(
       d = await db()
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'VersionError')) throw err
-      const newer = await openDB<Schema>(name)
+      const opened = openDB<Schema>(name)
+      let newer: DB
+      try {
+        // This may wait as well: for a tab that is upgrading it once more.
+        newer = await withinTimeout(opened, openTimeoutMs).promise
+      } catch (err) {
+        opened.then((late) => late.close()).catch(() => {})
+        throw err
+      }
       try {
         return await fn(newer)
       } finally {
@@ -301,14 +403,6 @@ export function createLocalData(
       warn(action, err)
       return fallback
     }
-  }
-
-  // Waits for fn and for the transaction to commit. Both promises get a
-  // handler at once, so a failed request does not leave the rejected
-  // tx.done unhandled.
-  async function inTx<T>(tx: { done: Promise<void> }, fn: () => Promise<T>): Promise<T> {
-    const [result] = await Promise.all([fn(), tx.done])
-    return result
   }
 
   // Reads key from store if userId owns the storage. Owner and data are read
@@ -421,14 +515,18 @@ export function createLocalData(
         // All stores the database has, also those of a newer app version.
         const stores = [...d.objectStoreNames]
         const tx = d.transaction(stores, 'readwrite')
-        await inTx(tx, async () => {
+        const previousId = await inTx(tx, async () => {
           const meta = tx.objectStore('meta')
           const previous = await meta.get(ME_KEY)
           if (previous && previous.id !== copy.id) {
             await Promise.all(stores.map((s) => tx.objectStore(s).clear()))
           }
           if (d.version <= version) await meta.put(copy, ME_KEY)
+          return previous?.id
         })
+        if (!unclaimed) return
+        unclaimed = false
+        if (previousId !== copy.id) notifyLate()
       }
       return safely('claim', undefined, run, { anyVersion: true })
     },
@@ -530,13 +628,24 @@ export function createLocalData(
         (target) => target.delete(id),
       ),
 
-    clear() {
+    async clear(userId) {
+      if (typeof indexedDB === 'undefined') return
       const run = async (d: DB) => {
         const stores = [...d.objectStoreNames]
         const tx = d.transaction(stores, 'readwrite')
         await inTx(tx, () => Promise.all(stores.map((s) => tx.objectStore(s).clear())))
       }
-      return safely('clear', undefined, run, { anyVersion: true })
+      try {
+        await onAnyVersion(run)
+      } catch (err) {
+        warn('clear', err)
+        if (userId) addPendingWipe(userId)
+      }
+    },
+
+    onOpenedLate(listener) {
+      lateListeners.add(listener)
+      return () => lateListeners.delete(listener)
     },
   }
 }

@@ -18,15 +18,18 @@ import type { Group, Item, ItemSuggestion, List, MeResponse, Recipe } from '@/ty
 
 import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 
-import { createOutbox, type OutboxChange } from '@/services/sync/outbox'
+import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
+import { createOutbox, type Outbox, type OutboxChange } from '@/services/sync/outbox'
 import { readUnsentData } from '@/services/unsentData'
 
 import {
   createLocalData,
   LOCAL_DATA_DB_NAME,
   LOCAL_DATA_DB_VERSION,
+  OPEN_TIMEOUT_MS,
   type LocalData,
 } from '../localData'
+import { addPendingWipe, readPendingWipes } from '../pendingWipes'
 
 const ANNA = '0190a8c4-0000-7000-8000-00000000000a'
 const BEN = '0190a8c4-0000-7000-8000-00000000000b'
@@ -122,10 +125,12 @@ async function storeRawItems(items: unknown[]): Promise<void> {
 beforeEach(() => {
   // A new, empty IndexedDB, so no test sees what another one stored.
   vi.stubGlobal('indexedDB', new IDBFactory())
+  localStorage.clear()
   data = createLocalData()
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -804,6 +809,268 @@ describe('localData', () => {
       expect(await data.readOutbox(ANNA)).toBeNull()
       expect(before).toHaveLength(newerTab.objectStoreNames.length)
       expect(await filledStores()).toEqual(before)
+    })
+  })
+
+  // An old tab that does not close its connection (#489).
+  describe('while another tab blocks the upgrade', () => {
+    let blockingTab: IDBDatabase
+    let outboxes: Outbox[]
+
+    // Anna's data, stored by an older app version.
+    beforeEach(async () => {
+      outboxes = []
+      const oldTab = createLocalData(LOCAL_DATA_DB_NAME, LOCAL_DATA_DB_VERSION - 1)
+      const current = data
+      data = oldTab
+      await fillForAnna()
+      data = current
+      const req = indexedDB.open(LOCAL_DATA_DB_NAME, LOCAL_DATA_DB_VERSION - 1)
+      blockingTab = await new Promise((resolve, reject) => {
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      })
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      for (const outbox of outboxes) outbox.stop()
+      blockingTab.close()
+    })
+
+    // The second tab that waits hears nothing from the browser, see below.
+    const createWaitingTab = () => createLocalData(LOCAL_DATA_DB_NAME, LOCAL_DATA_DB_VERSION, 10)
+
+    // Lets the upgrade through and waits until these tabs know.
+    async function unblock(...tabs: LocalData[]) {
+      const opened = tabs.map(
+        (tab) =>
+          new Promise<void>((resolve) => {
+            const stop = tab.onOpenedLate(() => {
+              stop()
+              resolve()
+            })
+          }),
+      )
+      blockingTab.close()
+      await Promise.all(opened)
+    }
+
+    // An outbox of Anna that cannot reach the server while `offline`.
+    function openOutbox(storage: LocalData) {
+      const network = { offline: true }
+      const sent: string[] = []
+      const send = (name: string) => {
+        if (network.offline) throw new ApiError(ERROR_CODE_NETWORK)
+        sent.push(name)
+      }
+      const outbox = createOutbox({
+        storage,
+        items: {
+          create: async (_listId, request) => {
+            send(`create ${request.id}`)
+            return item(request.name)
+          },
+          update: async (itemId) => {
+            send(`update ${itemId}`)
+            return item('Milk')
+          },
+          remove: async (itemId) => send(`remove ${itemId}`),
+          removeChecked: vi.fn(),
+          addBatch: vi.fn(),
+        },
+        userId: () => ANNA,
+        locks: (_name, fn) => fn(),
+        // The time of the change that fillForAnna() stored.
+        now: () => 1000,
+      })
+      outboxes.push(outbox)
+      return { outbox, network, sent }
+    }
+
+    const creation = (id: string): OutboxChange => ({
+      kind: 'create',
+      listId: LIST,
+      item: { id, name: id },
+    })
+    const edit = (itemId: string): OutboxChange => ({
+      kind: 'update',
+      itemId,
+      change: { quantity: 3, clock: '0000019a2b3c4d5e-0000-3f2a9c' },
+    })
+
+    it('goes on without the stored data, and has it once the other tab is gone', async () => {
+      expect(await data.readMe()).toBeNull()
+      await data.claim(me(ANNA))
+      await data.writeGroups(ANNA, [group('Lost')])
+      expect(await data.addOutbox(ANNA, removal('b'), 2000)).toBeNull()
+      expect(await data.readOutbox(ANNA)).toBeNull()
+
+      await unblock(data)
+
+      expect(await data.readMe()).toEqual(me(ANNA))
+      expect(await data.readGroups(ANNA)).toEqual([group('Home')])
+      expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a')])
+    })
+
+    // A frozen tab does not answer at all: then the browser tells nobody
+    // that the upgrade is blocked.
+    it('gives up after a while if the browser does not say that it is blocked', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const open = indexedDB.open.bind(indexedDB)
+      vi.spyOn(indexedDB, 'open').mockImplementation((...args) => {
+        const req = open(...args)
+        req.addEventListener('blocked', (event) => event.stopImmediatePropagation())
+        return req
+      })
+      const settled = vi.fn()
+      const first = data.readMe().then(settled)
+      const second = data.readOutbox(ANNA).then(settled)
+
+      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS - 1)
+      expect(settled).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      await Promise.all([first, second])
+
+      expect(settled.mock.calls).toEqual([[null], [null]])
+      // Nobody waits a second time.
+      expect(await data.readMe()).toBeNull()
+    })
+
+    it('does not tell of a late opening if nobody had to give up', async () => {
+      blockingTab.close()
+      const listener = vi.fn()
+      data.onOpenedLate(listener)
+
+      expect(await data.readMe()).toEqual(me(ANNA))
+      await data.claim(me(BEN))
+
+      expect(listener).not.toHaveBeenCalled()
+    })
+
+    it('tells once more when the late database gets another owner', async () => {
+      await data.readMe()
+      await unblock(data)
+      const listener = vi.fn()
+      data.onOpenedLate(listener)
+
+      await data.claim(me(BEN))
+      expect(listener).toHaveBeenCalledTimes(1)
+      await data.claim(me(ANNA))
+      expect(listener).toHaveBeenCalledTimes(1)
+    })
+
+    it('sends changes made meanwhile, and stores what is left in order', async () => {
+      const { outbox, network, sent } = openOutbox(data)
+      network.offline = false
+      await outbox.enqueue(creation('early'))
+      await vi.waitFor(() => expect(sent).toEqual(['create early']))
+      network.offline = true
+      await outbox.enqueue(creation('milk'))
+      await outbox.enqueue(edit('milk'))
+
+      await unblock(data)
+      await vi.waitFor(async () => expect(await data.readOutbox(ANNA)).toHaveLength(3))
+      await outbox.enqueue(removal('milk'))
+
+      // Behind what was stored before, each once, also for the next tab.
+      expect((await createLocalData().readOutbox(ANNA))?.map((e) => e.change)).toEqual([
+        removal('a'),
+        creation('milk'),
+        edit('milk'),
+        removal('milk'),
+      ])
+      network.offline = false
+      outbox.trigger()
+      await vi.waitFor(async () => expect(await outbox.entries()).toEqual([]))
+      expect(sent).toEqual([
+        'create early',
+        'remove a',
+        'create milk',
+        'update milk',
+        'remove milk',
+      ])
+    })
+
+    it('stores the changes of two waiting tabs, each in its order', async () => {
+      const otherTab = createWaitingTab()
+      const one = openOutbox(data)
+      const two = openOutbox(otherTab)
+      await one.outbox.enqueue(creation('milk'))
+      await two.outbox.enqueue(creation('eggs'))
+      await one.outbox.enqueue(edit('milk'))
+      await two.outbox.enqueue(edit('eggs'))
+
+      await unblock(data, otherTab)
+      await vi.waitFor(async () => expect(await data.readOutbox(ANNA)).toHaveLength(5))
+
+      const changes = (await data.readOutbox(ANNA))!.map((e) => e.change)
+      const of = (id: string) => changes.filter((c) => JSON.stringify(c).includes(id))
+      expect(changes[0]).toEqual(removal('a'))
+      expect(of('milk')).toEqual([creation('milk'), edit('milk')])
+      expect(of('eggs')).toEqual([creation('eggs'), edit('eggs')])
+    })
+
+    it('does not hold up signing out, and removes the data once it can', async () => {
+      expect(await readUnsentData(data, ANNA)).toEqual({ pending: 0, drafts: 0, recipes: [] })
+      await data.clear(ANNA)
+      expect(readPendingWipes()).toEqual([ANNA])
+
+      await unblock(data)
+
+      expect(await data.readMe()).toBeNull()
+      // Anna signs in again: nothing from before comes back.
+      await data.claim(me(ANNA))
+      expect(await data.readOutbox(ANNA)).toEqual([])
+      expect(await data.readRecipeDrafts(ANNA)).toEqual([])
+      expect(await data.readGroups(ANNA)).toBeNull()
+      expect(readPendingWipes()).toEqual([])
+    })
+
+    it('removes the data of everyone who signed out, whoever came last', async () => {
+      await data.clear(ANNA)
+      await data.claim(me(BEN))
+      await data.clear(BEN)
+
+      await unblock(data)
+
+      expect(await data.readMe()).toBeNull()
+      expect(readPendingWipes()).toEqual([])
+    })
+
+    it('keeps the data of the next user, also if a tab opens the database later', async () => {
+      const otherTab = createWaitingTab()
+      await data.clear(ANNA)
+      await otherTab.readMe()
+      await unblock(data, otherTab)
+      await data.claim(me(BEN))
+      await data.addOutbox(BEN, removal('b'), 2000)
+
+      expect((await createLocalData().readOutbox(BEN))?.map((e) => e.change)).toEqual([
+        removal('b'),
+      ])
+      expect(await otherTab.readMe()).toEqual(me(BEN))
+    })
+  })
+
+  describe('after a user signed out and the database could not be opened', () => {
+    it('removes their data in the next tab before anyone reads it', async () => {
+      await fillForAnna()
+      addPendingWipe(ANNA)
+      const nextTab = createLocalData()
+
+      expect(await nextTab.readMe({ anyVersion: true })).toBeNull()
+      expect(readPendingWipes()).toEqual([])
+    })
+
+    it('leaves the data of someone else alone', async () => {
+      await fillForAnna()
+      addPendingWipe(BEN)
+      const nextTab = createLocalData()
+
+      expect(await nextTab.readMe()).toEqual(me(ANNA))
+      expect(await nextTab.readOutbox(ANNA)).toHaveLength(1)
+      expect(readPendingWipes()).toEqual([])
     })
   })
 

@@ -18,7 +18,8 @@ import type { DeleteMeRequest, DevLoginRequest, MeResponse } from '@/types/api'
 export type AuthStatus = 'unknown' | 'loading' | 'authenticated' | 'anonymous' | 'error'
 
 /** The part of the local data the store needs: the profile of the owner. */
-export type LocalProfile = Pick<LocalData, 'readMe' | 'claim' | 'clear'>
+export type LocalProfile = Pick<LocalData, 'readMe' | 'claim' | 'clear'> &
+  Partial<Pick<LocalData, 'onOpenedLate'>>
 
 // A profile stored by an app version before displayNameSet existed (ADR
 // 0015, R2): until the next GET /me the name counts as the Google name.
@@ -43,6 +44,9 @@ function withDefaults(me: MeResponse): MeResponse {
  * network (ADR 0006): at startup the stored profile counts at once, and
  * GET /me confirms it in the background. events tells when the live socket
  * is back (ready), to confirm a stored profile that could not be checked.
+ * If the storage opens only after the sign-in (#489), the profile goes to the
+ * device then; the server is asked first who that is, as another tab may have
+ * changed it.
  */
 export function defineAuthStore(
   service: AuthService,
@@ -116,6 +120,11 @@ export function defineAuthStore(
       await check()
     }
 
+    // The storage opened only after the user on screen signed in, so it does
+    // not know them yet; the next check claims it.
+    let claimDue = false
+    let claiming = false
+
     // Asks the server who is signed in; load and the ready event share one run.
     let checking: Promise<void> | null = null
 
@@ -163,7 +172,13 @@ export function defineAuthStore(
           if (previous && previous.id !== me.id) {
             clearUserLocalKeys()
           }
-          await local.claim(me)
+          claiming = true
+          try {
+            await local.claim(me)
+          } finally {
+            claiming = false
+          }
+          claimDue = false
           if (startedAt !== signOuts) {
             return
           }
@@ -219,9 +234,16 @@ export function defineAuthStore(
     // The socket only connects with a valid session: now the server can
     // confirm a profile that came from the device.
     events.on('ready', () => {
-      if (fromCache.value) {
+      if (fromCache.value || claimDue) {
         void check()
       }
+    })
+
+    local.onOpenedLate?.(() => {
+      // The claim itself calls this once more.
+      if (claiming || !user.value) return
+      claimDue = true
+      void recheck()
     })
 
     // The user changed their display name on another device: the server
@@ -280,6 +302,7 @@ export function defineAuthStore(
     // The local part of leaving: shared by logout and deleteAccount.
     async function signOutLocally() {
       signOuts++
+      const userId = user.value?.id
       user.value = null
       fromCache.value = false
       status.value = 'anonymous'
@@ -289,7 +312,7 @@ export function defineAuthStore(
       // Before local.clear: household and list IDs must go even if
       // IndexedDB fails.
       clearUserLocalKeys()
-      await local.clear()
+      await local.clear(userId)
     }
 
     /**

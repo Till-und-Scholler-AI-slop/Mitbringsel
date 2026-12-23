@@ -535,8 +535,73 @@ describe('local profile', () => {
 
     await store.logout()
 
-    expect(local.clear).toHaveBeenCalled()
+    // With the user: if the storage does not open now, it has to know whose
+    // data goes later.
+    expect(local.clear).toHaveBeenCalledWith(ANNA_ID)
     expect(local.stored).toBeNull()
+  })
+
+  // The stored database opened only after the sign-in (#489).
+  describe('when the storage opens late', () => {
+    async function setupLate(loggedIn: string | null) {
+      const service = fakeService(loggedIn)
+      const events = createFakeServerEvents()
+      let openedLate!: () => void
+      const local = {
+        ...fakeLocal(),
+        onOpenedLate: (listener: () => void) => {
+          openedLate = listener
+          return () => {}
+        },
+      }
+      const store = defineAuthStore(service, null, fakeMarker(), local, events)()
+      await store.load()
+      service.getMe.mockClear()
+      local.claim.mockClear()
+      return { service, events, local, store, openedLate: () => openedLate() }
+    }
+
+    it('asks who is signed in and claims it for them', async () => {
+      const { service, local, openedLate } = await setupLate('anna@example.com')
+      // The claim of a new owner tells of it once more.
+      local.claim.mockImplementationOnce(() => {
+        openedLate()
+        return Promise.resolve()
+      })
+
+      openedLate()
+      await flushPromises()
+
+      expect(service.getMe).toHaveBeenCalledTimes(1)
+      expect(local.claim.mock.calls).toEqual([[me('anna@example.com')]])
+    })
+
+    it('claims it with the next connection if the server does not answer', async () => {
+      const { service, events, local, openedLate } = await setupLate('anna@example.com')
+      service.getMe.mockRejectedValueOnce(new ApiError('NETWORK'))
+
+      openedLate()
+      await flushPromises()
+      expect(local.claim).not.toHaveBeenCalled()
+      events.emit({ type: 'ready' })
+      await flushPromises()
+      expect(local.claim).toHaveBeenCalledTimes(1)
+
+      // Only once.
+      events.emit({ type: 'ready' })
+      await flushPromises()
+      expect(local.claim).toHaveBeenCalledTimes(1)
+    })
+
+    it('does nothing while nobody is signed in', async () => {
+      const { service, store, openedLate } = await setupLate(null)
+
+      openedLate()
+      await flushPromises()
+
+      expect(service.getMe).not.toHaveBeenCalled()
+      expect(store.status).toBe('anonymous')
+    })
   })
 
   it.each([
