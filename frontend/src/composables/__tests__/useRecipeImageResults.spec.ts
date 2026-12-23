@@ -74,6 +74,13 @@ const WAITING: ImageResult = { kind: 'waiting', code: 'NETWORK' }
 describe('useRecipeImageResults', () => {
   it.each<[string, ImageResult, string]>([
     ['no network', WAITING, 'Der Server ist nicht erreichbar.'],
+    [
+      'no space on the server',
+      { kind: 'waiting', code: 'RECIPE_IMAGE_NO_SPACE' },
+      'Der Server hat gerade keinen Platz für neue Bilder. Versuche es später noch einmal.',
+    ],
+    // What an app says that is older than a code of the server.
+    ['unknown code', { kind: 'waiting', code: 'BRAND_NEW' }, 'Etwas ist schiefgelaufen.'],
     ['refused', { kind: 'refused', code: 'RECIPE_IMAGE_INVALID' }, 'Der Server nimmt es nicht an.'],
     [
       'changed on another device',

@@ -80,6 +80,7 @@ const API_ERROR_CODES: Record<ApiErrorCode, true> = {
   RECIPE_IMAGE_INVALID: true,
   RECIPE_IMAGE_OUTDATED: true,
   RECIPE_IMAGE_NOT_FOUND: true,
+  RECIPE_IMAGE_NO_SPACE: true,
   REQUEST_TIMEOUT: true,
   ITEM_CATEGORY_INVALID: true,
 }

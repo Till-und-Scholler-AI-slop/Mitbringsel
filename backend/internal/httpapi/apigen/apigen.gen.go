@@ -134,6 +134,7 @@ const (
 	ErrorCodeRecipeFieldInvalid       ErrorCode = "RECIPE_FIELD_INVALID"
 	ErrorCodeRecipeIDTaken            ErrorCode = "RECIPE_ID_TAKEN"
 	ErrorCodeRecipeImageInvalid       ErrorCode = "RECIPE_IMAGE_INVALID"
+	ErrorCodeRecipeImageNoSpace       ErrorCode = "RECIPE_IMAGE_NO_SPACE"
 	ErrorCodeRecipeImageNotFound      ErrorCode = "RECIPE_IMAGE_NOT_FOUND"
 	ErrorCodeRecipeImageOutdated      ErrorCode = "RECIPE_IMAGE_OUTDATED"
 	ErrorCodeRecipeIngredientsInvalid ErrorCode = "RECIPE_INGREDIENTS_INVALID"
@@ -221,6 +222,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeRecipeIDTaken:
 		return true
 	case ErrorCodeRecipeImageInvalid:
+		return true
+	case ErrorCodeRecipeImageNoSpace:
 		return true
 	case ErrorCodeRecipeImageNotFound:
 		return true

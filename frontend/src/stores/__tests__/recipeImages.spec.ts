@@ -432,6 +432,7 @@ describe('sending', () => {
     ['408', apiError('REQUEST_TIMEOUT', 408)],
     ['429', new ApiError('RATE_LIMITED', 429, 7)],
     ['500', apiError('INTERNAL', 500)],
+    ['a nearly full disk of the server', apiError('RECIPE_IMAGE_NO_SPACE', 507)],
     ['401', apiError('UNAUTHENTICATED', 401)],
     ['a proxy during a deployment', apiError(ERROR_CODE_UNKNOWN, 404)],
     ['a backend without the route', apiError('NOT_FOUND', 404)],

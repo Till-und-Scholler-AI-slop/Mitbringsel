@@ -120,6 +120,16 @@ func TestLoad(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "negative free space for images",
+			env:     with(deployedEnv("production"), map[string]string{"IMAGE_MIN_FREE_GIB": "-1"}),
+			wantErr: true,
+		},
+		{
+			name:    "free space for images with a unit",
+			env:     with(deployedEnv("production"), map[string]string{"IMAGE_MIN_FREE_GIB": "5GiB"}),
+			wantErr: true,
+		},
+		{
 			name:    "invalid log level",
 			env:     with(deployedEnv("production"), map[string]string{"LOG_LEVEL": "loud"}),
 			wantErr: true,
@@ -198,6 +208,33 @@ func TestLoad(t *testing.T) {
 			}
 			if got.Google.Enabled() != (tt.wantGoogle.ClientID != "") {
 				t.Errorf("Google.Enabled() = %v", got.Google.Enabled())
+			}
+		})
+	}
+}
+
+func TestLoad_imageMinFree(t *testing.T) {
+	const gib = 1 << 30
+	for _, tt := range []struct {
+		name, appEnv, value string
+		want                uint64
+	}{
+		{"production", "production", "", 5 * gib},
+		{"staging", "staging", "", 5 * gib},
+		{"development has no limit", "development", "", 0},
+		{"own value", "production", "12", 12 * gib},
+		{"own value in development", "development", "100000", 100_000 * gib},
+		{"turned off", "production", "0", 0},
+		{"the largest value does not overflow", "production", "4294967295", 4294967295 * gib},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := with(deployedEnv(tt.appEnv), map[string]string{"IMAGE_MIN_FREE_GIB": tt.value})
+			got, err := load(func(key string) string { return env[key] })
+			if err != nil {
+				t.Fatalf("load() error = %v", err)
+			}
+			if got.ImageMinFreeBytes != tt.want {
+				t.Errorf("ImageMinFreeBytes = %d, want %d", got.ImageMinFreeBytes, tt.want)
 			}
 		})
 	}

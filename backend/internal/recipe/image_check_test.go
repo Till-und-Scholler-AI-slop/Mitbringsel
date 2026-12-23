@@ -248,7 +248,7 @@ func TestCheckSegments_scans(t *testing.T) {
 func TestImageService_check_oneAtATime(t *testing.T) {
 	file := SampleJPEG(t, 32, 24)
 	in := NewImage{Large: file, Preview: file}
-	svc := NewImageService(nil, nil)
+	svc := NewImageService(nil, nil, 0)
 	gone, cancel := context.WithCancel(context.Background())
 	cancel()
 

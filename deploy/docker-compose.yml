@@ -61,6 +61,8 @@ services:
       # The mount point of the volume below. Fixed, because the Dockerfile
       # creates exactly this folder with the right owner.
       IMAGE_DIR: /data/images
+      # Optional; empty means the default of the backend.
+      IMAGE_MIN_FREE_GIB: ${IMAGE_MIN_FREE_GIB:-}
     volumes:
       - recipe-images:/data/images
     # proxy: reachable by Traefik and able to call external APIs (Google).
