@@ -79,6 +79,8 @@ const RECIPE_NOT_FOUND: ApiErrorCode = 'RECIPE_NOT_FOUND'
 // The persistQueue key of the own recipes; drafts have one key each.
 const RECIPES_KEY = 'recipes'
 const draftKey = (id: string) => `draft:${id}`
+// Older than any draft on the device.
+const LONG_AGO = new Date(0).toISOString()
 
 function isOffline(err: unknown): boolean {
   return err instanceof ApiError && err.code === ERROR_CODE_NETWORK
@@ -185,6 +187,8 @@ export function defineRecipesStore(
     // Drafts an editor shows (holdDraft), counted per ID: sync() leaves them.
     // reset() keeps it: each editor releases its own hold when it goes away.
     const heldOpen = new Map<string, number>()
+    // Of these, the ones the device has a newer draft of (mergeStoredDrafts).
+    const newerOnDevice = new Set<string>()
     let restoring: Promise<void> | null = null
     let syncing: Promise<void> | null = null
     // Date.now() when the last sync succeeded; null before the first one.
@@ -219,6 +223,7 @@ export function defineRecipesStore(
       touchedRecipes.clear()
       touchedDrafts.clear()
       changedDrafts.clear()
+      newerOnDevice.clear()
       draftRevisions.clear()
       saving.clear()
       bookmarking.clear()
@@ -296,6 +301,7 @@ export function defineRecipesStore(
     function setDraft(draft: RecipeDraft, persist: boolean) {
       drafts.value[draft.id] = draft
       touchedDrafts.add(draft.id)
+      newerOnDevice.delete(draft.id)
       draftRevisions.set(draft.id, (draftRevisions.get(draft.id) ?? 0) + 1)
       if (!persist) return
       changedDrafts.add(draft.id)
@@ -305,6 +311,7 @@ export function defineRecipesStore(
     function dropDraft(id: string) {
       delete drafts.value[id]
       changedDrafts.delete(id)
+      newerOnDevice.delete(id)
       touchedDrafts.add(id)
       draftRevisions.set(id, (draftRevisions.get(id) ?? 0) + 1)
       persistDraft(id)
@@ -324,8 +331,12 @@ export function defineRecipesStore(
     // The storage opened only now (#489): loadLocal() found nothing in it, and
     // it took none of the drafts written since. Per draft the newer one stays,
     // here and on the device. Drafts thrown away here meanwhile are not
-    // removed there: what the device holds is one this tab never showed. The
-    // recipes need nothing, the next sync() finds what is outdated.
+    // removed there: what the device holds is one this tab never showed. A
+    // draft an editor shows (holdDraft) is not replaced: the editor goes on
+    // with its own content, which must not get the baseSeq of another draft.
+    // Its first change replaces the one on the device, the last writer wins;
+    // without one, that one is taken over when the editor goes away.
+    // The recipes need nothing, the next sync() finds what is outdated.
     async function mergeStoredDrafts() {
       const started = generation
       const stored = await readStoredDrafts()
@@ -335,7 +346,16 @@ export function defineRecipesStore(
         const here = changedDrafts.has(draft.id) ? drafts.value[draft.id] : undefined
         if (here && Date.parse(here.updatedAt) >= Date.parse(draft.updatedAt)) continue
         olderHere.add(draft.id)
-        setDraft(draft, false)
+        const shown = heldOpen.has(draft.id) ? drafts.value[draft.id] : undefined
+        if (!shown) {
+          setDraft(draft, false)
+          continue
+        }
+        newerOnDevice.add(draft.id)
+        // An unchanged one was opened after the draft on the device was
+        // written, but must not count as newer: leaving the editor would throw
+        // that one away (discardDraftUnlessNewerStored).
+        if (!here) drafts.value[draft.id] = { ...toRaw(shown), updatedAt: LONG_AGO }
       }
       for (const id of changedDrafts) if (!olderHere.has(id)) persistDraft(id)
     }
@@ -658,8 +678,12 @@ export function defineRecipesStore(
         if (released) return
         released = true
         const count = (heldOpen.get(id) ?? 1) - 1
-        if (count > 0) heldOpen.set(id, count)
-        else heldOpen.delete(id)
+        if (count > 0) {
+          heldOpen.set(id, count)
+          return
+        }
+        heldOpen.delete(id)
+        if (newerOnDevice.delete(id)) void mergeStoredDrafts()
       }
     }
 
