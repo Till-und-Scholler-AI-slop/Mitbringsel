@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -71,9 +72,9 @@ func TestImageDir(t *testing.T) {
 		}
 	})
 
-	// A half written file keeps its .tmp name, so nobody can read it and the
-	// backup leaves it out.
-	t.Run("a failed write leaves no finished file", func(t *testing.T) {
+	// A file that is being written keeps its .tmp name, so nobody can read it
+	// and the backup leaves it out. Here it belongs to somebody else.
+	t.Run("a temporary file in the way", func(t *testing.T) {
 		broken := uuid.New()
 		tmp := filepath.Join(path, imageFileName(broken, ImagePreview)+tmpSuffix)
 		if err := os.WriteFile(tmp, []byte("half"), 0o644); err != nil {
@@ -85,7 +86,43 @@ func TestImageDir(t *testing.T) {
 		if _, err := dir.Open(broken, ImagePreview); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("Open() error = %v, want %v", err, fs.ErrNotExist)
 		}
+		if _, err := os.Stat(tmp); err != nil {
+			t.Errorf("the file of somebody else: %v, want it untouched", err)
+		}
 	})
+
+	// A folder with the final name makes the last step fail, renaming.
+	t.Run("a failed write removes its temporary file", func(t *testing.T) {
+		broken := uuid.New()
+		final := filepath.Join(path, imageFileName(broken, ImagePreview))
+		if err := os.Mkdir(final, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := dir.Write(broken, []byte("a"), []byte("b")); err == nil {
+			t.Error("Write() error = nil, want one")
+		}
+		if _, err := os.Stat(final + tmpSuffix); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("temporary file: %v, want %v", err, fs.ErrNotExist)
+		}
+	})
+}
+
+// TestOpenImageDir_together: servers that start at the same moment use the
+// same file for their check, and one removes it before the other.
+func TestOpenImageDir_together(t *testing.T) {
+	path := t.TempDir()
+	const servers, rounds = 8, 100
+	for range rounds {
+		errs := make([]error, servers)
+		var wg sync.WaitGroup
+		for i := range servers {
+			wg.Go(func() { _, errs[i] = OpenImageDir(path) })
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			t.Fatalf("OpenImageDir() error = %v", err)
+		}
+	}
 }
 
 func TestOpenImageDir_notWritable(t *testing.T) {

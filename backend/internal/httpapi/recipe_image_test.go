@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -348,9 +349,14 @@ func TestPutRecipeImage_tooSlow(t *testing.T) {
 type slowImages struct {
 	fakeRecipes
 	wait time.Duration
+	// started is closed when Put begins, if it is set.
+	started chan struct{}
 }
 
 func (s *slowImages) Put(ctx context.Context, _, _ uuid.UUID, _ recipe.NewImage) (recipe.ImageState, error) {
+	if s.started != nil {
+		close(s.started)
+	}
 	select {
 	case <-ctx.Done():
 		return recipe.ImageState{}, ctx.Err()
@@ -384,6 +390,28 @@ func TestPutRecipeImage_timeoutEndsWithTheBody(t *testing.T) {
 				t.Fatalf("send again: %v", err)
 			}
 		}
+	}
+}
+
+// A client that gives up while its image waits to be checked is no error of
+// the server.
+func TestPutRecipeImage_clientGone(t *testing.T) {
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
+	images := &slowImages{wait: 5 * time.Second, started: make(chan struct{})}
+	srv := uploadServer(t, images, 5*time.Second)
+	body := uploadBody()
+
+	conn := startUpload(t, srv, body, len(body))
+	<-images.started
+	_ = conn.Close()
+	// Close waits until the handler has returned.
+	srv.Close()
+
+	if got := log.String(); strings.Contains(got, "level=ERROR") || !strings.Contains(got, "the client is gone") {
+		t.Errorf("log = %q, want no ERROR", got)
 	}
 }
 

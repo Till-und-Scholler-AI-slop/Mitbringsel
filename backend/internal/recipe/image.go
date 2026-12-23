@@ -29,8 +29,9 @@ const (
 	// maxParallelChecks is how many images are decoded at the same time.
 	// Decoding needs up to 62 MB for the worst file that is allowed (1600 x
 	// 1600 px, progressive, four colours), and 4 to 8 MB for what the app
-	// sends. It takes about 30 ms, so one after the other is fast enough,
-	// and a burst of uploads cannot fill the memory of the server.
+	// sends. It takes about 30 ms, and about a third of a second for the
+	// worst file, so one after the other is fast enough, and a burst of
+	// uploads cannot fill the memory of the server.
 	maxParallelChecks = 1
 )
 

@@ -1565,7 +1565,8 @@ paths:
   # The image of a recipe (#285, ADR 0018). What "JFIF, Adobe and the colour
   # profile" and "complete JPEG" mean for the checks of the upload, in detail:
   # a JFIF segment has no thumbnail, which would be a second picture, and a
-  # progressive file has at most 32 scans (internal/recipe/image_check.go).
+  # progressive file has at most 32 scans, any other at most 4: one for each
+  # colour component (internal/recipe/image_check.go).
   /recipes/{recipeId}/image:
     parameters:
       - $ref: "#/components/parameters/RecipeId"

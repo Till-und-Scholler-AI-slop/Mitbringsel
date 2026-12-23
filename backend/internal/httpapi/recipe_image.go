@@ -90,6 +90,12 @@ func putRecipeImageHandler(images RecipeImageService, timeout time.Duration) htt
 		}
 
 		state, err := images.Put(r.Context(), actor, id, in)
+		if errors.Is(err, context.Canceled) {
+			// The client gave up, for example while its image waited to be
+			// checked. Nobody is left to answer, and nothing is broken.
+			slog.Info("recipes: put recipe image: the client is gone")
+			return
+		}
 		if err != nil {
 			writeRecipeError(w, "put recipe image", err)
 			return

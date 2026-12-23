@@ -544,8 +544,18 @@ func TestImageService_DeleteOrphans(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const all = 2 + 2 + 2 + 1 + 1
 	f.age(t)
+	// Not old enough: its upload could still be running. 55 minutes and not
+	// one, so that the test also notices a shorter time.
+	young := uuid.NewString() + "-large.jpg"
+	if err := os.WriteFile(filepath.Join(f.path, young), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	almost := time.Now().Add(-55 * time.Minute)
+	if err := os.Chtimes(filepath.Join(f.path, young), almost, almost); err != nil {
+		t.Fatal(err)
+	}
+	const all = 2 + 2 + 2 + 1 + 1 + 1
 
 	requireNothingDeleted := func(t *testing.T, svc *recipe.ImageService, ctx context.Context) {
 		t.Helper()
@@ -575,8 +585,11 @@ func TestImageService_DeleteOrphans(t *testing.T) {
 		if n, err := f.svc.DeleteOrphans(ctx); n != 5 || err != nil {
 			t.Errorf("DeleteOrphans() = %d, %v; want 5", n, err)
 		}
-		if n := f.files(t); n != 3 {
-			t.Errorf("%d files left, want the image in use and the note", n)
+		if n := f.files(t); n != 4 {
+			t.Errorf("%d files left, want the image in use, the young file and the note", n)
+		}
+		if _, err := os.Stat(filepath.Join(f.path, young)); err != nil {
+			t.Errorf("file of 55 minutes: %v, want it to stay", err)
 		}
 		for _, size := range []recipe.ImageSize{recipe.ImageLarge, recipe.ImagePreview} {
 			content, err := f.svc.Open(ctx, author, kept, keptIn.ID, size)

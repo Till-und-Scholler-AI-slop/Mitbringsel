@@ -2,6 +2,7 @@ package recipe
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/color"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // SampleJPEG returns a picture of this size. Like ContractEnum it is exported
@@ -133,14 +135,20 @@ func TestCheckImage(t *testing.T) {
 	})
 
 	// The end marker alone does not make a file complete; only decoding
-	// finds this one.
+	// finds this one. In both files, so both have to be decoded.
 	t.Run("half a file with an end marker", func(t *testing.T) {
-		file := append(slices.Clone(large[:len(large)/2]), markerPrefix, markerEOI)
-		if err := checkSegments(file); err != nil {
-			t.Fatalf("checkSegments() error = %v, want the decoder to find it", err)
+		half := func(file []byte) []byte {
+			out := append(slices.Clone(file[:len(file)/2]), markerPrefix, markerEOI)
+			if err := checkSegments(out); err != nil {
+				t.Fatalf("checkSegments() error = %v, want the decoder to find it", err)
+			}
+			return out
 		}
-		if _, _, err := checkImage(file, preview); !errors.Is(err, ErrImageInvalid) {
-			t.Errorf("error = %v, want %v", err, ErrImageInvalid)
+		if _, _, err := checkImage(half(large), preview); !errors.Is(err, ErrImageInvalid) {
+			t.Errorf("large: error = %v, want %v", err, ErrImageInvalid)
+		}
+		if _, _, err := checkImage(large, half(preview)); !errors.Is(err, ErrImageInvalid) {
+			t.Errorf("preview: error = %v, want %v", err, ErrImageInvalid)
 		}
 	})
 
@@ -206,21 +214,57 @@ func TestCheckImage_sizes(t *testing.T) {
 }
 
 // TestCheckSegments_scans: a scan of a few bytes makes the decoder walk over
-// the whole picture, so their number is limited before decoding.
+// the whole picture, so their number is limited before decoding. Only a
+// progressive file may have many.
 func TestCheckSegments_scans(t *testing.T) {
-	file := func(scans int) []byte {
-		out := append([]byte{markerPrefix, markerSOI}, segment(markerSOF2, "size")...)
+	file := func(frame byte, scans int) []byte {
+		out := append([]byte{markerPrefix, markerSOI}, segment(frame, "size")...)
 		for range scans {
 			out = append(out, segment(markerSOS, "header")...)
 			out = append(out, 0x01, 0xFF, 0x00, 0xFF, 0xD0, 0x02) // data with an escaped 0xFF and a restart
 		}
 		return append(out, markerPrefix, markerEOI)
 	}
-	if err := checkSegments(file(maxImageScans)); err != nil {
-		t.Errorf("%d scans: error = %v, want none", maxImageScans, err)
+	for _, tc := range []struct {
+		name  string
+		frame byte
+		most  int
+	}{
+		{"baseline", markerSOF0, 4},
+		{"extended", markerSOF1, 4},
+		{"progressive", markerSOF2, 32},
+	} {
+		if err := checkSegments(file(tc.frame, tc.most)); err != nil {
+			t.Errorf("%s, %d scans: error = %v, want none", tc.name, tc.most, err)
+		}
+		if err := checkSegments(file(tc.frame, tc.most+1)); err == nil {
+			t.Errorf("%s, %d scans: no error", tc.name, tc.most+1)
+		}
 	}
-	if err := checkSegments(file(maxImageScans + 1)); err == nil {
-		t.Errorf("%d scans: no error", maxImageScans+1)
+}
+
+// TestImageService_check_oneAtATime: while one image is being checked, the
+// next one waits, and it gives up when its client is gone.
+func TestImageService_check_oneAtATime(t *testing.T) {
+	file := SampleJPEG(t, 32, 24)
+	in := NewImage{Large: file, Preview: file}
+	svc := NewImageService(nil, nil)
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	svc.checks <- struct{}{} // another upload is being checked
+	if _, _, err := svc.check(gone, in); !errors.Is(err, context.Canceled) {
+		t.Errorf("check() next to another one: error = %v, want %v", err, context.Canceled)
+	}
+	<-svc.checks
+
+	// Twice: a check gives its place back.
+	for range 2 {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if _, _, err := svc.check(ctx, in); err != nil {
+			t.Errorf("check() alone: error = %v", err)
+		}
+		cancel()
 	}
 }
 

@@ -40,7 +40,8 @@ const (
 // ImageDir is the folder with the files of all images, two per image:
 // <file ID>-large.jpg and <file ID>-preview.jpg. The server picks the file
 // IDs, so a client can never name a file, and a file is never overwritten.
-// Only ImageService.DeleteOrphans removes files (ADR 0018).
+// Only ImageService.DeleteOrphans removes them (ADR 0018); Write removes no
+// more than its own temporary file.
 type ImageDir struct {
 	path string
 }
@@ -56,7 +57,9 @@ func OpenImageDir(path string) (*ImageDir, error) {
 	if err := os.WriteFile(probe, []byte("ok"), imageFileMode); err != nil {
 		return nil, fmt.Errorf("image folder is not writable: %w", err)
 	}
-	if err := os.Remove(probe); err != nil {
+	// If the file is gone already, another server started at the same moment
+	// and removed it. Writing worked, and that is the question.
+	if err := os.Remove(probe); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("image folder is not writable: %w", err)
 	}
 	return &ImageDir{path: path}, nil
@@ -67,8 +70,8 @@ func imageFileName(id uuid.UUID, size ImageSize) string {
 }
 
 // Write stores both files of a new image. When it returns nil, they are
-// complete and on the disk, also after a power cut. After an error, what was
-// written so far stays for DeleteOrphans.
+// complete and on the disk, also after a power cut. After an error, a file
+// that was finished before stays for DeleteOrphans.
 func (d *ImageDir) Write(id uuid.UUID, large, preview []byte) error {
 	if err := d.writeFile(imageFileName(id, ImageLarge), large); err != nil {
 		return err
@@ -81,6 +84,9 @@ func (d *ImageDir) Write(id uuid.UUID, large, preview []byte) error {
 
 // writeFile writes under a temporary name and renames at the end. Renaming
 // happens in one step, so a file with its final name is always complete.
+//
+// After an error it removes the temporary file: no row ever points to one,
+// and on a full disk the space is needed now, not when DeleteOrphans runs.
 func (d *ImageDir) writeFile(name string, data []byte) (err error) {
 	final := filepath.Join(d.path, name)
 	tmp := final + tmpSuffix
@@ -88,8 +94,15 @@ func (d *ImageDir) writeFile(name string, data []byte) (err error) {
 	// fails if the file exists.
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, imageFileMode)
 	if err != nil {
-		return err
+		return err // not removed: if the file exists, it is not ours
 	}
+	// err is a named result, so this deferred function sees what the
+	// function returns and can add to it.
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(tmp))
+		}
+	}()
 	_, err = f.Write(data)
 	if err == nil {
 		// Write only hands the data to the operating system; Sync waits

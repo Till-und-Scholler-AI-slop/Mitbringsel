@@ -26,9 +26,9 @@ const (
 	// even a bad network stays far below this.
 	wsUpgradeRateLimit = 30
 	// Create, replace and delete of recipes, saving and unsaving them, and
-	// cropping and removing their images together. An editor saves on request, not on every keystroke, and
-	// saving is one tap, so a person stays far below this; a script that
-	// writes in a loop does not.
+	// cropping and removing their images together. An editor saves on
+	// request, not on every keystroke, and saving is one tap, so a person
+	// stays far below this; a script that writes in a loop does not.
 	recipeWriteRateLimit = 30
 	// Uploads of recipe images (contract of putRecipeImage). Each one is up
 	// to 2 MiB and is decoded to check it.

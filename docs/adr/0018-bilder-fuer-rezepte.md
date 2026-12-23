@@ -66,7 +66,7 @@ In der Antwort ist `image` `null` oder `{ id, width, height, focusX, focusY, zoo
 
 10. **Ablage:** `<file_id>-large.jpg` und `<file_id>-preview.jpg` in einem flachen Ordner. `IMAGE_DIR` nennt ihn (in den Containern `/data/images`), außerhalb der Entwicklung ist die Variable Pflicht. Kann das Backend dort nicht schreiben, startet es nicht; `deploy.sh` rollt dann zurück.
 11. **Schreiben:** erst die Dateien (als `.tmp` anlegen, `fsync`, umbenennen), dann die Zeile. Nie andersherum, sonst zeigte die Datenbank auf eine Datei, die es nicht gibt.
-12. **Löschen darf nur der Aufräum-Job.** Er läuft beim Start und stündlich und entfernt Dateien, die älter als eine Stunde sind und zu keiner Zeile gehören, auch liegengebliebene `.tmp`. Das deckt alles mit einer Regel ab: Bild ersetzt oder entfernt, Rezept oder Konto gelöscht, abgebrochener Upload, Rollback, Restore. Lesbar ist ein Bild sofort nicht mehr, die Datei verschwindet spätestens nach zwei Stunden.
+12. **Löschen darf nur der Aufräum-Job.** Er läuft beim Start und stündlich und entfernt Dateien, die älter als eine Stunde sind und zu keiner Zeile gehören, auch liegengebliebene `.tmp`. Einzige Ausnahme: Scheitert das Schreiben, entfernt der Upload seine eigene halbe `.tmp`-Datei sofort, denn zu ihr gibt es nie eine Zeile. Die Regel deckt alles ab: Bild ersetzt oder entfernt, Rezept oder Konto gelöscht, abgebrochener Upload, Rollback, Restore. Lesbar ist ein Bild sofort nicht mehr, die Datei verschwindet spätestens nach zwei Stunden.
 
 ### Volume und Rechte
 
@@ -125,10 +125,12 @@ Die Leseregel deckt öffentliche und ausgeblendete Rezepte schon ab, und jedes B
 **Nachtrag (Umsetzung von Schritt 4):** Beim Bauen kam dazu, was oben noch nicht stand.
 
 - **Speicher:** Ein übliches JPEG mit 1600 × 1600 px braucht dekodiert 4 bis 8 MB, ein progressives 19 bis 38 MB, im schlimmsten Fall (CMYK) 62 MB. Das Backend prüft deshalb immer nur ein Bild auf einmal, weitere warten. 30 Uploads gleichzeitig brauchten so höchstens 155 MB, mit üblichen Bildern 71 MB.
-- **Durchgänge:** Ein progressives JPEG darf höchstens 32 Durchgänge (Scans) haben, übliche haben etwa 10. Ein Durchgang kostet ein paar Bytes in der Datei, aber rund 3 ms Rechenzeit; ohne Grenze beschäftigte eine Datei von 1 MiB das Backend minutenlang.
+- **Durchgänge (Scans):** Ein progressives JPEG darf höchstens 32 haben, jedes andere höchstens 4. Ein Durchgang kostet nur wenige Bytes in der Datei, aber bei jedem geht das Backend das ganze Bild durch: progressiv rund 5 ms, sonst rund 50 ms, weil Go dann jedes Mal alle Pixel neu rechnet. Ohne Grenze beschäftigte eine Datei von 1 MiB das Backend minutenlang.
+  - **Reicht das?** Progressive Dateien von libjpeg und ImageMagick haben 10 bis 18 Durchgänge. In den anderen steht nach dem JPEG-Standard jeder Farbkanal in genau einem, es gibt höchstens vier. Canvas in Chrome 159 und Firefox 162, Go, libjpeg, ImageMagick, ffmpeg und libvips schreiben einen einzigen (ausprobiert). Safari zeigt erst das iPhone.
+  - **Schlimmster Fall:** Beide Dateien voll ausgereizt brauchen auf einem Entwickler-PC 0,25 bis 0,3 s, progressiv wie nicht progressiv; ein übliches Bild braucht 25 ms. Mit 32 Durchgängen für alle waren es 1,3 bis 1,6 s, und zehn solche Uploads eines Nutzers hielten alle anderen über 10 s auf.
 - **Vorschaubild im JFIF-Abschnitt:** wird abgelehnt, es könnte das unbeschnittene Original zeigen.
 - **`ETag`:** ein Hash aus `file_id` und Größe, weil `file_id` nie an Clients geht.
-- **Aufräum-Job:** Er löscht auch dann nichts, wenn die Datenbank gar keinen Nutzer kennt. Ein Start mit leerer Datenbank neben gefülltem Volume (oben unter „Restore“) kostet also keine Bilder mehr. Die Reihenfolge der Anleitung gilt trotzdem.
+- **Aufräum-Job:** Er löscht auch dann nichts, wenn die Datenbank gar keinen Nutzer kennt. Ein Start mit leerer Datenbank neben gefülltem Volume (oben unter „Restore“) kostet also keine Bilder mehr. Die Reihenfolge der Anleitung gilt trotzdem. Löscht der letzte Nutzer sein Konto, bleiben seine Dateien deshalb liegen, bis es wieder einen Nutzer gibt, und der Job meldet stündlich einen Fehler.
 - **Ersetzte Bilder** belegen bis zu zwei Stunden weiter Platz, zusätzlich zu den 400 MiB oben ([#557](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/557)).
 
 ## Auf einem echten iPhone zu prüfen

@@ -16,12 +16,20 @@ const (
 	// MaxLargeSide and MaxPreviewSide cap the longest side in pixels.
 	MaxLargeSide   = 1600
 	MaxPreviewSide = 640
-	// maxImageScans caps the scans of a progressive JPEG, which sends the
-	// picture in several passes; encoders use about ten. Every scan makes
-	// the decoder walk over the whole picture, and an empty one takes only
-	// a few bytes, so without a limit a small file could keep the server
-	// busy for a long time.
-	maxImageScans = 32
+	// A JPEG sends its picture in one or more passes, the scans. Every scan
+	// makes the decoder walk over the whole picture, and an empty one takes
+	// only a few bytes, so without a limit a small file could keep the
+	// server busy for a long time.
+	//
+	// maxProgressiveScans is for progressive files, which get sharper with
+	// every scan. Encoders use 10 to 18.
+	maxProgressiveScans = 32
+	// maxSequentialScans is for all others. Each colour component is in
+	// exactly one scan, and there are at most four; encoders put them all
+	// into one. The decoder of the standard library takes any number and
+	// computes all pixels again each time, which makes a scan several times
+	// as expensive as a progressive one.
+	maxSequentialScans = 4
 )
 
 // The second byte of the JPEG markers this file has to know; the first is
@@ -118,7 +126,7 @@ func checkSegments(data []byte) error {
 	if !ok {
 		return fmt.Errorf("not a JPEG")
 	}
-	frames, scans := 0, 0
+	frames, scans, maxScans := 0, 0, maxSequentialScans
 	for {
 		// A marker may be preceded by any number of fill bytes 0xFF.
 		for len(rest) > 2 && rest[0] == markerPrefix && rest[1] == markerPrefix {
@@ -153,11 +161,14 @@ func checkSegments(data []byte) error {
 		rest = rest[length:]
 
 		switch marker {
-		case markerSOF0, markerSOF1, markerSOF2:
+		case markerSOF0, markerSOF1:
 			frames++
+		case markerSOF2:
+			frames++
+			maxScans = maxProgressiveScans
 		case markerSOS:
-			if scans++; scans > maxImageScans {
-				return fmt.Errorf("more than %d scans", maxImageScans)
+			if scans++; scans > maxScans {
+				return fmt.Errorf("more than %d scans", maxScans)
 			}
 			rest = skipScanData(rest)
 		}
