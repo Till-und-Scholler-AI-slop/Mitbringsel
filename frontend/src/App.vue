@@ -13,10 +13,12 @@ import { provideModalStack } from '@/composables/useModalStack'
 import { usePreferenceRejections } from '@/composables/usePreferenceRejections'
 import { isOverlayRoute, overlayBackground, overlayFallback } from '@/router/overlayReturn'
 import { applyTheme } from '@/services/theme'
+import { useAuthStore } from '@/stores/auth'
 import { usePreferencesStore } from '@/stores/preferences'
 
 const { locale: i18nLocale } = useI18n({ useScope: 'global' })
 const preferences = usePreferencesStore()
+const auth = useAuthStore()
 const { hasSidebar, hasBottomBar } = provideAppFrameLayout()
 const { topDialog } = provideModalStack()
 useItemRejections()
@@ -62,12 +64,14 @@ watchEffect(() => {
 </script>
 
 <template>
+  <!-- The keys: pages load their data when they are built. If the user is only
+       known afterwards (auth.lateStarts, #489), they are built once more. -->
   <RouterView v-slot="{ Component }" :route="background ?? undefined">
     <BackgroundScope :active="background !== null">
-      <component :is="Component" />
+      <component :is="Component" :key="auth.lateStarts" />
     </BackgroundScope>
   </RouterView>
-  <RouterView v-if="background" />
+  <RouterView v-if="background" :key="auth.lateStarts" />
   <AppToasts
     :sidebar="hasSidebar && !topDialog"
     :bottom-bar="hasBottomBar && !topDialog"

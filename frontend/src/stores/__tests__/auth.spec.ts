@@ -535,8 +535,158 @@ describe('local profile', () => {
 
     await store.logout()
 
-    expect(local.clear).toHaveBeenCalled()
+    // With the user: if the storage does not open now, it has to know whose
+    // data goes later.
+    expect(local.clear).toHaveBeenCalledWith(ANNA_ID)
     expect(local.stored).toBeNull()
+  })
+
+  // The stored database opened only after the sign-in (#489).
+  describe('when the storage opens late', () => {
+    async function setupLate(loggedIn: string | null, start?: Promise<MeResponse>) {
+      const service = fakeService(loggedIn)
+      if (start) service.getMe.mockReturnValueOnce(start)
+      const events = createFakeServerEvents()
+      let openedLate!: () => void
+      const local = {
+        ...fakeLocal(),
+        onOpenedLate: (listener: () => void) => {
+          openedLate = listener
+          return () => {}
+        },
+      }
+      const store = defineAuthStore(service, null, fakeMarker(), local, events)()
+      const loaded = store.load()
+      if (!start) await loaded
+      await flushPromises()
+      service.getMe.mockClear()
+      local.claim.mockClear()
+      return { service, events, local, store, openedLate: () => openedLate() }
+    }
+
+    const offline = () => new ApiError('NETWORK')
+
+    it('asks who is signed in and claims it for them', async () => {
+      const { service, local, openedLate } = await setupLate('anna@example.com')
+      // The claim of a new owner tells of it once more.
+      local.claim.mockImplementationOnce(() => {
+        openedLate()
+        return Promise.resolve()
+      })
+
+      openedLate()
+      await flushPromises()
+
+      expect(service.getMe).toHaveBeenCalledTimes(1)
+      expect(local.claim.mock.calls).toEqual([[me('anna@example.com')]])
+    })
+
+    it('claims it with the next connection if the server does not answer', async () => {
+      const { service, events, local, openedLate } = await setupLate('anna@example.com')
+      service.getMe.mockRejectedValueOnce(new ApiError('NETWORK'))
+
+      openedLate()
+      await flushPromises()
+      expect(local.claim).not.toHaveBeenCalled()
+      events.emit({ type: 'ready' })
+      await flushPromises()
+      expect(local.claim).toHaveBeenCalledTimes(1)
+
+      // Only once.
+      events.emit({ type: 'ready' })
+      await flushPromises()
+      expect(local.claim).toHaveBeenCalledTimes(1)
+    })
+
+    it('does nothing while nobody is signed in', async () => {
+      const { service, store, openedLate } = await setupLate(null)
+
+      openedLate()
+      await flushPromises()
+
+      expect(service.getMe).not.toHaveBeenCalled()
+      expect(store.status).toBe('anonymous')
+    })
+
+    it('asks once more if a check that runs already fails', async () => {
+      const { service, events, local, openedLate } = await setupLate('anna@example.com')
+      const answer = deferred<MeResponse>()
+      service.getMe.mockReturnValueOnce(answer.promise)
+      events.emit(groupChanged('g1', ANNA_ID))
+
+      openedLate()
+      answer.reject(offline())
+      await flushPromises()
+
+      expect(service.getMe).toHaveBeenCalledTimes(2)
+      expect(local.claim).toHaveBeenCalledTimes(1)
+    })
+
+    it('makes up for a start that failed without a network, with the stored profile', async () => {
+      const { service, local, store, openedLate } = await setupLate(
+        'anna@example.com',
+        Promise.reject(offline()),
+      )
+      expect(store.status).toBe('error')
+      expect(store.lateStarts).toBe(0)
+      service.getMe.mockRejectedValue(offline())
+      local.readMe.mockResolvedValue(me('anna@example.com'))
+
+      openedLate()
+      await flushPromises()
+
+      expect(store.status).toBe('authenticated')
+      expect(store.user?.id).toBe(ANNA_ID)
+      expect(store.fromCache).toBe(true)
+      expect(store.lateStarts).toBe(1)
+    })
+
+    it('makes up for it too if the storage opens while the start waits for the server', async () => {
+      const start = deferred<MeResponse>()
+      const { service, local, store, openedLate } = await setupLate(
+        'anna@example.com',
+        start.promise,
+      )
+      service.getMe.mockRejectedValue(offline())
+      local.readMe.mockResolvedValue(me('anna@example.com'))
+
+      openedLate()
+      await flushPromises()
+      expect(store.status).toBe('loading')
+      start.reject(offline())
+      await flushPromises()
+
+      expect(store.status).toBe('authenticated')
+      expect(store.fromCache).toBe(true)
+      expect(store.lateStarts).toBe(1)
+    })
+
+    it('starts only once if the server answers after all', async () => {
+      const start = deferred<MeResponse>()
+      const { service, store, openedLate } = await setupLate('anna@example.com', start.promise)
+
+      openedLate()
+      start.resolve(me('anna@example.com'))
+      await flushPromises()
+
+      expect(store.status).toBe('authenticated')
+      expect(service.getMe).not.toHaveBeenCalled()
+      expect(store.lateStarts).toBe(0)
+    })
+
+    it('does not sign anyone in again after a logout', async () => {
+      const { service, local, store, openedLate } = await setupLate('anna@example.com')
+      await store.logout()
+      service.getMe.mockRejectedValue(offline())
+      await store.load()
+      expect(store.status).toBe('error')
+      local.readMe.mockResolvedValue(me('anna@example.com'))
+
+      openedLate()
+      await flushPromises()
+
+      expect(store.user).toBeNull()
+    })
   })
 
   it.each([

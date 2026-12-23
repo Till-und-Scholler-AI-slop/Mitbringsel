@@ -734,6 +734,151 @@ describe('outbox', () => {
     })
   })
 
+  // The database opens only after the first changes (#489); see also
+  // localData.spec.ts, with the real storage.
+  describe('with a storage that works late', () => {
+    let works: boolean
+    let openedLate: () => void
+    const stopListening = vi.fn()
+
+    function lateStorage(): OutboxOptions['storage'] {
+      return {
+        addOutbox: async (...args) => (works ? store.addOutbox(...args) : null),
+        readOutbox: async (...args) => (works ? store.readOutbox(...args) : null),
+        removeOutbox: async (...args) => (works ? store.removeOutbox(...args) : undefined),
+        onOpenedLate: (listener) => {
+          openedLate = listener
+          return stopListening
+        },
+      }
+    }
+
+    beforeEach(() => {
+      works = false
+      stopListening.mockClear()
+      items.create.mockRejectedValue(new ApiError(ERROR_CODE_NETWORK))
+    })
+
+    it('never stores a change before the ones still in memory', async () => {
+      const outbox = open({ storage: lateStorage() })
+      await outbox.enqueue(creation('milk'))
+      // Works again, but nobody told the outbox.
+      works = true
+      await outbox.enqueue(removal('milk'))
+      await settle()
+
+      expect(store.changes()).toEqual([creation('milk'), removal('milk')])
+      expect((await outbox.entries()).map((e) => e.seq)).toEqual([1, 2])
+    })
+
+    it('tells the listeners, keeps the time of the change and sends it once', async () => {
+      const outbox = open({ storage: lateStorage() })
+      await outbox.enqueue(creation('milk'))
+      const listener = vi.fn()
+      outbox.subscribe(listener)
+
+      works = true
+      openedLate()
+      await settle()
+      expect(listener).toHaveBeenCalled()
+      expect(await outbox.entries()).toEqual([
+        { seq: 1, change: creation('milk'), queuedAt: START },
+      ])
+
+      items.create.mockClear().mockResolvedValue(serverItem('milk'))
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(items.create).toHaveBeenCalledTimes(1)
+      expect(await outbox.entries()).toEqual([])
+      expect(store.changes()).toEqual([])
+    })
+
+    it('does not send a change again that was on its way while it was stored', async () => {
+      let answer!: (item: Item) => void
+      items.create.mockReset().mockReturnValue(new Promise((resolve) => (answer = resolve)))
+      const onSent = vi.fn()
+      const outbox = open({ storage: lateStorage(), onSent })
+      await outbox.enqueue(creation('milk'))
+      await settle()
+
+      works = true
+      openedLate()
+      await settle()
+      answer(serverItem('milk'))
+      await settle()
+
+      expect(items.create).toHaveBeenCalledTimes(1)
+      expect(onSent).toHaveBeenCalledTimes(1)
+      expect(store.changes()).toEqual([])
+    })
+
+    it('does not store a change whose answer comes while it is being stored', async () => {
+      let answer!: (item: Item) => void
+      items.create.mockReset().mockReturnValue(new Promise((resolve) => (answer = resolve)))
+      const storage = lateStorage()
+      let storing!: () => void
+      const slow = new Promise<void>((resolve) => (storing = resolve))
+      const outbox = open({
+        storage: {
+          ...storage,
+          addOutbox: async (...args) => {
+            const seq = await storage.addOutbox(...args)
+            if (seq !== null) await slow
+            return seq
+          },
+        },
+      })
+      await outbox.enqueue(creation('milk'))
+      await settle()
+
+      works = true
+      openedLate()
+      await settle()
+      answer(serverItem('milk'))
+      storing()
+      await settle()
+
+      expect(items.create).toHaveBeenCalledTimes(1)
+      expect(await outbox.entries()).toEqual([])
+      expect(store.changes()).toEqual([])
+    })
+
+    it('still takes back a held change after it was stored', async () => {
+      const outbox = open({ storage: lateStorage() })
+      const held = outbox.enqueueHeld([removal('milk')])
+      await held.stored
+      works = true
+      openedLate()
+      await settle()
+      expect((await store.readOutbox(ANNA))?.[0]?.hold).toBe(held.holdId)
+      expect(items.remove).not.toHaveBeenCalled()
+
+      await held.cancel()
+      await settle()
+
+      expect(items.remove).not.toHaveBeenCalled()
+      expect(store.changes()).toEqual([])
+    })
+
+    it('sends what lay in the storage before', async () => {
+      await store.addOutbox(ANNA, removal('old'), START)
+      open({ storage: lateStorage() }).trigger()
+      await settle()
+      expect(items.remove).not.toHaveBeenCalled()
+
+      works = true
+      openedLate()
+      await settle()
+
+      expect(items.remove).toHaveBeenCalledWith('old')
+    })
+
+    it('stops listening with stop', () => {
+      open({ storage: lateStorage() }).stop()
+
+      expect(stopListening).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('sends nothing after stop', async () => {
     items.create.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
     const outbox = open()

@@ -68,7 +68,8 @@ export interface MineEntry {
 export type RecipesLocal = Pick<
   LocalData,
   'readRecipes' | 'writeRecipes' | 'readRecipeDrafts' | 'writeRecipeDraft' | 'removeRecipeDraft'
->
+> &
+  Partial<Pick<LocalData, 'onOpenedLate'>>
 
 /** How old the last successful sync may be before syncIfStale() syncs again (ADR 0016). */
 export const COLLECTION_MAX_AGE_MS = 60_000
@@ -78,6 +79,8 @@ const RECIPE_NOT_FOUND: ApiErrorCode = 'RECIPE_NOT_FOUND'
 // The persistQueue key of the own recipes; drafts have one key each.
 const RECIPES_KEY = 'recipes'
 const draftKey = (id: string) => `draft:${id}`
+// Older than any draft on the device.
+const LONG_AGO = new Date(0).toISOString()
 
 function isOffline(err: unknown): boolean {
   return err instanceof ApiError && err.code === ERROR_CODE_NETWORK
@@ -174,6 +177,8 @@ export function defineRecipesStore(
     // the stored state must not bring back an older version.
     const touchedRecipes = new Set<string>()
     const touchedDrafts = new Set<string>()
+    // The drafts here that hold a change: what the device has to store.
+    const changedDrafts = new Set<string>()
     // Counts changes per draft, so a save can tell whether the draft changed
     // while it was on the way.
     const draftRevisions = new Map<string, number>()
@@ -182,6 +187,8 @@ export function defineRecipesStore(
     // Drafts an editor shows (holdDraft), counted per ID: sync() leaves them.
     // reset() keeps it: each editor releases its own hold when it goes away.
     const heldOpen = new Map<string, number>()
+    // Of these, the ones the device has a newer draft of (mergeStoredDrafts).
+    const newerOnDevice = new Set<string>()
     let restoring: Promise<void> | null = null
     let syncing: Promise<void> | null = null
     // Date.now() when the last sync succeeded; null before the first one.
@@ -215,6 +222,8 @@ export function defineRecipesStore(
       changedAtClock.clear()
       touchedRecipes.clear()
       touchedDrafts.clear()
+      changedDrafts.clear()
+      newerOnDevice.clear()
       draftRevisions.clear()
       saving.clear()
       bookmarking.clear()
@@ -292,12 +301,17 @@ export function defineRecipesStore(
     function setDraft(draft: RecipeDraft, persist: boolean) {
       drafts.value[draft.id] = draft
       touchedDrafts.add(draft.id)
+      newerOnDevice.delete(draft.id)
       draftRevisions.set(draft.id, (draftRevisions.get(draft.id) ?? 0) + 1)
-      if (persist) persistDraft(draft.id)
+      if (!persist) return
+      changedDrafts.add(draft.id)
+      persistDraft(draft.id)
     }
 
     function dropDraft(id: string) {
       delete drafts.value[id]
+      changedDrafts.delete(id)
+      newerOnDevice.delete(id)
       touchedDrafts.add(id)
       draftRevisions.set(id, (draftRevisions.get(id) ?? 0) + 1)
       persistDraft(id)
@@ -313,6 +327,41 @@ export function defineRecipesStore(
     async function readStoredDraft(id: string): Promise<RecipeDraft | undefined> {
       return (await readStoredDrafts()).find((d) => d.id === id)
     }
+
+    // The storage opened only now (#489): loadLocal() found nothing in it, and
+    // it took none of the drafts written since. Per draft the newer one stays,
+    // here and on the device. Drafts thrown away here meanwhile are not
+    // removed there: what the device holds is one this tab never showed. A
+    // draft an editor shows (holdDraft) is not replaced: the editor goes on
+    // with its own content, which must not get the baseSeq of another draft.
+    // Its first change replaces the one on the device, the last writer wins;
+    // without one, that one is taken over when the editor goes away.
+    // The recipes need nothing, the next sync() finds what is outdated.
+    async function mergeStoredDrafts() {
+      const started = generation
+      const stored = await readStoredDrafts()
+      if (started !== generation) return
+      const olderHere = new Set<string>()
+      for (const draft of stored) {
+        const here = changedDrafts.has(draft.id) ? drafts.value[draft.id] : undefined
+        if (here && Date.parse(here.updatedAt) >= Date.parse(draft.updatedAt)) continue
+        olderHere.add(draft.id)
+        const shown = heldOpen.has(draft.id) ? drafts.value[draft.id] : undefined
+        if (!shown) {
+          setDraft(draft, false)
+          continue
+        }
+        newerOnDevice.add(draft.id)
+        // An unchanged one was opened after the draft on the device was
+        // written, but must not count as newer: leaving the editor would throw
+        // that one away (discardDraftUnlessNewerStored).
+        if (!here) drafts.value[draft.id] = { ...toRaw(shown), updatedAt: LONG_AGO }
+      }
+      for (const id of changedDrafts) if (!olderHere.has(id)) persistDraft(id)
+    }
+
+    const stopListening = storage.onOpenedLate?.(() => void mergeStoredDrafts())
+    if (stopListening) unsubscribeOnDispose([stopListening])
 
     // Replaces an own recipe with the version the server has now (`next`),
     // or removes it if it is gone (`next` null). A draft of it can only be
@@ -629,8 +678,12 @@ export function defineRecipesStore(
         if (released) return
         released = true
         const count = (heldOpen.get(id) ?? 1) - 1
-        if (count > 0) heldOpen.set(id, count)
-        else heldOpen.delete(id)
+        if (count > 0) {
+          heldOpen.set(id, count)
+          return
+        }
+        heldOpen.delete(id)
+        if (newerOnDevice.delete(id)) void mergeStoredDrafts()
       }
     }
 

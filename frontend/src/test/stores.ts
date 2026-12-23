@@ -171,6 +171,7 @@ function createFakeLocalData(): MockedService<LocalData> {
     writeRecipeDraft: vi.fn<LocalData['writeRecipeDraft']>().mockResolvedValue(undefined),
     removeRecipeDraft: vi.fn<LocalData['removeRecipeDraft']>().mockResolvedValue(undefined),
     clear: vi.fn<LocalData['clear']>().mockResolvedValue(undefined),
+    onOpenedLate: vi.fn<LocalData['onOpenedLate']>(() => () => {}),
   }
 }
 

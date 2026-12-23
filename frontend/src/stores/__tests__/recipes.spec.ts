@@ -86,6 +86,166 @@ afterEach(() => {
 })
 
 describe('recipes store', () => {
+  // The stored database opened only after the store had read it (#489).
+  describe('when the storage opens late', () => {
+    function setupLate(userId?: () => string | null) {
+      const context = setup(userId)
+      const { storage } = context
+      // What the device holds: nothing can be read or written before.
+      const device = new Map<string, RecipeDraft>()
+      return {
+        ...context,
+        device,
+        async openLate() {
+          storage.readRecipeDrafts.mockImplementation(async () => [...device.values()])
+          storage.writeRecipeDraft.mockImplementation(async (_userId, draft) => {
+            device.set(draft.id, JSON.parse(JSON.stringify(draft)))
+          })
+          storage.removeRecipeDraft.mockImplementation(async (_userId, id) => {
+            device.delete(id)
+          })
+          for (const [listener] of storage.onOpenedLate.mock.calls) listener()
+          await flushPromises()
+        },
+      }
+    }
+
+    it('stores the drafts written meanwhile, but not an untouched one', async () => {
+      const { stores, device, openLate } = setupLate()
+      await stores.recipes.loadLocal()
+      const { id } = stores.recipes.startNew()
+      stores.recipes.updateDraft(id, content('Pfannkuchen'))
+      stores.recipes.startNew()
+      await flushPromises()
+
+      await openLate()
+
+      expect([...device.keys()]).toEqual([id])
+      expect(device.get(id)?.content.title).toBe('Pfannkuchen')
+    })
+
+    it('shows the drafts of the device', async () => {
+      const { stores, device, openLate } = setupLate()
+      device.set(R1, storedDraft())
+      await stores.recipes.loadLocal()
+      expect(stores.recipes.draft(R1)).toBeNull()
+
+      await openLate()
+
+      expect(stores.recipes.draft(R1)).toEqual(storedDraft())
+    })
+
+    it('keeps the newer one of two drafts of a recipe', async () => {
+      const { stores, device, openLate } = setupLate()
+      stores.recipes.recipes[R1] = recipe()
+      await stores.recipes.startEdit(R1)
+      stores.recipes.updateDraft(R1, content('Newer here'))
+      device.set(R1, storedDraft())
+
+      await openLate()
+
+      expect(stores.recipes.draft(R1)?.content.title).toBe('Newer here')
+      expect(device.get(R1)?.content.title).toBe('Newer here')
+    })
+
+    it('does not lose a draft of the device to an editor opened without a change', async () => {
+      const { stores, device, openLate } = setupLate()
+      stores.recipes.recipes[R1] = recipe()
+      await stores.recipes.startEdit(R1)
+      device.set(R1, storedDraft())
+
+      await openLate()
+
+      expect(stores.recipes.draft(R1)).toEqual(storedDraft())
+      expect(device.get(R1)).toEqual(storedDraft())
+    })
+
+    // The editor holds the draft it shows (useRecipeDraft).
+    describe('under an open editor', () => {
+      const v5 = recipe({ serverSeq: 5 })
+
+      async function openEditor() {
+        const context = setupLate()
+        const { recipes } = context.stores
+        recipes.recipes[R1] = v5
+        await recipes.startEdit(R1)
+        const release = recipes.holdDraft(R1)
+        return { ...context, recipes, release }
+      }
+
+      it('saves on the version the editor shows', async () => {
+        const { recipes, services, device, openLate } = await openEditor()
+        device.set(R1, storedDraft({ baseSeq: 1 }))
+        await openLate()
+
+        recipes.updateDraft(R1, content('Waffeln'))
+        await flushPromises()
+        expect(device.get(R1)).toMatchObject({ baseSeq: 5, content: { title: 'Waffeln' } })
+        services.recipes.replace.mockResolvedValue(stored(R1, content('Waffeln'), 6))
+        await recipes.saveDraft(R1)
+
+        expect(services.recipes.replace).toHaveBeenCalledWith(R1, 5, content('Waffeln'))
+      })
+
+      it('does not take the version of a newer draft for a changed one either', async () => {
+        const { recipes, device, openLate } = await openEditor()
+        recipes.updateDraft(R1, content('Waffeln'))
+        await flushPromises()
+        const other = storedDraft({ baseSeq: 7, updatedAt: '2099-01-01T00:00:00Z' })
+        device.set(R1, other)
+
+        await openLate()
+
+        expect(recipes.draft(R1)).toMatchObject({ baseSeq: 5, content: { title: 'Waffeln' } })
+        expect(device.get(R1)).toEqual(other)
+      })
+
+      it('keeps the draft of the device if the editor is left without a change, and shows it', async () => {
+        const { recipes, release, device, openLate } = await openEditor()
+        device.set(R1, storedDraft())
+        await openLate()
+
+        await expect(recipes.discardDraftUnlessNewerStored(R1, () => true)).resolves.toBe(false)
+        release()
+        await flushPromises()
+
+        expect(device.get(R1)).toEqual(storedDraft())
+        expect(recipes.draft(R1)).toEqual(storedDraft())
+      })
+    })
+
+    it('does not show the drafts to another user who signed in while they were read', async () => {
+      const userId = ref<string | null>(ME)
+      const { stores, storage } = setupLate(() => userId.value)
+      await stores.recipes.loadLocal()
+      const read = deferred<RecipeDraft[] | null>()
+      storage.readRecipeDrafts.mockReturnValueOnce(read.promise)
+
+      for (const [listener] of storage.onOpenedLate.mock.calls) listener()
+      userId.value = 'u2'
+      await flushPromises()
+      read.resolve([storedDraft()])
+      await flushPromises()
+
+      expect(stores.recipes.draft(R1)).toBeNull()
+    })
+
+    it('does not remove a draft of the device for one thrown away here meanwhile', async () => {
+      const { stores, device, openLate } = setupLate()
+      stores.recipes.recipes[R1] = recipe()
+      await stores.recipes.startEdit(R1)
+      stores.recipes.updateDraft(R1, content('Thrown away'))
+      stores.recipes.discardDraft(R1)
+      await flushPromises()
+      device.set(R1, storedDraft())
+
+      await openLate()
+
+      expect(stores.recipes.draft(R1)).toEqual(storedDraft())
+      expect(device.get(R1)).toEqual(storedDraft())
+    })
+  })
+
   describe('new recipe', () => {
     it('starts a draft with a UUIDv7, empty content and no baseSeq', () => {
       const { stores, storage } = setup()
