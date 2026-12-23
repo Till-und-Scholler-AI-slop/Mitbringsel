@@ -20,6 +20,7 @@ import type { Recipe, RecipeContent, RecipeIngredientInput } from '@/types/api'
 import type { IngredientLineFields } from './ingredientLine'
 import { QUANTITY_DECIMALS } from './itemForm'
 import { contentOf, normalizeRecipeContent, trimSpace, type RecipeDraft } from './recipeContent'
+import { exactQuantity, roundAboveZero } from './recipeScale'
 
 /** Longest recipe title the server takes (characters after trimming). */
 export const TITLE_MAX = 100
@@ -241,6 +242,7 @@ export interface SlipGroup {
  * The same ingredient (name without case and outer space) with the same
  * unit and the same note (also without case and outer space) is added up
  * and names the later steps; without a quantity on both it is listed once.
+ * Thirds add up as they were typed, as on the shopping list (needsOf).
  * A different note keeps it a row of its own ("2 Zwiebeln, rot" next to
  * "1 Zwiebel"), so no note gets lost. A row is optional only if every
  * ingredient in it is. A step whose ingredients all add up into earlier
@@ -248,8 +250,8 @@ export interface SlipGroup {
  */
 export function slipOf(content: RecipeContent): SlipGroup[] {
   const groups: SlipGroup[] = []
-  const seen = new Map<string, { row: SlipRow; step: number | null }>()
-  const factor = 10 ** QUANTITY_DECIMALS
+  // `sum` is the quantity before rounding, so three times ⅔ is 2.
+  const seen = new Map<string, { row: SlipRow; step: number | null; sum: number }>()
 
   for (const ingredient of content.ingredients) {
     const step = ingredient.step ?? null
@@ -266,8 +268,9 @@ export function slipOf(content: RecipeContent): SlipGroup[] {
     ])
     const first = seen.get(key)
     if (first) {
-      if (first.row.quantity !== null && quantity !== null) {
-        first.row.quantity = Math.round((first.row.quantity + quantity) * factor) / factor
+      if (quantity !== null) {
+        first.sum += exactQuantity(quantity)
+        first.row.quantity = roundAboveZero(first.sum, QUANTITY_DECIMALS)
       }
       first.row.optional = first.row.optional && optional
       if (step !== null && step !== first.step && !first.row.alsoSteps.includes(step)) {
@@ -283,7 +286,7 @@ export function slipOf(content: RecipeContent): SlipGroup[] {
       optional,
       alsoSteps: [],
     }
-    seen.set(key, { row, step })
+    seen.set(key, { row, step, sum: exactQuantity(quantity ?? 0) })
     let group = groups.find((g) => g.step === step)
     if (!group) {
       group = { step, rows: [] }
