@@ -109,4 +109,30 @@ const leavesId = useId()
   background: var(--color-bg);
   font-size: var(--font-size-xs);
 }
+
+/* The role keeps its word; a long name takes a second line instead. */
+.chip :deep(.role) {
+  flex: none;
+}
+
+/* A narrow dialog (its body is the container), as with a large font on the
+   phone: the name has a line of its own, icon and role stand above it. */
+@container (width < 15rem) {
+  .card,
+  .chip {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+
+  .chip {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-lg);
+  }
+
+  .card-text,
+  .chip .name {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
 </style>

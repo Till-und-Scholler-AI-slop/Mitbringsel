@@ -124,6 +124,7 @@ async function run(action: ListAction) {
 
 <style scoped>
 .body {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -196,6 +197,9 @@ async function run(action: ListAction) {
 
 .buttons {
   display: flex;
+  /* One below the other once both do not fit (large fonts), as in
+     ConfirmDialog. */
+  flex-wrap: wrap;
   gap: var(--space-3);
 }
 
@@ -205,5 +209,30 @@ async function run(action: ListAction) {
 
 .delete {
   flex: 1.5;
+}
+
+/* A narrow dialog, as with a large font on the phone: the icon stands above
+   the text, at the same limit as in ConfirmDialog. With less room at the
+   sides "Archivieren" fits a 320px phone at 200 %; a longer title breaks. */
+@container (width < 14rem) {
+  .action {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding-inline: var(--space-3);
+  }
+
+  .action-text {
+    max-width: 100%;
+  }
+
+  .action-title {
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+
+  .confirm {
+    padding-inline: 0.625rem;
+  }
 }
 </style>

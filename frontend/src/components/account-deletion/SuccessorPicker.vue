@@ -250,4 +250,32 @@ function since(joinedAt: string): string {
   margin: 0;
   accent-color: var(--color-border);
 }
+
+/* A narrow dialog (its body is the container), as with a large font on the
+   phone: names have a line of their own, so they wrap between words; icons,
+   avatar and button stand above it. */
+@container (width < 15rem) {
+  .head,
+  .chosen,
+  .option {
+    flex-wrap: wrap;
+  }
+
+  .head-text,
+  .who {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  /* So "Benedikt" and "Mitglied" fit a 320px phone at 200 %. */
+  .card,
+  .option {
+    padding-inline: var(--space-2);
+  }
+
+  .badge--changed,
+  .chosen > :last-child {
+    margin-left: auto;
+  }
+}
 </style>

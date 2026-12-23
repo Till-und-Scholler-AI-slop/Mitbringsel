@@ -69,4 +69,24 @@ const titleId = useId()
   font-weight: var(--font-weight-semibold);
   line-height: 1.3125rem;
 }
+
+/* A narrow dialog (its body is the container), as with a large font on the
+   phone: the sign stands above the text, at the same limit as in
+   ConfirmDialog. With less room at the sides "„Gelöschtes" fits a 320px
+   phone at 200 %; a longer word breaks. */
+@container (width < 14rem) {
+  .consequences {
+    flex-direction: column;
+    padding-inline: 0.625rem;
+  }
+
+  .content {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .title {
+    padding-top: 0;
+  }
+}
 </style>
