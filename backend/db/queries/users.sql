@@ -85,3 +85,7 @@ FOR KEY SHARE;
 -- DeleteRecipesByAuthor.
 DELETE FROM users
 WHERE id = $1;
+
+-- name: HasUsers :one
+-- Whether there is any user at all; false means a new, empty database.
+SELECT EXISTS (SELECT 1 FROM users);

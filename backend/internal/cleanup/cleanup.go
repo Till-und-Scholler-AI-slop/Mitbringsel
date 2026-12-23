@@ -1,6 +1,6 @@
 // Package cleanup runs the periodic jobs that delete data nobody needs any
-// more: expired sessions and old invites now, tombstones and processed
-// operations in phase 6. It knows nothing about what a task deletes.
+// more, such as expired sessions, old invites and files without a recipe. It
+// knows nothing about what a task deletes.
 package cleanup
 
 import (
@@ -14,7 +14,7 @@ import (
 const DefaultInterval = time.Hour
 
 // Task is one cleanup job. Run deletes what is due and returns how many rows
-// it deleted. A task must be safe to run again at any time, also by two
+// or files it deleted. A task must be safe to run again at any time, also by two
 // server processes at once: deleting what is gone already does nothing.
 type Task struct {
 	Name string

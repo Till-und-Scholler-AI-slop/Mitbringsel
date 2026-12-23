@@ -83,6 +83,13 @@ func run() error {
 		return nil
 	}
 
+	// Checked at startup, so a deployment that cannot store images is rolled
+	// back instead of failing at the first upload.
+	imageDir, err := recipe.OpenImageDir(cfg.ImageDir)
+	if err != nil {
+		return fmt.Errorf("open IMAGE_DIR: %w", err)
+	}
+
 	// Wiring by hand: each service gets its repository through the
 	// constructor. All repositories share one set of sqlc queries.
 	queries := sqlcgen.New(pool)
@@ -112,7 +119,9 @@ func run() error {
 	suggestions := suggestion.NewService(suggestion.NewPostgresRepository(queries), groupRepo)
 	categories := itemcategory.NewService(itemcategory.NewPostgresRepository(pool), groupRepo, broadcaster)
 	// Recipes send no live events, so their service needs no broadcaster.
-	recipes := recipe.NewService(recipe.NewPostgresRepository(pool))
+	recipeRepo := recipe.NewPostgresRepository(pool)
+	recipes := recipe.NewService(recipeRepo)
+	recipeImages := recipe.NewImageService(recipeRepo, imageDir)
 	itemClock, err := newItemClock()
 	if err != nil {
 		return err
@@ -146,6 +155,7 @@ func run() error {
 			Suggestions:   suggestions,
 			Categories:    categories,
 			Recipes:       recipes,
+			RecipeImages:  recipeImages,
 			ItemClock:     itemClock,
 			Hub:           hub,
 			WSHandlers:    &wsHandlers,
@@ -173,6 +183,7 @@ func run() error {
 			{Name: "stale invites", Run: invites.DeleteStale},
 			{Name: "item tombstones", Run: items.DeleteOldTombstones},
 			{Name: "old activity", Run: activities.DeleteOld},
+			{Name: "orphaned recipe images", Run: recipeImages.DeleteOrphans},
 		})
 	}()
 

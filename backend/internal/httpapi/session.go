@@ -80,6 +80,14 @@ func clearSessionCookie(w http.ResponseWriter, env config.Env) {
 	})
 }
 
+// clearBrowserCache tells the browser to forget the answers it has stored,
+// above all the images of recipes. For someone who leaves: the next person at
+// this device must not find them. Only "cache": "storage" would also delete
+// IndexedDB and the service worker (ADR 0018).
+func clearBrowserCache(w http.ResponseWriter) {
+	w.Header().Set("Clear-Site-Data", `"cache"`)
+}
+
 // requireUser wraps handlers that need a logged-in user. It answers 401
 // itself, so the wrapped handler only runs with a valid session and can
 // read the user ID with userIDFrom.

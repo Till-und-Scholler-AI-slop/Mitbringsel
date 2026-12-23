@@ -1,7 +1,7 @@
 // Integration tests of recipe_images (migration 00017, ADR 0018) against a
 // real PostgreSQL: the constraints, the cascades, and how a recipe and the
-// collection carry the image. No code writes the table yet, so the tests
-// fill it with plain SQL.
+// collection carry the image. They fill the table with plain SQL; the service
+// that writes it is tested in image_service_test.go.
 package recipe_test
 
 import (

@@ -4,4 +4,6 @@ Dockerfile
 .dockerignore
 .golangci.yml
 server
+# Images of the local development (IMAGE_DIR).
+data
 *.test

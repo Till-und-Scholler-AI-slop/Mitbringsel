@@ -31,7 +31,11 @@ func TestRun(t *testing.T) {
 	ctx := context.Background()
 	queries := sqlcgen.New(pool)
 
-	s, err := newSeeder(pool)
+	images, err := recipe.OpenImageDir(t.TempDir())
+	if err != nil {
+		t.Fatalf("OpenImageDir() error = %v", err)
+	}
+	s, err := newSeeder(pool, images)
 	if err != nil {
 		t.Fatalf("newSeeder() error = %v", err)
 	}
@@ -58,7 +62,7 @@ func TestRun(t *testing.T) {
 		t.Fatalf("create foreign recipe: %v", err)
 	}
 
-	first, err := Run(ctx, pool)
+	first, err := Run(ctx, pool, images)
 	if err != nil {
 		t.Fatalf("first Run() error = %v", err)
 	}
@@ -87,7 +91,7 @@ func TestRun(t *testing.T) {
 		t.Fatalf("Replace %q: %v", edited.Content.Title, err)
 	}
 
-	second, err := Run(ctx, pool)
+	second, err := Run(ctx, pool, images)
 	if err != nil {
 		t.Fatalf("second Run() error = %v", err)
 	}
@@ -291,6 +295,34 @@ func TestRun(t *testing.T) {
 		}
 		if _, err := s.recipes.Get(ctx, outsider.ID, foreignRecipe.ID); err != nil {
 			t.Errorf("Get foreign recipe: %v", err)
+		}
+	})
+
+	t.Run("the pictures belong to the new recipes", func(t *testing.T) {
+		want := 0
+		for _, spec := range recipeSpecs {
+			got, err := s.recipes.Get(ctx, userIDs[spec.Author], spec.ID)
+			if err != nil {
+				t.Fatalf("Get %q: %v", spec.Content.Title, err)
+			}
+			if (got.Image != nil) != (spec.Image != nil) {
+				t.Errorf("%q: Image = %+v, want one: %t", spec.Content.Title, got.Image, spec.Image != nil)
+			}
+			if spec.Image == nil || got.Image == nil {
+				continue
+			}
+			want++
+			if got.Image.Width != spec.Image.Width || got.Image.Height != spec.Image.Height || got.Image.Zoom != spec.Image.Crop.Zoom {
+				t.Errorf("%q: Image = %+v, want %+v", spec.Content.Title, got.Image, *spec.Image)
+			}
+			content, err := s.images.Open(ctx, userIDs[spec.Author], spec.ID, got.Image.ID, recipe.ImagePreview)
+			if err != nil {
+				t.Fatalf("open the preview of %q: %v", spec.Content.Title, err)
+			}
+			_ = content.Close()
+		}
+		if want == 0 || second.Images != want {
+			t.Errorf("Run() uploaded %d pictures, want %d", second.Images, want)
 		}
 	})
 

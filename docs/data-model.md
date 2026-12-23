@@ -63,7 +63,9 @@ Nur geplant, nicht umgesetzt ([#285](https://github.com/Till-und-Scholler-AI-slo
 
 ## Bilder für Rezepte
 
-Seit Migration `00017` da ([ADR 0018](adr/0018-bilder-fuer-rezepte.md)), aber noch leer: Rezept und Sammlung lesen die Tabelle schon mit (`image`, `imageSeq`), geschrieben wird sie erst mit Schritt 4 von A19. Die Bilder selbst liegen dann als Dateien in einem Docker-Volume, nicht in der Datenbank.
+Seit Migration `00017` ([ADR 0018](adr/0018-bilder-fuer-rezepte.md)). Die Bilder selbst liegen als Dateien im Ordner `IMAGE_DIR` (auf dem Server ein Docker-Volume), nicht in der Datenbank: `<file_id>-large.jpg` und `<file_id>-preview.jpg`.
+
+Geschrieben werden erst die Dateien, dann die Zeile; eine Zeile zeigt also nie auf eine Datei, die es noch nicht gibt. Gelöscht werden Dateien nur vom Aufräum-Job (`recipe.ImageService.DeleteOrphans`, beim Start und stündlich): was älter als eine Stunde ist und zu keiner Zeile gehört, auch liegengebliebene `.tmp`. Er fasst nur Namen an, die er selbst vergibt, und löscht nichts, wenn die Datenbank einen Fehler meldet oder gar keinen Nutzer kennt (dann ist sie vermutlich neu oder noch nicht wiederhergestellt).
 
 | Tabelle | Wichtige Spalten | Hinweise |
 | --- | --- | --- |

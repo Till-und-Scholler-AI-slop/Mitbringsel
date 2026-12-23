@@ -131,6 +131,31 @@ func (q *Queries) GetReadableRecipeAuthor(ctx context.Context, arg GetReadableRe
 	return author_id, err
 }
 
+const getReadableRecipeImageFile = `-- name: GetReadableRecipeImageFile :one
+SELECT im.file_id::uuid AS file_id
+FROM recipe_images im
+JOIN recipes r ON r.id = im.recipe_id
+WHERE im.recipe_id = $1
+  AND im.image_id = $2::uuid
+  AND recipe_readable(r.author_id, r.visibility, r.hidden_at, $3)
+`
+
+type GetReadableRecipeImageFileParams struct {
+	RecipeID uuid.UUID
+	ImageID  uuid.UUID
+	Viewer   uuid.UUID
+}
+
+// The name of the files of an image, or no row if the recipe does not have
+// this image (any more) or the viewer may not read the recipe. The name is
+// for the server only. Uses the primary keys.
+func (q *Queries) GetReadableRecipeImageFile(ctx context.Context, arg GetReadableRecipeImageFileParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getReadableRecipeImageFile, arg.RecipeID, arg.ImageID, arg.Viewer)
+	var file_id uuid.UUID
+	err := row.Scan(&file_id)
+	return file_id, err
+}
+
 const getRecipeAuthor = `-- name: GetRecipeAuthor :one
 SELECT author_id FROM recipes
 WHERE id = $1
@@ -145,6 +170,42 @@ func (q *Queries) GetRecipeAuthor(ctx context.Context, id uuid.UUID) (uuid.UUID,
 	var author_id uuid.UUID
 	err := row.Scan(&author_id)
 	return author_id, err
+}
+
+const getRecipeImage = `-- name: GetRecipeImage :one
+SELECT im.image_id, im.width, im.height, im.focus_x, im.focus_y, im.zoom,
+       COALESCE(im.seq, 0)::bigint AS seq
+FROM recipes r
+LEFT JOIN recipe_images im ON im.recipe_id = r.id
+WHERE r.id = $1
+`
+
+type GetRecipeImageRow struct {
+	ImageID *uuid.UUID
+	Width   *int32
+	Height  *int32
+	FocusX  *float64
+	FocusY  *float64
+	Zoom    *float64
+	Seq     int64
+}
+
+// The image of a recipe, without the read rule: call it only after checking
+// the author. No row: the recipe does not exist. The columns are NULL without
+// an image, seq is 0 if there never was one. Uses the primary keys.
+func (q *Queries) GetRecipeImage(ctx context.Context, id uuid.UUID) (GetRecipeImageRow, error) {
+	row := q.db.QueryRow(ctx, getRecipeImage, id)
+	var i GetRecipeImageRow
+	err := row.Scan(
+		&i.ImageID,
+		&i.Width,
+		&i.Height,
+		&i.FocusX,
+		&i.FocusY,
+		&i.Zoom,
+		&i.Seq,
+	)
+	return i, err
 }
 
 const getRecipeSource = `-- name: GetRecipeSource :one
@@ -550,6 +611,32 @@ func (q *Queries) ListRecipeCollection(ctx context.Context, viewer uuid.UUID) ([
 	return items, nil
 }
 
+const listRecipeImageFiles = `-- name: ListRecipeImageFiles :many
+SELECT file_id::uuid AS file_id FROM recipe_images
+WHERE file_id IS NOT NULL
+`
+
+// The names of all files in use, for the cleanup job.
+func (q *Queries) ListRecipeImageFiles(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRecipeImageFiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var file_id uuid.UUID
+		if err := rows.Scan(&file_id); err != nil {
+			return nil, err
+		}
+		items = append(items, file_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecipeIngredients = `-- name: ListRecipeIngredients :many
 SELECT recipe_id, position, name, quantity, unit, note, optional, section, step_no FROM recipe_ingredients
 WHERE recipe_id = ANY($1::uuid[])
@@ -586,6 +673,129 @@ func (q *Queries) ListRecipeIngredients(ctx context.Context, recipeIds []uuid.UU
 		return nil, err
 	}
 	return items, nil
+}
+
+const putRecipeImage = `-- name: PutRecipeImage :execrows
+INSERT INTO recipe_images (recipe_id, image_id, file_id, width, height, focus_x, focus_y, zoom)
+SELECT $1::uuid, $2::uuid, $3::uuid,
+       $4::integer, $5::integer,
+       $6::double precision, $7::double precision,
+       $8::double precision
+WHERE $9::bigint = 0
+   OR EXISTS (SELECT 1 FROM recipe_images e WHERE e.recipe_id = $1::uuid)
+ON CONFLICT (recipe_id) DO UPDATE
+SET seq      = nextval('change_seq'),
+    image_id = excluded.image_id,
+    file_id  = excluded.file_id,
+    width    = excluded.width,
+    height   = excluded.height,
+    focus_x  = excluded.focus_x,
+    focus_y  = excluded.focus_y,
+    zoom     = excluded.zoom
+WHERE recipe_images.seq = $9::bigint
+`
+
+type PutRecipeImageParams struct {
+	RecipeID uuid.UUID
+	ImageID  uuid.UUID
+	FileID   uuid.UUID
+	Width    int32
+	Height   int32
+	FocusX   float64
+	FocusY   float64
+	Zoom     float64
+	BaseSeq  int64
+}
+
+// Sets or replaces the image if nobody changed it since base_seq. 0 rows:
+// somebody did. Two uploads from the same base: the second one waits for the
+// row of the first, then PostgreSQL checks the last WHERE against the new
+// row, so it changes nothing. The first WHERE is for a recipe without a row,
+// where the last one does not run: only 0 is right then. A recipe that was
+// just deleted fails on the foreign key.
+func (q *Queries) PutRecipeImage(ctx context.Context, arg PutRecipeImageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, putRecipeImage,
+		arg.RecipeID,
+		arg.ImageID,
+		arg.FileID,
+		arg.Width,
+		arg.Height,
+		arg.FocusX,
+		arg.FocusY,
+		arg.Zoom,
+		arg.BaseSeq,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const removeRecipeImage = `-- name: RemoveRecipeImage :execrows
+UPDATE recipe_images
+SET seq      = nextval('change_seq'),
+    image_id = NULL,
+    file_id  = NULL,
+    width    = NULL,
+    height   = NULL,
+    focus_x  = NULL,
+    focus_y  = NULL,
+    zoom     = NULL
+WHERE recipe_id = $1
+  AND seq = $2
+  AND image_id IS NOT NULL
+`
+
+type RemoveRecipeImageParams struct {
+	RecipeID uuid.UUID
+	BaseSeq  int64
+}
+
+// Empties the row instead of deleting it: its seq tells clients that "no
+// image" is newer than the image they know. 0 rows: changed since base_seq,
+// or no image.
+func (q *Queries) RemoveRecipeImage(ctx context.Context, arg RemoveRecipeImageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeRecipeImage, arg.RecipeID, arg.BaseSeq)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRecipeImageCrop = `-- name: SetRecipeImageCrop :execrows
+UPDATE recipe_images
+SET seq     = nextval('change_seq'),
+    focus_x = $1::double precision,
+    focus_y = $2::double precision,
+    zoom    = $3::double precision
+WHERE recipe_id = $4
+  AND image_id = $5::uuid
+  AND seq = $6
+`
+
+type SetRecipeImageCropParams struct {
+	FocusX   float64
+	FocusY   float64
+	Zoom     float64
+	RecipeID uuid.UUID
+	ImageID  uuid.UUID
+	BaseSeq  int64
+}
+
+// 0 rows: another image, changed since base_seq, or none.
+func (q *Queries) SetRecipeImageCrop(ctx context.Context, arg SetRecipeImageCropParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRecipeImageCrop,
+		arg.FocusX,
+		arg.FocusY,
+		arg.Zoom,
+		arg.RecipeID,
+		arg.ImageID,
+		arg.BaseSeq,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateRecipeIfCurrent = `-- name: UpdateRecipeIfCurrent :execrows

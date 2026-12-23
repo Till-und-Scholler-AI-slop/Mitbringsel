@@ -3,6 +3,7 @@
 
 # Go
 /backend/server
+/backend/data/
 *.test
 
 # Frontend

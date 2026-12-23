@@ -255,3 +255,82 @@ LEFT JOIN recipe_saves s
 LEFT JOIN recipe_images im ON im.recipe_id = r.id
 WHERE recipe_readable(r.author_id, r.visibility, r.hidden_at, sqlc.arg(viewer))
 ORDER BY r.created_at DESC, r.id;
+
+-- name: GetRecipeImage :one
+-- The image of a recipe, without the read rule: call it only after checking
+-- the author. No row: the recipe does not exist. The columns are NULL without
+-- an image, seq is 0 if there never was one. Uses the primary keys.
+SELECT im.image_id, im.width, im.height, im.focus_x, im.focus_y, im.zoom,
+       COALESCE(im.seq, 0)::bigint AS seq
+FROM recipes r
+LEFT JOIN recipe_images im ON im.recipe_id = r.id
+WHERE r.id = $1;
+
+-- name: PutRecipeImage :execrows
+-- Sets or replaces the image if nobody changed it since base_seq. 0 rows:
+-- somebody did. Two uploads from the same base: the second one waits for the
+-- row of the first, then PostgreSQL checks the last WHERE against the new
+-- row, so it changes nothing. The first WHERE is for a recipe without a row,
+-- where the last one does not run: only 0 is right then. A recipe that was
+-- just deleted fails on the foreign key.
+INSERT INTO recipe_images (recipe_id, image_id, file_id, width, height, focus_x, focus_y, zoom)
+SELECT sqlc.arg(recipe_id)::uuid, sqlc.arg(image_id)::uuid, sqlc.arg(file_id)::uuid,
+       sqlc.arg(width)::integer, sqlc.arg(height)::integer,
+       sqlc.arg(focus_x)::double precision, sqlc.arg(focus_y)::double precision,
+       sqlc.arg(zoom)::double precision
+WHERE sqlc.arg(base_seq)::bigint = 0
+   OR EXISTS (SELECT 1 FROM recipe_images e WHERE e.recipe_id = sqlc.arg(recipe_id)::uuid)
+ON CONFLICT (recipe_id) DO UPDATE
+SET seq      = nextval('change_seq'),
+    image_id = excluded.image_id,
+    file_id  = excluded.file_id,
+    width    = excluded.width,
+    height   = excluded.height,
+    focus_x  = excluded.focus_x,
+    focus_y  = excluded.focus_y,
+    zoom     = excluded.zoom
+WHERE recipe_images.seq = sqlc.arg(base_seq)::bigint;
+
+-- name: SetRecipeImageCrop :execrows
+-- 0 rows: another image, changed since base_seq, or none.
+UPDATE recipe_images
+SET seq     = nextval('change_seq'),
+    focus_x = sqlc.arg(focus_x)::double precision,
+    focus_y = sqlc.arg(focus_y)::double precision,
+    zoom    = sqlc.arg(zoom)::double precision
+WHERE recipe_id = sqlc.arg(recipe_id)
+  AND image_id = sqlc.arg(image_id)::uuid
+  AND seq = sqlc.arg(base_seq);
+
+-- name: RemoveRecipeImage :execrows
+-- Empties the row instead of deleting it: its seq tells clients that "no
+-- image" is newer than the image they know. 0 rows: changed since base_seq,
+-- or no image.
+UPDATE recipe_images
+SET seq      = nextval('change_seq'),
+    image_id = NULL,
+    file_id  = NULL,
+    width    = NULL,
+    height   = NULL,
+    focus_x  = NULL,
+    focus_y  = NULL,
+    zoom     = NULL
+WHERE recipe_id = sqlc.arg(recipe_id)
+  AND seq = sqlc.arg(base_seq)
+  AND image_id IS NOT NULL;
+
+-- name: GetReadableRecipeImageFile :one
+-- The name of the files of an image, or no row if the recipe does not have
+-- this image (any more) or the viewer may not read the recipe. The name is
+-- for the server only. Uses the primary keys.
+SELECT im.file_id::uuid AS file_id
+FROM recipe_images im
+JOIN recipes r ON r.id = im.recipe_id
+WHERE im.recipe_id = sqlc.arg(recipe_id)
+  AND im.image_id = sqlc.arg(image_id)::uuid
+  AND recipe_readable(r.author_id, r.visibility, r.hidden_at, sqlc.arg(viewer));
+
+-- name: ListRecipeImageFiles :many
+-- The names of all files in use, for the cleanup job.
+SELECT file_id::uuid AS file_id FROM recipe_images
+WHERE file_id IS NOT NULL;

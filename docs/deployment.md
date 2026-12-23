@@ -57,7 +57,7 @@ Auf dem VPS liegt je Umgebung ein Ordner (der Pfad steht als `DEPLOY_DIR` im Git
 
 - **Eindeutige Namen:** Traefik-Router und -Services tragen den Projektnamen (`mitbringsel-staging-api`, `tuolino-prod-api`), weil beide Umgebungen am selben Traefik hängen. Die Datenbank ist über den Alias `<projekt>-db` erreichbar statt über `db`, weil im gemeinsamen `proxy`-Netz andere Projekte ebenfalls einen `db`-Container haben können.
 - **Netze:** `db` hängt nur am projekteigenen Netz `internal` (`internal: true`, also auch ohne Internetzugang). `backend` hängt an `internal` und `proxy`, `web` nur an `proxy`.
-- **Volumes:** `pgdata` (Datenbank) und `recipe-images` (Bilder von Rezepten, [ADR 0018](adr/0018-bilder-fuer-rezepte.md)), je Umgebung eigene. Docker legt sie beim ersten Start an. `recipe-images` hängt im `backend` unter `/data/images` (`IMAGE_DIR`, fest in `docker-compose.yml`). Der Ordner liegt mit dem Besitzer `nonroot` schon im Image: Ein leeres Volume übernimmt ihn von dort, sonst gehörte es `root`, und das Backend dürfte nicht schreiben. Deployment, Rollback und `--remove-orphans` lassen Volumes stehen; `docker compose down -v` löscht beide.
+- **Volumes:** `pgdata` (Datenbank) und `recipe-images` (Bilder von Rezepten, [ADR 0018](adr/0018-bilder-fuer-rezepte.md)), je Umgebung eigene. Docker legt sie beim ersten Start an. `recipe-images` hängt im `backend` unter `/data/images` (`IMAGE_DIR`, fest in `docker-compose.yml`). Kann das Backend dort nicht schreiben, startet es nicht, und `deploy.sh` rollt zurück. Der Ordner liegt mit dem Besitzer `nonroot` schon im Image: Ein leeres Volume übernimmt ihn von dort, sonst gehörte es `root`, und das Backend dürfte nicht schreiben. Deployment, Rollback und `--remove-orphans` lassen Volumes stehen; `docker compose down -v` löscht beide.
 - **Härtung:** `backend` und `web` laufen mit schreibgeschütztem Dateisystem (`backend` schreibt nur in sein Volume, `web` hat `tmpfs` für `/tmp`), ohne Linux-Capabilities und mit `no-new-privileges`.
 - **Logs** werden rotiert (3 × 10 MB je Container).
 - **Pflichtwerte** sind mit `${VAR:?…}` markiert: Fehlt einer in der `.env`, verweigert Compose den Start mit einer klaren Meldung.
@@ -188,7 +188,7 @@ docker compose run --rm backup-offsite check     # Repository-Integrität prüfe
 
 Zwei Regeln vorweg:
 
-- **Das Backend bleibt gestoppt, bis Datenbank und Bilder da sind.** Sobald sein Aufräum-Job gebaut ist (Schritt 4 von A19, [ADR 0018](adr/0018-bilder-fuer-rezepte.md)), löscht er beim Start alle Bilder, die in der Datenbank nicht vorkommen. In dieser Zeit auch kein Deployment starten, denn das startet das Backend.
+- **Das Backend bleibt gestoppt, bis Datenbank und Bilder da sind.** Sein Aufräum-Job löscht beim Start alle Bilder, die älter als eine Stunde sind und in der Datenbank nicht vorkommen ([ADR 0018](adr/0018-bilder-fuer-rezepte.md)). Nur bei einer Datenbank ganz ohne Nutzer löscht er nichts; das fängt einen zu frühen Start auf einem neuen Server ab, aber nicht den mit einem falschen oder halb eingespielten Dump. In dieser Zeit auch kein Deployment starten, denn das startet das Backend.
 - **`restic restore latest` immer mit `--tag`.** Dump und Bilder liegen im selben Repository; ohne Tag käme der jüngste Stand von beiden, meist die Bilder.
 
 1. Backend stoppen und nachsehen, welche Stände es gibt. Für einen älteren Stand steht unten statt `latest` die ID aus dieser Liste, bei Dump und Bildern vom selben Tag.

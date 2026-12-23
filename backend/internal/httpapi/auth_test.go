@@ -107,7 +107,18 @@ func TestLogout(t *testing.T) {
 			if cleared == nil || cleared.MaxAge >= 0 {
 				t.Errorf("cookie not cleared, got %v", cleared)
 			}
+			requireCacheCleared(t, rec)
 		})
+	}
+}
+
+// requireCacheCleared checks that the browser is told to drop its cache, and
+// nothing else: "storage" would delete IndexedDB, "cookies" the cookies of
+// the login.
+func requireCacheCleared(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if got := rec.Header().Get("Clear-Site-Data"); got != `"cache"` {
+		t.Errorf("Clear-Site-Data = %q, want %q", got, `"cache"`)
 	}
 }
 

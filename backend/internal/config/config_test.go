@@ -21,6 +21,7 @@ func deployedEnv(appEnv string) map[string]string {
 		"PUBLIC_BASE_URL":      baseURL,
 		"GOOGLE_CLIENT_ID":     clientID,
 		"GOOGLE_CLIENT_SECRET": clientSecret,
+		"IMAGE_DIR":            "/data/images",
 	}
 }
 
@@ -114,6 +115,11 @@ func TestLoad(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "missing image dir outside development",
+			env:     with(deployedEnv("staging"), map[string]string{"IMAGE_DIR": ""}),
+			wantErr: true,
+		},
+		{
 			name:    "invalid log level",
 			env:     with(deployedEnv("production"), map[string]string{"LOG_LEVEL": "loud"}),
 			wantErr: true,
@@ -176,6 +182,13 @@ func TestLoad(t *testing.T) {
 			}
 			if got.DatabaseURL != dbURL {
 				t.Errorf("DatabaseURL = %q, want %q", got.DatabaseURL, dbURL)
+			}
+			wantImageDir := tt.env["IMAGE_DIR"]
+			if wantImageDir == "" {
+				wantImageDir = "data/images" // the default of development
+			}
+			if got.ImageDir != wantImageDir {
+				t.Errorf("ImageDir = %q, want %q", got.ImageDir, wantImageDir)
 			}
 			if got.PublicBaseURL != tt.wantBaseURL {
 				t.Errorf("PublicBaseURL = %q, want %q", got.PublicBaseURL, tt.wantBaseURL)

@@ -63,6 +63,7 @@ Sprache (`locale`) und Farbschema (`theme`) werden im Nutzerprofil gespeichert u
 
 - Sessions liegen in PostgreSQL (Tabelle `sessions`), im Cookie steht nur eine zufällige Session-ID. Gespeichert wird ein Hash der ID.
 - Laufzeit 30 Tage, gleitend verlängert bei Nutzung (höchstens einmal pro Stunde, damit nicht jeder Request schreibt). Bei jeder Verlängerung setzt `requireUser` das Cookie mit der neuen Ablaufzeit neu, sonst würde der Browser es nach den ersten 30 Tagen trotz Nutzung verwerfen. Logout löscht die Session serverseitig.
+- `POST /auth/logout` und `DELETE /me` antworten mit `Clear-Site-Data: "cache"`: Der Browser wirft seinen HTTP-Cache weg, in dem Bilder von Rezepten liegen ([ADR 0018](adr/0018-bilder-fuer-rezepte.md)). `"storage"` steht bewusst nicht dabei, denn IndexedDB und `localStorage` leert die App selbst. In Chrome am Desktop dauert es mit 400 Bildern etwa 35 ms, mit 1200 etwa 100 ms; auf Android ist es noch nicht gemessen.
 - Abgelaufene Sessions löscht der Aufräum-Job des Servers (`internal/cleanup`, beim Start und dann stündlich). Für den Nutzer ändert das nichts: Eine abgelaufene Session wird schon vorher wie eine unbekannte abgewiesen.
 - Cookie-Name auf Staging und Production `__Host-session`: Das Präfix erzwingt `Secure`, `Path=/` und kein `Domain`-Attribut, sodass andere Dienste auf Subdomains von `tinowolter.com` das Cookie weder setzen noch überschreiben können. Lokal (`http://localhost`, ohne HTTPS) heißt es `session`.
 - Die Middleware `requireUser` in `httpapi` prüft die Session pro Route und legt die User-ID in den Request-Context. Unbekannte oder abgelaufene Sessions ergeben `401 UNAUTHENTICATED`, Datenbankfehler `500 INTERNAL_ERROR`, damit ein kurzer Ausfall niemanden abmeldet. Die Middleware liegt in `httpapi` und nicht in `auth`, weil sie HTTP übersetzt und `auth` sonst `httpapi` importieren müsste, das selbst `auth` nutzt.
@@ -77,6 +78,7 @@ Sprache (`locale`) und Farbschema (`theme`) werden im Nutzerprofil gespeichert u
   | `POST /invites/{token}/accept` | Nutzer | 10 |
   | `GET /ws` (Verbindungsaufbau) | Nutzer | 30 |
   | `POST /recipes`, `PUT` und `DELETE /recipes/{recipeId}` und `/recipes/{recipeId}/save` (gemeinsam) | Nutzer | 30 |
+  | `PUT /recipes/{recipeId}/image` (Bild hochladen; Ausschnitt und Entfernen zählen zu den Rezepten darüber) | Nutzer | 10 |
   | `POST /lists/{listId}/items/batch` („Auf die Liste“, Wiederholungen zählen mit) | Nutzer | 30 |
 
   Die Client-IP ist der **letzte** Eintrag von `X-Forwarded-For`: Traefik hängt dort die Adresse an, die er gesehen hat, alles davor schreibt der Client. In Entwicklung (ohne Proxy) gilt `RemoteAddr`. Der Zähler liegt im Speicher und passt zu einer Backend-Instanz pro Umgebung; bei mehreren müsste er in eine geteilte Ablage.

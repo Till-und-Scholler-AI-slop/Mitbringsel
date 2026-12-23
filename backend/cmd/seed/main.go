@@ -13,6 +13,7 @@ import (
 	"tuolino/db/seed"
 	"tuolino/internal/config"
 	"tuolino/internal/platform/db"
+	"tuolino/internal/recipe"
 )
 
 // devUserParam is the URL parameter the frontend reads to pick the dev user
@@ -51,13 +52,17 @@ func run() error {
 		return fmt.Errorf("migrate database: %w", err)
 	}
 
-	summary, err := seed.Run(ctx, pool)
+	images, err := recipe.OpenImageDir(cfg.ImageDir)
+	if err != nil {
+		return fmt.Errorf("open IMAGE_DIR: %w", err)
+	}
+	summary, err := seed.Run(ctx, pool, images)
 	if err != nil {
 		return err
 	}
 
-	fmt.Printf("Seeded %d users, %d groups, %d lists, %d items, %d recipes and %d saved recipes.\n\n",
-		len(summary.Users), summary.Groups, summary.Lists, summary.Items, summary.Recipes, summary.Saves)
+	fmt.Printf("Seeded %d users, %d groups, %d lists, %d items, %d recipes (%d with a picture) and %d saved recipes.\n\n",
+		len(summary.Users), summary.Groups, summary.Lists, summary.Items, summary.Recipes, summary.Images, summary.Saves)
 	fmt.Println("Log in with the dev login (open one in a private window to be two users at once):")
 	for _, u := range summary.Users {
 		fmt.Printf("  %-40s %s/?%s=%s\n", u.DisplayName, cfg.PublicBaseURL, devUserParam, url.QueryEscape(u.Email))

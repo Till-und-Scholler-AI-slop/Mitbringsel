@@ -33,6 +33,7 @@ type Summary struct {
 	Items   int
 	Recipes int
 	Saves   int
+	Images  int
 }
 
 // seeder holds the services Run writes through.
@@ -43,6 +44,7 @@ type seeder struct {
 	lists   *list.Service
 	items   *item.Service
 	recipes *recipe.Service
+	images  *recipe.ImageService
 	clock   *item.Clock
 	// userIDs maps the email of a seed user to their ID.
 	userIDs map[string]uuid.UUID
@@ -57,8 +59,12 @@ type seeder struct {
 // from groups owned by a seed user, which Run cannot tell from earlier seed
 // data. There is no transaction around the whole run: an aborted run leaves
 // partial data behind, and running again cleans it up.
-func Run(ctx context.Context, pool *pgxpool.Pool) (Summary, error) {
-	s, err := newSeeder(pool)
+//
+// The pictures of the recipes go into images, the folder the server reads
+// them from. Those of an earlier run stay there until the cleanup of the
+// server.
+func Run(ctx context.Context, pool *pgxpool.Pool, images *recipe.ImageDir) (Summary, error) {
+	s, err := newSeeder(pool, images)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -82,6 +88,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool) (Summary, error) {
 	if summary.Recipes, err = s.replaceRecipes(ctx); err != nil {
 		return Summary{}, err
 	}
+	if summary.Images, err = s.addImages(ctx); err != nil {
+		return Summary{}, err
+	}
 	if summary.Saves, err = s.saveRecipes(ctx); err != nil {
 		return Summary{}, err
 	}
@@ -89,10 +98,11 @@ func Run(ctx context.Context, pool *pgxpool.Pool) (Summary, error) {
 }
 
 // newSeeder wires the services by hand, like cmd/server/main.go does.
-func newSeeder(pool *pgxpool.Pool) (*seeder, error) {
+func newSeeder(pool *pgxpool.Pool, images *recipe.ImageDir) (*seeder, error) {
 	queries := sqlcgen.New(pool)
 	groupRepo := group.NewPostgresRepository(pool)
 	lists := list.NewService(list.NewPostgresRepository(pool), groupRepo, nil)
+	recipeRepo := recipe.NewPostgresRepository(pool)
 	clock, err := item.NewClock(clockNode, time.Now)
 	if err != nil {
 		return nil, fmt.Errorf("create item clock: %w", err)
@@ -103,7 +113,8 @@ func newSeeder(pool *pgxpool.Pool) (*seeder, error) {
 		invites: group.NewInviteService(groupRepo, nil),
 		lists:   lists,
 		items:   item.NewService(item.NewPostgresRepository(pool), lists, nil),
-		recipes: recipe.NewService(recipe.NewPostgresRepository(pool)),
+		recipes: recipe.NewService(recipeRepo),
+		images:  recipe.NewImageService(recipeRepo, images),
 		clock:   clock,
 		userIDs: make(map[string]uuid.UUID),
 	}, nil
@@ -285,6 +296,30 @@ func (s *seeder) replaceRecipes(ctx context.Context) (int, error) {
 		}
 	}
 	return len(recipeSpecs), nil
+}
+
+// addImages uploads the pictures of recipeSpecs. The recipes are new, so
+// none has an image yet (BaseSeq 0). It returns how many it uploaded.
+func (s *seeder) addImages(ctx context.Context) (int, error) {
+	n := 0
+	for _, spec := range recipeSpecs {
+		if spec.Image == nil {
+			continue
+		}
+		in := recipe.NewImage{Crop: spec.Image.Crop}
+		var err error
+		if in.ID, err = uuid.NewV7(); err != nil {
+			return 0, fmt.Errorf("new image id: %w", err)
+		}
+		if in.Large, in.Preview, err = spec.Image.files(); err != nil {
+			return 0, fmt.Errorf("draw image of %q: %w", spec.Content.Title, err)
+		}
+		if _, err := s.images.Put(ctx, s.userIDs[spec.Author], spec.ID, in); err != nil {
+			return 0, fmt.Errorf("image of %q: %w", spec.Content.Title, err)
+		}
+		n++
+	}
+	return n, nil
 }
 
 // saveRecipes saves the recipes of saveSpecs. replaceRecipes deleted their

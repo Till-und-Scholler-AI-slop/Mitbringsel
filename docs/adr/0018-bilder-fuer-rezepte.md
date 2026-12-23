@@ -122,6 +122,15 @@ Die Leseregel deckt öffentliche und ausgeblendete Rezepte schon ab, und jedes B
 - **Nach dem Hochladen** zeigt auch das eigene Gerät das Bild offline nicht mehr ([#552](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/552)).
 - **Datenschutz:** Fotos sind neue personenbezogene Daten und gehören in die Datenschutzerklärung ([#97](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/97)). Kopien anderer behalten ihr Bild, auch wenn der Autor Rezept oder Konto löscht ([ADR 0012](0012-kontoloeschung.md)).
 
+**Nachtrag (Umsetzung von Schritt 4):** Beim Bauen kam dazu, was oben noch nicht stand.
+
+- **Speicher:** Ein übliches JPEG mit 1600 × 1600 px braucht dekodiert 4 bis 8 MB, ein progressives 19 bis 38 MB, im schlimmsten Fall (CMYK) 62 MB. Das Backend prüft deshalb immer nur ein Bild auf einmal, weitere warten. 30 Uploads gleichzeitig brauchten so höchstens 155 MB, mit üblichen Bildern 71 MB.
+- **Durchgänge:** Ein progressives JPEG darf höchstens 32 Durchgänge (Scans) haben, übliche haben etwa 10. Ein Durchgang kostet ein paar Bytes in der Datei, aber rund 3 ms Rechenzeit; ohne Grenze beschäftigte eine Datei von 1 MiB das Backend minutenlang.
+- **Vorschaubild im JFIF-Abschnitt:** wird abgelehnt, es könnte das unbeschnittene Original zeigen.
+- **`ETag`:** ein Hash aus `file_id` und Größe, weil `file_id` nie an Clients geht.
+- **Aufräum-Job:** Er löscht auch dann nichts, wenn die Datenbank gar keinen Nutzer kennt. Ein Start mit leerer Datenbank neben gefülltem Volume (oben unter „Restore“) kostet also keine Bilder mehr. Die Reihenfolge der Anleitung gilt trotzdem.
+- **Ersetzte Bilder** belegen bis zu zwei Stunden weiter Platz, zusätzlich zu den 400 MiB oben ([#557](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/557)).
+
 ## Auf einem echten iPhone zu prüfen
 
 - **HEIC:** Safari wandelt Fotos nur um, wenn `accept` die Formate einschränkt [4]. Geplant ist `accept="image/jpeg,image/png,image/webp"`. Kann ein Browser eine Datei nicht lesen, sagt das der Editor.

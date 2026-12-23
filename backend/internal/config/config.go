@@ -15,6 +15,7 @@ const (
 	envHTTPAddr    = "HTTP_ADDR"
 	envLogLevel    = "LOG_LEVEL"
 	envDatabaseURL = "DATABASE_URL"
+	envImageDir    = "IMAGE_DIR"
 
 	envPublicBaseURL      = "PUBLIC_BASE_URL"
 	envGoogleClientID     = "GOOGLE_CLIENT_ID"
@@ -24,6 +25,9 @@ const (
 	defaultLogLevel = "info"
 	// The Vite dev server, which forwards /api to this server.
 	defaultDevPublicBaseURL = "http://localhost:5173"
+	// Relative to the working directory, which is backend/ for `make dev`
+	// and `make seed`. Ignored by Git and by the Docker build.
+	defaultDevImageDir = "data/images"
 )
 
 // Env is the environment the server runs in. It only switches behaviour that
@@ -49,6 +53,8 @@ type Config struct {
 	// never from the Host header, which a client can set to anything.
 	PublicBaseURL string
 	Google        Google
+	// ImageDir is the folder with the images of recipes (ADR 0018).
+	ImageDir string
 }
 
 // Google is the OAuth client registered in the Google Cloud Console. Both
@@ -91,6 +97,11 @@ func load(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New(envDatabaseURL + " is required")
 	}
 
+	cfg.ImageDir, err = parseImageDir(getenv(envImageDir), env)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg.PublicBaseURL, err = parsePublicBaseURL(getenv(envPublicBaseURL), env)
 	if err != nil {
 		return Config{}, err
@@ -119,6 +130,16 @@ func parseEnv(value string) (Env, error) {
 		return "", fmt.Errorf("%s %q is invalid, want %s, %s or %s",
 			envAppEnv, value, EnvDevelopment, EnvStaging, EnvProduction)
 	}
+}
+
+// parseImageDir requires the folder outside development: a default would put
+// the images into the container instead of the volume, and the next
+// deployment would delete them.
+func parseImageDir(value string, env Env) (string, error) {
+	if value == "" && env != EnvDevelopment {
+		return "", errors.New(envImageDir + " is required")
+	}
+	return valueOrDefault(value, defaultDevImageDir), nil
 }
 
 // parsePublicBaseURL accepts an origin such as "https://example.com" and
