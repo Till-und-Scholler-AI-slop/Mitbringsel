@@ -33,7 +33,12 @@ const headingId = useId()
   <aside class="finish" :aria-labelledby="headingId">
     <h2 :id="headingId" class="sr-only">{{ t('recipes.editor.aside') }}</h2>
     <EditorPicture @open="$emit('image')" />
-    <IngredientSlip heading :content="draft.content.value" @change="$emit('change', $event)" />
+    <IngredientSlip
+      heading
+      :content="draft.content.value"
+      :recipe-locale="draft.locale.value"
+      @change="$emit('change', $event)"
+    />
     <DurationRow />
     <ClassifyCard />
     <VisibilityPicker />

@@ -384,8 +384,10 @@ describe('ingredients', () => {
 })
 
 describe('slipOf', () => {
+  const slipOfGerman = (c: RecipeContent) => slipOf(c, 'de')
+
   it('groups the ingredients by step', () => {
-    const slip = slipOf(content(['A', 'B'], [ing('a', 1), ing('b', 2)]))
+    const slip = slipOfGerman(content(['A', 'B'], [ing('a', 1), ing('b', 2)]))
 
     expect(slip.map((g) => [g.step, g.rows.map((r) => r.name)])).toEqual([
       [1, ['a']],
@@ -395,7 +397,7 @@ describe('slipOf', () => {
   })
 
   it('adds up the same ingredient with the same unit and names the later steps', () => {
-    const slip = slipOf(
+    const slip = slipOfGerman(
       content(
         ['A', 'B', 'C'],
         [
@@ -415,6 +417,7 @@ describe('slipOf', () => {
           {
             name: 'Zwiebel',
             quantity: 2,
+            rangeEnd: null,
             unit: 'piece',
             note: null,
             optional: false,
@@ -423,6 +426,7 @@ describe('slipOf', () => {
           {
             name: 'Öl',
             quantity: 4,
+            rangeEnd: null,
             unit: 'tbsp',
             note: 'neutral',
             optional: false,
@@ -450,7 +454,7 @@ describe('slipOf', () => {
     )
     const steps = quantities.map((_, i) => `Schritt ${i + 1}`)
 
-    const slip = slipOf(content(steps, ingredients))
+    const slip = slipOfGerman(content(steps, ingredients))
 
     expect(slip.flatMap((g) => g.rows.map((r) => r.quantity))).toEqual([want])
     // The list says the same.
@@ -459,8 +463,204 @@ describe('slipOf', () => {
     expect(need).toMatchObject({ quantity: want, unit: 'kg' })
   })
 
+  // Each amount is the quantity and the note, as the editor stores them; a
+  // row is the amount with the end of its range, the note and later steps.
+  type Amount = [quantity: number | null, note: string | null]
+  type Row = [quantity: number | null, rangeEnd: number | null, note: string | null]
+  it.each<{
+    name: string
+    unit?: RecipeIngredientInput['unit']
+    locale?: 'de' | 'en'
+    amounts: Amount[]
+    want: Row[]
+    /** The quantities the shopping list buys. */
+    buys: (number | null)[]
+  }>([
+    { name: 'one range', amounts: [[2, '2–3']], want: [[2, 3, null]], buys: [3] },
+    {
+      name: 'the same range twice',
+      amounts: [
+        [2, '2–3'],
+        [2, '2–3'],
+      ],
+      want: [[4, 6, null]],
+      buys: [6],
+    },
+    {
+      name: 'two ranges',
+      amounts: [
+        [2, '2–3'],
+        [1, '1-1½'],
+      ],
+      want: [[3, 4.5, null]],
+      buys: [5],
+    },
+    {
+      name: 'a range, then a plain number',
+      amounts: [
+        [2, '2–3'],
+        [1, null],
+      ],
+      want: [[3, 4, null]],
+      buys: [4],
+    },
+    {
+      name: 'plain numbers, then a range',
+      amounts: [
+        [1, null],
+        [1, null],
+        [2, '2–3'],
+      ],
+      want: [[4, 5, null]],
+      buys: [5],
+    },
+    {
+      name: 'ranges with the same other note',
+      amounts: [
+        [2, '2–3, rot'],
+        [1, '1–2, Rot'],
+        [1, 'rot'],
+      ],
+      want: [[4, 6, 'rot']],
+      buys: [6],
+    },
+    {
+      name: 'the same range with another note stays apart',
+      amounts: [
+        [2, '2–3, rot'],
+        [2, '2–3'],
+      ],
+      want: [
+        [2, 3, 'rot'],
+        [2, 3, null],
+      ],
+      buys: [6],
+    },
+    {
+      name: '"ca." next to a range is a note like any other',
+      amounts: [
+        [2, '2–3, ca.'],
+        [2, '2–3, ca.'],
+        [2, '2–3'],
+      ],
+      want: [
+        [4, 6, 'ca.'],
+        [2, 3, null],
+      ],
+      buys: [9],
+    },
+    {
+      name: 'a note that is no range',
+      amounts: [
+        [2, 'ca. 2–3'],
+        [2, 'ca. 2–3'],
+        [2, '2–3 cm dick'],
+        [4, '2–3'],
+      ],
+      want: [
+        [4, null, 'ca. 2–3'],
+        [2, null, '2–3 cm dick'],
+        [4, null, '2–3'],
+      ],
+      buys: [10],
+    },
+    {
+      name: 'a range without a quantity stays a note',
+      amounts: [
+        [null, '2–3'],
+        [2, '2–3'],
+      ],
+      want: [
+        [null, null, '2–3'],
+        [2, 3, null],
+      ],
+      buys: [3],
+    },
+    {
+      name: 'thirds as they were typed',
+      unit: 'l',
+      amounts: [
+        [0.333, '1/3–2/3'],
+        [0.333, '1/3–2/3'],
+        [0.333, '1/3–2/3'],
+      ],
+      want: [[1, 2, null]],
+      buys: [2],
+    },
+    {
+      name: 'a range written the wrong way round',
+      amounts: [
+        [3, '3–2'],
+        [2, '2–3'],
+      ],
+      want: [[4, 6, null]],
+      buys: [6],
+    },
+    {
+      name: 'a German recipe: up to 1¼ kg',
+      unit: 'kg',
+      amounts: [
+        [1, '1–1,250'],
+        [1, null],
+      ],
+      want: [[2, 2.25, null]],
+      buys: [2.25],
+    },
+    {
+      name: 'an English recipe: up to 1250 g',
+      unit: 'g',
+      locale: 'en',
+      amounts: [
+        [1, '1–1,250'],
+        [1, null],
+      ],
+      want: [[2, 1251, null]],
+      buys: [1251],
+    },
+  ])(
+    'adds up both ends of ranges: $name (#576)',
+    ({ unit = 'piece', locale = 'de', amounts, want, buys }) => {
+      const recipe = content(
+        amounts.map((_, i) => `Schritt ${i + 1}`),
+        amounts.map(([quantity, note], i) =>
+          ing('Zwiebeln', i + 1, { quantity, unit: quantity === null ? null : unit, note }),
+        ),
+      )
+      const before = structuredClone(recipe)
+
+      const rows = slipOf(recipe, locale).flatMap((g) => g.rows)
+
+      expect(rows.map((r) => [r.quantity, r.rangeEnd, r.note])).toEqual(want)
+      expect(recipe).toEqual(before)
+      // The list buys the end of the range.
+      const text = { decimalSeparator: ',', unitWord: () => 'Einheit' } as const
+      const needs = needsOf(recipe.ingredients, { from: 4, to: 4 }, text, locale)
+      expect(needs.map((need) => need.quantity)).toEqual(buys)
+    },
+  )
+
+  it('keeps ranges in different units apart', () => {
+    const slip = slipOfGerman(
+      content(
+        ['A', 'B'],
+        [
+          ing('Tomaten', 1, { quantity: 1, unit: 'can', note: '1–2' }),
+          ing('Tomaten', 2, { quantity: 2, unit: 'piece', note: '2–3' }),
+          ing('Tomaten', 2, { quantity: 1, unit: 'can', note: '1–2' }),
+        ],
+      ),
+    )
+
+    expect(
+      slip.flatMap((g) => g.rows.map((r) => [r.quantity, r.rangeEnd, r.unit, r.alsoSteps])),
+    ).toEqual([
+      [2, 4, 'can', [2]],
+      [2, 3, 'piece', []],
+    ])
+  })
+
   it('keeps the same ingredient with a different note apart', () => {
-    const slip = slipOf(
+    const slip = slipOfGerman(
       content(
         ['A', 'B', 'C'],
         [
@@ -477,6 +677,7 @@ describe('slipOf', () => {
           {
             name: 'Zwiebel',
             quantity: 1,
+            rangeEnd: null,
             unit: 'piece',
             note: null,
             optional: true,
@@ -490,6 +691,7 @@ describe('slipOf', () => {
           {
             name: 'Zwiebel',
             quantity: 2,
+            rangeEnd: null,
             unit: 'piece',
             note: 'rot',
             optional: false,
@@ -506,7 +708,7 @@ describe('slipOf', () => {
     { name: 'both optional', first: true, later: true, want: true },
     { name: 'neither optional', first: false, later: false, want: false },
   ])('a sum is optional only if all of it is: $name', ({ first, later, want }) => {
-    const slip = slipOf(
+    const slip = slipOfGerman(
       content(
         ['A', 'B'],
         [
@@ -520,7 +722,7 @@ describe('slipOf', () => {
   })
 
   it('keeps different units apart', () => {
-    const slip = slipOf(
+    const slip = slipOfGerman(
       content(
         ['A', 'B'],
         [
@@ -539,7 +741,7 @@ describe('slipOf', () => {
   })
 
   it('keeps a quantity apart from the same ingredient without one', () => {
-    const slip = slipOf(
+    const slip = slipOfGerman(
       content(['A', 'B'], [ing('Salz', 1, { quantity: 1, unit: 'pinch' }), ing('Salz', 2)]),
     )
 
@@ -547,26 +749,34 @@ describe('slipOf', () => {
   })
 
   it('joins the same ingredient without a quantity', () => {
-    const slip = slipOf(content(['A', 'B'], [ing('Salz', 1), ing('Salz', 2), ing('Salz', 2)]))
+    const slip = slipOfGerman(content(['A', 'B'], [ing('Salz', 1), ing('Salz', 2), ing('Salz', 2)]))
 
     expect(slip).toEqual([
       {
         step: 1,
         rows: [
-          { name: 'Salz', quantity: null, unit: null, note: null, optional: false, alsoSteps: [2] },
+          {
+            name: 'Salz',
+            quantity: null,
+            rangeEnd: null,
+            unit: null,
+            note: null,
+            optional: false,
+            alsoSteps: [2],
+          },
         ],
       },
     ])
   })
 
   it('lists ingredients without a step first', () => {
-    const slip = slipOf(content([], [ing('Mehl', null)]))
+    const slip = slipOfGerman(content([], [ing('Mehl', null)]))
 
     expect(slip.map((g) => g.step)).toEqual([null])
   })
 
   it('is empty without ingredients', () => {
-    expect(slipOf(content(['A'], []))).toEqual([])
+    expect(slipOfGerman(content(['A'], []))).toEqual([])
   })
 })
 

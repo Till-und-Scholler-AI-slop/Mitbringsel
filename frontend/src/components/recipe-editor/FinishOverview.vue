@@ -65,7 +65,12 @@ defineExpose({
       :rejected="rejected"
       @fix="$emit('fix', $event)"
     />
-    <IngredientSlip heading :content="draft.content.value" @change="$emit('change', $event)" />
+    <IngredientSlip
+      heading
+      :content="draft.content.value"
+      :recipe-locale="draft.locale.value"
+      @change="$emit('change', $event)"
+    />
     <DurationRow />
     <ClassifyCard />
     <VisibilityPicker />
