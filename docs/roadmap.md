@@ -100,7 +100,7 @@ Jede Phase endet mit einem lauffähigen, getesteten Stand. Offene Schritte haben
         - Schritt 1: ADR 0018 mit Nachträgen zu ADR 0006, 0010 und 0012. Erledigt ([#553](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/553))
         - Schritt 2: Vertrag und Schema: OpenAPI, Migration `00017` mit `recipe_images`, Fehlertexte. Erledigt ([#555](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/555))
         - Schritt 3: Deployment: Volume für die Bilder, Sicherung mit eigenem Tag, Anleitung zum Wiederherstellen. Erledigt ([#556](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/556))
-        - Schritt 4: Backend: Ablage, Hochladen, Ausschnitt, Entfernen, Ausliefern, Rate Limit, Aufräum-Job. Erledigt ([#PRNUM](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/PRNUM))
+        - Schritt 4: Backend: Ablage, Hochladen, Ausschnitt, Entfernen, Ausliefern, Rate Limit, Aufräum-Job. Erledigt ([#558](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/558))
     - **A20** Bilder im Editor und in der Anzeige:
         - Schritt 5: Anzeige in Kachel, Ansicht und Editor, mit Farbfläche beim Laden, bei Fehlern und offline (nach Schritt 2)
         - Schritt 6: Client-Logik: verkleinern, beim Entwurf auf dem Gerät halten, senden, wiederholen (nach Schritt 2)
