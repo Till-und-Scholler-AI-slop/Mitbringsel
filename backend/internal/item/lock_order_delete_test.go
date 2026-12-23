@@ -85,7 +85,10 @@ func TestLockOrder_deletions(t *testing.T) {
 
 	type operation struct {
 		name string
-		run  func(h sharedHome) error
+		// annaAlone is set if ben has to leave the household before: only
+		// then does it go with anna's account.
+		annaAlone bool
+		run       func(h sharedHome) error
 		// left counts what must be gone afterwards, if it is a deletion.
 		left func(h sharedHome) (sql string, id uuid.UUID)
 	}
@@ -137,6 +140,24 @@ func TestLockOrder_deletions(t *testing.T) {
 		deleteAccount("delete account of a member", func(h sharedHome) uuid.UUID { return h.ben }),
 		deleteAccount("delete account of a former member", func(h sharedHome) uuid.UUID { return h.carl }),
 		deleteAccount("delete account of the recipe's author", func(h sharedHome) uuid.UUID { return h.dora }),
+		{
+			// No item names anna, so they are only locked because their
+			// household goes with the account.
+			name:      "delete account with its household",
+			annaAlone: true,
+			run: func(h sharedHome) error {
+				err := accounts.Delete(ctx, h.anna, account.Request{DeleteGroupIDs: []uuid.UUID{h.groupID}})
+				if errors.Is(err, account.ErrOutdated) {
+					// The household was deleted a moment before. The app shows
+					// what is left, and anna confirms again.
+					err = accounts.Delete(ctx, h.anna, account.Request{})
+				}
+				return err
+			},
+			left: func(h sharedHome) (string, uuid.UUID) {
+				return `SELECT count(*) FROM users WHERE id = $1`, h.anna
+			},
+		},
 	}
 
 	for _, first := range operations {
@@ -146,6 +167,9 @@ func TestLockOrder_deletions(t *testing.T) {
 			}
 			t.Run(first.name+", then "+second.name, func(t *testing.T) {
 				h := d.sharedHome(t)
+				if first.annaAlone || second.annaAlone {
+					d.exec(t, `DELETE FROM group_members WHERE group_id = $1 AND user_id = $2`, h.groupID, h.ben)
+				}
 				d.pub.take()
 				errs := d.overlap(ctx, t, lockItem, h.items[1].ID,
 					func() error { return first.run(h) }, func() error { return second.run(h) })
