@@ -129,6 +129,7 @@ async function run(action: MemberAction) {
 
 <style scoped>
 .body {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 0.625rem;
@@ -228,6 +229,9 @@ async function run(action: MemberAction) {
 
 .buttons {
   display: flex;
+  /* One below the other once both do not fit (large fonts), as in
+     ConfirmDialog. */
+  flex-wrap: wrap;
   gap: 0.625rem;
 }
 
@@ -239,5 +243,32 @@ async function run(action: MemberAction) {
 
 .remove {
   flex: 1.3 1 auto;
+}
+
+/* A narrow dialog, as with a large font on the phone: avatar and icon stand
+   above the text, at the same limit as in ConfirmDialog. */
+@container (width < 14rem) {
+  .who,
+  .action {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+
+  .action {
+    padding: var(--space-3);
+  }
+
+  .action-text {
+    max-width: 100%;
+  }
+
+  .action-title {
+    overflow-wrap: anywhere;
+  }
+
+  .confirm {
+    padding-inline: 0.625rem;
+  }
 }
 </style>

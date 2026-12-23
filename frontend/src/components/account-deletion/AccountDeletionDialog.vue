@@ -247,6 +247,7 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
 }
 
 .loading-text {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -304,6 +305,8 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  /* The names of people and households can be one long word. */
+  overflow-wrap: anywhere;
 }
 
 .changed strong {
@@ -363,8 +366,15 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
 /* A narrow dialog, as with a large font on the phone: the icon stands above
    the text, at the same limit as in ConfirmDialog. */
 @container (width < 14rem) {
+  .loading,
+  .changed,
   .outbox {
     flex-direction: column;
+  }
+
+  /* So "vorgeschlagen." fits a 320px phone at 200 %. */
+  .changed {
+    padding-inline: 0.625rem;
   }
 }
 
@@ -411,5 +421,14 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
 
 .confirm {
   flex: 1.3 1 auto;
+}
+
+/* One below the other once both do not fit (large fonts). Only below a
+   limit: on a 320px phone they would wrap at 100 % already, where
+   "Endgültig löschen" takes two lines inside its button instead. */
+@container (width < 17rem) {
+  .buttons {
+    flex-wrap: wrap;
+  }
 }
 </style>
