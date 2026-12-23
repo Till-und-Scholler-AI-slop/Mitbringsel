@@ -377,6 +377,24 @@ func newRecipeResponse(rec recipe.Recipe) apigen.Recipe {
 		CreatedAt:       rec.CreatedAt.UTC(),
 		UpdatedAt:       rec.UpdatedAt.UTC(),
 		ServerSeq:       rec.ServerSeq,
+		Image:           newRecipeImageResponse(rec.Image),
+		ImageSeq:        rec.ImageSeq,
+	}
+}
+
+// newRecipeImageResponse translates the image of a recipe; nil (null in
+// JSON) if there is none.
+func newRecipeImageResponse(img *recipe.Image) *apigen.RecipeImage {
+	if img == nil {
+		return nil
+	}
+	return &apigen.RecipeImage{
+		ID:     img.ID,
+		Width:  img.Width,
+		Height: img.Height,
+		FocusX: img.FocusX,
+		FocusY: img.FocusY,
+		Zoom:   img.Zoom,
 	}
 }
 
@@ -409,6 +427,8 @@ func newRecipeSummaryResponse(s recipe.Summary) apigen.RecipeSummary {
 		SavedAt:         utcPtr(s.SavedAt),
 		CreatedAt:       s.CreatedAt.UTC(),
 		UpdatedAt:       s.UpdatedAt.UTC(),
+		Image:           newRecipeImageResponse(s.Image),
+		ImageSeq:        s.ImageSeq,
 	}
 }
 

@@ -115,6 +115,18 @@ type Recipe struct {
 	ServerSeq       int64
 }
 
+type RecipeImage struct {
+	RecipeID uuid.UUID
+	Seq      int64
+	ImageID  *uuid.UUID
+	FileID   *uuid.UUID
+	Width    *int32
+	Height   *int32
+	FocusX   *float64
+	FocusY   *float64
+	Zoom     *float64
+}
+
 type RecipeIngredient struct {
 	RecipeID uuid.UUID
 	Position int32

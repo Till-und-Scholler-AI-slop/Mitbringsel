@@ -51,7 +51,9 @@ WHERE recipe_id = $1;
 -- join uses a primary key, so the read rule runs on at most two rows per
 -- ID: the recipe and its original. The original only shows if the viewer
 -- may read it; a deleted original is NULL already (ON DELETE SET NULL), and
--- the LEFT JOIN then gives NULL columns.
+-- the LEFT JOIN then gives NULL columns. The image columns are NULL without
+-- an image; image_seq is 0 if there never was one. file_id is left out on
+-- purpose: it never goes to a client.
 SELECT sqlc.embed(r),
        u.display_name AS author_name,
        u.avatar_url   AS author_avatar_url,
@@ -60,9 +62,17 @@ SELECT sqlc.embed(r),
            WHERE s.user_id = sqlc.arg(viewer) AND s.recipe_id = r.id
        ) AS saved,
        o.id            AS original_id,
-       ou.display_name AS original_author_name
+       ou.display_name AS original_author_name,
+       im.image_id,
+       im.width        AS image_width,
+       im.height       AS image_height,
+       im.focus_x      AS image_focus_x,
+       im.focus_y      AS image_focus_y,
+       im.zoom         AS image_zoom,
+       COALESCE(im.seq, 0)::bigint AS image_seq
 FROM recipes r
 JOIN users u ON u.id = r.author_id
+LEFT JOIN recipe_images im ON im.recipe_id = r.id
 LEFT JOIN recipes o
        ON o.id = r.copied_from_id
       AND recipe_readable(o.author_id, o.visibility, o.hidden_at, sqlc.arg(viewer))
@@ -182,7 +192,9 @@ WHERE user_id = $1 AND recipe_id = $2;
 -- readable. The flags say why a recipe is in the collection; several can be
 -- true. The ingredient names come in order, for search and the filter.
 -- saved_at is when the viewer saved the recipe, NULL without their save
--- (the LEFT JOIN uses the primary key of recipe_saves).
+-- (the LEFT JOIN uses the primary key of recipe_saves). The image columns
+-- are those of ListReadableRecipes, joined by the primary key of
+-- recipe_images.
 WITH mates AS (
     SELECT DISTINCT v.user_id
     FROM group_members a
@@ -227,11 +239,19 @@ SELECT r.id,
        EXISTS (
            SELECT 1 FROM mates m
            WHERE m.user_id = r.author_id
-       ) AS is_household
+       ) AS is_household,
+       im.image_id,
+       im.width        AS image_width,
+       im.height       AS image_height,
+       im.focus_x      AS image_focus_x,
+       im.focus_y      AS image_focus_y,
+       im.zoom         AS image_zoom,
+       COALESCE(im.seq, 0)::bigint AS image_seq
 FROM candidates c
 JOIN recipes r ON r.id = c.id
 JOIN users u ON u.id = r.author_id
 LEFT JOIN recipe_saves s
        ON s.user_id = sqlc.arg(viewer) AND s.recipe_id = r.id
+LEFT JOIN recipe_images im ON im.recipe_id = r.id
 WHERE recipe_readable(r.author_id, r.visibility, r.hidden_at, sqlc.arg(viewer))
 ORDER BY r.created_at DESC, r.id;
