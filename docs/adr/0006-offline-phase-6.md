@@ -36,6 +36,8 @@ Verworfene Alternativen:
 - **Service Worker von Hand:** Die Liste der gehashten Dateien für den Vorab-Speicher müsste man selbst ins Build einbauen.
 - **Background Sync** (der Service Worker sendet die Outbox bei geschlossener App): Gibt es nur in Chromium. Die Outbox sendet, sobald die App wieder offen ist.
 
+**Nachtrag #285 (Bilder für Rezepte, geplant, [ADR 0018](0018-bilder-fuer-rezepte.md)):** Bilder sind offline nicht zu sehen, auch die eigener Rezepte nicht; dort steht die Farbfläche. Der Service Worker speichert weiter nie `/api`, auch keine Bilder. Auf dem Gerät liegt nur, was noch nicht gesendet ist: ein neues Bild (schon verkleinert), ein neuer Ausschnitt oder das Entfernen, in einem eigenen Object Store neben den Entwürfen. Das geht nicht über die Outbox und nie von allein hinaus, sondern wenn der Nutzer speichert oder „Erneut versuchen“ wählt.
+
 ## Konsequenzen
 
 - ADR 0005 gilt weiter für Phase 5, seine Pläne für Phase 6 ersetzt dieser ADR. Aus ADR 0004 entfallen der Merge in TypeScript und `mutate`. In TypeScript gibt es nur die HLC (Format, Vergleich, Empfangsregel).
