@@ -114,9 +114,12 @@ export interface LocalData {
   clear(userId?: string): Promise<void>
 
   // Calls listener once the database works after all, although calls gave up
-  // on it before: what this tab holds in memory can be stored now. Called
-  // again if it then gets another owner (claim), as writes for that user did
-  // nothing until then. Answers a function that ends this.
+  // on it before: what this tab holds in memory can be stored now. Called a
+  // second time after the first claim: until then the database may belong to
+  // someone else or to nobody, and writes for the user did nothing. So a
+  // listener has to stand two calls, and the first one may store nothing.
+  // Every store that keeps unsent data on the device needs one
+  // (docs/sync/offline.md). Answers a function that ends this.
   onOpenedLate(listener: () => void): () => void
 }
 
@@ -515,18 +518,25 @@ export function createLocalData(
         // All stores the database has, also those of a newer app version.
         const stores = [...d.objectStoreNames]
         const tx = d.transaction(stores, 'readwrite')
-        const previousId = await inTx(tx, async () => {
+        const signedOut = await inTx(tx, async () => {
           const meta = tx.objectStore('meta')
           const previous = await meta.get(ME_KEY)
-          if (previous && previous.id !== copy.id) {
+          // The same user may have signed out before, while the database did
+          // not open. If that were left to the next opening, it would remove
+          // what they store from now on.
+          const userIds = readPendingWipes()
+          if (previous && (previous.id !== copy.id || userIds.includes(previous.id))) {
             await Promise.all(stores.map((s) => tx.objectStore(s).clear()))
           }
           if (d.version <= version) await meta.put(copy, ME_KEY)
-          return previous?.id
+          return userIds
         })
+        if (signedOut.length > 0) removePendingWipes(signedOut)
         if (!unclaimed) return
         unclaimed = false
-        if (previousId !== copy.id) notifyLate()
+        // Also if the user owned it already: another waiting tab may have
+        // claimed it for them after this tab was told the first time.
+        notifyLate()
       }
       return safely('claim', undefined, run, { anyVersion: true })
     },

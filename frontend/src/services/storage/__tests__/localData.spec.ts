@@ -913,6 +913,13 @@ describe('localData', () => {
       expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a')])
     })
 
+    it('gives up at once if the browser says that it is blocked', async () => {
+      // Nobody moves this clock: the time limit never ends.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+      expect(await data.readMe()).toBeNull()
+    })
+
     // A frozen tab does not answer at all: then the browser tells nobody
     // that the upgrade is blocked.
     it('gives up after a while if the browser does not say that it is blocked', async () => {
@@ -948,7 +955,7 @@ describe('localData', () => {
       expect(listener).not.toHaveBeenCalled()
     })
 
-    it('tells once more when the late database gets another owner', async () => {
+    it('tells once more after the first claim of the late database', async () => {
       await data.readMe()
       await unblock(data)
       const listener = vi.fn()
@@ -958,6 +965,25 @@ describe('localData', () => {
       expect(listener).toHaveBeenCalledTimes(1)
       await data.claim(me(ANNA))
       expect(listener).toHaveBeenCalledTimes(1)
+    })
+
+    it('tells each waiting tab of the new owner, also if another one claimed first', async () => {
+      const otherTab = createWaitingTab()
+      await data.readMe()
+      await otherTab.readMe()
+      await unblock(data, otherTab)
+      const stored: Promise<number | null>[] = []
+      data.onOpenedLate(() => stored.push(data.addOutbox(BEN, removal('one'), 2000)))
+      otherTab.onOpenedLate(() => stored.push(otherTab.addOutbox(BEN, removal('two'), 2000)))
+
+      await data.claim(me(BEN))
+      await otherTab.claim(me(BEN))
+      await Promise.all(stored)
+
+      expect((await data.readOutbox(BEN))?.map((e) => e.change)).toEqual([
+        removal('one'),
+        removal('two'),
+      ])
     })
 
     it('sends changes made meanwhile, and stores what is left in order', async () => {
@@ -1071,6 +1097,42 @@ describe('localData', () => {
       expect(await nextTab.readMe()).toEqual(me(ANNA))
       expect(await nextTab.readOutbox(ANNA)).toHaveLength(1)
       expect(readPendingWipes()).toEqual([])
+    })
+
+    it('lets nobody read their data while it cannot be removed', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await fillForAnna()
+      addPendingWipe(ANNA)
+      const nextTab = createLocalData()
+      const clear = vi.spyOn(IDBObjectStore.prototype, 'clear').mockImplementation(() => {
+        throw new DOMException('disk full', 'QuotaExceededError')
+      })
+
+      expect(await nextTab.readMe()).toBeNull()
+      expect(await nextTab.readGroups(ANNA)).toBeNull()
+      expect(await nextTab.readOutbox(ANNA)).toBeNull()
+      expect(clear).toHaveBeenCalled()
+      expect(readPendingWipes()).toEqual([ANNA])
+
+      // The next call tries again.
+      clear.mockRestore()
+      expect(await nextTab.readMe()).toBeNull()
+      expect(readPendingWipes()).toEqual([])
+    })
+
+    it('removes their data when they sign in again on an open database', async () => {
+      await fillForAnna()
+      addPendingWipe(ANNA)
+
+      await data.claim(me(ANNA))
+      expect(await data.readOutbox(ANNA)).toEqual([])
+      expect(readPendingWipes()).toEqual([])
+      await data.addOutbox(ANNA, removal('new'), 2000)
+
+      // The next opening leaves alone what came after.
+      expect((await createLocalData().readOutbox(ANNA))?.map((e) => e.change)).toEqual([
+        removal('new'),
+      ])
     })
   })
 
