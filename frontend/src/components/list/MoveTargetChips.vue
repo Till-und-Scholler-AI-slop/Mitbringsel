@@ -77,4 +77,24 @@ const headingId = useId()
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* With a large font on the phone a long name wraps inside the chip instead of
+   being cut short. The corners stay those of a single line. */
+@media (width < 18rem) {
+  .chip {
+    gap: var(--space-1);
+    max-width: 100%;
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+    border-radius: 1.375rem;
+    text-align: left;
+  }
+
+  .chip-name {
+    min-width: 0;
+    max-width: none;
+    overflow-wrap: break-word;
+    hyphens: auto;
+    white-space: normal;
+  }
+}
 </style>

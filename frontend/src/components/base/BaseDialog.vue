@@ -239,6 +239,12 @@ function onClose() {
     flex-basis: 100%;
   }
 
+  /* A 320px phone at 200 %: stops growing just before "bearbeiten" would
+     break before its last letter. */
+  .title {
+    font-size: min(var(--font-size-xl), 17.5cqi);
+  }
+
   .close {
     margin-left: auto;
   }
