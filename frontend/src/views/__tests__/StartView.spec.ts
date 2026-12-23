@@ -98,6 +98,7 @@ beforeEach(() => {
       items: {
         pendingCount: 0,
         statusOf: (listId) => (listId in openItemCounts ? 'ready' : 'idle'),
+        knows: (listId) => listId in openItemCounts,
         itemsOf: () => [],
         openItems: (listId) =>
           Array.from({ length: openItemCounts[listId] ?? 0 }, (_, i) =>
