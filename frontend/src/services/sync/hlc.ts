@@ -20,8 +20,6 @@ export interface HLCParts {
 }
 
 const MAX_COUNTER = 0xffff
-// Like item.MaxClockSkew: the server sets a clock further ahead to its time.
-export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
 
 const HLC_PATTERN = /^([0-9a-f]{16})-([0-9a-f]{4})-([A-Za-z0-9_-]{1,64})$/
 const NODE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
@@ -79,9 +77,13 @@ export interface HLCClock {
   // before, even if the device time goes backwards.
   next(): HLC
   // The receive rule: remember a clock from elsewhere (an item from the
-  // server), so the next change is newer than it, even if the device time
-  // runs behind. Ignores what is not an HLC and clocks more than
-  // MAX_CLOCK_SKEW_MS ahead of the device time.
+  // server), so the next change is newer than it, no matter how far the
+  // device time runs behind. Ignores what is not an HLC.
+  //
+  // There is no limit for clocks ahead of the device time: the server never
+  // stores one far ahead of its own time (item.MaxClockSkew). A clock that
+  // looks far ahead here means that this device runs behind; ignoring it
+  // made the changes of such a device lose without a word (#516).
   observe(clock: string): void
 }
 
@@ -111,7 +113,7 @@ export function createClock(node: string = randomNode(), now: () => number = Dat
     },
     observe(clock) {
       const p = parts(clock)
-      if (!p || p.wallMs > now() + MAX_CLOCK_SKEW_MS) return
+      if (!p) return
       if (p.wallMs > wallMs || (p.wallMs === wallMs && p.counter > counter)) {
         wallMs = p.wallMs
         counter = p.counter

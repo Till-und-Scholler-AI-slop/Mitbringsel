@@ -38,6 +38,13 @@ Verworfene Alternativen:
 
 **Nachtrag #285 (Bilder für Rezepte, geplant, [ADR 0018](0018-bilder-fuer-rezepte.md)):** Bilder sind offline nicht zu sehen, auch die eigener Rezepte nicht; dort steht die Farbfläche. Der Service Worker speichert weiter nie `/api`, auch keine Bilder. Auf dem Gerät liegt nur, was noch nicht gesendet ist: ein neues Bild (schon verkleinert), ein neuer Ausschnitt oder das Entfernen, in einem eigenen Object Store neben den Entwürfen. Das geht nicht über die Outbox und nie von allein hinaus, sondern wenn der Nutzer speichert oder „Erneut versuchen“ wählt.
 
+**Nachtrag #516 (nachgehende Geräteuhren, 23.12.2026):** Der Client übernimmt jetzt jede Uhr, die er sieht. Vorher ignorierte er Uhren mehr als 5 Minuten vor der eigenen Geräteuhr. Das sollte vor kaputten Uhren anderer schützen, aber diese Grenze setzt schon der Server, bevor er speichert. Auf einem nachgehenden Gerät traf die Regel nur die richtigen Uhren der anderen, und dessen Änderungen gingen still verloren.
+
+- **Bedingung:** Jeder neue Schreibweg auf dem Server muss die gesendete Uhr begrenzen, bevor er sie speichert. Sonst übernehmen alle Geräte eine Uhr weit in der Zukunft.
+- **Bekannte Grenze, ungesehene Änderungen:** Der Client rechnet eine falsche Uhr nicht heraus. Geht ein Gerät 10 Minuten nach und ändert offline um 12:05 ein Feld, das jemand anders um 12:00 geändert hat, gewinnt die Änderung von 12:00, wenn das Gerät sie noch nicht kannte. Herausrechnen ginge nur mit einem geschätzten Abstand zur Serverzeit. Stimmt er nicht mehr (die Uhr wurde inzwischen gestellt), überschreibt die Änderung Neueres von anderen.
+- **Keine Meldung,** wenn eine Änderung gegen eine neuere verliert: Das ist die gewollte Regel (LWW), und beim Einkaufen würde eine Meldung eher stören.
+- **Bekannte Grenze, eigene Uhr weit vorgegangen:** Ungesendete Änderungen in der Outbox hat der Server noch nicht begrenzt. Findet ein Tab dort eine Änderung von einer Uhr weit in der Zukunft, stempelt er bis zum Neuladen ebenso, auch wenn die Geräteuhr inzwischen stimmt. Was er offline ändert, zählt dann ab dem Eintreffen beim Server und kann Neueres von anderen überschreiben. Dafür verliert die spätere eigene Änderung nicht gegen die frühere.
+
 ## Konsequenzen
 
 - ADR 0005 gilt weiter für Phase 5, seine Pläne für Phase 6 ersetzt dieser ADR. Aus ADR 0004 entfallen der Merge in TypeScript und `mutate`. In TypeScript gibt es nur die HLC (Format, Vergleich, Empfangsregel).

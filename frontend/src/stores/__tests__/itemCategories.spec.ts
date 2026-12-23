@@ -235,6 +235,52 @@ describe('assigning a category', () => {
     expect(clock! > at(3)).toBe(true)
   })
 
+  // To such a device the right clocks of the others look far ahead (#516).
+  describe.each([10, 60])('on a device %i minutes behind', (minutes) => {
+    type App = ReturnType<typeof setup>
+    const drinks = eggs({ category: 'drinks', categoryClock: at(minutes) })
+
+    const cases: [source: string, see: (app: App) => Promise<void> | void][] = [
+      [
+        'a load',
+        async ({ stores, services }) => {
+          services.suggestions.list.mockResolvedValueOnce([drinks])
+          await stores.suggestions.load(GROUP)
+        },
+      ],
+      ['an event', ({ events }) => events.emit(categoryChanged(drinks))],
+      [
+        'the device storage',
+        async ({ stores, services, storage }) => {
+          storage.readSuggestions.mockResolvedValueOnce([drinks])
+          services.suggestions.list.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
+          await stores.suggestions.load(GROUP)
+        },
+      ],
+      [
+        'the outbox of another tab',
+        async ({ outbox }) => {
+          outbox.fromOtherTab({
+            kind: 'setCategory',
+            groupId: GROUP,
+            request: { name: 'Eier', category: 'drinks', clock: at(minutes) },
+          })
+          await flushPromises()
+        },
+      ],
+    ]
+
+    it.each(cases)('is later than the assignment it saw from %s', async (_, see) => {
+      const app = setup()
+      await see(app)
+      expect(app.categoryOf('Eier').category).toBe('drinks')
+
+      const clock = await app.stores.items.setCategory(GROUP, 'Eier', 'pantry')
+      expect(clock! > at(minutes)).toBe(true)
+      expect(app.categoryOf('Eier').category).toBe('pantry')
+    })
+  })
+
   it('shows what another tab assigned, and stamps later than it', async () => {
     const { stores, outbox, categoryOf } = setup()
     outbox.fromOtherTab({
