@@ -295,6 +295,7 @@
     "OUTBOX_EXPIRED": "This change waited more than 30 days unsent and was dropped.",
     "OWNER_IMMUTABLE": "The founder can neither leave nor change role. Delete the household instead.",
     "TOO_MANY_GROUPS": "You have already created 10 households. Delete one to create a new one.",
+    "REQUEST_TIMEOUT": "The connection was too slow. Please try again.",
     "RATE_LIMITED": "Too many requests. Please wait a moment and try again.",
     "TOO_MANY_INVITES": "Too many invite links are open already. Withdraw one to create a new one.",
     "UNAUTHENTICATED": "You are not signed in.",

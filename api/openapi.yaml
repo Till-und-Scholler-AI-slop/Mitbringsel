@@ -1595,13 +1595,18 @@ paths:
 
         A missing part, a wrong order, a broken `meta` or the nil UUID as
         `id` is `INVALID_REQUEST`. The whole body is at most 2 MiB plus
-        64 KiB and has to arrive within 60 seconds.
+        64 KiB, a larger one is `400` `INVALID_REQUEST` as well. It has to
+        arrive within 60 seconds, otherwise the answer is `408`
+        `REQUEST_TIMEOUT`: nothing is wrong with the image, sending it again
+        on a faster connection can work.
 
         `baseSeq` is the `imageSeq` the change started from. If the image
         changed since (for example from another device), the answer is `409`
         `RECIPE_IMAGE_OUTDATED` and nothing changes. Repeating an upload is
         harmless: if `id` is already the image of the recipe, the answer is
-        the current state, whatever `baseSeq` says.
+        the current state, whatever `baseSeq` says. Such a repeated upload
+        changes nothing, not even the crop: compare the crop in the answer
+        and send a different one with `PUT /recipes/{recipeId}/image/crop`.
 
         At most 10 uploads per minute and user.
       tags: [recipes]
@@ -1634,6 +1639,8 @@ paths:
         "403":
           $ref: "#/components/responses/Error"
         "404":
+          $ref: "#/components/responses/Error"
+        "408":
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
@@ -4001,6 +4008,7 @@ components:
         - RECIPE_IMAGE_INVALID
         - RECIPE_IMAGE_OUTDATED
         - RECIPE_IMAGE_NOT_FOUND
+        - REQUEST_TIMEOUT
       # Go constant names; without them oapi-codegen would turn NOT_FOUND
       # into NOTFOUND.
       x-enum-varnames:
@@ -4053,6 +4061,7 @@ components:
         - RecipeImageInvalid
         - RecipeImageOutdated
         - RecipeImageNotFound
+        - RequestTimeout
 
     # WebSocket messages (see GET /ws). Every message has a `type` with a
     # single allowed value, so the TypeScript types narrow on it and the

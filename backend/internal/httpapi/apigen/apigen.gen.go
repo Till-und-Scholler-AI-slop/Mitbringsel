@@ -144,6 +144,7 @@ const (
 	ErrorCodeRecipeStepsInvalid       ErrorCode = "RECIPE_STEPS_INVALID"
 	ErrorCodeRecipeTitleInvalid       ErrorCode = "RECIPE_TITLE_INVALID"
 	ErrorCodeRecipeVisibilityInvalid  ErrorCode = "RECIPE_VISIBILITY_INVALID"
+	ErrorCodeRequestTimeout           ErrorCode = "REQUEST_TIMEOUT"
 	ErrorCodeTooManyGroups            ErrorCode = "TOO_MANY_GROUPS"
 	ErrorCodeTooManyInvites           ErrorCode = "TOO_MANY_INVITES"
 	ErrorCodeTooManyLists             ErrorCode = "TOO_MANY_LISTS"
@@ -240,6 +241,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeRecipeTitleInvalid:
 		return true
 	case ErrorCodeRecipeVisibilityInvalid:
+		return true
+	case ErrorCodeRequestTimeout:
 		return true
 	case ErrorCodeTooManyGroups:
 		return true
