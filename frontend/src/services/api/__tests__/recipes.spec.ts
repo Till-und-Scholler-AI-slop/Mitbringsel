@@ -89,6 +89,8 @@ describe('recipesService', () => {
       savedAt: null,
       createdAt: '2026-01-01T10:00:00Z',
       updatedAt: '2026-01-01T10:00:00Z',
+      image: null,
+      imageSeq: 0,
     }
     stubFetch(() => Response.json({ recipes: [summary] }))
 

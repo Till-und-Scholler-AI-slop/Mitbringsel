@@ -63,6 +63,8 @@ function summary(
     ingredientNames: [],
     createdAt: '2026-01-01T10:00:00Z',
     updatedAt: '2026-01-01T10:00:00Z',
+    image: null,
+    imageSeq: 0,
     ...overrides,
     relations: bookmarkedAt && !relations.includes('saved') ? [...relations, 'saved'] : relations,
     saved: bookmarkedAt !== null,

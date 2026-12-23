@@ -124,7 +124,7 @@ interface Schema extends DBSchema {
   // keep the order in which the changes were added.
   outbox: { key: number; value: StoredChange }
   suggestions: { key: string; value: ItemSuggestion[] } // by group ID
-  recipes: { key: string; value: Recipe } // by recipe ID
+  recipes: { key: string; value: StoredRecipe } // by recipe ID
   recipeDrafts: { key: string; value: RecipeDraft } // by recipe ID
 }
 
@@ -168,6 +168,15 @@ function withSortKeys(items: UnkeyedItem[]): Item[] {
   return items.map((item) =>
     item.sortKey === undefined ? { ...item, sortKey: keys.get(item.id)! } : (item as Item),
   )
+}
+
+// A recipe as stored on the device: app versions from before the images
+// (ADR 0018) lacked image and imageSeq. 0 is older than every image, so the
+// next one the server names wins.
+type StoredRecipe = Omit<Recipe, 'image' | 'imageSeq'> & Partial<Pick<Recipe, 'image' | 'imageSeq'>>
+
+function normalizeRecipe(recipe: StoredRecipe): Recipe {
+  return { ...recipe, image: recipe.image ?? null, imageSeq: recipe.imageSeq ?? 0 }
 }
 
 // An outbox entry as stored; its seq is the key.
@@ -464,7 +473,7 @@ export function createLocalData(
         userId,
         'readonly',
         null,
-        (target) => target.getAll(),
+        async (target) => (await target.getAll()).map(normalizeRecipe),
         options,
       ),
     writeRecipes(userId, put, removeIds) {

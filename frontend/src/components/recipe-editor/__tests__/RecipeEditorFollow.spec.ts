@@ -82,6 +82,8 @@ function summary(r: Recipe): RecipeSummary {
     savedAt: null,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+    image: r.image,
+    imageSeq: r.imageSeq,
   }
 }
 

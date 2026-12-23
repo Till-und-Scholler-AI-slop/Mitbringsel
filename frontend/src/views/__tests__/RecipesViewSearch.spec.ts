@@ -61,6 +61,8 @@ function summary(
     savedAt,
     createdAt: full.createdAt,
     updatedAt: full.updatedAt,
+    image: full.image,
+    imageSeq: full.imageSeq,
   }
 }
 

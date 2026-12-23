@@ -281,6 +281,31 @@ describe('localData', () => {
       expect(await data.readRecipes(ANNA)).toEqual([recipe(RECIPE, 'Pancakes')])
     })
 
+    it('reads a recipe stored before there were images as one without', async () => {
+      await data.claim(me(ANNA))
+      // writeRecipes stores what it gets, so this is the entry of an older app.
+      const old: Partial<Recipe> = recipe(RECIPE, 'Pancakes')
+      delete old.image
+      delete old.imageSeq
+      await data.writeRecipes(ANNA, [old as Recipe], [])
+
+      expect(await data.readRecipes(ANNA)).toEqual([{ ...old, image: null, imageSeq: 0 }])
+    })
+
+    it('keeps the image of a recipe, and that one was removed', async () => {
+      await data.claim(me(ANNA))
+      const withImage: Recipe = {
+        ...recipe(RECIPE, 'Pancakes'),
+        image: { id: 'i1', width: 1600, height: 1067, focusX: 0.25, focusY: 0.75, zoom: 1.5 },
+        imageSeq: 9,
+      }
+      const removed: Recipe = { ...recipe(OTHER_RECIPE, 'Soup'), image: null, imageSeq: 12 }
+
+      await data.writeRecipes(ANNA, [withImage, removed], [])
+
+      expect(byId(await data.readRecipes(ANNA))).toEqual([withImage, removed])
+    })
+
     it('writes, replaces and removes drafts one by one', async () => {
       await data.claim(me(ANNA))
       await data.writeRecipeDraft(ANNA, draft(RECIPE, 'Pancakes'))

@@ -903,6 +903,133 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/recipes/{recipeId}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload the image of a recipe
+         * @description Sets or replaces the one image of the recipe. Only the author may do
+         *     this; someone else who can read the recipe gets `403` `FORBIDDEN`.
+         *     The recipe itself does not change: its `serverSeq` and `updatedAt`
+         *     stay, only `imageSeq` is new.
+         *
+         *     The client makes two JPEGs of the photo, `large` and `preview`; the
+         *     original never leaves the device. The three parts come in the order
+         *     `meta`, `large`, `preview`. The image is `400` `RECIPE_IMAGE_INVALID`
+         *     if one of these does not hold:
+         *
+         *     - Both files are complete JPEGs of at most 1 MiB each.
+         *     - The longest side is at most 1600 px (`large`) and 640 px
+         *       (`preview`).
+         *     - Both have the same aspect ratio, rounded to 1 px.
+         *     - Neither contains metadata. Only the segments that belong to the
+         *       picture, JFIF, Adobe and the colour profile are allowed; EXIF, XMP,
+         *       IPTC, comments and bytes after the end of the image are not. The
+         *       client removes them before sending, because a photo can tell where
+         *       it was taken.
+         *     - `focusX`, `focusY` and `zoom` are inside their limits.
+         *
+         *     A missing part, a wrong order, a broken `meta` or the nil UUID as
+         *     `id` is `INVALID_REQUEST`. The whole body is at most 2 MiB plus
+         *     64 KiB and has to arrive within 60 seconds.
+         *
+         *     `baseSeq` is the `imageSeq` the change started from. If the image
+         *     changed since (for example from another device), the answer is `409`
+         *     `RECIPE_IMAGE_OUTDATED` and nothing changes. Repeating an upload is
+         *     harmless: if `id` is already the image of the recipe, the answer is
+         *     the current state, whatever `baseSeq` says.
+         *
+         *     At most 10 uploads per minute and user.
+         */
+        put: operations["putRecipeImage"];
+        post?: never;
+        /**
+         * Remove the image of a recipe
+         * @description Only the author may do this; someone else who can read the recipe
+         *     gets `403` `FORBIDDEN`. The recipe itself does not change; `image` is
+         *     `null` afterwards and `imageSeq` is new.
+         *
+         *     If the image changed since `baseSeq`, the answer is `409`
+         *     `RECIPE_IMAGE_OUTDATED` and nothing changes. If the recipe has no
+         *     image (any more), the answer is the current state, whatever `baseSeq`
+         *     says, so repeating is harmless.
+         */
+        delete: operations["deleteRecipeImage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/recipes/{recipeId}/image/crop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change which part of the image is shown
+         * @description Changes only the crop, without a new upload. Only the author may do
+         *     this; someone else who can read the recipe gets `403` `FORBIDDEN`.
+         *     The recipe itself does not change, only `imageSeq` is new. A value
+         *     outside its limits is `400` `RECIPE_IMAGE_INVALID`.
+         *
+         *     If the image changed since `baseSeq`, or `imageId` is not the image
+         *     of the recipe (any more), the answer is `409` `RECIPE_IMAGE_OUTDATED`
+         *     and nothing changes. If `imageId` is the image and has this crop
+         *     already, the answer is the current state, whatever `baseSeq` says, so
+         *     repeating is harmless.
+         */
+        put: operations["setRecipeImageCrop"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/recipes/{recipeId}/images/{imageId}/{size}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+                /** @description The `id` of `Recipe.image`. */
+                imageId: string;
+                size: components["schemas"]["RecipeImageSize"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get the image of a recipe as a file
+         * @description Whoever may read the recipe may read its image. Everything else is
+         *     `404` `RECIPE_IMAGE_NOT_FOUND`, so it gives nothing away: a recipe
+         *     that is not readable or does not exist, an image that was replaced or
+         *     removed, a file that is missing. That answer is `no-store`.
+         *
+         *     The browser asks again every time (`private, no-cache`). It sends the
+         *     `ETag` back in `If-None-Match`, and the server checks the session and
+         *     the read rule before it answers `304`.
+         */
+        get: operations["getRecipeImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invites/{token}": {
         parameters: {
             query?: never;
@@ -1611,9 +1738,13 @@ export interface components {
             /**
              * Format: int64
              * @description New on every save. Send it as `baseSeq` when replacing the
-             *     recipe; clients compare it to tell an outdated copy.
+             *     recipe; clients compare it to tell an outdated copy. A change of
+             *     the image does not count, see `imageSeq`.
              */
             serverSeq: number;
+            /** @description null if the recipe has no image. */
+            image: components["schemas"]["RecipeImage"] | null;
+            imageSeq: components["schemas"]["RecipeImageSeq"];
         };
         RecipeAuthor: {
             /** Format: uuid */
@@ -1666,6 +1797,98 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            /** @description null if the recipe has no image. */
+            image: components["schemas"]["RecipeImage"] | null;
+            imageSeq: components["schemas"]["RecipeImageSeq"];
+        };
+        /**
+         * @description The image of a recipe and which part of it is shown. The files always
+         *     hold the whole picture; each frame (card, header, editor) crops it.
+         *     At `zoom` 1 the picture just fills the frame. The focus point moves
+         *     as close to the centre of the frame as the edges of the picture
+         *     allow.
+         */
+        RecipeImage: {
+            /**
+             * Format: uuid
+             * @description Unique only within the recipe.
+             */
+            id: string;
+            /** @description Width of the large file in pixels. */
+            width: number;
+            /** @description Height of the large file in pixels. */
+            height: number;
+            focusX: components["schemas"]["RecipeImageFocus"];
+            focusY: components["schemas"]["RecipeImageFocus"];
+            zoom: components["schemas"]["RecipeImageZoom"];
+        };
+        /**
+         * Format: double
+         * @description One coordinate of the focus point: 0 is the left or upper edge of the
+         *     picture, 1 the right or lower one, 0.5 the middle.
+         */
+        RecipeImageFocus: number;
+        /**
+         * Format: double
+         * @description How far the picture is enlarged; 1 just fills the frame.
+         */
+        RecipeImageZoom: number;
+        /**
+         * Format: int64
+         * @description New on every change of the image, removing it included; 0 if the
+         *     recipe never had one. Send it as `baseSeq` when changing the image.
+         *     A copy with a higher `imageSeq` has the newer image, whatever its
+         *     `serverSeq` says.
+         */
+        RecipeImageSeq: number;
+        /** @description What the server stores about the image after a change. */
+        RecipeImageState: {
+            /** @description null if the recipe has no image. */
+            image: components["schemas"]["RecipeImage"] | null;
+            imageSeq: components["schemas"]["RecipeImageSeq"];
+        };
+        /**
+         * @description Which file: `large` for the recipe page, `preview` for the cards. Any
+         *     other value is `INVALID_REQUEST`.
+         * @enum {string}
+         */
+        RecipeImageSize: "large" | "preview";
+        /** @description The JSON part of an upload. */
+        RecipeImageMeta: {
+            /**
+             * Format: uuid
+             * @description A UUIDv7 the client picks when the user chooses the photo, so a
+             *     repeated upload is recognised.
+             */
+            id: string;
+            baseSeq: components["schemas"]["RecipeImageSeq"];
+            focusX: components["schemas"]["RecipeImageFocus"];
+            focusY: components["schemas"]["RecipeImageFocus"];
+            zoom: components["schemas"]["RecipeImageZoom"];
+        };
+        PutRecipeImageRequest: {
+            meta: components["schemas"]["RecipeImageMeta"];
+            /**
+             * Format: binary
+             * @description The JPEG for the recipe page.
+             */
+            large: string;
+            /**
+             * Format: binary
+             * @description The JPEG for the cards.
+             */
+            preview: string;
+        };
+        SetRecipeImageCropRequest: {
+            /**
+             * Format: uuid
+             * @description The image the crop was chosen for.
+             */
+            imageId: string;
+            baseSeq: components["schemas"]["RecipeImageSeq"];
+            focusX: components["schemas"]["RecipeImageFocus"];
+            focusY: components["schemas"]["RecipeImageFocus"];
+            zoom: components["schemas"]["RecipeImageZoom"];
         };
         RecipeCollection: {
             recipes: components["schemas"]["RecipeSummary"][];
@@ -1932,7 +2155,7 @@ export interface components {
          * @description Machine-readable error; the frontend translates it.
          * @enum {string}
          */
-        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID" | "LIST_ORDER_FULL" | "DISPLAY_NAME_INVALID" | "RECIPE_NOT_FOUND" | "RECIPE_TITLE_INVALID" | "RECIPE_SERVINGS_INVALID" | "RECIPE_INGREDIENTS_INVALID" | "RECIPE_STEPS_INVALID" | "RECIPE_FIELD_INVALID" | "RECIPE_VISIBILITY_INVALID" | "RECIPE_PUBLIC_DISABLED" | "RECIPE_OUTDATED" | "RECIPE_ID_TAKEN" | "TOO_MANY_RECIPES" | "TOO_MANY_RECIPE_SAVES" | "ITEM_CATEGORY_INVALID";
+        ErrorCode: "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "DB_UNAVAILABLE" | "UNAUTHENTICATED" | "INTERNAL_ERROR" | "CROSS_ORIGIN_REQUEST" | "INVALID_REQUEST" | "INVALID_IDENTITY" | "GROUP_NOT_FOUND" | "FORBIDDEN" | "GROUP_NAME_INVALID" | "INVALID_ROLE" | "OWNER_IMMUTABLE" | "TOO_MANY_GROUPS" | "INVITE_NOT_FOUND" | "INVITE_EXPIRED" | "TOO_MANY_INVITES" | "RATE_LIMITED" | "LIST_NOT_FOUND" | "LIST_NAME_INVALID" | "LIST_ICON_INVALID" | "TOO_MANY_LISTS" | "ITEM_NOT_FOUND" | "ITEM_NAME_INVALID" | "ITEM_QUANTITY_INVALID" | "ITEM_UNIT_INVALID" | "ITEM_NOTE_INVALID" | "ITEM_ID_TAKEN" | "LIST_ARCHIVED" | "ACCOUNT_DELETION_OUTDATED" | "ITEM_SORT_KEY_INVALID" | "LIST_ORDER_FULL" | "DISPLAY_NAME_INVALID" | "RECIPE_NOT_FOUND" | "RECIPE_TITLE_INVALID" | "RECIPE_SERVINGS_INVALID" | "RECIPE_INGREDIENTS_INVALID" | "RECIPE_STEPS_INVALID" | "RECIPE_FIELD_INVALID" | "RECIPE_VISIBILITY_INVALID" | "RECIPE_PUBLIC_DISABLED" | "RECIPE_OUTDATED" | "RECIPE_ID_TAKEN" | "TOO_MANY_RECIPES" | "TOO_MANY_RECIPE_SAVES" | "ITEM_CATEGORY_INVALID" | "RECIPE_IMAGE_INVALID" | "RECIPE_IMAGE_OUTDATED" | "RECIPE_IMAGE_NOT_FOUND";
         /** @description Client to server: keeps the connection alive. Sent every 25 seconds; the server disconnects after 60 seconds of silence. */
         PingMessage: {
             /**
@@ -3535,6 +3758,146 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+        };
+    };
+    putRecipeImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["PutRecipeImageRequest"];
+            };
+        };
+        responses: {
+            /** @description The image as it is stored now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeImageState"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteRecipeImage: {
+        parameters: {
+            query: {
+                /**
+                 * @description The `imageSeq` the change started from. Missing or not a number
+                 *     is `INVALID_REQUEST`.
+                 */
+                baseSeq: number;
+            };
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state as it is stored now, `image` is `null`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeImageState"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+        };
+    };
+    setRecipeImageCrop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRecipeImageCropRequest"];
+            };
+        };
+        responses: {
+            /** @description The image as it is stored now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeImageState"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getRecipeImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipeId: components["parameters"]["RecipeId"];
+                /** @description The `id` of `Recipe.image`. */
+                imageId: string;
+                size: components["schemas"]["RecipeImageSize"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The JPEG, with `X-Content-Type-Options` `nosniff`. */
+            200: {
+                headers: {
+                    /** @description Always `private, no-cache`. */
+                    "Cache-Control"?: string;
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description The browser has this image already; no content. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };
