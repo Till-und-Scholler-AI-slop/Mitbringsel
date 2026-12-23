@@ -41,6 +41,7 @@ Im Repo unter `deploy/`:
 | `.env.example` | Vorlage für die `.env` auf dem Server, Werte für Staging, Abweichungen für Production als Kommentar |
 | `deploy.sh` | Läuft beim Deployment auf dem Server: Dateien installieren, Images ziehen, starten, bei Fehler zurückrollen |
 | `docker-compose.dev.yml` | Nur lokale Entwicklung (Postgres), kommt nie auf den Server |
+| `check-backup.sh`, `docker-compose.check.yml` | Prüfen Volume, Sicherung und Restore mit einem lokalen `restic`-Repository (CI und von Hand), kommen nie auf den Server |
 
 Auf dem VPS liegt je Umgebung ein Ordner (der Pfad steht als `DEPLOY_DIR` im GitHub Environment). Der Deploy-Workflow kopiert die Compose-Dateien aus dem deployten Commit dorthin und überschreibt sie dabei; auf dem Server wird nur die `.env` von Hand gepflegt.
 
@@ -56,7 +57,8 @@ Auf dem VPS liegt je Umgebung ein Ordner (der Pfad steht als `DEPLOY_DIR` im Git
 
 - **Eindeutige Namen:** Traefik-Router und -Services tragen den Projektnamen (`mitbringsel-staging-api`, `tuolino-prod-api`), weil beide Umgebungen am selben Traefik hängen. Die Datenbank ist über den Alias `<projekt>-db` erreichbar statt über `db`, weil im gemeinsamen `proxy`-Netz andere Projekte ebenfalls einen `db`-Container haben können.
 - **Netze:** `db` hängt nur am projekteigenen Netz `internal` (`internal: true`, also auch ohne Internetzugang). `backend` hängt an `internal` und `proxy`, `web` nur an `proxy`.
-- **Härtung:** `backend` und `web` laufen mit schreibgeschütztem Dateisystem (`web` mit `tmpfs` für `/tmp`), ohne Linux-Capabilities und mit `no-new-privileges`.
+- **Volumes:** `pgdata` (Datenbank) und `recipe-images` (Bilder von Rezepten, [ADR 0018](adr/0018-bilder-fuer-rezepte.md)), je Umgebung eigene. Docker legt sie beim ersten Start an. `recipe-images` hängt im `backend` unter `/data/images` (`IMAGE_DIR`, fest in `docker-compose.yml`). Der Ordner liegt mit dem Besitzer `nonroot` schon im Image: Ein leeres Volume übernimmt ihn von dort, sonst gehörte es `root`, und das Backend dürfte nicht schreiben. Deployment, Rollback und `--remove-orphans` lassen Volumes stehen; `docker compose down -v` löscht beide.
+- **Härtung:** `backend` und `web` laufen mit schreibgeschütztem Dateisystem (`backend` schreibt nur in sein Volume, `web` hat `tmpfs` für `/tmp`), ohne Linux-Capabilities und mit `no-new-privileges`.
 - **Logs** werden rotiert (3 × 10 MB je Container).
 - **Pflichtwerte** sind mit `${VAR:?…}` markiert: Fehlt einer in der `.env`, verweigert Compose den Start mit einer klaren Meldung.
 
@@ -76,7 +78,7 @@ Auf dem VPS liegt je Umgebung ein Ordner (der Pfad steht als `DEPLOY_DIR` im Git
 
 ## CI/CD mit GitHub Actions
 
-1. **Bei jedem Pull Request und Push auf `main`** (Workflow `.github/workflows/ci.yml`, auch manuell startbar): Lint (`golangci-lint`, ESLint, Prettier), Typprüfung (`vue-tsc`), Backend-Tests mit Postgres über `testcontainers-go`, Frontend-Tests, Build beider Teile. Dazu `docker compose config` für Staging und Production mit `deploy/.env.example` (Job `deploy-config`) und ein Build beider Container-Images ohne Push (Job `images`), damit kaputte Compose-Dateien oder Dockerfiles schon im PR auffallen. Feature-Branches ohne PR laufen nicht, damit ein PR nicht doppelt geprüft wird. Lokal entsprechen dem `make lint`, `make test`, `make frontend-lint`, `make frontend-test` und `make frontend-build`.
+1. **Bei jedem Pull Request und Push auf `main`** (Workflow `.github/workflows/ci.yml`, auch manuell startbar): Lint (`golangci-lint`, ESLint, Prettier), Typprüfung (`vue-tsc`), Backend-Tests mit Postgres über `testcontainers-go`, Frontend-Tests, Build beider Teile. Dazu `docker compose config` für Staging und Production mit `deploy/.env.example` und `deploy/check-backup.sh` mit dem frisch gebauten Backend-Image (Job `deploy-config`, siehe [Backups](#backups)) und ein Build beider Container-Images ohne Push (Job `images`), damit kaputte Compose-Dateien oder Dockerfiles schon im PR auffallen. Feature-Branches ohne PR laufen nicht, damit ein PR nicht doppelt geprüft wird. Lokal entsprechen dem `make lint`, `make test`, `make frontend-lint`, `make frontend-test` und `make frontend-build`.
 2. **Push auf `main`, CI grün:** Der Job `images` läuft erst nach den Backend- und Frontend-Jobs und pusht `ghcr.io/till-und-scholler-ai-slop/mitbringsel-backend` und `…-web`, getaggt mit dem vollen Commit-SHA (kein `latest`). Nur dieser Job hat `packages: write`; angemeldet wird mit dem automatischen `GITHUB_TOKEN`. Der Layer-Cache liegt im GitHub-Actions-Cache (je Image ein eigener Bereich), sodass unveränderte Abhängigkeiten nicht neu gebaut werden. Die Images sind privat, obwohl das Repo öffentlich ist: Ihre Sichtbarkeit wird in den Package-Settings von GHCR festgelegt, nicht vom Repo übernommen.
 3. **Deploy Staging:** Der Job `deploy-staging` läuft nach `images` und `deploy-config` und ruft den wiederverwendbaren Workflow `.github/workflows/deploy.yml` auf (siehe [Deployment-Ablauf](#deployment-ablauf)). Läufe auf `main` werden nicht abgebrochen, damit kein Deployment mittendrin stoppt; bei PRs bricht ein neuer Push den alten Lauf weiterhin ab.
 4. **GitHub Release veröffentlicht** (Workflow `.github/workflows/release.yml`): Der Job `promote` prüft, dass der Tag die Form `vX.Y.Z` hat, zu einem veröffentlichten Release gehört (kein Entwurf, kein Pre-Release), sein Commit auf `main` liegt (nur dafür gibt es Images) und die Version in `frontend/package.json` zur Release-Version `vX.Y.Z` passt. Dann bekommen beide Images zusätzlich den Versions-Tag, per `docker buildx imagetools create`: Das schreibt nur einen weiteren Tag auf das vorhandene Image in GHCR, gebaut wird nichts. Nur dieser Job hat `packages: write`. Danach ruft `deploy-production` den Workflow `deploy.yml` mit `production` und dem Commit-SHA auf, also mit genau dem Image, das auf Staging lief. Releases laufen nacheinander, keiner wird mittendrin abgebrochen.
@@ -141,14 +143,17 @@ docker stop nginx-api-check
 Nur Production. Zwei getrennte Services in `docker-compose.production.yml` teilen sich die Aufgabe nach dem Prinzip minimaler Rechte:
 
 1. **`backup`** (`postgres:18`): nutzt dasselbe Image wie `db`, damit `pg_dump` immer zur Server-Version passt. Wartet bis 03:00 UTC, schreibt den Dump und löscht lokale Dumps, die 14 Tage oder älter sind. Hängt nur am Netz `internal` (kein Internetzugang).
-2. **`backup-offsite`** (`restic/restic:0.20.0`): sichert täglich um 03:30 UTC jeweils den neuesten frischen `.dump` aus `BACKUP_DIR` (`--tag db-dump`) clientseitig verschlüsselt auf einen S3-kompatiblen Objektspeicher, begrenzt die Historie strikt auf 14 Tage (`restic forget --tag db-dump --group-by host --keep-within-daily 14d --prune`) und meldet Erfolg oder Fehler an einen externen Heartbeat-Dienst. Hängt nur am eigenen Netz `offsite` (kein Zugang zu `db` oder `proxy`) und bindet `BACKUP_DIR` nur lesend (`/backups:ro`) ein.
+2. **`backup-offsite`** (`restic/restic:0.20.0`): sichert täglich um 03:30 UTC clientseitig verschlüsselt auf einen S3-kompatiblen Objektspeicher, erst den neuesten frischen `.dump` aus `BACKUP_DIR` (`--tag db-dump`), dann das Volume mit den Bildern (`--tag recipe-images`, ohne `.tmp`-Dateien). Für beide getrennt begrenzt es die Historie strikt auf 14 Tage (`restic forget --tag <tag> --group-by host --keep-within-daily 14d --prune`), am Ende meldet es Erfolg oder Fehler an einen externen Heartbeat-Dienst. Hängt nur am eigenen Netz `offsite` (kein Zugang zu `db` oder `proxy`) und bindet `BACKUP_DIR` und das Volume nur lesend ein.
+
+Dump und Bilder hängen nicht voneinander ab: Scheitert eines, wird das andere trotzdem gesichert. Vor jedem Lauf entfernt `restic unlock` verwaiste Sperren. Eine solche bleibt liegen, wenn ein Lauf mittendrin beendet wird (z.B. weil ein Deployment den Container ersetzt), und ohne diesen Schritt könnte danach jede Sicherung scheitern.
 
 - **Wo:** `BACKUP_DIR` aus der `.env`, standardmäßig `backups/` im Ordner der Umgebung, also `/opt/personal-projects/slop/tuolino/prod/backups/`. Ein Ordner auf dem Host statt eines Volumes, damit die Dumps `docker compose down -v` überstehen und sich einfach vom Server kopieren lassen.
 - **Datei:** `<datenbank>-<UTC-Zeit>.dump` im Custom-Format von `pg_dump` (komprimiert, Wiederherstellung mit `pg_restore`). Geschrieben wird erst in eine `.tmp`-Datei, ein abgebrochener Lauf sieht also nie wie ein gültiger Dump aus; `backup-offsite` wählt nur fertige `*.dump`-Dateien.
+- **Bilder:** Von ihnen gibt es auf dem Server keine zweite Kopie, nur die im Objektspeicher. Das Backend muss sie für alle lesbar anlegen (`0644`), weil `backup-offsite` als anderer Nutzer läuft; eine unlesbare Datei ist ein Fehler.
 - **Rechte und Härtung:** Beide Backup-Container laufen als `BACKUP_USER` (UID:GID von `deploy`), mit schreibgeschütztem Root-Dateisystem (`backup-offsite` mit `tmpfs` für `/tmp`), ohne Capabilities und mit `no-new-privileges`.
 - **Alerting (Heartbeat-Push):** `backup-offsite` prüft vor jedem Upload, ob in `/backups` eine nicht-leere `.dump`-Datei liegt, die jünger als 24 Stunden ist.
-  - Frischer Dump vorhanden + `restic backup` + `restic forget --prune` erfolgreich → HTTP-Ping an `BACKUP_HEARTBEAT_URL` (mit bis zu 3 Versuchen).
-  - Kein frischer/nicht-leerer Dump oder `restic`-Fehler (inkl. 2 h Timeout) → sofortiger HTTP-Ping an `${BACKUP_HEARTBEAT_URL}/fail` (sofortige E-Mail-Benachrichtigung).
+  - Frischer Dump vorhanden + `restic backup` + `restic forget --prune` für Dump **und** Bilder erfolgreich → HTTP-Ping an `BACKUP_HEARTBEAT_URL` (mit bis zu 3 Versuchen). Ein leeres Volume ist kein Fehler.
+  - Kein frischer/nicht-leerer Dump oder `restic`-Fehler bei einem von beiden (inkl. 2 h Timeout je Befehl) → am Ende des Laufs HTTP-Ping an `${BACKUP_HEARTBEAT_URL}/fail` (sofortige E-Mail-Benachrichtigung). Was gescheitert ist, steht im Log: `docker compose logs backup-offsite`.
   - Bleibt auch der Ping ganz aus (z. B. Server oder Container down), schlägt Healthchecks.io nach Ablauf von Intervall (1 Tag) plus Karenzzeit (2 Stunden, also spätestens nach ~26 Stunden) Alarm.
   - Bewusst **kein** blockierender Docker-`HEALTHCHECK` auf das Dump-Alter: `deploy.sh` nutzt `docker compose up --wait`, wodurch ein `unhealthy`-Status beim Erststart oder während einer Fehlerbehebung ungewollte Rollbacks auslösen würde.
 - **Schlüsselaufbewahrung:** `RESTIC_PASSWORD` und die S3-Zugangsdaten müssen zusätzlich außerhalb des VPS (Passwortmanager) gesichert werden — geht der Server verloren, sind die Off-Site-Snapshots sonst nicht lesbar.
@@ -177,41 +182,69 @@ docker compose run --rm backup-offsite now       # Off-Site-Sync + Heartbeat sof
 docker compose run --rm backup-offsite check     # Repository-Integrität prüfen
 ```
 
-**Wiederherstellen** (lokal ausprobiert: November 2026: Dump, `down -v`, Restore in die leere Datenbank und Restore über bestehende Daten; Dezember 2026: Restore aus einem lokalen `restic`-Repo):
+**Prüfen ohne Server:** `deploy/check-backup.sh` startet die echten Compose-Dateien mit einem lokalen `restic`-Repository und prüft den Besitzer des Volumes, das leere Volume, die Frist von 14 Tagen, den Restore von Bildern und Dump und den Ausfall von je einem der beiden. Es läuft in der CI und von Hand in etwa einer Minute; der Aufruf steht im Kopf der Datei. Den S3-Speicher und den echten Heartbeat-Dienst prüft es nicht.
 
-Liegt der Dump noch lokal in `backups/`:
+**Wiederherstellen** (lokal ausprobiert, der Weg über den Objektspeicher mit einem lokalen `restic`-Repository)
 
-```bash
-cd /opt/personal-projects/slop/tuolino/prod
-docker compose stop backend        # keine Schreibzugriffe während des Restores
-docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-  < backups/tuolino-<zeit>.dump
-docker compose start backend
-```
+Zwei Regeln vorweg:
 
-Liegt kein lokaler Dump mehr vor, zuerst den letzten Snapshot aus dem Off-Site-Repository in ein privates temporäres Verzeichnis (`0700`) holen:
+- **Das Backend bleibt gestoppt, bis Datenbank und Bilder da sind.** Sobald sein Aufräum-Job gebaut ist (Schritt 4 von A19, [ADR 0018](adr/0018-bilder-fuer-rezepte.md)), löscht er beim Start alle Bilder, die in der Datenbank nicht vorkommen. In dieser Zeit auch kein Deployment starten, denn das startet das Backend.
+- **`restic restore latest` immer mit `--tag`.** Dump und Bilder liegen im selben Repository; ohne Tag käme der jüngste Stand von beiden, meist die Bilder.
 
-```bash
-cd /opt/personal-projects/slop/tuolino/prod
-restore_dir=$(mktemp -d)
-docker compose run --rm --entrypoint restic backup-offsite snapshots
-docker compose run --rm -v "$restore_dir":/restore --entrypoint restic backup-offsite restore latest --target /restore
-docker compose stop backend
-docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-  < "$restore_dir"/backups/tuolino-<zeit>.dump
-docker compose start backend
-rm -rf "$restore_dir"
-```
+1. Backend stoppen und nachsehen, welche Stände es gibt. Für einen älteren Stand steht unten statt `latest` die ID aus dieser Liste, bei Dump und Bildern vom selben Tag.
 
-Auf einem ganz neuen Server (noch ohne `.env`) lässt sich `restic` direkt mit den Zugangsdaten aus dem Passwortmanager aufrufen: `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID` (= `BACKUP_S3_ACCESS_KEY_ID`), `AWS_SECRET_ACCESS_KEY` (= `BACKUP_S3_SECRET_ACCESS_KEY`) sowie `RESTIC_HOST=tuolino-prod` (oder `--host ''` bei `restore latest`, sonst findet `latest` unter einem anderen Hostnamen keinen Snapshot).
+   ```bash
+   cd /opt/personal-projects/slop/tuolino/prod
+   docker compose stop backend
+   ls backups/
+   docker compose run --rm --entrypoint restic backup-offsite snapshots
+   ```
 
-Ein Restore stellt auch Konten wieder her, die seit dem Dump gelöscht wurden (Dumps sind bis zu 14 Tage alt). Nach einem Restore sind betroffene Konten deshalb bei Bedarf erneut zu löschen ([ADR 0012](adr/0012-kontoloeschung.md)).
+2. Nur wenn die Volumes weg sind (`down -v` oder neuer Server): Datenbank starten und den Container des Backends anlegen, ohne ihn zu starten. Dabei entsteht das Volume für die Bilder mit dem richtigen Besitzer.
 
-`--clean --if-exists` löscht vorher alle Objekte, die im Dump vorkommen, und legt sie neu an; Daten, die nach dem Dump geschrieben wurden, sind danach weg. Nach einem kompletten Verlust der Datenbank (`down -v` oder neuer Server) zuerst nur `db` starten (`docker compose up -d --wait db`), dann wie oben zurückspielen und erst danach alles starten. Das Backend wendet beim Start nur Migrationen an, die im Dump noch fehlen.
+   ```bash
+   docker compose up -d --wait db
+   docker compose create backend
+   ```
+
+3. Datenbank zurückspielen. Liegt der Dump noch in `backups/`:
+
+   ```bash
+   docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+     < backups/tuolino-<zeit>.dump
+   ```
+
+   Sonst zuerst aus dem Objektspeicher in ein privates temporäres Verzeichnis (`0700`) holen:
+
+   ```bash
+   restore_dir=$(mktemp -d)
+   docker compose run --rm -v "$restore_dir":/restore --entrypoint restic backup-offsite \
+     restore latest --tag db-dump --target /restore
+   docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+     < "$restore_dir"/backups/tuolino-<zeit>.dump
+   rm -rf "$restore_dir"
+   ```
+
+4. Bilder zurückspielen, auch nach dem Restore eines lokalen Dumps: Was seitdem ersetzt oder gelöscht wurde, fehlt im Volume. `--user` ist der Nutzer des Backends, dem das Volume gehört. Andere Dateien im Volume bleiben liegen.
+
+   ```bash
+   docker compose run --rm --user 65532:65532 -v recipe-images:/restore --entrypoint restic backup-offsite \
+     restore latest:/data/images --tag recipe-images --target /restore
+   ```
+
+5. Alles starten: `docker compose up -d --wait`.
+
+**Was nach einem Restore fehlt:** alles, was nach dem Dump geschrieben wurde. Bilder werden eine halbe Stunde nach dem Dump gesichert; wurde eines dazwischen ersetzt oder entfernt, zeigt das Rezept die Farbfläche, bis jemand ein neues hochlädt. Scheiterte an dem Tag eine der beiden Sicherungen, liegen die Stände weiter auseinander. Bilder ohne Eintrag in der Datenbank räumt der Aufräum-Job von selbst weg.
+
+Auf einem ganz neuen Server (noch ohne `.env`) lässt sich `restic` direkt mit den Zugangsdaten aus dem Passwortmanager aufrufen: `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID` (= `BACKUP_S3_ACCESS_KEY_ID`), `AWS_SECRET_ACCESS_KEY` (= `BACKUP_S3_SECRET_ACCESS_KEY`) sowie `RESTIC_HOST=tuolino-prod` (oder `--host ''` bei `restore latest --tag …`, sonst findet `latest` unter einem anderen Hostnamen keinen Snapshot).
+
+Ein Restore stellt auch Konten wieder her, die seit dem Dump gelöscht wurden (Dumps sind bis zu 14 Tage alt). Dasselbe gilt für gelöschte Rezepte und Bilder. Nach einem Restore sind betroffene Konten deshalb bei Bedarf erneut zu löschen ([ADR 0012](adr/0012-kontoloeschung.md)).
+
+`--clean --if-exists` löscht vorher alle Objekte, die im Dump vorkommen, und legt sie neu an; Daten, die nach dem Dump geschrieben wurden, sind danach weg. Das Backend wendet beim Start nur Migrationen an, die im Dump noch fehlen.
 
 **Optional: Zusätzliche Kopie auf den eigenen PC (Pull per `rsync`):**
 
-Wer zusätzlich zum Objektspeicher eine lokale Kopie halten möchte, zieht die Dumps vom PC aus per `rsync` über SSH (kein Push vom VPS auf den PC).
+Wer zusätzlich zum Objektspeicher eine lokale Kopie halten möchte, zieht die Dumps vom PC aus per `rsync` über SSH (kein Push vom VPS auf den PC). Die Bilder sind nicht dabei, sie liegen in einem Volume.
 
 - **Datenschutz & Einschränkungen:** Die Dumps enthalten personenbezogene Daten (Google-Accounts, Namen, Listen). Auf dem PC eine vollständige Festplattenverschlüsselung (z. B. LUKS, FileVault, BitLocker) voraussetzen. `rsync --delete` spiegelt automatisch die 14-Tage-Retention vom VPS (und ebenso Löschungen oder Manipulationen bei einer Kompromittierung des VPS).
 - **Eigener Read-Only-SSH-Key:** Auf dem PC ein eigenes Schlüsselpaar erzeugen (nicht den `deploy`-Key verwenden) und auf dem VPS in `~deploy/.ssh/authorized_keys` strikt auf das Backup-Verzeichnis und Leserechte einschränken (`rrsync` liegt ab rsync 3.2.4 unter `/usr/bin/rrsync`, bei älteren Debian/Ubuntu unter `/usr/share/doc/rsync/scripts/rrsync` und benötigt Python 3):

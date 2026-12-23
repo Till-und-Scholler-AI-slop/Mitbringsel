@@ -109,8 +109,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     logging: *logging
 
-  # Syncs the latest daily dump read-only to an encrypted restic S3 repository
-  # at 03:30 UTC (30 min after backup) and pings an external heartbeat endpoint.
+  # Syncs the latest daily dump and the recipe images, both mounted read-only,
+  # to an encrypted restic S3 repository at 03:30 UTC (30 min after backup)
+  # and pings an external heartbeat endpoint.
   backup-offsite:
     image: restic/restic:0.20.0
     restart: unless-stopped
@@ -132,7 +133,16 @@ services:
           done
           echo "backup-offsite: WARNING heartbeat ping ($$kind) failed" >&2
         }
-        sync_once() {
+        # save <tag> <path> [restic options]: one snapshot, then drop those of
+        # this tag older than 14 days. The tag keeps dumps and images apart.
+        save() {
+          tag=$$1
+          path=$$2
+          shift 2
+          timeout 2h restic backup --tag "$$tag" "$$@" "$$path" &&
+            timeout 2h restic forget --tag "$$tag" --group-by host --keep-within-daily 14d --prune
+        }
+        save_dump() {
           # Back up only the newest non-empty .dump written within the last 24h:
           # filenames carry UTC timestamps, so lexical sort is chronological.
           # Backing up single files instead of all of /backups keeps off-site
@@ -140,17 +150,32 @@ services:
           latest=$$(find /backups -maxdepth 1 -type f -name '*.dump' -size +0c -mmin -1440 | sort | tail -n 1) || latest=
           if [ -z "$$latest" ]; then
             echo "backup-offsite: ERROR no non-empty .dump newer than 24h in /backups" >&2
+            return 1
+          fi
+          save db-dump "$$latest"
+        }
+        # An empty volume is fine: nobody has added an image yet. The backend
+        # writes .tmp files first and renames them when they are complete.
+        save_images() {
+          save recipe-images /data/images --exclude '*.tmp'
+        }
+        sync_once() {
+          # A run killed halfway (e.g. by a deploy) leaves a lock that would
+          # make every later run fail, for the dump as well. This removes only
+          # stale locks; if it fails, the backups below report the reason.
+          timeout 5m restic unlock || true
+          # The dump comes first and neither depends on the other: each one is
+          # saved even if the other fails. One ping at the end covers both.
+          failed=
+          save_dump || failed="$$failed db-dump"
+          save_images || failed="$$failed recipe-images"
+          if [ -n "$$failed" ]; then
+            echo "backup-offsite: ERROR sync failed for:$$failed" >&2
             ping_heartbeat fail "$${BACKUP_HEARTBEAT_URL%/}/fail"
             return 1
           fi
-          if timeout 2h restic backup --tag db-dump "$$latest" && timeout 2h restic forget --tag db-dump --group-by host --keep-within-daily 14d --prune; then
-            echo "backup-offsite: sync complete"
-            ping_heartbeat ok "$$BACKUP_HEARTBEAT_URL"
-          else
-            echo "backup-offsite: ERROR restic sync failed" >&2
-            ping_heartbeat fail "$${BACKUP_HEARTBEAT_URL%/}/fail"
-            return 1
-          fi
+          echo "backup-offsite: sync complete"
+          ping_heartbeat ok "$$BACKUP_HEARTBEAT_URL"
         }
         case $${1:-daily} in
           now) sync_once ;;
@@ -189,6 +214,9 @@ services:
     user: ${BACKUP_USER:?BACKUP_USER is required, e.g. the uid:gid of deploy}
     volumes:
       - ${BACKUP_DIR:-./backups}:/backups:ro
+      # The backend's volume. Files in it must be readable for everyone
+      # (0644), because this container runs as another user.
+      - recipe-images:/data/images:ro
     networks: [offsite]
     read_only: true
     tmpfs: [/tmp]
