@@ -1384,6 +1384,60 @@ describe('while it is being sent', () => {
     expect(server.image()).toBeNull()
   })
 
+  it('brings a removed image back on top of what arrived meanwhile', async () => {
+    const { store } = await openTab()
+    const { held, image } = await uploading(store)
+    await store.startEdit(R1)
+    store.cropImage(R1, CROP)
+    const undo = store.removeImageWithUndo(R1)!
+    held.resolve()
+    expect(await image).toEqual({ kind: 'sent' })
+
+    undo()
+
+    expect(store.draftImage(R1).image).toMatchObject(CROP)
+    const result = await store.saveDraft(R1)
+    expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
+    // The photo is there already, so only its crop goes.
+    expect(server.log.map((entry) => entry.split(' ')[0])).toEqual(['put', 'crop'])
+    expect(server.image()).toMatchObject(CROP)
+  })
+
+  it('brings a new photo back after the removal before it arrived', async () => {
+    const { store } = await openTab()
+    const held = server.hold()
+    await store.startEdit(R1)
+    store.removeImage(R1)
+    const saved = await store.saveDraft(R1)
+    await store.startEdit(R1)
+    store.chooseImage(R1, photo(1))
+    const undo = store.removeImageWithUndo(R1)!
+    held.resolve()
+    expect(saved.kind === 'saved' && (await saved.image)).toEqual({ kind: 'sent' })
+
+    undo()
+
+    const result = await store.saveDraft(R1)
+    expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
+  })
+
+  it('still asks if someone else added an image before the photo came back', async () => {
+    server.setImage(R1, null)
+    const { store } = await openTab()
+    await store.fetch(R1)
+    await store.startEdit(R1)
+    store.chooseImage(R1, photo(1))
+    const undo = store.removeImageWithUndo(R1)!
+    server.setImage(R1, makeRecipeImage({ id: 'theirs' }))
+    await store.fetch(R1)
+
+    undo()
+
+    const result = await store.saveDraft(R1)
+    expect(result.kind === 'saved' && (await result.image)).toMatchObject({ kind: 'conflict' })
+    expect(server.image()?.id).toBe('theirs')
+  })
+
   it('ends when the recipe is deleted here, without a word from elsewhere', async () => {
     const { store, data } = await openTab()
     const held = server.hold()

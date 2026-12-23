@@ -404,12 +404,22 @@ export function createRecipeImages(
   /**
    * The way back to the image the draft has now, for "Rückgängig" after
    * taking it away. It does nothing once the draft has an image again.
+   * What was sent meanwhile has moved the base: the change goes on from
+   * there. But an image that came from elsewhere after the draft was empty
+   * was never seen by the change, so its old base stays and sending asks.
    */
   function undoOfRemoval(id: string): () => void {
     const before = entries.value[id]?.draft
     return () => {
-      if (entries.value[id]?.draft && topChange(id, { draft: true })?.kind !== 'removed') return
-      setDraft(id, (key, changedAt) => (before ? { ...before, key, changedAt } : null))
+      const removal = entries.value[id]?.draft
+      if (removal && topChange(id, { draft: true })?.kind !== 'removed') return
+      setDraft(id, (key, changedAt, base) => {
+        if (!before) return null
+        const back = { ...before, key, changedAt }
+        if (!removal && base.image) return back
+        const entry: ImageEntry = { id, draft: back, attempts: [] }
+        return rebased(entry, before.base.imageSeq, base).draft ?? null
+      })
     }
   }
 
