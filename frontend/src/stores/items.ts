@@ -54,7 +54,8 @@ import type {
   UpdateItemRequest,
 } from '@/types/api'
 
-// The error code of the API for an item that does not exist (anymore).
+// The error code of the API for an item that does not exist (anymore). Also its
+// answer to a create in a list that is gone (a batch gets LIST_NOT_FOUND).
 const ITEM_NOT_FOUND = 'ITEM_NOT_FOUND'
 // The error code of the API for a create whose ID belongs to another item,
 // e.g. one deleted since: sending a create again after a delete.
@@ -281,11 +282,11 @@ export function defineItemsStore(
     // answers and must not put the old user's items back.
     let generation = 0
 
-    // IDs of items known to be deleted (explicit deletion or refused create).
-    // Deleting wins over every edit, so a late state of such an item is
-    // dropped whatever its serverSeq or list. Reactive: an item that only a
-    // pending create shows disappears when its ID gets a tombstone, without
-    // any change to byList.
+    // IDs of items known to be deleted (not those of a refused create, see
+    // refusedIds). Deleting wins over every edit, so a late state of such an
+    // item is dropped whatever its serverSeq or list. Reactive: an item that
+    // only a pending create shows disappears when its ID gets a tombstone,
+    // without any change to byList.
     const tombstones = reactive(new Set<string>())
 
     // Items last seen by takeServerItem() in a list that is not loaded. Keeps
@@ -300,6 +301,15 @@ export function defineItemsStore(
     // like tombstones so shown and isDeleted stay consistent. Mutually
     // exclusive with byList, seenElsewhere and tombstones.
     const missingFrom = reactive(new Map<string, { listId: string; serverSeq: number }>())
+
+    // New IDs of a refused create or batch: the change must not show them any
+    // more. No tombstone, as a refusal does not prove that the server never
+    // stored them: an earlier try may have, with its answer lost, and then
+    // someone moved the item and deleted the list (#494). Often we cannot tell
+    // yet, because after a reload or reconnect the refusal comes before the
+    // load. So these IDs block only the pending change, never a state from
+    // the server.
+    const refusedIds = reactive(new Set<string>())
 
     // A logical clock instead of timestamps: it only counts, so it cannot go
     // backwards or tie. touchedAt says when an item last got a state from the
@@ -369,6 +379,7 @@ export function defineItemsStore(
       tombstones.clear()
       seenElsewhere.clear()
       missingFrom.clear()
+      refusedIds.clear()
       touchedAt.clear()
       appliedLoadStart.clear()
       forgottenAt.clear()
@@ -512,6 +523,12 @@ export function defineItemsStore(
       local.value.filter((queued) => !stored.value.some((entry) => matchesEntry(queued, entry))),
     )
 
+    // A pending create of this ID shows nothing (any more), unless the store
+    // holds the item from the server.
+    function isGone(itemId: string): boolean {
+      return tombstones.has(itemId) || missingFrom.has(itemId) || refusedIds.has(itemId)
+    }
+
     // The items of the server by ID, for foldPending. Only a pending batch
     // asks for them, so without one this is never computed. A batch names up
     // to 100 items; looking each up with locate() would be slow.
@@ -538,7 +555,7 @@ export function defineItemsStore(
         currentUserId(),
         {
           get: (itemId) => serverItems.value.get(itemId),
-          isTombstoned: (itemId) => tombstones.has(itemId) || missingFrom.has(itemId),
+          isTombstoned: isGone,
         },
       ),
     )
@@ -618,7 +635,7 @@ export function defineItemsStore(
       for (const [itemId, change] of changes) {
         if (!change.created || onServer.has(itemId)) continue
         const item = applyPending(undefined, change, {
-          tombstoned: tombstones.has(itemId) || missingFrom.has(itemId),
+          tombstoned: isGone(itemId),
         })
         if (item) place(item, null)
       }
@@ -675,13 +692,15 @@ export function defineItemsStore(
     /**
      * Whether the item is deleted or on its way to be: the server deleted
      * it (tombstone), a load answer no longer listed it (missingFrom, until a
-     * newer state proves a move), or a removal of this or another tab hides
-     * it (an undo toast, a pending remove, or a pending removeChecked while
-     * it is checked). False for an item that only left the loaded lists, e.g.
+     * newer state proves a move), its create was refused and no state from the
+     * server says otherwise, or a removal of this or another tab hides it (an
+     * undo toast, a pending remove, or a pending removeChecked while it is
+     * checked). False for an item that only left the loaded lists, e.g.
      * moved to a list that is not loaded (seenElsewhere).
      */
     function isDeleted(itemId: string): boolean {
       if (tombstones.has(itemId) || missingFrom.has(itemId)) return true
+      if (refusedIds.has(itemId) && !wasStored(itemId)) return true
       const change = pending.value.get(itemId)
       if (!change) return false
       if (change.removed) return true
@@ -706,6 +725,17 @@ export function defineItemsStore(
         }
       }
       return undefined
+    }
+
+    // Whether the server ever told us about the item, also if it is deleted or
+    // in a list that is not loaded.
+    function wasStored(itemId: string): boolean {
+      return (
+        tombstones.has(itemId) ||
+        missingFrom.has(itemId) ||
+        seenElsewhere.has(itemId) ||
+        locate(itemId) !== undefined
+      )
     }
 
     // Takes the item out of the list that holds it and writes that list back.
@@ -1165,17 +1195,24 @@ export function defineItemsStore(
       }
     }
 
+    // The new items of a refused create or batch: the change does not show them
+    // any more, also if another tab still lists it. Returns whether an earlier
+    // try was stored, so that "could not be added" would be wrong. All of a
+    // batch is stored or nothing, so one item is enough, as on the server.
+    function refuseNew(itemIds: string[]): boolean {
+      for (const itemId of itemIds) refusedIds.add(itemId)
+      return itemIds.some(wasStored)
+    }
+
     // onRejected: the change left the outbox unsent or refused, so the items
     // show the state of the server again, and the listeners say why.
     function takeRejection(entry: OutboxEntry, error: ApiError) {
       const change = entry.change
       if (change.kind === 'addBatch') {
         settle(entry.seq)
-        // As with a refused create: the server never stored the new items, so
-        // another tab that still lists the batch must not show them.
-        for (const itemId of newIdsOf(change.batch)) forget(itemId)
-        // Always reported, also for a deleted list: unlike the removals, the
-        // user wanted something that is not there now.
+        if (refuseNew(newIdsOf(change.batch))) return
+        // Also reported for a deleted list: unlike the removals, the user
+        // wanted something that is not there now.
         for (const listener of [...rejectionListeners]) {
           listener({ kind: 'addBatch', name: change.recipeTitle, code: error.code })
         }
@@ -1212,18 +1249,16 @@ export function defineItemsStore(
       const server = locate(itemId)?.item
       settle(entry.seq)
 
-      // Someone else deleted the item (or its list) meanwhile: it goes
-      // anyway, so there is nothing to report (ADR 0006, addendum #132).
-      if (
-        error.code === ITEM_NOT_FOUND ||
-        (change.kind === 'create' && error.code === ITEM_ID_TAKEN)
-      ) {
+      // Someone else deleted the item meanwhile: it goes anyway, so there is
+      // nothing to report (ADR 0006, addendum #132).
+      const isCreate = change.kind === 'create'
+      if (error.code === (isCreate ? ITEM_ID_TAKEN : ITEM_NOT_FOUND)) {
         forget(itemId)
         return
       }
-      // The server never stored the item: a create of the same ID that
-      // another tab still lists must not show it.
-      if (change.kind === 'create') forget(change.item.id)
+      // For a create, ITEM_NOT_FOUND means that the list is gone. That is not
+      // reported either, but the item may live on in another list.
+      if (isCreate && (refuseNew([itemId]) || error.code === ITEM_NOT_FOUND)) return
 
       const kind = rejectionKindOf(change)
       const name = change.kind === 'create' ? change.item.name : server?.name

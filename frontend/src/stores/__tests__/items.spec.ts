@@ -2138,7 +2138,7 @@ describe('items store: rejections', () => {
     expect(rejections).toEqual([])
   })
 
-  it('tombstones an expired create and reports OUTBOX_EXPIRED', async () => {
+  it('hides an expired create and reports OUTBOX_EXPIRED', async () => {
     const { store, outbox } = setup(fakeService([item('i1', 'Milch')]))
     const rejections: ItemRejection[] = []
     store.onRejected((r) => rejections.push(r))
@@ -2146,7 +2146,7 @@ describe('items store: rejections', () => {
 
     await store.create('l1', { name: 'Käse' })
     outbox.reject(new ApiError(ERROR_CODE_OUTBOX_EXPIRED))
-    // Even if another tab still holds a create for the same ID, tombstone hides it.
+    // Even if another tab still holds a create for the same ID, it stays hidden.
     outbox.fromOtherTab({
       kind: 'create',
       listId: 'l1',
@@ -2155,26 +2155,152 @@ describe('items store: rejections', () => {
     await flushPromises()
 
     expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
+    expect(store.isDeleted('new-1')).toBe(true)
     expect(rejections).toEqual([{ kind: 'create', name: 'Käse', code: ERROR_CODE_OUTBOX_EXPIRED }])
   })
 
-  it('removes an item already in byList at once when its create is rejected', async () => {
-    const { store, events, outbox } = setup(fakeService([item('i1', 'Milch')]))
-    const rejections: ItemRejection[] = []
-    store.onRejected((r) => rejections.push(r))
-    await store.load('l1')
+  // The server stored the new items, but its answer got lost. Then someone
+  // moved the cheese to l2 and deleted l1, so the second try is refused (#494).
+  // For a deleted list the server answers a create with ITEM_NOT_FOUND, which
+  // is dropped silently, and a batch with LIST_NOT_FOUND.
+  describe.each<[string, OutboxChange, string, ItemRejection[]]>([
+    [
+      'create',
+      { kind: 'create', listId: 'l1', item: { id: 'cheese', name: 'Käse', sortKey: 'a1' } },
+      'ITEM_NOT_FOUND',
+      [],
+    ],
+    [
+      'addBatch',
+      {
+        kind: 'addBatch',
+        listId: 'l1',
+        recipeTitle: 'Lasagne',
+        batch: {
+          recipeId: 'r1',
+          clock: formatHLC(NOW, 0, 'tab'),
+          creates: [
+            { id: 'cheese', name: 'Käse', sortKey: 'a1' },
+            { id: 'salt', name: 'Salz', sortKey: 'a2' },
+          ],
+          updates: [],
+        },
+      },
+      'LIST_NOT_FOUND',
+      [{ kind: 'addBatch', name: 'Lasagne', code: 'LIST_NOT_FOUND' }],
+    ],
+  ])('a refused %s that the server has stored', (_, change, code, reported) => {
+    const cheese = later(item('cheese', 'Käse', 'l2'), 5)
+    const listGone = new ApiError(code, 404)
 
-    await store.create('l1', { name: 'Käse' })
-    // Event arrived first and put the item into byList, then the outbox rejects the create.
-    events.emit(changed(item('new-1', 'Käse', 'l1')))
-    expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Käse'])
+    // As after a reload: the change waits in the outbox, nothing is loaded.
+    function reloaded(server: Item[] = [cheese], storage = fakeStorage()) {
+      const outbox = createFakeOutbox()
+      outbox.fromOtherTab(change)
+      const service = fakeService(server)
+      const all = setup(service, ANNA, storage, outbox)
+      const rejections: ItemRejection[] = []
+      all.store.onRejected((r) => rejections.push(r))
+      return { ...all, service, storage, rejections }
+    }
 
-    outbox.reject(new ApiError(ERROR_CODE_OUTBOX_EXPIRED))
-    await flushPromises()
+    it('shows the item that a load brings after the refusal', async () => {
+      const { store, outbox, storage, rejections } = reloaded()
 
-    expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
-    expect(store.isDeleted('new-1')).toBe(true)
-    expect(rejections).toEqual([{ kind: 'create', name: 'Käse', code: ERROR_CODE_OUTBOX_EXPIRED }])
+      outbox.reject(listGone)
+      await store.loadGroup('g1')
+      await flushPromises()
+
+      expect(names(store.itemsOf('l2'))).toEqual(['Käse'])
+      expect(store.isDeleted('cheese')).toBe(false)
+      expect(names(storage.items.l2!)).toEqual(['Käse'])
+      // Nothing told the store yet that the server has the item.
+      expect(rejections).toEqual(reported)
+    })
+
+    it('shows the item that the device has stored, offline', async () => {
+      const { store, outbox, service } = reloaded([], fakeStorage({ l2: [cheese] }))
+      service.list.mockRejectedValue(new ApiError(ERROR_CODE_NETWORK))
+
+      outbox.reject(listGone)
+      await store.load('l2')
+
+      expect(names(store.itemsOf('l2'))).toEqual(['Käse'])
+    })
+
+    it('shows the item that an event brings after the refusal', async () => {
+      const { store, outbox, events } = reloaded([])
+      await store.load('l2')
+
+      outbox.reject(listGone)
+      events.emit(changed(cheese))
+
+      expect(names(store.itemsOf('l2'))).toEqual(['Käse'])
+      expect(store.isDeleted('cheese')).toBe(false)
+    })
+
+    it('keeps an item it knows from the server and reports nothing', async () => {
+      const { store, outbox, storage, rejections } = reloaded()
+      await store.load('l2')
+
+      outbox.reject(listGone)
+      await flushPromises()
+
+      expect(names(store.itemsOf('l2'))).toEqual(['Käse'])
+      expect(store.isDeleted('cheese')).toBe(false)
+      expect(names(storage.items.l2!)).toEqual(['Käse'])
+      expect(rejections).toEqual([])
+    })
+
+    it('knows an item in a list that is not loaded, too', async () => {
+      const { store, outbox, events, rejections } = reloaded()
+      events.emit(changed(cheese))
+
+      outbox.reject(listGone)
+      expect(store.isDeleted('cheese')).toBe(false)
+      await store.load('l2')
+
+      expect(names(store.itemsOf('l2'))).toEqual(['Käse'])
+      expect(rejections).toEqual([])
+    })
+
+    it('reports nothing if the item was stored and is deleted', async () => {
+      const { store, outbox, events, rejections } = reloaded()
+      await store.load('l2')
+      events.emit(deleted('l2', 'cheese', 6))
+
+      outbox.reject(listGone)
+      events.emit(changed(later(cheese, 5)))
+
+      expect(store.itemsOf('l2')).toEqual([])
+      expect(store.isDeleted('cheese')).toBe(true)
+      expect(rejections).toEqual([])
+    })
+
+    it('lets a deletion after the refusal win', async () => {
+      const { store, outbox, events } = reloaded()
+      outbox.reject(listGone)
+      await store.load('l2')
+
+      events.emit(deleted('l2', 'cheese', 6))
+      events.emit(changed(later(cheese, 5)))
+
+      expect(store.itemsOf('l2')).toEqual([])
+      expect(store.isDeleted('cheese')).toBe(true)
+    })
+
+    it('keeps the item on its own list if the change only expired', async () => {
+      const { store, outbox, rejections } = reloaded([item('cheese', 'Käse')])
+      await store.load('l1')
+
+      outbox.reject(new ApiError(ERROR_CODE_OUTBOX_EXPIRED))
+      // Another tab may still list the change: what nobody stored stays away.
+      outbox.fromOtherTab(change)
+      await flushPromises()
+
+      expect(names(store.itemsOf('l1'))).toEqual(['Käse'])
+      expect(rejections).toEqual([])
+    })
   })
 
   it('reports nothing when the item name is unknown', async () => {
