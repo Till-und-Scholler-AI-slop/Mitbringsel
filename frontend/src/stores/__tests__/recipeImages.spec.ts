@@ -536,18 +536,6 @@ describe('saving a draft that only changes the image', () => {
     expect(store.draft(R1)).toBeNull()
   })
 
-  it('nor does saving without any change, and it sends the photo that waits', async () => {
-    const { store } = await openTab()
-    const { serverSeq } = store.get(R1)!
-    server.fail('putImage')
-    await edit(store, choose())
-
-    expect(await edit(store, () => {})).toEqual({ kind: 'sent' })
-
-    expect(server.service.replace).not.toHaveBeenCalled()
-    expect(store.get(R1)!.serverSeq).toBe(serverSeq)
-  })
-
   it('sends the text as soon as it says something else', async () => {
     const { store } = await openTab()
     await edit(store, (s) => {

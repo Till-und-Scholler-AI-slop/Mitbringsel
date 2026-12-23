@@ -1006,12 +1006,11 @@ export function defineRecipesStore(
             }
             recipe = await service.replace(sent.id, recipe.serverSeq, content)
           }
-        } else if (leavesText(sent, content)) {
-          // Only the image changed, or nothing. Replacing the text by itself
-          // would make it a new version, and a draft on another device would
-          // ask about a change that is none (ADR 0018, point 6). But another
-          // device may have changed the text: then it is a conflict, as with
-          // replace().
+        } else if (changesOnlyImage(sent, content)) {
+          // Replacing the text by itself would make it a new version, and a
+          // draft on another device would ask about a change that is none
+          // (ADR 0018, point 6). But another device may have changed the
+          // text: then it is a conflict, as with replace().
           recipe = await service.get(sent.id)
           if (!sameContent(recipe, content)) return conflict(started, recipe)
         } else {
@@ -1026,11 +1025,12 @@ export function defineRecipesStore(
       }
     }
 
-    // Whether a draft says word for word what the version it is based on says.
-    // In doubt (this device does not hold that version) it does not.
-    function leavesText(draft: RecipeDraft, content: RecipeContent): boolean {
+    // Whether a draft changes the image and says word for word what the
+    // version it is based on says. In doubt (this device does not hold that
+    // version) it does not.
+    function changesOnlyImage(draft: RecipeDraft, content: RecipeContent): boolean {
       const base = recipes.value[draft.id]
-      if (base?.serverSeq !== draft.baseSeq) return false
+      if (!draft.imageChange || base?.serverSeq !== draft.baseSeq) return false
       return sameContent(base, content)
     }
 
