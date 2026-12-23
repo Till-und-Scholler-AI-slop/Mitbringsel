@@ -35,6 +35,7 @@ import {
   normalizeRecipeContent,
   type RecipeDraft,
 } from '../recipeContent'
+import { needsOf } from '../recipeMerge'
 import { makeRecipe } from '@/test/fixtures'
 
 interface Case {
@@ -431,6 +432,31 @@ describe('slipOf', () => {
       },
     ])
     expect(slipCount(slip)).toBe(2)
+  })
+
+  it.each<{ name: string; quantities: number[]; want: number }>([
+    { name: 'three times ⅔', quantities: [0.667, 0.667, 0.667], want: 2 },
+    { name: 'three times ⅓', quantities: [0.333, 0.333, 0.333], want: 1 },
+    { name: 'twice ⅔', quantities: [0.667, 0.667], want: 1.333 },
+    { name: '1⅓ and ⅔', quantities: [1.333, 0.667], want: 2 },
+    { name: '⅓ and ½', quantities: [0.333, 0.5], want: 0.833 },
+    { name: '⅓, ½ and ⅔', quantities: [0.333, 0.5, 0.667], want: 1.5 },
+    { name: 'six times a sixth, which is no third', quantities: Array(6).fill(0.167), want: 1.002 },
+    { name: 'no floating point noise', quantities: [0.1, 0.2], want: 0.3 },
+    { name: 'a third alone stays as it is stored', quantities: [0.667], want: 0.667 },
+  ])('adds up what was typed: $name', ({ quantities, want }) => {
+    const ingredients = quantities.map((quantity, i) =>
+      ing('Mehl', i + 1, { quantity, unit: 'kg' }),
+    )
+    const steps = quantities.map((_, i) => `Schritt ${i + 1}`)
+
+    const slip = slipOf(content(steps, ingredients))
+
+    expect(slip.flatMap((g) => g.rows.map((r) => r.quantity))).toEqual([want])
+    // The list says the same.
+    const text = { decimalSeparator: ',', unitWord: () => 'kg' } as const
+    const [need] = needsOf(ingredients, { from: 4, to: 4 }, text, 'de')
+    expect(need).toMatchObject({ quantity: want, unit: 'kg' })
   })
 
   it('keeps the same ingredient with a different note apart', () => {

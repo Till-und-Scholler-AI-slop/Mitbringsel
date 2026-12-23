@@ -207,10 +207,7 @@ function mergeNeed(
   for (const open of sameName) {
     if (open.quantity === null || taken.has(open.id)) continue
     if (measureOf(open.unit).kind !== measureOf(amount.unit).kind) continue
-    const total = withinLimit({
-      quantity: round(open.quantity + convert(amount, open.unit)),
-      unit: open.unit,
-    })
+    const total = withinLimit(addAmounts({ quantity: open.quantity, unit: open.unit }, amount))
     // Only the sum is too large: a new item next to it.
     if (!total) break
     const note = noteWithShare(open, need, amount, recipe, text)
@@ -472,6 +469,17 @@ function measureOf(unit: Unit | null | undefined): Measure {
 // The quantity in another unit of the same kind.
 function convert(amount: Amount, to: Unit | null): number {
   return (amount.quantity * measureOf(amount.unit).size) / measureOf(to).size
+}
+
+// Both amounts in the unit of the first. In one unit thirds add up as they
+// were typed, as in the note: three times 0.667 kg are 2 kg. In two units
+// they count as stored: ⅓ l adds 333 ml to an item in ml, not 333.333.
+function addAmounts(a: Amount, b: Amount): Amount {
+  const isOneUnit = measureOf(a.unit).size === measureOf(b.unit).size
+  const sum = isOneUnit
+    ? exactQuantity(a.quantity) + exactQuantity(b.quantity)
+    : a.quantity + convert(b, a.unit)
+  return { quantity: round(sum), unit: a.unit }
 }
 
 // The amount if an item can say it, if need be in kg or l; otherwise null.

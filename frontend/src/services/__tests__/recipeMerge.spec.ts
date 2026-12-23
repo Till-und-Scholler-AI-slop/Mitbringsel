@@ -711,6 +711,43 @@ describe('mergeNeeds', () => {
     expect(brief(merge(items, ingredients))).toEqual(want)
   })
 
+  it.each<{ name: string; start: MergeItem; ingredient: NeedIngredient; want: number[] }>([
+    {
+      name: '⅔ kg',
+      start: open('Mehl', 0.667, 'kg'),
+      ingredient: ing('Mehl', 0.667, 'kg'),
+      want: [1.333, 2, 2.667, 3.333, 4],
+    },
+    {
+      name: '⅓ kg',
+      start: open('Mehl', 0.333, 'kg'),
+      ingredient: ing('Mehl', 0.333, 'kg'),
+      want: [0.667, 1, 1.333, 1.667, 2],
+    },
+    {
+      // Each time as so many whole millilitres.
+      name: '⅓ l onto ml',
+      start: open('Milch', 500, 'ml'),
+      ingredient: ing('Milch', 0.333, 'l'),
+      want: [833, 1166, 1499],
+    },
+    {
+      name: '333 ml onto l, which is no third',
+      start: open('Milch', 1, 'l'),
+      ingredient: ing('Milch', 333, 'ml'),
+      want: [1.333, 1.666, 1.999],
+    },
+  ])('adds up thirds put on the list again and again: $name', ({ start, ingredient, want }) => {
+    let item = start
+    const totals = want.map(() => {
+      const [row] = merge([item], [ingredient])
+      if (row?.kind !== 'update') throw new Error(`expected an update, got ${row?.kind}`)
+      item = { ...item, quantity: row.quantity, unit: row.unit }
+      return row.quantity
+    })
+    expect(totals).toEqual(want)
+  })
+
   it('puts cans in a row of their own', () => {
     expect(results(merge([open('Tomaten', 500, 'g')], [ing('Tomaten', 2, 'can')]))).toEqual([
       { kind: 'create', item: fields('Tomaten', null, null, '2 Dosen'), beside: 'Tomaten' },
