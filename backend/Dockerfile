@@ -20,11 +20,19 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
 
+# The empty folder for recipe images; the runtime stage has no mkdir.
+RUN mkdir -p /out/data/images
+
 # Runtime stage: distroless has no shell and no package manager, only CA
 # certificates and timezone data. The :nonroot tag runs as UID 65532.
 FROM gcr.io/distroless/static-debian13:nonroot
 
 COPY --from=build /out/server /server
+
+# A new volume belongs to root, and the server could not write to it. If the
+# folder already exists in the image, Docker gives an empty volume mounted
+# there the same owner. So this line must stay, although the folder is empty.
+COPY --from=build --chown=nonroot:nonroot /out/data /data
 
 ENV HTTP_ADDR=:8080
 EXPOSE 8080

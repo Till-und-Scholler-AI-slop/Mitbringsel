@@ -58,9 +58,15 @@ services:
       PUBLIC_BASE_URL: https://${APP_DOMAIN}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?GOOGLE_CLIENT_SECRET is required}
+      # The mount point of the volume below. Fixed, because the Dockerfile
+      # creates exactly this folder with the right owner.
+      IMAGE_DIR: /data/images
+    volumes:
+      - recipe-images:/data/images
     # proxy: reachable by Traefik and able to call external APIs (Google).
     networks: [internal, proxy]
-    # The server writes nothing to disk and needs no Linux capabilities.
+    # The server writes only to the volume above and needs no Linux
+    # capabilities.
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -102,6 +108,8 @@ services:
 
 volumes:
   pgdata:
+  # Images of recipes (ADR 0018). Docker creates it on the first start.
+  recipe-images:
 
 networks:
   # Only db and backend. internal: true also cuts it off from the internet,
