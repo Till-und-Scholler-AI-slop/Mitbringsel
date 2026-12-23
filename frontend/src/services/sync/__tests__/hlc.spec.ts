@@ -2,15 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import {
-  MAX_CLOCK_SKEW_MS,
-  createClock,
-  formatHLC,
-  hlcParts,
-  parseHLC,
-  randomNode,
-  type HLC,
-} from '../hlc'
+import { createClock, formatHLC, hlcParts, parseHLC, randomNode, type HLC } from '../hlc'
 
 interface Case {
   name: string
@@ -37,6 +29,7 @@ function hlc(s: string): HLC {
 
 // 2026-03-01T10:00:00Z, the time the Go tests use.
 const at = Date.UTC(2026, 2, 1, 10)
+const HOUR_MS = 60 * 60 * 1000
 
 describe('parseHLC (shared cases)', () => {
   it.each(cases.valid)('accepts $name', ({ in: s }) => {
@@ -180,16 +173,27 @@ describe('createClock', () => {
       expect(hlcParts(clock.next())).toEqual({ wallMs: at, counter: 8, node: 'tab' })
     })
 
-    it('ignores a clock too far ahead of the device time', () => {
+    // The server limits the clocks it stores, so one that looks far ahead
+    // means that this device runs behind (#516).
+    it('takes a clock an hour ahead of the device time', () => {
       const { clock } = clockAt(at)
-      clock.observe(formatHLC(at + MAX_CLOCK_SKEW_MS + 1, 0, 'broken'))
-      expect(hlcParts(clock.next())).toEqual({ wallMs: at, counter: 0, node: 'tab' })
+      const seen = formatHLC(at + HOUR_MS, 3, 'zzz')
+      clock.observe(seen)
+
+      const next = clock.next()
+      expect(hlcParts(next)).toEqual({ wallMs: at + HOUR_MS, counter: 4, node: 'tab' })
+      expect(seen < next).toBe(true)
     })
 
-    it('takes a clock right at the limit', () => {
-      const { clock } = clockAt(at)
-      clock.observe(formatHLC(at + MAX_CLOCK_SKEW_MS, 0, 'ahead'))
-      expect(hlcParts(clock.next()).wallMs).toBe(at + MAX_CLOCK_SKEW_MS)
+    it('stamps the device time again once that is set right', () => {
+      const { clock, set } = clockAt(at)
+      clock.observe(formatHLC(at + HOUR_MS, 3, 'zzz'))
+      const behind = clock.next()
+
+      set(at + HOUR_MS + 1)
+      const right = clock.next()
+      expect(hlcParts(right)).toEqual({ wallMs: at + HOUR_MS + 1, counter: 0, node: 'tab' })
+      expect(behind < right).toBe(true)
     })
 
     it('ignores what is not a clock', () => {

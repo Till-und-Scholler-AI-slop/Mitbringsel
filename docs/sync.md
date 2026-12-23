@@ -65,6 +65,7 @@ Status: entschieden (siehe [ADR 0004](adr/0004-lww-pro-feld.md)).
 - **Archivierte Listen:** Artikel in einer archivierten Liste bleiben änderbar, damit Offline-Änderungen aus der Zeit vor dem Archivieren nicht verloren gehen; sie lassen sich auch aus ihr herausverschieben. Das Verschieben in eine archivierte Liste ist `409 LIST_ARCHIVED`.
 - **Löschen gewinnt:** Gelöschte Artikel werden als Tombstone (`deleted_at`) markiert und nicht wiederbelebt, auch wenn später eine Offline-Bearbeitung eintrifft. Tombstones werden nach 30 Tagen endgültig entfernt.
 - **Gleichstand:** Bei identischem Zeitstempel entscheidet der lexikografische Vergleich der Client-IDs, damit alle Geräte zum selben Ergebnis kommen.
+- **Nachgehende Geräteuhren ([#516](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/516)):** Der Client übernimmt jede Uhr, die er sieht, auch wenn sie seiner Geräteuhr weit voraus ist; dann geht meist das Gerät nach. So gewinnt, wer einen Stand gesehen hat und ihn danach ändert, egal wie weit sein Gerät nachgeht. Vor Uhren weit in der Zukunft schützt allein die Grenze des Servers. **Jeder neue Schreibweg auf dem Server muss die gesendete Uhr deshalb durch diese Grenze schicken, bevor er sie speichert** (`backend/internal/item/merge.go`). Was bleibt, steht als bekannte Grenze in [ADR 0006](adr/0006-offline-phase-6.md) (Nachtrag #516).
 
 ## Synchronisationsablauf
 

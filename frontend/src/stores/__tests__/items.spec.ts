@@ -2071,6 +2071,69 @@ describe('items store: HLC', () => {
 
     expect(clockOf(outbox.changes()[4]!) > batchClock).toBe(true)
   })
+
+  // To a device that runs behind, the right clocks of the others look far
+  // ahead. It must take them all the same, or its change loses (#516).
+  describe.each([10, 60])('on a device %i minutes behind', (minutes) => {
+    // Anna checks the item, at the right time.
+    const seen = ahead(minutes, 0, 'anna')
+    const plain = item('i1', 'Milch')
+    const checked = later(item('i1', 'Milch', 'l1', true), 2)
+    checked.clocks = { ...checked.clocks, checked: seen }
+
+    const cases: [source: string, see: () => Promise<ReturnType<typeof setup>>][] = [
+      [
+        'a load',
+        async () => {
+          const app = setup(fakeService([checked]))
+          await app.store.load('l1')
+          return app
+        },
+      ],
+      [
+        'an event',
+        async () => {
+          const app = setup(fakeService([plain]))
+          await app.store.load('l1')
+          app.events.emit(changed(checked))
+          return app
+        },
+      ],
+      [
+        'the device storage',
+        async () => {
+          const service = fakeService()
+          service.list.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
+          const app = setup(service, ANNA, fakeStorage({ l1: [checked] }))
+          await app.store.load('l1')
+          return app
+        },
+      ],
+      [
+        'the outbox of another tab',
+        async () => {
+          const app = setup(fakeService([plain]))
+          await app.store.load('l1')
+          app.outbox.fromOtherTab({
+            kind: 'update',
+            itemId: 'i1',
+            change: { checked: true, clock: seen },
+          })
+          await flushPromises()
+          return app
+        },
+      ],
+    ]
+
+    it.each(cases)('a change is later than what it saw from %s', async (_, see) => {
+      const { store, outbox } = await see()
+      expect(store.byId('i1')?.checked).toBe(true)
+
+      await store.setChecked('i1', false)
+
+      expect(clockOf(outbox.changes().at(-1)!) > seen).toBe(true)
+    })
+  })
 })
 
 describe('items store: rejections', () => {
