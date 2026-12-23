@@ -848,6 +848,60 @@ describe('mergeNeeds', () => {
         expect(noteOf({ note }, quiche, ingredients, text)).toEqual({ from: note, to })
       })
 
+      const butterEn = [ing('Mehl', 1.25, 'kg'), ing('Mehl', 1, 'tbsp')]
+      it.each<{
+        title: string
+        note: string
+        ingredients?: NeedIngredient[]
+        text?: MergeText
+        to: string
+      }>([
+        {
+          title: 'Suppe für Gäste',
+          note: '200 g für Suppe für Gäste',
+          to: '400 g für Suppe für Gäste',
+        },
+        {
+          title: 'Quiche + Salat',
+          note: 'Bio · 150 g + 1 EL für Quiche + Salat · 2 für Salat',
+          ingredients: butter,
+          to: 'Bio · 300 g + 2 EL für Quiche + Salat · 2 für Salat',
+        },
+        { title: 'für Gäste', note: '200 g für für Gäste', to: '400 g für für Gäste' },
+        {
+          title: 'Soup for two',
+          note: '1.2 kg + 1 tbsp for Soup for two',
+          ingredients: butterEn,
+          text: en,
+          to: '2.45 kg + 2 tbsp for Soup for two',
+        },
+        // The sign of the other language.
+        {
+          title: 'Soup for two',
+          note: '200 g für Soup for two',
+          to: '400 g für Soup for two',
+        },
+        // Titles that look like an entry, or like amounts.
+        {
+          title: '200 g für Suppe',
+          note: '200 g für Suppe · 100 g für 200 g für Suppe',
+          to: '200 g für Suppe · 300 g für 200 g für Suppe',
+        },
+        {
+          title: 'Suppe',
+          note: '100 g für Suppe · 100 g für 200 g für Suppe',
+          to: '300 g für Suppe · 100 g für 200 g für Suppe',
+        },
+        { title: '+ 1 EL', note: '200 g für + 1 EL', to: '400 g für + 1 EL' },
+        {
+          title: '200 g + 1 EL',
+          note: '200 g + 1 EL · 200 g für 200 g + 1 EL',
+          to: '200 g + 1 EL · 400 g für 200 g + 1 EL',
+        },
+      ])('for the title "$title"', ({ title, note, ingredients = flour, text = de, to }) => {
+        expect(noteOf({ note }, { id: 'x', title }, ingredients, text)).toEqual({ from: note, to })
+      })
+
       it('for pieces, also half ones entered by hand', () => {
         const eggs = [open('Eier', 6, null, { note: '1½ für Quiche' })]
         const [row] = merge(eggs, [ing('Eier', 3, 'piece')], { recipe: quiche })
@@ -912,14 +966,32 @@ describe('mergeNeeds', () => {
         expect(noteOf({ note }, quiche)?.to).toBe(`${note} · 200 g für Quiche`)
       })
 
+      // The sign between the entries: the title cannot be told from them.
       it.each([
         ['Quiche · Tarte', de, '200 g für Quiche · Tarte'],
-        ['Quiche + Salat', de, '200 g für Quiche + Salat'],
-        ['Suppe für Gäste', de, '200 g für Suppe für Gäste'],
-        ['für Gäste', de, '200 g für für Gäste'],
-        ['Soup for two', en, '200 g for Soup for two'],
+        ['Quiche ·', de, '200 g für Quiche ·'],
+        ['· Quiche', de, '200 g für · Quiche'],
+        ['Suppe · 100 g für Gäste', de, '200 g für Suppe · 100 g für Gäste'],
+        ['Soup · for two', en, '200 g for Soup · for two'],
       ])('the title "%s"', (title, text, note) => {
         expect(noteOf({ note }, { id: 'x', title }, flour, text)?.to).toBe(`${note} · ${note}`)
+      })
+
+      it.each([
+        // Another recipe whose title ends or starts like this one.
+        '200 g für Party für Suppe für Gäste',
+        '200 g für Suppe',
+        '200 g für Gäste',
+        '200 g für Suppe für Gäste + Kinder',
+        // Written by hand, or in another language.
+        '2–3 für Suppe für Gäste',
+        'ca. 200 g für Suppe für Gäste',
+        '200 g, für Suppe für Gäste',
+        '200 g for Suppe für Gäste',
+        'Suppe für Gäste',
+      ])('%j for the title "Suppe für Gäste"', (note) => {
+        const recipe = { id: 'x', title: 'Suppe für Gäste' }
+        expect(noteOf({ note }, recipe)?.to).toBe(`${note} · 200 g für Suppe für Gäste`)
       })
     })
 
@@ -1000,15 +1072,34 @@ describe('any recipe several times on one item', () => {
     // What someone may write around the share.
     const byHand = ['Bio', '', ' ', '200 g', '250g für Lasagne', '2–3 for Lasagne', 'A + B']
     const spoons = ['tsp', 'tbsp', 'pinch', 'clove', 'slice'] as const
+    // Some look like an entry of the note or like a part of one.
+    const titles = [
+      ...['Lasagne', 'Suppe', 'Gäste', 'Suppe für Gäste', 'für Gäste', 'Soup for two', 'two'],
+      ...[
+        'Reis + Bohnen',
+        'Bohnen',
+        '+ 1 EL',
+        '200 g',
+        '200 g für Suppe',
+        '100 g + 1 EL für Suppe',
+      ],
+    ]
 
     for (let round = 0; round < ROUNDS; round++) {
       const [text, other] = pick([
         [de, en],
         [en, de],
       ])
+      const recipe = { id: 'x', title: pick(titles) }
+      const otherTitles = titles.filter((title) => title !== recipe.title)
       const handEntries = () =>
         Array.from({ length: int(3) }, () =>
-          pick([...byHand, other.share('200 g', lasagne.title), text.share('100 g', 'Pizza')]),
+          pick([
+            ...byHand,
+            other.share('200 g', recipe.title),
+            text.share('100 g', pick(otherTitles)),
+            text.share('100 g', pick(otherTitles)),
+          ]),
         )
       const unit = pick(['g', 'kg', 'ml', 'l', 'piece', 'pack'] as const)
       // Whole ones of what one counts: each time is rounded up on its own.
@@ -1027,14 +1118,14 @@ describe('any recipe several times on one item', () => {
         ),
       ]
       const isOwn = random() < 0.3
-      const recipeId = isOwn ? lasagne.id : undefined
+      const recipeId = isOwn ? recipe.id : undefined
 
       const before = handEntries()
       const after = handEntries()
       const times = 1 + int(6)
       let item = open('Mehl', 1, unit, { recipeId, note: before.join(' · ') || null })
       for (let time = 1; time <= times; time++) {
-        const [row] = merge([item], ingredients, { text })
+        const [row] = merge([item], ingredients, { recipe, text })
         if (row?.kind !== 'update') throw new Error(`expected an update, got ${row?.kind}`)
         // Someone adds words after the first time.
         const note = [row.note ? row.note.to : item.note, ...(time === 1 ? after : [])]
@@ -1048,7 +1139,7 @@ describe('any recipe several times on one item', () => {
         text,
         'de',
       )
-      const [fresh] = mergeNeeds([all!], [open('Mehl', 1, unit)], lasagne, text)
+      const [fresh] = mergeNeeds([all!], [open('Mehl', 1, unit)], recipe, text)
       const share = fresh?.kind === 'update' ? fresh.note!.to : ''
       const own = all!.rest === null ? [] : [`+ ${all!.rest}`]
       const first = before.join(' · ') === '' ? [] : before
