@@ -108,7 +108,13 @@ export function useWaitingImage(id: () => string) {
 /** The waiting image of the page of a recipe (useWaitingImage). */
 export type WaitingImage = ReturnType<typeof useWaitingImage>
 
-const isFocusSet = () => document.activeElement !== null && document.activeElement !== document.body
+// A closed sheet that could not give its focus back keeps it for a moment,
+// until the browser draws the next frame: that counts as lost.
+function isFocusSet(): boolean {
+  const { activeElement, body } = document
+  if (!activeElement || activeElement === body) return false
+  return activeElement.closest('dialog:not([open])') === null
+}
 
 /**
  * Every step takes away the button that led to it (on the mark, on the card
