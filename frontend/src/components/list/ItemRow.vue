@@ -160,7 +160,7 @@ defineExpose({ focus: (options?: FocusOptions) => mainButton.value?.focus(option
         @click="$emit('toggle')"
       >
         <span class="box" aria-hidden="true">
-          <BaseIcon v-if="done" name="check" :size="16" :stroke-width="3.5" />
+          <BaseIcon v-if="done" class="mark" name="check" :size="16" :stroke-width="3.5" />
         </span>
         <ItemRowBody
           :item="item"
@@ -391,7 +391,13 @@ defineExpose({ focus: (options?: FocusOptions) => mainButton.value?.focus(option
 .row--done .box {
   border-color: var(--color-success);
   background: var(--color-success);
-  color: var(--color-on-brand);
+  color: var(--color-on-success);
+}
+
+/* Grows with the font like the box, as in BaseCheckbox. */
+.mark {
+  width: 1rem;
+  height: 1rem;
 }
 
 /* The list column on a large screen: the checkbox and the rest of the row are
