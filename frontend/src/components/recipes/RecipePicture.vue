@@ -3,9 +3,11 @@ import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue
 import { useI18n } from 'vue-i18n'
 
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { useObjectUrl } from '@/composables/useObjectUrl'
 import { recipeImageUrl } from '@/services/api/recipes'
 import { imageSizeFor } from '@/services/recipeImage'
-import type { RecipeImage } from '@/types/api'
+import type { ShownImage } from '@/stores/recipeImages'
+import type { RecipeImage, RecipeImageSize } from '@/types/api'
 
 import RecipeCover from './RecipeCover.vue'
 
@@ -14,10 +16,13 @@ import RecipeCover from './RecipeCover.vue'
 // editor. The cover always lies below and sets the size, so nothing moves:
 // the picture fades in over it once it is loaded, and one that cannot be
 // loaded (offline, removed meanwhile) leaves it as it is.
+// `files`: an image that is only on this device, so it has no address yet
+// (ShownImage of the recipes store).
 const props = defineProps<{
   recipeId: string
   title: string
   image: RecipeImage | null
+  files?: ShownImage['files']
   size?: 'tile' | 'head'
 }>()
 
@@ -30,7 +35,11 @@ const state = ref<'loading' | 'shown' | 'failed'>('loading')
 
 // Another recipe or another image: a new <img>, so the old picture never
 // stands below the new title. Another crop of the same one only moves it.
-const key = computed(() => (props.image ? `${props.recipeId}/${props.image.id}` : ''))
+// An image from this device is another picture once it is uploaded.
+const key = computed(() => {
+  const { image, files, recipeId } = props
+  return image ? `${files ? 'local' : recipeId}/${image.id}` : ''
+})
 watch(key, () => {
   state.value = 'loading'
 })
@@ -55,13 +64,22 @@ onMounted(() => {
   frame.value = { width: root.value.offsetWidth, height: root.value.offsetHeight }
 })
 
+const fileSize = computed<RecipeImageSize | null>(() => {
+  if (props.size !== 'tile') return 'large'
+  if (!props.image || !frame.value) return null
+  return imageSizeFor(props.image, frame.value, window.devicePixelRatio)
+})
+
+const localUrl = useObjectUrl(() => {
+  const { files } = props
+  if (!files || !key.value || !fileSize.value) return null
+  return { key: `${key.value}/${fileSize.value}`, data: files[fileSize.value], type: 'image/jpeg' }
+})
+
 const src = computed(() => {
-  const { image, recipeId, size } = props
-  if (!image) return null
-  if (size !== 'tile') return recipeImageUrl(recipeId, image.id, 'large')
-  if (!frame.value) return null
-  const file = imageSizeFor(image, frame.value, window.devicePixelRatio)
-  return recipeImageUrl(recipeId, image.id, file)
+  const { image, files, recipeId } = props
+  if (!image || !fileSize.value) return null
+  return files ? localUrl.value : recipeImageUrl(recipeId, image.id, fileSize.value)
 })
 
 // The browser may have it already (back from the recipe to the tiles): show
