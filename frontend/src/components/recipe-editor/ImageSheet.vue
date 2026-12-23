@@ -164,6 +164,7 @@ const ACCEPT = 'image/jpeg,image/png,image/webp'
     ref="dialog"
     v-model:open="open"
     :title="cropView ? t('recipes.editor.image.crop.title') : t('recipes.editor.image.title')"
+    :step="cropView"
     :close-label="cropView ? t('recipes.editor.image.crop.close') : undefined"
   >
     <template v-if="cropView" #leading>

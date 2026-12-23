@@ -69,7 +69,8 @@ async function run(action: ListAction) {
 </script>
 
 <template>
-  <BaseDialog v-model:open="open" :title="t('list.actions.title')">
+  <!-- step: "Delete" of the question may lie where the action was. -->
+  <BaseDialog v-model:open="open" :title="t('list.actions.title')" :step="confirmingDelete">
     <div class="body">
       <p class="question">{{ t('list.actions.question', { name: list.name }) }}</p>
 

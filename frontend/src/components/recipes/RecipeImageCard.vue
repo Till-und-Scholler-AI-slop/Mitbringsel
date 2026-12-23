@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import type { IconName } from '@/components/base/icons'
+import { useUnreadPause } from '@/composables/useUnreadPause'
 import type { WaitingState } from '@/composables/useWaitingImage'
 import type { ImageChangeKind } from '@/services/recipeImageChange'
 import type { ImageConflict } from '@/stores/recipeImages'
@@ -33,6 +34,13 @@ const emit = defineEmits<{ retry: []; discard: []; cancel: []; look: [] }>()
 const { t } = useI18n()
 const headingId = useId()
 const text = (key: string) => t(`recipes.waitingImage.${key}`)
+
+// Every state has its buttons in the same place: the second tap of a double
+// tap on "Erneut versuchen" would stop the sending again, and one meant for
+// "Abbrechen" would start it again if it has just failed. Keys as well: the
+// focus moves to the new button by itself (useWaitingImageFocus).
+const pause = useUnreadPause(useTemplateRef<HTMLElement>('actions'))
+watch(() => props.state, pause.start, { flush: 'post' })
 
 const isNew = computed(() => props.kind === 'new')
 const locked = computed(() => !props.online)
@@ -95,7 +103,7 @@ const message = computed(() => {
         </p>
       </div>
     </div>
-    <div class="actions">
+    <div ref="actions" class="actions">
       <button v-if="state === 'sending'" type="button" class="button" @click="emit('cancel')">
         {{ text('cancel') }}
       </button>

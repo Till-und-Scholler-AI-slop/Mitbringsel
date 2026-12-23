@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 
 import { ApiError } from '@/services/api/client'
 import { makeGroup, makeMember } from '@/test/fixtures'
-import { mountDialog as mountWithDialog } from '@/test/helpers'
+import { mountDialog as mountWithDialog, stopReadingClock, tap } from '@/test/helpers'
 import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { GroupMember, Role } from '@/types/api'
 
@@ -98,6 +98,21 @@ describe('MemberActionsDialog', () => {
 
     expect(service.removeMember).toHaveBeenCalledWith('g1', 'u2')
     expect(wrapper.props('open')).toBe(false)
+  })
+
+  // On a phone the second "Remove" lies where the first one was.
+  it('does not remove for a double tap on "Remove"', async () => {
+    const clock = stopReadingClock()
+    const wrapper = mountDialog('admin', 'member')
+    clock.pass()
+
+    await tap(wrapper.get('.action').element)
+    await tap(wrapper.get('.remove').element)
+    expect(service.removeMember).not.toHaveBeenCalled()
+
+    clock.pass()
+    await tap(wrapper.get('.remove').element)
+    expect(service.removeMember).toHaveBeenCalledWith('g1', 'u2')
   })
 
   it('disables back while removing is in flight and re-enables it afterwards', async () => {

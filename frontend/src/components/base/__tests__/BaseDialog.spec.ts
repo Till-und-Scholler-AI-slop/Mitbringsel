@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
 
-import { mountDialog as mountWithDialog } from '@/test/helpers'
+import { UNREAD_MS } from '@/composables/useUnreadPause'
+import { mountDialog as mountWithDialog, stopReadingClock, tap } from '@/test/helpers'
 
 import BaseDialog from '../BaseDialog.vue'
 
@@ -144,6 +146,114 @@ describe('BaseDialog', () => {
 
     expect(wrapper.emitted('update:open')).toBeUndefined()
     expect(wrapper.get('dialog').attributes('open')).toBeDefined()
+  })
+
+  // The second tap of a double tap must not answer a question nobody has read (#584).
+  describe('a tap right after it opened', () => {
+    function mountQuestion(props: Record<string, unknown> = {}) {
+      const answered = vi.fn()
+      const wrapper = mountWithDialog(BaseDialog, {
+        props: { title: 'Delete?', ...props },
+        slots: { default: () => h('button', { class: 'yes', onClick: answered }, 'Delete') },
+      })
+      const yes = wrapper.get('.yes')
+      return { wrapper, answered, yes, tapYes: (detail?: number) => tap(yes.element, detail) }
+    }
+
+    it('answers nothing, and later taps count', async () => {
+      const clock = stopReadingClock()
+      const { answered, yes, tapYes } = mountQuestion()
+
+      await tapYes()
+      clock.pass(UNREAD_MS - 1)
+      // The second click of a mouse.
+      await tapYes(2)
+      expect(answered).not.toHaveBeenCalled()
+      expect(yes.attributes()).toEqual({ class: 'yes' })
+
+      clock.pass(1)
+      await tapYes()
+      expect(answered).toHaveBeenCalledOnce()
+    })
+
+    it('does not send a form either', async () => {
+      const clock = stopReadingClock()
+      const sent = vi.fn((event: Event) => event.preventDefault())
+      const wrapper = mountWithDialog(BaseDialog, {
+        props: { title: 'Name' },
+        slots: { default: () => h('form', { onSubmit: sent }, [h('button', { class: 'send' })]) },
+      })
+
+      await tap(wrapper.get('.send').element)
+      expect(sent).not.toHaveBeenCalled()
+
+      clock.pass()
+      await tap(wrapper.get('.send').element)
+      expect(sent).toHaveBeenCalledOnce()
+    })
+
+    it('counts Enter and Space at once: the focus starts on nothing that answers', async () => {
+      stopReadingClock()
+      const { answered, tapYes } = mountQuestion()
+
+      await tapYes(0)
+
+      expect(answered).toHaveBeenCalledOnce()
+    })
+
+    it('closes with the × and the dimmed area at once', async () => {
+      stopReadingClock()
+      const { wrapper } = mountQuestion()
+      // On the icon in the button.
+      await tap(wrapper.get('.close svg').element)
+      expect(wrapper.props('open')).toBe(false)
+
+      await wrapper.setProps({ open: true })
+      await wrapper.get('dialog').trigger('pointerdown')
+      await tap(wrapper.get('dialog').element)
+      expect(wrapper.props('open')).toBe(false)
+    })
+
+    it('starts again when it opens again or asks something new', async () => {
+      const clock = stopReadingClock()
+      const { wrapper, answered, tapYes } = mountQuestion({ step: 0 })
+      clock.pass()
+
+      await wrapper.setProps({ step: 1 })
+      await tapYes()
+      expect(answered).not.toHaveBeenCalled()
+
+      clock.pass()
+      await wrapper.setProps({ open: false })
+      await wrapper.setProps({ open: true })
+      await tapYes()
+      expect(answered).not.toHaveBeenCalled()
+
+      clock.pass()
+      await tapYes()
+      expect(answered).toHaveBeenCalledOnce()
+    })
+
+    // A phone that is slow to draw, or a question that came up while the app
+    // was in the background: there are no frames until the user is back.
+    it('counts from when it can be seen', async () => {
+      const clock = stopReadingClock()
+      const frames: FrameRequestCallback[] = []
+      vi.mocked(window.requestAnimationFrame).mockImplementation((draw) => frames.push(draw))
+      const { answered, tapYes } = mountQuestion()
+
+      clock.pass(60_000)
+      await tapYes()
+      frames.shift()!(0)
+      await tapYes()
+      frames.shift()!(0)
+      await tapYes()
+      expect(answered).not.toHaveBeenCalled()
+
+      clock.pass()
+      await tapYes()
+      expect(answered).toHaveBeenCalledOnce()
+    })
   })
 
   describe('locked', () => {
