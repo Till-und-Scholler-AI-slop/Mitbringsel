@@ -35,6 +35,10 @@ export const SORT_DROP_MS = 160
 export const SORT_OUTSIDE_MARGIN_PX = 48
 /** Moved further after the lift, the row counts as moving. */
 const MOVE_THRESHOLD_PX = 4
+/** How far the pointer itself goes towards an edge before the grouped view
+ * scrolls there, and the least where the screen ends sooner. */
+const SCROLL_WAY_PX = 24
+const SCROLL_WAY_MIN_PX = 12
 /** How long the click after a lift is kept from the row. */
 const SUPPRESS_CLICK_MS = 500
 /** The transition of the transforms; the row style reads --sort-move. */
@@ -80,6 +84,9 @@ interface Drag {
   startPageTop: number
   clientX: number
   clientY: number
+  /** The highest and the lowest clientY since the lift. */
+  minY: number
+  maxY: number
 }
 
 /** The open rows as laid out, without the transforms of the drag; in the
@@ -348,6 +355,8 @@ export function useSortDrag(options: SortDragOptions): {
       startPageTop: measured.pageTop,
       clientX,
       clientY,
+      minY: clientY,
+      maxY: clientY,
     }
     layout.value = measured
     freeze(measured.boxes)
@@ -393,13 +402,27 @@ export function useSortDrag(options: SortDragOptions): {
     return slotTop(boxes, from, to.value, gap) - (boxes[from]?.top ?? 0)
   }
 
+  // Whether the pointer goes to the edge the list would scroll to. Counted from
+  // where it was furthest away from that edge, so coming back to it counts. The
+  // screen may end soon after the start: then half of what is left is enough.
+  function headsForEdge({ startY, clientY, minY, maxY }: Drag, down: boolean): boolean {
+    const way = down ? clientY - minY : maxY - clientY
+    const room = down ? window.innerHeight - startY : startY
+    return way >= Math.min(SCROLL_WAY_PX, Math.max(SCROLL_WAY_MIN_PX, room / 2))
+  }
+
   function scrollStep() {
     scrollFrame = 0
-    if (!drag || phase.value !== 'move' || !element) return
+    if (!drag || phase.value !== 'move' || !element || !layout.value) return
     const top = options.topEdge()
     const bottom = options.bottomEdge()
     const speed = autoScrollSpeed(drag.clientY, top, bottom)
     if (speed === 0) return
+    // A row picked up near the edge: a trembling finger must not scroll it into
+    // the next group, which assigns its name for the whole household.
+    const { boxes, from } = layout.value
+    const grouped = headingAt(boxes, from, from) >= 0
+    if (grouped && !headsForEdge(drag, speed > 0)) return
     // Stop once the end of the list is in view: further on, the row could not
     // follow and the release would land outside of it. The next pointer move
     // starts the loop again.
@@ -548,6 +571,8 @@ export function useSortDrag(options: SortDragOptions): {
     if (!drag || event.pointerId !== drag.pointerId || phase.value === 'drop') return
     drag.clientX = event.clientX
     drag.clientY = event.clientY
+    drag.minY = Math.min(drag.minY, event.clientY)
+    drag.maxY = Math.max(drag.maxY, event.clientY)
     if (phase.value === 'lift' && Math.abs(event.clientY - drag.startY) > MOVE_THRESHOLD_PX) {
       phase.value = 'move'
     }
@@ -593,7 +618,10 @@ export function useSortDrag(options: SortDragOptions): {
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && phase.value !== 'drop') cancel()
+    if (event.key !== 'Escape') return
+    // Still time while the row settles; the release has dealt with its click.
+    if (phase.value === 'drop') reset()
+    else cancel()
   }
 
   function onVisibilityChange() {

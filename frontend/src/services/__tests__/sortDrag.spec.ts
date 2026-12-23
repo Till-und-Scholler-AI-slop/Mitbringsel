@@ -205,6 +205,19 @@ describe('a sequence with headings', () => {
     expect(clampOffset(BOXES, RICE, 1000, GAP)).toBe(42)
   })
 
+  it('stops below the first heading of the lift, not below one that came later', () => {
+    const boxes = [
+      { ...head('late', 0), late: true },
+      { ...row('x', 30), late: true },
+      head('a', 106),
+      row('low', 136),
+      row('dragged', 200),
+    ]
+    const dy = clampOffset(boxes, 4, -1000, GAP)
+    expect(dy).toBe(136 - 200)
+    expect(targetIndex(boxes, 4, dy)).toBe(3)
+  })
+
   it('reaches the first and the last place with a tall row', () => {
     const boxes = [head('a', 0), row('low', 30), head('b', 106), row('tall', 136, 300)]
     expect(targetIndex(boxes, 3, clampOffset(boxes, 3, -1000, GAP))).toBe(1)

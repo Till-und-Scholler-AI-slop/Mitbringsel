@@ -394,6 +394,24 @@ describe('useSortDrag: into another group', () => {
     expect(onDropInGroup).not.toHaveBeenCalled()
   })
 
+  it('writes nothing after Escape while the row settles', () => {
+    const { drag, grip, part, toggled, onDropInGroup } = setup()
+
+    pointer(grip('m1'), 'pointerdown', 147)
+    pointer(grip('m1'), 'pointermove', 307)
+    pointer(grip('m1'), 'pointerup', 307)
+    part('m1', '.toggle').click()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(drag.dragging.value).toBe(false)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDropInGroup).not.toHaveBeenCalled()
+    // Only the click of the release was swallowed, not the next tap.
+    expect(toggled).not.toHaveBeenCalled()
+    part('m1', '.toggle').click()
+    expect(toggled).toHaveBeenCalledOnce()
+  })
+
   it('drops at once with reduced motion', () => {
     const { grip, onDropInGroup } = setup({ reducedMotion: true })
 
@@ -425,6 +443,72 @@ describe('useSortDrag: into another group', () => {
     // The end of the list (3000) shows at the bottom edge (800) at 2200.
     expect(window.scrollY).toBeGreaterThanOrEqual(2200)
     expect(window.scrollY).toBeLessThan(2200 + 14)
+  })
+})
+
+describe('useSortDrag: scrolling at the edge with groups', () => {
+  // A page of 3000px, scrolled by 400; the screen shows 0–800 of it above the
+  // bar at the bottom and ends at 900.
+  function setupPage() {
+    const context = setup()
+    context.area.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        right: 390,
+        top: 0 - window.scrollY,
+        bottom: 3000 - window.scrollY,
+      }) as DOMRect
+    window.scrollY = 400
+    vi.stubGlobal('innerHeight', 900)
+    vi.stubGlobal(
+      'scrollBy',
+      vi.fn((_x: number, y: number) => (window.scrollY += y)),
+    )
+    /** Moves the finger there and lets it rest. */
+    function rest(id: string, ys: number[], ms = 1000) {
+      for (const y of ys) {
+        pointer(context.grip(id), 'pointermove', y)
+        vi.advanceTimersByTime(ms)
+      }
+    }
+    return { ...context, rest }
+  }
+
+  it.each([
+    { name: 'bottom', id: 'm3', from: 780, ys: [785, 775, 788, 780] },
+    { name: 'bottom, at the bar', id: 'm3', from: 799, ys: [804, 794, 807] },
+    { name: 'top', id: 'm1', from: 40, ys: [35, 45, 32, 40] },
+    { name: 'top, at the very edge', id: 'm1', from: 6, ys: [1, 11, 1] },
+  ])('assigns nothing when the finger trembles at the $name', ({ id, from, ys }) => {
+    const { grip, rest, onDrop, onDropInGroup } = setupPage()
+
+    pointer(grip(id), 'pointerdown', from)
+    rest(id, ys)
+    expect(window.scrollY).toBe(400)
+    pointer(grip(id), 'pointerup', ys.at(-1)!)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(onDropInGroup).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: 'into the bottom zone', from: 600, ys: [750], down: true },
+    { name: 'into the top zone', from: 200, ys: [50], down: false },
+    { name: 'down inside the zone', from: 770, ys: [794], down: true },
+    { name: 'up inside the zone', from: 50, ys: [26], down: false },
+    // No 24px left to the end of the screen.
+    { name: 'up right below the top', from: 20, ys: [7], down: false },
+    { name: 'away from the bottom and back to the start', from: 780, ys: [500, 780], down: true },
+    { name: 'away from the top and back to the start', from: 6, ys: [300, 6], down: false },
+  ])('scrolls when the finger goes $name', ({ from, ys, down }) => {
+    const { grip, rest } = setupPage()
+
+    pointer(grip('m2'), 'pointerdown', from)
+    // Two frames are enough: a real drag does not wait.
+    rest('m2', ys, 40)
+
+    expect(Math.sign(window.scrollY - 400)).toBe(down ? 1 : -1)
   })
 })
 
@@ -639,6 +723,25 @@ describe('useSortDrag: the groups change during a drag', () => {
 
     expect(onDropInGroup).toHaveBeenCalledExactlyOnceWith('p1', 'chilled', {
       beforeId: 'm3',
+      afterId: null,
+    })
+  })
+
+  it('does not land right below the heading of a group that came after the lift', async () => {
+    const { drag, grip, regroup, onDropInGroup } = setup()
+
+    pointer(grip('m1'), 'pointerdown', 147)
+    pointer(grip('m1'), 'pointermove', 307)
+    await regroup({ ...GROUPS, frozen: ['x'] })
+    // As far down as it goes: the new group stands below pantry.
+    pointer(grip('m1'), 'pointermove', 700)
+    pointer(grip('m1'), 'pointermove', 440)
+    expect(drag.target.value).toMatchObject({ group: 'pantry' })
+    pointer(grip('m1'), 'pointerup', 440)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDropInGroup).toHaveBeenCalledExactlyOnceWith('m1', 'pantry', {
+      beforeId: 'p1',
       afterId: null,
     })
   })

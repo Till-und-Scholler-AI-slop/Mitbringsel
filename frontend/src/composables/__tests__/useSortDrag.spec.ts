@@ -347,6 +347,20 @@ describe('useSortDrag: dragging and dropping', () => {
     expect(drag.slot.value).toBeNull()
   })
 
+  it('puts the row back on Escape while it settles', () => {
+    const { drag, part, onDrop } = setup()
+    const grip = part('a', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 29)
+    pointer(grip, 'pointermove', 159)
+    pointer(grip, 'pointerup', 159)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(drag.dragging.value).toBe(false)
+  })
+
   it('keeps the order of the lift when another device adds an item', async () => {
     const { ids, drag, part, onDrop } = setup()
     const grip = part('a', '[data-sort-grip]')
@@ -792,6 +806,12 @@ describe('useSortDrag: auto-scroll', () => {
 
     expect(scrollBy.mock.calls.length).toBeGreaterThan(1)
     expect(scrollBy.mock.calls.every(([x, y]) => x === 0 && y < 0)).toBe(true)
+  })
+
+  it('needs no way towards the edge without groups', () => {
+    const scrollBy = dragTo('a', 780, 785)
+
+    expect(scrollBy).toHaveBeenCalled()
   })
 
   it('does not scroll in the middle', () => {
