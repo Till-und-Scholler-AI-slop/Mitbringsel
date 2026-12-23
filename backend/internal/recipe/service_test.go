@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"math"
 	"slices"
 	"testing"
 
@@ -53,6 +54,14 @@ type fakeRepo struct {
 	// errOriginalGone, as if the original was deleted while the insert
 	// waited for it.
 	originalGone bool
+	// imageCopies are the calls of InsertImageCopy.
+	imageCopies []imageCopy
+}
+
+type imageCopy struct {
+	recipe, original uuid.UUID
+	img              CopyImage
+	files            CopiedFiles
 }
 
 func newFakeRepo() *fakeRepo {
@@ -100,6 +109,13 @@ func (r *fakeRepo) Insert(_ context.Context, id, author, copiedFrom uuid.UUID, c
 	c.Ingredients = nil // stored by ReplaceIngredients, like in PostgreSQL
 	r.recipes[id] = fakeRecipe{author: author, content: c, seq: r.seq, copiedFrom: copiedFrom}
 	return nil
+}
+
+// InsertImageCopy only notes that it was asked: which original it accepts is
+// a rule of the query, tested against PostgreSQL.
+func (r *fakeRepo) InsertImageCopy(_ context.Context, id, _, original uuid.UUID, img CopyImage, files CopiedFiles) (bool, error) {
+	r.imageCopies = append(r.imageCopies, imageCopy{id, original, img, files})
+	return true, nil
 }
 
 func (r *fakeRepo) AuthorOf(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
@@ -245,7 +261,7 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	f := fixture{repo: newFakeRepo(), author: uuid.New(), reader: uuid.New(), stranger: uuid.New()}
-	f.svc = NewService(f.repo)
+	f.svc = NewService(f.repo, nil)
 	c := validContent()
 	c.Steps = []string{"Teig rühren"}
 	c.Ingredients = []Ingredient{{Name: "Mehl"}}
@@ -278,7 +294,7 @@ func TestService_Create(t *testing.T) {
 		c.Title = "  Pfannkuchen \n"
 		c.Ingredients = []Ingredient{{Name: " Mehl "}}
 
-		rec, created, err := NewService(repo).Create(ctx, actor, NewRecipe{ID: id, Content: c})
+		rec, created, err := NewService(repo, nil).Create(ctx, actor, NewRecipe{ID: id, Content: c})
 		if err != nil || !created {
 			t.Fatalf("Create() = created %t, error %v", created, err)
 		}
@@ -291,7 +307,7 @@ func TestService_Create(t *testing.T) {
 	})
 
 	t.Run("picks a UUIDv7 if the client sends none", func(t *testing.T) {
-		rec, _, err := NewService(newFakeRepo()).Create(ctx, uuid.New(), NewRecipe{Content: validContent()})
+		rec, _, err := NewService(newFakeRepo(), nil).Create(ctx, uuid.New(), NewRecipe{Content: validContent()})
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
@@ -317,7 +333,7 @@ func TestService_Create(t *testing.T) {
 			repo := newFakeRepo()
 			c := validContent()
 			tt.change(&c)
-			_, _, err := NewService(repo).Create(ctx, uuid.New(), NewRecipe{Content: c})
+			_, _, err := NewService(repo, nil).Create(ctx, uuid.New(), NewRecipe{Content: c})
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Create() error = %v, want %v", err, tt.wantErr)
 			}
@@ -330,7 +346,7 @@ func TestService_Create(t *testing.T) {
 	t.Run("rolls back if the ingredients fail", func(t *testing.T) {
 		repo := newFakeRepo()
 		repo.failIngredients = true
-		_, _, err := NewService(repo).Create(ctx, uuid.New(), NewRecipe{Content: validContent()})
+		_, _, err := NewService(repo, nil).Create(ctx, uuid.New(), NewRecipe{Content: validContent()})
 		if !errors.Is(err, errRepo) {
 			t.Fatalf("Create() error = %v, want %v", err, errRepo)
 		}
@@ -375,7 +391,7 @@ func TestService_Create_repeated(t *testing.T) {
 func TestService_Create_limit(t *testing.T) {
 	ctx := context.Background()
 	repo := newFakeRepo()
-	svc := NewService(repo)
+	svc := NewService(repo, nil)
 	actor := uuid.New()
 	var last Recipe
 	for i := range MaxRecipesPerUser {
@@ -579,6 +595,95 @@ func TestService_Create_copyOfDeletedOriginal(t *testing.T) {
 	if got := len(f.repo.recipes); got != before+1 {
 		t.Errorf("%d recipes stored, want %d", got, before+1)
 	}
+}
+
+// fakeCopier stands for ImageService: it answers files or err and counts.
+type fakeCopier struct {
+	files CopiedFiles
+	err   error
+	calls int
+}
+
+func (c *fakeCopier) CopyFiles(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (CopiedFiles, error) {
+	c.calls++
+	return c.files, c.err
+}
+
+// TestService_Create_copyImage: the recipe is stored whatever happens to the
+// image. How the image itself is copied is tested against PostgreSQL and a
+// real folder (TestCopyImage).
+func TestService_Create_copyImage(t *testing.T) {
+	img := &CopyImage{ID: uuid.New(), OriginalID: uuid.New(), Crop: Crop{FocusX: 0.5, FocusY: 0.5, Zoom: 1}}
+	files := CopiedFiles{Original: uuid.New(), Copy: uuid.New()}
+
+	for name, tc := range map[string]struct {
+		img          *CopyImage
+		noOriginal   bool
+		copyErr      error
+		originalGone bool
+		wantCalls    int
+		wantCopied   bool
+	}{
+		"copied":                              {img: img, wantCalls: 1, wantCopied: true},
+		"not asked for":                       {},
+		"without an original it is ignored":   {img: img, noOriginal: true},
+		"the original has another image":      {img: img, copyErr: ErrImageNotFound, wantCalls: 1},
+		"no space":                            {img: img, copyErr: ErrImageNoSpace, wantCalls: 1},
+		"writing the files fails":             {img: img, copyErr: errors.New("disk broken"), wantCalls: 1},
+		"original deleted during the request": {img: img, originalGone: true, wantCalls: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			copier := &fakeCopier{files: files, err: tc.copyErr}
+			f.repo.originalGone = tc.originalGone
+			in := NewRecipe{ID: uuid.New(), CopiedFromID: f.recipe.ID, CopyImage: tc.img, Content: validContent()}
+			if tc.noOriginal {
+				in.CopiedFromID = uuid.Nil
+			}
+
+			_, created, err := NewService(f.repo, copier).Create(context.Background(), f.reader, in)
+
+			if err != nil || !created {
+				t.Fatalf("Create() = created %t, error %v; want created", created, err)
+			}
+			if copier.calls != tc.wantCalls {
+				t.Errorf("files copied %d times, want %d", copier.calls, tc.wantCalls)
+			}
+			var want []imageCopy
+			if tc.wantCopied {
+				want = []imageCopy{{in.ID, f.recipe.ID, *img, files}}
+			}
+			if !slices.Equal(f.repo.imageCopies, want) {
+				t.Errorf("InsertImageCopy calls = %+v, want %+v", f.repo.imageCopies, want)
+			}
+		})
+	}
+
+	t.Run("a repeated create copies nothing", func(t *testing.T) {
+		f := newFixture(t)
+		copier := &fakeCopier{files: files}
+		svc := NewService(f.repo, copier)
+		in := NewRecipe{ID: uuid.New(), CopiedFromID: f.recipe.ID, CopyImage: img, Content: validContent()}
+		for i, want := range []bool{true, false} {
+			if _, created, err := svc.Create(context.Background(), f.reader, in); err != nil || created != want {
+				t.Errorf("Create() %d = created %t, error %v; want created %t", i+1, created, err, want)
+			}
+		}
+		if copier.calls != 1 || len(f.repo.imageCopies) != 1 {
+			t.Errorf("%d copies of files, %d rows; want one each", copier.calls, len(f.repo.imageCopies))
+		}
+	})
+
+	t.Run("an invalid crop stores nothing", func(t *testing.T) {
+		f := newFixture(t)
+		before := len(f.repo.recipes)
+		bad := *img
+		bad.Crop.Zoom = math.NaN()
+		_, _, err := f.svc.Create(context.Background(), f.reader, NewRecipe{CopiedFromID: f.recipe.ID, CopyImage: &bad, Content: validContent()})
+		if !errors.Is(err, ErrImageInvalid) || len(f.repo.recipes) != before {
+			t.Errorf("Create() error = %v with %d new recipes; want %v and none", err, len(f.repo.recipes)-before, ErrImageInvalid)
+		}
+	})
 }
 
 // storeRecipes stores n recipes of author directly in the fake, each

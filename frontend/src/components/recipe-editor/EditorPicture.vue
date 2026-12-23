@@ -26,6 +26,7 @@ const shown = computed(() => draft.image.value)
         :title="draft.content.value.title"
         :image="shown.image"
         :files="shown.files"
+        :source="shown.source"
       />
       <span v-if="!shown.image" class="optional">{{ t('recipes.editor.image.optional') }}</span>
       <button

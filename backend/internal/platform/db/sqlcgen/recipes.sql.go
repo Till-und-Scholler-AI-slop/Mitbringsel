@@ -12,6 +12,54 @@ import (
 	"github.com/google/uuid"
 )
 
+const copyRecipeImage = `-- name: CopyRecipeImage :execrows
+INSERT INTO recipe_images (recipe_id, image_id, file_id, width, height, focus_x, focus_y, zoom)
+SELECT $1::uuid, $2::uuid, $3::uuid,
+       im.width, im.height,
+       $4::double precision, $5::double precision,
+       $6::double precision
+FROM recipe_images im
+JOIN recipes o ON o.id = im.recipe_id
+WHERE im.recipe_id = $7::uuid
+  AND im.file_id = $8::uuid
+  AND recipe_readable(o.author_id, o.visibility, o.hidden_at, $9)
+`
+
+type CopyRecipeImageParams struct {
+	RecipeID       uuid.UUID
+	ImageID        uuid.UUID
+	FileID         uuid.UUID
+	FocusX         float64
+	FocusY         float64
+	Zoom           float64
+	OriginalID     uuid.UUID
+	OriginalFileID uuid.UUID
+	Viewer         uuid.UUID
+}
+
+// The image of a recipe that was just created as a copy, with files of its
+// own. The original is checked again here, as the files were copied before
+// the transaction began: 0 rows if the author of the copy may not read it
+// (any more), or if its image is another one by now. Only reads the
+// original, so it locks no row of it. Uses the primary keys.
+func (q *Queries) CopyRecipeImage(ctx context.Context, arg CopyRecipeImageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, copyRecipeImage,
+		arg.RecipeID,
+		arg.ImageID,
+		arg.FileID,
+		arg.FocusX,
+		arg.FocusY,
+		arg.Zoom,
+		arg.OriginalID,
+		arg.OriginalFileID,
+		arg.Viewer,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countReadableRecipeSaves = `-- name: CountReadableRecipeSaves :one
 SELECT count(*) FROM recipe_saves s
 JOIN recipes r ON r.id = s.recipe_id

@@ -46,7 +46,20 @@ type RecipeService interface {
 type createRecipeRequest struct {
 	ID           *uuid.UUID            `json:"id"`
 	CopiedFromID *uuid.UUID            `json:"copiedFromId"`
+	CopyImage    *copyImageRequest     `json:"copyImage"`
 	Recipe       *apigen.RecipeContent `json:"recipe"`
+}
+
+// copyImageRequest is CopyRecipeImage; the pointers tell "left out" from 0,
+// as in imageChange.
+type copyImageRequest struct {
+	ID         uuid.UUID `json:"id"`
+	OriginalID uuid.UUID `json:"originalId"`
+	imageCrop
+}
+
+func (r copyImageRequest) complete() bool {
+	return r.ID != uuid.Nil && r.OriginalID != uuid.Nil && r.imageCrop.complete()
 }
 
 // replaceRecipeRequest is the body of PUT /recipes/{recipeId}. The generated
@@ -58,7 +71,11 @@ type replaceRecipeRequest struct {
 	Recipe  *apigen.RecipeContent `json:"recipe"`
 }
 
-func createRecipeHandler(recipes RecipeService) http.HandlerFunc {
+// createRecipeHandler creates a recipe. limitImages is the limit of the image
+// uploads: a copy that takes an image along writes the same files as an
+// upload, so it counts there too. Only the body tells, so the limit runs in
+// here and not in front of the handler.
+func createRecipeHandler(recipes RecipeService, limitImages func(http.HandlerFunc) http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := actorFrom(w, r)
 		if !ok {
@@ -75,6 +92,10 @@ func createRecipeHandler(recipes RecipeService) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
 			return
 		}
+		if req.CopyImage != nil && !req.CopyImage.complete() {
+			writeError(w, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest)
+			return
+		}
 
 		in := recipe.NewRecipe{Content: newRecipeContent(*req.Recipe)}
 		if req.ID != nil {
@@ -88,18 +109,25 @@ func createRecipeHandler(recipes RecipeService) http.HandlerFunc {
 			in.CopiedFromID = *req.CopiedFromID
 		}
 
-		rec, created, err := recipes.Create(r.Context(), actor, in)
-		if err != nil {
-			writeRecipeError(w, "create recipe", err)
-			return
+		create := func(w http.ResponseWriter, r *http.Request) {
+			rec, created, err := recipes.Create(r.Context(), actor, in)
+			if err != nil {
+				writeRecipeError(w, "create recipe", err)
+				return
+			}
+			// A repeated create returns the stored recipe with 200, so the
+			// client can tell it from a new one.
+			status := http.StatusOK
+			if created {
+				status = http.StatusCreated
+			}
+			writeJSON(w, status, newRecipeResponse(rec))
 		}
-		// A repeated create returns the stored recipe with 200, so the
-		// client can tell it from a new one.
-		status := http.StatusOK
-		if created {
-			status = http.StatusCreated
+		if img := req.CopyImage; img != nil {
+			in.CopyImage = &recipe.CopyImage{ID: img.ID, OriginalID: img.OriginalID, Crop: img.crop()}
+			create = limitImages(create)
 		}
-		writeJSON(w, status, newRecipeResponse(rec))
+		create(w, r)
 	}
 }
 

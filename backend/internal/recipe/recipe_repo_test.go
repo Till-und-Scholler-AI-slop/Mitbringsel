@@ -482,7 +482,7 @@ func TestPostgresRepository_insertCopy(t *testing.T) {
 // without its link instead of failing.
 func TestService_Create_copyWhileOriginalDeleted(t *testing.T) {
 	pool := dbtest.NewPool(t)
-	svc := recipe.NewService(recipe.NewPostgresRepository(pool))
+	svc := recipe.NewService(recipe.NewPostgresRepository(pool), nil)
 	ctx := context.Background()
 
 	author := newUser(t, pool, "author")

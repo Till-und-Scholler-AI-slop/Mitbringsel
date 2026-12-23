@@ -25,6 +25,7 @@ const props = defineProps<{
   title: string
   image: RecipeImage
   files: ShownImage['files']
+  source?: ShownImage['source']
 }>()
 const emit = defineEmits<{ apply: [crop: ImageCrop]; other: [] }>()
 
@@ -46,7 +47,13 @@ const localUrl = useObjectUrl(() =>
   props.files ? { key: props.image.id, data: props.files.large, type: 'image/jpeg' } : null,
 )
 const src = computed(() =>
-  props.files ? localUrl.value : recipeImageUrl(props.recipeId, props.image.id, 'large'),
+  props.files
+    ? localUrl.value
+    : recipeImageUrl(
+        props.source?.recipeId ?? props.recipeId,
+        props.source?.imageId ?? props.image.id,
+        'large',
+      ),
 )
 const failed = ref(false)
 const other = useTemplateRef<InstanceType<typeof BaseButton>>('other')
@@ -94,7 +101,13 @@ defineExpose({ focus: () => stage.value?.focus() })
       :model-value="crop.zoom"
       @update:model-value="(zoom) => (crop = zoomTo(crop, zoom))"
     />
-    <ImagePreviews :recipe-id="recipeId" :title="title" :image="cropped" :files="files" />
+    <ImagePreviews
+      :recipe-id="recipeId"
+      :title="title"
+      :image="cropped"
+      :files="files"
+      :source="source"
+    />
   </template>
   <div class="buttons">
     <BaseButton ref="other" class="button" variant="secondary" size="lg" @click="emit('other')">

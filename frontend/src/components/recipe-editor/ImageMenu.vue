@@ -50,7 +50,13 @@ defineExpose({ focus: () => root.value?.focus() })
         {{ t(`recipes.editor.image.${problem}.text`) }}
       </p>
     </div>
-    <ImagePreviews :recipe-id="recipeId" :title="title" :image="shown.image" :files="shown.files" />
+    <ImagePreviews
+      :recipe-id="recipeId"
+      :title="title"
+      :image="shown.image"
+      :files="shown.files"
+      :source="shown.source"
+    />
     <BaseLoadingState v-if="shrinking" :text="t('recipes.editor.image.shrinking')" />
     <div>
       <ImageAction

@@ -133,6 +133,14 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
             detail: seenBy(result.recipe.visibility),
           })
         }
+        if (result.imageMissing) {
+          toasts.show({
+            kind: 'info',
+            icon: 'image',
+            text: t('recipes.editor.save.imageMissing'),
+            detail: t('recipes.editor.save.imageMissingDetail'),
+          })
+        }
         return toRecipe(result.recipe.id)
       case 'offline':
         toasts.show({ kind: 'info', icon: 'cloudOff', text: t('recipes.editor.save.offline') })

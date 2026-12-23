@@ -43,12 +43,14 @@ const photo = (byte = 1): ShrunkPhoto => ({
 const offline = () => new ApiError(ERROR_CODE_NETWORK)
 const apiError = (code: string, status: number) => new ApiError(code, status)
 
-type Request = 'putImage' | 'setImageCrop' | 'removeImage' | 'get'
+type Request = 'putImage' | 'setImageCrop' | 'removeImage' | 'get' | 'create'
 
 // One device's connection to the server: `lose` applies the next request
 // but loses its answer, `fail` does not even let it arrive.
 function fakeServer() {
   const recipes = new Map<string, Recipe>()
+  // The images others have at their recipes, by ID, to copy from.
+  const originals = new Map<string, RecipeImage>()
   let seq = 100
   // An aborted request fails at once, whatever the server does with it.
   function abortable<T>(answer: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -65,7 +67,7 @@ function fakeServer() {
   let gate: Promise<unknown> | null = null
 
   async function serve<T>(request: Request, entry: string, apply: () => T): Promise<T> {
-    if (request !== 'get') {
+    if (request !== 'get' && request !== 'create') {
       log.push(entry)
       const held = gate
       gate = null
@@ -93,12 +95,21 @@ function fakeServer() {
   }
 
   const service: RecipesService = {
-    create: vi.fn(async ({ id, recipe: content }) => {
-      const author = { id: ME, displayName: 'Lena', avatarUrl: null }
-      const created = makeRecipe({ id: id!, author, title: content.title, serverSeq: ++seq })
-      recipes.set(id!, { ...created, image: null, imageSeq: 0 })
-      return structuredClone(recipes.get(id!)!)
-    }),
+    create: vi.fn(({ id, copyImage, recipe: content }) =>
+      serve('create', '', () => {
+        const existing = recipes.get(id!)
+        if (existing) return existing
+        const author = { id: ME, displayName: 'Lena', avatarUrl: null }
+        const created = makeRecipe({ id: id!, author, title: content.title, serverSeq: ++seq })
+        recipes.set(id!, { ...created, image: null, imageSeq: 0 })
+        const original = copyImage && originals.get(copyImage.originalId)
+        if (original) {
+          const { id: imageId, focusX, focusY, zoom } = copyImage
+          setImage(id!, { ...original, id: imageId, focusX, focusY, zoom })
+        }
+        return recipe(id!)
+      }),
+    ),
     get: (id, options) =>
       abortable(
         serve('get', 'get', () => recipe(id)),
@@ -159,6 +170,7 @@ function fakeServer() {
     log,
     signals,
     recipes,
+    originals,
     setImage,
     image: (id = R1) => recipes.get(id)?.image ?? null,
     seq: (id = R1) => recipes.get(id)!.imageSeq,
@@ -2326,6 +2338,517 @@ describe('two tabs', () => {
 
     expect(b.imageStatus(R1)).toBeNull()
     await vi.waitFor(async () => expect(await stored(data)).toEqual([]))
+  })
+})
+
+describe('a copy of a recipe with an image', () => {
+  const PICTURE: RecipeImage = makeRecipeImage({ id: 'p1', focusX: 0.4, zoom: 1.5 })
+  const original = makeRecipe({
+    id: '0190a8c4-0000-7000-8000-0000000000e2',
+    author: { id: 'u2', displayName: 'Sophie', avatarUrl: null },
+    title: 'Lasagne',
+    image: PICTURE,
+    imageSeq: 7,
+  })
+  const source = { recipeId: original.id, imageId: 'p1' }
+
+  beforeEach(() => void server.originals.set('p1', PICTURE))
+
+  async function startCopy(change: (store: Store, id: string) => void = () => {}) {
+    const tab = await openTab()
+    const { id } = tab.store.startCopy(original)
+    change(tab.store, id)
+    return { ...tab, id }
+  }
+  const save = async (store: Store, id: string) => {
+    const result = await store.saveDraft(id)
+    if (result.kind !== 'saved') throw new Error(result.kind)
+    await result.image
+    await flushPromises()
+    return result
+  }
+  const sentCopies = () =>
+    vi.mocked(server.service.create).mock.calls.map(([request]) => request.copyImage)
+
+  it('shows it at once, also after a reload, and stores no file', async () => {
+    const { store, data, id } = await startCopy()
+
+    const shown = store.draftImage(id)
+    expect(shown).toMatchObject({ image: { ...PICTURE, id: shown.key }, files: null, source })
+    expect(shown.key).not.toBe('p1')
+    // Nothing changed about it: it is no change of the image.
+    expect(store.draft(id)?.imageChange).toBeUndefined()
+    await flushPromises()
+
+    const { store: reloaded } = await openTab()
+    await reloaded.startEdit(id)
+    expect(reloaded.draftImage(id)).toEqual(shown)
+    expect(await stored(data)).toEqual([])
+  })
+
+  it('gets its own image when it is saved, with nothing more to send', async () => {
+    const { store, id } = await startCopy()
+    const { image } = store.draftImage(id)
+
+    const result = await save(store, id)
+
+    const { focusX, focusY, zoom } = PICTURE
+    expect(sentCopies()).toEqual([{ id: image!.id, originalId: 'p1', focusX, focusY, zoom }])
+    expect(result.imageMissing).toBeUndefined()
+    expect(store.shownImage(id)).toEqual({ key: image!.id, image, files: null })
+    expect(store.imageStatus(id)).toBeNull()
+    expect(store.draft(id)).toBeNull()
+    expect(server.log).toEqual([])
+  })
+
+  it('takes the crop chosen in the copy along', async () => {
+    const { store, data, id } = await startCopy((s, copy) => void s.cropImage(copy, CROP))
+    expect(store.draftImage(id)).toMatchObject({ image: CROP, files: null, source })
+
+    await save(store, id)
+
+    expect(server.image(id)).toMatchObject(CROP)
+    expect(server.log).toEqual([])
+    expect(store.imageStatus(id)).toBeNull()
+    expect(await stored(data)).toEqual([])
+  })
+
+  it('comes without it if it was removed, unless that was undone', async () => {
+    const { store, data, id } = await startCopy()
+    const undo = store.removeImageWithUndo(id)!
+    expect(store.draftImage(id)).toMatchObject({ image: null, files: null })
+    undo()
+    expect(store.draftImage(id)).toMatchObject({ image: { zoom: 1.5 }, source })
+    store.removeImage(id)
+
+    const result = await save(store, id)
+
+    expect(sentCopies()).toEqual([undefined])
+    // As the user wanted it: nothing is missing, nothing is to be sent.
+    expect(result.imageMissing).toBeUndefined()
+    expect(server.log).toEqual([])
+    expect(await stored(data)).toEqual([])
+  })
+
+  it('uploads a photo chosen instead', async () => {
+    const { store, id } = await startCopy((s, copy) => void s.chooseImage(copy, photo(3)))
+    const { image } = store.draftImage(id)
+    expect(store.draftImage(id).source).toBeUndefined()
+
+    await save(store, id)
+
+    expect(sentCopies()).toEqual([undefined])
+    expect(server.log).toEqual([`put ${image!.id} @0`])
+    expect(server.image(id)?.id).toBe(image!.id)
+  })
+
+  it.each([
+    ['as it is', () => {}],
+    ['cropped', (s: Store, copy: string) => void s.cropImage(copy, CROP)],
+  ])('is saved without it if the server could not copy it, and says so (%s)', async (_, change) => {
+    const { store, data, id } = await startCopy(change)
+    server.originals.clear()
+
+    const result = await save(store, id)
+
+    expect(result.imageMissing).toBe(true)
+    expect(store.shownImage(id).image).toBeNull()
+    expect(store.imageStatus(id)).toBeNull()
+    expect(server.log).toEqual([])
+    expect(await stored(data)).toEqual([])
+  })
+
+  it('keeps the draft with its image offline', async () => {
+    const { store, id } = await startCopy()
+    const shown = store.draftImage(id)
+    server.fail('create')
+
+    await expect(store.saveDraft(id)).resolves.toEqual({ kind: 'offline' })
+
+    expect(store.draftImage(id)).toEqual(shown)
+    await save(store, id)
+    expect(server.image(id)?.id).toBe(shown.key)
+  })
+
+  it('is not created for the next user if this one changes before it is sent', async () => {
+    let user: string | null = ME
+    const { store } = await openTab({ user: () => user })
+    const { id } = store.startCopy(original)
+
+    const saving = store.saveDraft(id)
+    user = 'u2'
+    store.reset()
+
+    await expect(saving).resolves.toEqual({ kind: 'noDraft' })
+    expect(server.service.create).not.toHaveBeenCalled()
+  })
+
+  describe('after an answer that was lost', () => {
+    // The recipe is there with its image, but this device does not know.
+    async function lost(first: (store: Store, id: string) => void = () => {}) {
+      const tab = await startCopy(first)
+      server.lose('create')
+      await expect(tab.store.saveDraft(tab.id)).resolves.toEqual({ kind: 'offline' })
+      return { ...tab, copied: server.image(tab.id)!, seq: server.seq(tab.id) }
+    }
+
+    it('is done with the next try', async () => {
+      const { store, id, copied } = await lost()
+
+      const result = await save(store, id)
+
+      expect(result.imageMissing).toBeUndefined()
+      expect(server.image(id)).toEqual(copied)
+      expect(store.shownImage(id).image).toEqual(copied)
+      expect(server.log).toEqual([])
+    })
+
+    it('is not told that the image is missing if it was removed on another device', async () => {
+      const { store, id } = await lost()
+      server.setImage(id, null)
+
+      expect((await save(store, id)).imageMissing).toBeUndefined()
+      expect(store.shownImage(id).image).toBeNull()
+    })
+
+    it('sends the crop chosen since, without a question', async () => {
+      const { store, id, copied, seq } = await lost((s, copy) => void s.cropImage(copy, OTHER_CROP))
+      store.cropImage(id, CROP)
+
+      await save(store, id)
+
+      expect(server.log).toEqual([`crop ${copied.id} @${seq}`])
+      expect(server.image(id)).toEqual({ ...copied, ...CROP })
+      expect(store.imageStatus(id)).toBeNull()
+    })
+
+    it('removes the image if it was removed here since', async () => {
+      const { store, id, seq } = await lost()
+      store.removeImage(id)
+
+      await save(store, id)
+
+      expect(server.log).toEqual([`remove @${seq}`])
+      expect(server.image(id)).toBeNull()
+      expect(store.imageStatus(id)).toBeNull()
+    })
+
+    it('replaces it with the photo chosen since', async () => {
+      const { store, id, seq } = await lost()
+      store.chooseImage(id, photo(4))
+      const { image } = store.draftImage(id)
+
+      await save(store, id)
+
+      expect(server.log).toEqual([`put ${image!.id} @${seq}`])
+      expect(server.image(id)?.id).toBe(image!.id)
+    })
+
+    // The same tab, or the app after a reload: then a sync has brought the
+    // recipe before the user saves again.
+    const reopen = {
+      'in the same tab': async (store: Store, id: string) => {
+        await store.startEdit(id)
+        return store
+      },
+      'after a reload': async (_: Store, id: string) => {
+        await flushPromises()
+        const { store } = await openTab()
+        await store.startEdit(id)
+        return store
+      },
+      'after a reload and a sync': async (_: Store, id: string) => {
+        await flushPromises()
+        const { store } = await openTab()
+        await store.sync()
+        await store.startEdit(id)
+        return store
+      },
+    }
+    const ways = Object.entries(reopen)
+    const cropped = (s: Store, copy: string) => void s.cropImage(copy, CROP)
+    const inEditor = (store: Store, id: string) => store.draftImage(id).image
+
+    describe.each(ways)('%s', (_, again) => {
+      it('sends the crop of the original if the one sent was reset since', async () => {
+        const first = await lost(cropped)
+        const { id, data, copied, seq } = first
+        first.store.cropImage(id, PICTURE)
+        const store = await again(first.store, id)
+        expect(inEditor(store, id)).toEqual({ ...PICTURE, id: copied.id })
+
+        await save(store, id)
+
+        expect(server.log).toEqual([`crop ${copied.id} @${seq}`])
+        expect(server.image(id)).toEqual({ ...PICTURE, id: copied.id })
+        expect(store.shownImage(id).image).toEqual({ ...PICTURE, id: copied.id })
+        expect(store.imageStatus(id)).toBeNull()
+        expect(await stored(data)).toEqual([])
+      })
+
+      it('leaves a newer crop of another device if nothing was changed here since', async () => {
+        const { id, data, copied, ...first } = await lost(cropped)
+        const theirs = { ...copied, ...OTHER_CROP }
+        server.setImage(id, theirs)
+        const store = await again(first.store, id)
+
+        await save(store, id)
+
+        expect(server.log).toEqual([])
+        expect(server.image(id)).toEqual(theirs)
+        expect(store.shownImage(id).image).toEqual(theirs)
+        expect(store.imageStatus(id)).toBeNull()
+        expect(await stored(data)).toEqual([])
+      })
+
+      it.each([
+        ['another one', OTHER_CROP],
+        // The version the copy started from: still a change made there.
+        ['the one of the original', PICTURE],
+      ])('asks if both chose a crop since, there %s', async (_there, crop) => {
+        const { id, copied, ...first } = await lost(cropped)
+        const { focusX, focusY, zoom } = crop
+        const theirs = { ...copied, focusX, focusY, zoom }
+        server.setImage(id, theirs)
+        first.store.cropImage(id, { ...CROP, zoom: 3 })
+        const store = await again(first.store, id)
+
+        await save(store, id)
+
+        expect(server.image(id)).toEqual(theirs)
+        expect(store.imageStatus(id)?.conflict).toMatchObject({
+          mine: { change: 'crop', picture: { image: { zoom: 3 } } },
+          theirs: { change: 'crop', picture: { image: theirs } },
+        })
+        await store.takeMyImage(id, store.imageStatus(id)!)
+        expect(server.image(id)).toEqual({ ...copied, ...CROP, zoom: 3 })
+      })
+
+      it('asks before it removes an image cropped on another device since', async () => {
+        const { id, copied, ...first } = await lost()
+        const theirs = { ...copied, ...OTHER_CROP }
+        server.setImage(id, theirs)
+        first.store.removeImage(id)
+        const store = await again(first.store, id)
+
+        await save(store, id)
+
+        expect(server.image(id)).toEqual(theirs)
+        expect(store.imageStatus(id)?.conflict?.mine.change).toBe('removed')
+      })
+    })
+
+    it('sends the first crop again if only a later try arrived', async () => {
+      const { store, id } = await startCopy(cropped)
+      server.fail('create')
+      await expect(store.saveDraft(id)).resolves.toEqual({ kind: 'offline' })
+      store.cropImage(id, OTHER_CROP)
+      server.lose('create')
+      await expect(store.saveDraft(id)).resolves.toEqual({ kind: 'offline' })
+      expect(server.image(id)).toMatchObject(OTHER_CROP)
+      store.cropImage(id, CROP)
+
+      await save(store, id)
+
+      expect(server.image(id)).toMatchObject(CROP)
+    })
+
+    it('knows a try of another tab', async () => {
+      const { store, id } = await startCopy()
+      await flushPromises()
+      const { store: other } = await openTab()
+      other.cropImage(id, CROP)
+      server.lose('create')
+      await expect(other.saveDraft(id)).resolves.toEqual({ kind: 'offline' })
+      store.cropImage(id, OTHER_CROP)
+
+      await save(store, id)
+
+      expect(server.image(id)).toMatchObject(OTHER_CROP)
+      expect(store.imageStatus(id)).toBeNull()
+    })
+
+    it('sends the crop chosen in a tab after another one has saved the copy', async () => {
+      const { store, id, copied } = await lost(cropped)
+      await flushPromises()
+      const { store: other } = await openTab()
+      await other.startEdit(id)
+      other.cropImage(id, OTHER_CROP)
+      await flushPromises()
+      await save(store, id)
+      expect(server.image(id)).toEqual(copied)
+
+      await save(other, id)
+
+      expect(server.image(id)).toEqual({ ...copied, ...OTHER_CROP })
+      expect(other.imageStatus(id)).toBeNull()
+    })
+
+    it('sends the crop chosen in a tab that does not know another one has the recipe', async () => {
+      const { store, id, copied } = await lost(cropped)
+      await flushPromises()
+      const { store: other } = await openTab()
+      await other.sync()
+      store.cropImage(id, OTHER_CROP)
+
+      await save(store, id)
+
+      expect(server.image(id)).toEqual({ ...copied, ...OTHER_CROP })
+      expect(store.imageStatus(id)).toBeNull()
+    })
+
+    it('still saves a draft from before the tries were noted', async () => {
+      const { store, data, id, copied } = await lost(cropped)
+      await data.updateRecipeImage(ME, id, (entry) => entry && { ...entry, attempts: [] })
+      await flushPromises()
+      const { store: reloaded } = await openTab()
+      await reloaded.startEdit(id)
+      expect(inEditor(reloaded, id)).toEqual(copied)
+      expect(store.draft(id)).not.toBeNull()
+
+      await save(reloaded, id)
+
+      expect(server.image(id)).toEqual(copied)
+      expect(reloaded.imageStatus(id)).toBeNull()
+    })
+
+    // #589 takes a text from elsewhere over without a question, but only into
+    // a draft based on a version. This one is on none: it asks about the text.
+    describe('and the text was changed elsewhere since', () => {
+      async function textElsewhere(first?: (store: Store, id: string) => void) {
+        const tab = await lost(first)
+        const now = server.recipes.get(tab.id)!
+        const updatedAt = new Date(Date.parse(now.createdAt) + 60_000).toISOString()
+        const theirs = { ...now, title: 'Anderswo', updatedAt, serverSeq: now.serverSeq + 1 }
+        server.recipes.set(tab.id, theirs)
+        return { ...tab, theirs }
+      }
+      async function conflicting(store: Store, id: string) {
+        const result = await store.saveDraft(id)
+        if (result.kind !== 'conflict') throw new Error(result.kind)
+        return result.current
+      }
+      async function overwrite(store: Store, id: string, overwritten: number) {
+        const result = await store.saveDraft(id, { overwrite: overwritten })
+        if (result.kind !== 'saved') throw new Error(result.kind)
+        const image = await result.image
+        await flushPromises()
+        return image
+      }
+
+      it('asks about the text, and keeps the image chosen here in the draft', async () => {
+        const { store, id, copied } = await textElsewhere(cropped)
+        store.cropImage(id, PICTURE)
+
+        expect(await conflicting(store, id)).toMatchObject({ title: 'Anderswo', image: copied })
+
+        expect(inEditor(store, id)).toEqual({ ...PICTURE, id: copied.id })
+        expect(server.log).toEqual([])
+      })
+
+      it('sends the crop reset here with "Überschreiben"', async () => {
+        const { store, data, id, copied, seq } = await textElsewhere(cropped)
+        store.cropImage(id, PICTURE)
+        const { serverSeq } = await conflicting(store, id)
+
+        expect(await overwrite(store, id, serverSeq)).toEqual({ kind: 'sent' })
+
+        expect(server.recipes.get(id)?.title).toBe('Lasagne')
+        expect(server.log).toEqual([`crop ${copied.id} @${seq}`])
+        expect(server.image(id)).toEqual({ ...PICTURE, id: copied.id })
+        expect(await stored(data)).toEqual([])
+      })
+
+      it('removes the image with "Überschreiben" without a second question', async () => {
+        const { store, id } = await textElsewhere(cropped)
+        store.removeImage(id)
+        const { serverSeq } = await conflicting(store, id)
+
+        expect(await overwrite(store, id, serverSeq)).toEqual({ kind: 'sent' })
+        expect(server.image(id)).toBeNull()
+      })
+
+      it('leaves a newer crop from there with "Überschreiben"', async () => {
+        const { store, id, copied } = await textElsewhere(cropped)
+        const theirs = { ...copied, ...OTHER_CROP }
+        server.setImage(id, theirs)
+        const { serverSeq } = await conflicting(store, id)
+
+        expect(await overwrite(store, id, serverSeq)).toBeUndefined()
+        expect(server.image(id)).toEqual(theirs)
+        expect(store.imageStatus(id)).toBeNull()
+      })
+
+      it('has text and image from there with "Neu laden"', async () => {
+        const { store, id, copied } = await textElsewhere(cropped)
+        store.cropImage(id, PICTURE)
+        await conflicting(store, id)
+
+        store.discardDraft(id)
+        const fresh = (await store.startEdit(id))!
+
+        expect(fresh.content.title).toBe('Anderswo')
+        expect(fresh.imageChange).toBeUndefined()
+        expect(inEditor(store, id)).toEqual(copied)
+      })
+    })
+
+    it('goes on from the server once a sync has brought the recipe', async () => {
+      const { store, id, copied } = await lost()
+      await store.sync()
+      await flushPromises()
+      expect(store.draftImage(id)).toMatchObject({ image: copied })
+      expect(store.draftImage(id).source).toBeUndefined()
+
+      await save(store, id)
+      expect(server.image(id)).toEqual(copied)
+    })
+  })
+
+  it('deleted elsewhere right after it was created, it can be saved again as it was', async () => {
+    const { store, id } = await startCopy((s, copy) => void s.cropImage(copy, CROP))
+    server.fail('create', apiError('RECIPE_NOT_FOUND', 404))
+    await expect(store.saveDraft(id)).resolves.toEqual({ kind: 'gone' })
+
+    const renamed = store.keepAsNew(id)!
+    expect(store.draftImage(renamed.id)).toMatchObject({ image: CROP, source })
+    await save(store, renamed.id)
+
+    expect(server.image(renamed.id)).toMatchObject(CROP)
+  })
+
+  it('once saved, its image is its own: deleted elsewhere, it is gone', async () => {
+    const { store, id } = await startCopy()
+    await save(store, id)
+    await store.startEdit(id)
+    server.recipes.delete(id)
+    store.updateDraft(id, { ...contentOf(store.get(id)!), title: 'Neu' })
+    vi.mocked(server.service.replace).mockRejectedValueOnce(apiError('RECIPE_NOT_FOUND', 404))
+    await expect(store.saveDraft(id)).resolves.toEqual({ kind: 'gone' })
+
+    const renamed = store.keepAsNew(id)!
+    expect(store.draftImage(renamed.id).image).toBeNull()
+  })
+
+  it('is also its own if the draft stayed, because another tab went on writing', async () => {
+    const { store, id } = await startCopy()
+    await flushPromises()
+    const { store: other } = await openTab()
+    const { content } = (await other.startEdit(id))!
+    await vi.waitFor(() => {
+      expect(Date.now()).toBeGreaterThan(Date.parse(store.draft(id)!.updatedAt))
+    })
+    other.updateDraft(id, { ...content, title: 'Im anderen Tab' })
+    await flushPromises()
+    await save(store, id)
+    // The draft of the other tab, now based on the saved version.
+    expect(store.draft(id)).toMatchObject({ content: { title: 'Im anderen Tab' } })
+    expect(store.draft(id)!.baseSeq).not.toBeNull()
+    server.recipes.delete(id)
+    await expect(store.saveDraft(id)).resolves.toEqual({ kind: 'gone' })
+
+    const renamed = store.keepAsNew(id)!
+    expect(store.draftImage(renamed.id).image).toBeNull()
   })
 })
 

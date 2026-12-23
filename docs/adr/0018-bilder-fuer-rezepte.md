@@ -148,6 +148,16 @@ Die Leseregel deckt öffentliche und ausgeblendete Rezepte schon ab, und jedes B
 - **Lässt sich der Platz nicht lesen,** nimmt das Backend Bilder an und meldet einen Fehler im Log. Die Sperre ist nur Vorsorge, und „kein Platz“ wäre geraten. Ist die Platte wirklich kaputt, scheitert gleich danach das Schreiben.
 - **Verworfen:** ein zweites Limit pro Stunde oder Tag (hilft nicht gegen viele Konten zugleich) und den Aufräum-Job öfter laufen lassen (eine Datei muss eine Stunde alt sein, sonst träfe er laufende Uploads).
 
+**Nachtrag (Umsetzung von Schritt 8):** Was `copyImage` enthält und wann es greift.
+
+- **Inhalt:** die ID des neuen Bildes (vom Client, wie beim Hochladen, Punkt 5), die ID des Bildes, das der Nutzer am Original gesehen hat, und der Ausschnitt. Der Ausschnitt kommt vom Client, weil man ihn schon im Entwurf ändern kann; so braucht es keine zweite Anfrage.
+- **Ersetzt zählt wie entfernt:** Hat das Original inzwischen ein anderes Bild, entsteht die Kopie ohne Bild. Sonst bekäme der Nutzer eins, das er nie gesehen hat, mit dem Ausschnitt des alten.
+- **Ablauf:** Das Backend kopiert die Dateien vor der Transaktion und legt die Zeile zusammen mit dem Rezept an. Dieselbe Anweisung prüft noch einmal, ob der Nutzer das Original lesen darf und ob es noch dieses Bild hat. Sie sperrt keine fremde Zeile. Dateien ohne Zeile findet der Aufräum-Job.
+- **Das Rezept geht vor:** Fehlt eine Datei, ist die Platte fast voll oder scheitert das Kopieren, entsteht es ohne Bild. Die Antwort hat dann `image` `null` und `imageSeq` 0, daran erkennt es die App und sagt es. Den Grund nennt die Antwort nicht.
+- **Limit:** Ein Anlegen mit `copyImage` zählt wie ein Upload (zusammen 10 pro Minute). Darüber hinaus antwortet das Backend mit `429` und legt nichts an, denn das Bild käme sonst nie mehr mit, nur weil jemand schnell war. Der Entwurf bleibt auf dem Gerät.
+- **Wiederholen** kopiert nichts noch einmal: Das Rezept ist schon da, die Antwort ist sein jetziger Stand.
+- **Bis zum Speichern** lädt der Editor das Bild vom Original. Ist es dort weg, zeigt er nach dem nächsten Laden die Farbfläche.
+
 ## Auf einem echten iPhone zu prüfen
 
 - **HEIC:** Safari wandelt Fotos nur um, wenn `accept` die Formate einschränkt [4]. Geplant ist `accept="image/jpeg,image/png,image/webp"`. Kann ein Browser eine Datei nicht lesen, sagt das der Editor.

@@ -182,6 +182,7 @@ const ACCEPT = 'image/jpeg,image/png,image/webp'
         :title="title"
         :image="shown.image"
         :files="shown.files"
+        :source="shown.source"
         @apply="apply"
         @other="gallery?.click()"
       />

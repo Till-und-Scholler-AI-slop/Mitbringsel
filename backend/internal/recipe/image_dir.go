@@ -131,6 +131,12 @@ func (d *ImageDir) Open(id uuid.UUID, size ImageSize) (io.ReadSeekCloser, error)
 	return os.Open(filepath.Join(d.path, imageFileName(id, size)))
 }
 
+// read returns a whole file. Put lets in no file above MaxImageBytes, so it
+// fits into memory.
+func (d *ImageDir) read(id uuid.UUID, size ImageSize) ([]byte, error) {
+	return os.ReadFile(filepath.Join(d.path, imageFileName(id, size)))
+}
+
 // imageFile is a file found in the folder.
 type imageFile struct {
 	name string

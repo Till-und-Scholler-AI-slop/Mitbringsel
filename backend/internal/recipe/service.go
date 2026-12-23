@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 
 	"github.com/google/uuid"
@@ -14,12 +15,19 @@ import (
 // (actor) and checks what they may do, so a handler cannot forget it. There
 // is no publisher: recipes send no live events and no activity (#285, N5).
 type Service struct {
-	repo Repository
+	repo   Repository
+	images ImageCopier
 }
 
-// NewService returns a service backed by the given repository.
-func NewService(repo Repository) *Service {
-	return &Service{repo: repo}
+// ImageCopier copies the files of an image. *ImageService satisfies it.
+type ImageCopier interface {
+	CopyFiles(ctx context.Context, actor, recipeID, imageID uuid.UUID) (CopiedFiles, error)
+}
+
+// NewService returns a service backed by the given repository. images may be
+// nil; copies of recipes then come without their image.
+func NewService(repo Repository, images ImageCopier) *Service {
+	return &Service{repo: repo, images: images}
 }
 
 // Create stores a new recipe of the actor. created is false if the actor
@@ -27,11 +35,17 @@ func NewService(repo Repository) *Service {
 // answer): then the stored recipe comes back unchanged, whatever was sent
 // this time. An ID of another user's recipe gives ErrIDTaken. A copy
 // (in.CopiedFromID) counts like any other recipe; its link is stored only
-// if the actor may read the original and did not write it.
+// if the actor may read the original and did not write it. With
+// in.CopyImage it gets its own copy of the original's image if that is
+// possible; if not, the recipe is stored without one, and that is no error.
 func (s *Service) Create(ctx context.Context, actor uuid.UUID, in NewRecipe) (rec Recipe, created bool, err error) {
 	content, err := normalizeContent(in.Content)
 	if err != nil {
 		return Recipe{}, false, err
+	}
+	wantsImage := in.CopyImage != nil && in.CopiedFromID != uuid.Nil
+	if wantsImage && !in.CopyImage.Crop.valid() {
+		return Recipe{}, false, fmt.Errorf("%w: crop %+v", ErrImageInvalid, in.CopyImage.Crop)
 	}
 	id := in.ID
 	if id == uuid.Nil {
@@ -57,14 +71,38 @@ func (s *Service) Create(ctx context.Context, actor uuid.UUID, in NewRecipe) (re
 		return Recipe{}, false, ErrTooManyRecipes
 	}
 
+	// The files are copied before the transaction, so that it does not wait
+	// for the disk. Whatever goes wrong after that, DeleteOrphans finds
+	// them.
+	var files *CopiedFiles
+	if wantsImage {
+		// Copy nothing for a repeated create: its recipe is stored already.
+		if rec, err := s.repeatedCreate(ctx, actor, id); !errors.Is(err, ErrNotFound) {
+			return rec, false, err
+		}
+		files = s.copyImageFiles(ctx, actor, id, in.CopiedFromID, in.CopyImage.OriginalID)
+	}
+
 	// One transaction: a recipe without its ingredients must never be
-	// stored.
+	// stored, and neither one whose image comes later: a repeated create
+	// could not tell that it is still missing.
 	insert := func(copiedFrom uuid.UUID) error {
 		return s.repo.InTx(ctx, func(tx Repository) error {
 			if err := tx.Insert(ctx, id, actor, copiedFrom, content); err != nil {
 				return err
 			}
-			return tx.ReplaceIngredients(ctx, id, content.Ingredients)
+			if err := tx.ReplaceIngredients(ctx, id, content.Ingredients); err != nil {
+				return err
+			}
+			if files == nil || copiedFrom == uuid.Nil {
+				return nil
+			}
+			// false: the original or its image is gone since. The recipe
+			// is stored all the same.
+			if _, err := tx.InsertImageCopy(ctx, id, actor, copiedFrom, *in.CopyImage, *files); err != nil {
+				return fmt.Errorf("copy image: %w", err)
+			}
+			return nil
 		})
 	}
 	err = insert(in.CopiedFromID)
@@ -94,6 +132,26 @@ func (s *Service) Create(ctx context.Context, actor uuid.UUID, in NewRecipe) (re
 		return Recipe{}, false, fmt.Errorf("read new recipe: %w", err)
 	}
 	return rec, true, nil
+}
+
+// copyImageFiles copies the files of the original's image for the new recipe
+// id. nil means there is no copy: the recipe is more important than its
+// image, so whatever goes wrong here is no error of Create.
+func (s *Service) copyImageFiles(ctx context.Context, actor, id, original, imageID uuid.UUID) *CopiedFiles {
+	if s.images == nil {
+		return nil
+	}
+	files, err := s.images.CopyFiles(ctx, actor, original, imageID)
+	switch {
+	case err == nil:
+		return &files
+	case errors.Is(err, ErrImageNotFound), errors.Is(err, ErrImageNoSpace):
+		// Nothing is broken: the original changed since the user saw it, or
+		// the space guard has logged it.
+	default:
+		slog.Error("recipes: a copy is stored without its image", "recipe", id, "original", original, "error", err)
+	}
+	return nil
 }
 
 // repeatedCreate returns the stored recipe if the actor wrote the recipe
