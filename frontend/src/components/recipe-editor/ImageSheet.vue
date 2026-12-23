@@ -25,6 +25,9 @@ import ImageMenu from './ImageMenu.vue'
 // camera is open may build the other layout, and the photo would be lost.
 const props = defineProps<{ saving: boolean }>()
 const open = defineModel<boolean>('open', { required: true })
+// Whether "Rückgängig" is on offer after the image was removed. It goes away
+// with this sheet, so the editor is not replaced meanwhile (RecipeEditor).
+const undoable = defineModel<boolean>('undoable', { default: false })
 
 const { t } = useI18n()
 const recipes = useRecipesStore()
@@ -121,6 +124,8 @@ let undoToast: number | null = null
 async function remove(event: MouseEvent) {
   closeUndo()
   const undo = recipes.removeImageWithUndo(draft.id)
+  // Before the sheet closes: that is when the editor may be replaced.
+  undoable.value = undo !== null
   open.value = false
   if (!undo) return
   await nextTick()
@@ -133,6 +138,7 @@ async function remove(event: MouseEvent) {
     onEnd: (reason) => {
       undoToast = null
       if (reason === 'action') undo()
+      undoable.value = false
     },
   })
 }
