@@ -290,6 +290,14 @@ async function done() {
   gap: 0.625rem;
 }
 
+/* With a large font on the phone one below the other. 20rem as for the
+   buttons of ItemForm: "Umbenennen" has no room to spare on a 320px phone. */
+@media (width < 20rem) {
+  .actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .action {
   display: flex;
   align-items: center;
@@ -321,5 +329,17 @@ async function done() {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+/* A narrow window: a label may take two lines, so the ends are only as round
+   as those of one line, and an icon that does not fit beside it goes above. */
+@media (width < 18rem) {
+  .action {
+    flex-wrap: wrap;
+    gap: 2px var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    text-align: center;
+    border-radius: 1.625rem;
+  }
 }
 </style>

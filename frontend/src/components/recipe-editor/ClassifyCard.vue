@@ -187,4 +187,17 @@ async function remove(c: Classification, index: number) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* A 320px phone at about 170 % and more: the groups stand below the title,
+   which has no room beside them. */
+@media (width < 12rem) {
+  .all-text {
+    flex-direction: column;
+  }
+
+  .all-title,
+  .all-groups {
+    max-width: 100%;
+  }
+}
 </style>

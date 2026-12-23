@@ -169,4 +169,31 @@ const role = computed(() => (props.kind === 'error' ? 'alert' : 'status'))
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-heavy);
 }
+
+/* A narrow window, as with a large font on the phone: the icon stands above
+   the text, with less room at the sides; a word that still does not fit
+   breaks. */
+@media (width < 18rem) {
+  .notice {
+    padding-inline: var(--space-2);
+    hyphens: auto;
+    /* Only long words. */
+    hyphenate-limit-chars: 10 4 4;
+  }
+
+  .notice--success {
+    padding-inline: 0;
+  }
+
+  .content {
+    flex-direction: column;
+  }
+
+  .content,
+  .text,
+  .body,
+  .actions {
+    max-width: 100%;
+  }
+}
 </style>

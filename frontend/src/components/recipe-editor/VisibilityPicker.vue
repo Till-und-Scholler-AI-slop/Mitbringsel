@@ -92,7 +92,7 @@ const who = computed(() => {
 
 .options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
   gap: 0.625rem;
 }
 
@@ -147,6 +147,12 @@ const who = computed(() => {
   flex: none;
 }
 
+.who > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
 .who {
   display: flex;
   align-items: flex-start;
@@ -158,5 +164,16 @@ const who = computed(() => {
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-heavy);
   line-height: 1.3125rem;
+}
+
+/* A 320px phone at about 170 % and more: the icon stands above the text, so
+   "Haushalte" stays whole. */
+@media (width < 12rem) {
+  .option,
+  .who {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
 }
 </style>

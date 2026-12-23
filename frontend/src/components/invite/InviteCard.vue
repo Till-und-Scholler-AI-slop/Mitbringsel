@@ -258,4 +258,37 @@ const remaining = computed(() => {
     line-height: 2.1875rem;
   }
 }
+
+/* A narrow window, as with a large font on the phone: avatar and house stand
+   above the names, and there is one member per line, so a name does not break
+   after a few letters. */
+@media (width < 18rem) {
+  .card {
+    padding-inline: var(--space-3);
+  }
+
+  .inviter,
+  .group {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .inviter-text,
+  .group-name {
+    max-width: 100%;
+  }
+
+  .members-head {
+    flex-wrap: wrap;
+  }
+
+  .members-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .member {
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
+}
 </style>

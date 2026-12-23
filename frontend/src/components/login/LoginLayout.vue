@@ -70,4 +70,11 @@ import LoginBrandHeader from './LoginBrandHeader.vue'
     padding: var(--space-14) var(--space-12) var(--space-7);
   }
 }
+
+/* A narrow window, as with a large font on the phone. */
+@media (width < 18rem) {
+  .content {
+    padding-inline: var(--space-3);
+  }
+}
 </style>

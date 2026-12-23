@@ -58,4 +58,25 @@ defineProps<{ icon: IconName; title: string; body: string }>()
   color: var(--color-text-muted);
   overflow-wrap: break-word;
 }
+
+/* A narrow window, as with a large font on the phone: less room at the
+   sides, and a word that still does not fit breaks. */
+@media (width < 18rem) {
+  .notice {
+    padding-inline: var(--space-2);
+  }
+
+  /* So "Anfragen" fits a 320px phone at 200 %. */
+  .title {
+    font-size: min(var(--font-size-xl), 13vw);
+  }
+
+  .title,
+  .body {
+    max-width: 100%;
+    hyphens: auto;
+    /* Only long words. */
+    hyphenate-limit-chars: 10 4 4;
+  }
+}
 </style>

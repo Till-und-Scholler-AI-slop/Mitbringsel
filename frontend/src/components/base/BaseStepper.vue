@@ -106,4 +106,20 @@ function change(direction: -1 | 1) {
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
+
+/* A narrow window, as with a large font on the phone: where the row is too
+   short, the buttons get smaller, but stay easy to hit. */
+@media (width < 18rem) {
+  .stepper {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+
+  .step {
+    flex: 0 1 var(--size-touch);
+    min-width: 44px;
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
 </style>

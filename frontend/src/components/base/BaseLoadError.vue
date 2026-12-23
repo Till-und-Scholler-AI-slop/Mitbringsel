@@ -16,7 +16,7 @@ const { t } = useI18n()
   <div class="failed" role="alert">
     <p class="failed-title">{{ title }}</p>
     <p>{{ message }}</p>
-    <BaseButton variant="secondary" @click="emit('retry')">
+    <BaseButton variant="secondary" wraps @click="emit('retry')">
       <BaseIcon name="retry" /> {{ t('common.retry') }}
     </BaseButton>
   </div>
@@ -41,5 +41,22 @@ const { t } = useI18n()
 
 .failed-title {
   font-weight: var(--font-weight-black);
+}
+
+/* A narrow window, as with a large font on the phone: less room at the
+   sides, and a word that still does not fit breaks. The window and not a
+   container, as the box stands on pages, in cards and in sheets. */
+@media (width < 18rem) {
+  .failed {
+    padding-inline: var(--space-2);
+  }
+
+  .failed p {
+    max-width: 100%;
+    overflow-wrap: break-word;
+    hyphens: auto;
+    /* Only long words. */
+    hyphenate-limit-chars: 10 4 4;
+  }
 }
 </style>
