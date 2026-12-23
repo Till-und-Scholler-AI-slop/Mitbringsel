@@ -19,6 +19,7 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { provideRecipeDraft } from '@/composables/useRecipeDraft'
 import { useRecipeSave, type DraftSwap } from '@/composables/useRecipeSave'
+import { useWordInProgress } from '@/composables/useWordInProgress'
 import { backOrReplace, cameFrom } from '@/router/historyNav'
 import { rememberDeletedRecipe } from '@/services/deletedRecipes'
 import { trimSpace, type RecipeDraft } from '@/services/recipeContent'
@@ -82,11 +83,16 @@ const saver = useRecipeSave(draft, {
   showTitle: () => void layout.value?.showTitle(),
   focusArea: () =>
     root.value?.contains(document.activeElement) ? (layout.value?.focusArea() ?? 'top') : null,
-  sheetOpen: () => !!root.value?.querySelector('dialog[open]'),
-  replaceDraft: (next, how, focus) => emit('replace', next, how, focus),
+  busy: () => word.running() || imageUndoable.value || !!root.value?.querySelector('dialog[open]'),
+  // A sheet that closes to leave may let the draft follow a newer version: it
+  // does, but no new editor opens that would ask about leaving once more.
+  replaceDraft: (next, how, focus) => {
+    if (!leave.leaving()) emit('replace', next, how, focus)
+  },
 })
 const { saving } = saver
-const leave = useLeaveRecipeEditor(draft, saving)
+const word = useWordInProgress(root, saver.followIfBehind)
+const leave = useLeaveRecipeEditor(draft, saving, word.finish)
 const status = useEditorStatus(draft, () => props.reloaded)
 const editing = draft.edit
 // The saved recipe, which "Rezept löschen" deletes. The sheet keeps the one
@@ -95,6 +101,10 @@ const saved = computed(() => recipes.get(draft.id))
 const toDelete = shallowRef<Recipe | null>(null)
 const deleting = ref(false)
 const imageOpen = ref(false)
+const imageUndoable = ref(false)
+watch(imageUndoable, (undoable) => {
+  if (!undoable) saver.followIfBehind()
+})
 // Said once when the editor learns that its recipe was deleted elsewhere,
 // also when it opens so (#409); the card itself is no live region.
 const announcement = ref('')
@@ -120,6 +130,7 @@ watch(
   async () => {
     if (!layout.value || !root.value?.contains(document.activeElement)) return
     const area = layout.value.focusArea()
+    word.finish()
     await nextTick()
     const now = document.activeElement
     if (now && now !== document.body) return
@@ -162,6 +173,7 @@ function announceGone() {
 // of the result. A recipe known to be deleted elsewhere is saved as a new
 // one right away, without the sheet for a deleted recipe (#409).
 function save() {
+  word.finish()
   if (draft.gone.value) return keepAsNew()
   if (layout.value && !layout.value.commitLine()) return
   void saver.save()
@@ -171,6 +183,7 @@ function save() {
 // (#409), and "Speichern" then: like "Speichern", a typed line goes with it
 // or keeps the user at the field.
 function keepAsNew() {
+  word.finish()
   if (layout.value && !layout.value.commitLine()) return
   saver.keepAsNew()
 }
@@ -244,7 +257,7 @@ function deleted() {
       :title="draft.content.value.title"
       :new-photo="draft.hasNewPhoto.value"
     />
-    <ImageSheet v-model:open="imageOpen" :saving="saving" />
+    <ImageSheet v-model:open="imageOpen" v-model:undoable="imageUndoable" :saving="saving" />
     <RecipeDeleteDialog
       v-if="toDelete"
       v-model:open="deleting"

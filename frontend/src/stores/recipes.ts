@@ -9,14 +9,14 @@ import {
   sameContent,
   type RecipeDraft,
 } from '@/services/recipeContent'
-import { draftChanges } from '@/services/recipeEditor'
+import { draftChanges, draftChangesText, unchangedFrom } from '@/services/recipeEditor'
 import { newerImage } from '@/services/recipeImage'
 import type { ImageCrop, ImageEntry } from '@/services/recipeImageChange'
 import type { RecipeOrigin, RecipeTitle } from '@/services/recipeOrigin'
 import type { ShrunkPhoto } from '@/services/shrinkPhoto'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
-import { liveSocket, type ServerEvents } from '@/services/sync/socket'
+import { liveSocket, type LiveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -46,7 +46,8 @@ export type SaveResult =
   /**
    * Stored on the server; the draft is gone (unless it changed meanwhile).
    * `image` is there if an image waits: it is being sent now, the recipe
-   * does not wait for it.
+   * does not wait for it. `recipe` can have another text than the draft, if
+   * that only changed the image and the text was changed elsewhere.
    */
   | { kind: 'saved'; recipe: Recipe; image?: Promise<ImageResult> }
   /** No network or a timeout: nothing is sent later on its own. */
@@ -67,6 +68,12 @@ export interface SaveOptions {
    * since, the result is a new conflict, not a blind overwrite.
    */
   overwrite?: number
+  /**
+   * The version the draft is based on, if the caller still has it (the
+   * editor does): this store only holds the newest one. It tells whether the
+   * draft only changes the image.
+   */
+  base?: Recipe | null
 }
 
 /** One entry of the user's own recipes: a saved recipe, a draft, or both. */
@@ -91,6 +98,9 @@ export type RecipesLocal = Pick<
 > &
   RecipeImagesLocal &
   Partial<Pick<LocalData, 'onOpenedLate'>>
+
+/** The live connection. The part about its status is optional, for tests. */
+type RecipesEvents = ServerEvents & Partial<Pick<LiveSocket, 'status' | 'onStatusChange'>>
 
 /** How old the last successful sync may be before syncIfStale() syncs again (ADR 0016). */
 export const COLLECTION_MAX_AGE_MS = 60_000
@@ -180,7 +190,7 @@ export function defineRecipesStore(
   service: RecipesService,
   currentUserId: () => string | null,
   storage: RecipesLocal = localData,
-  events: ServerEvents = liveSocket,
+  events: RecipesEvents = liveSocket,
 ) {
   return defineStore('recipes', () => {
     const recipes = ref<Record<string, Recipe>>({})
@@ -238,9 +248,20 @@ export function defineRecipesStore(
     // The names of others' recipes as the device had them, until the first
     // answer of the server replaces them (then null).
     const storedTitles = shallowRef<RecipeTitle[] | null>(null)
-    let titlesFromServer = false
-    // Recipes nobody here knew and the server was asked for (findTitles).
+    // When the sync that brought the names of the server began, and when the
+    // user last left a household (clock values, 0: never). Names from before
+    // that must not be on the device any more.
+    let titlesAskedAt = 0
+    let householdLeftAt = 0
+    // When a list first named a recipe (clock value), and the recipes nobody
+    // here knew and the server was asked for (findTitles).
+    const titleWantedAt = new Map<string, number>()
     const askedTitles = new Set<string>()
+    // Until both say so, a missing name does not mean that the user cannot
+    // read the recipe (originOf): the device was read, and it had names or
+    // there is no first answer of the server to wait for.
+    const localRead = ref(false)
+    const awaitingTitles = ref(events.status !== 'offline')
 
     // Told how sending an image went (onImageResult).
     const imageListeners = new Set<(id: string, result: ImageResult) => void>()
@@ -312,8 +333,12 @@ export function defineRecipesStore(
       goneElsewhere.value.clear()
       deletedHere.value.clear()
       storedTitles.value = null
-      titlesFromServer = false
+      titlesAskedAt = 0
+      householdLeftAt = 0
+      titleWantedAt.clear()
       askedTitles.clear()
+      localRead.value = false
+      awaitingTitles.value = events.status !== 'offline'
     }
 
     watch(currentUserId, reset)
@@ -350,12 +375,17 @@ export function defineRecipesStore(
       })
     }
 
-    // Writes the names of others' recipes as `titles` has them then. Only
-    // with an answer of the server: before it there is nothing newer to write.
-    function persistTitles(titles: () => RecipeTitle[] = () => foreignTitles.value) {
+    // Writes the names of others' recipes as the server gave them; none if
+    // the user left a household since that answer was asked for.
+    function persistTitles() {
       const userId = currentUserId()
       if (!userId) return
-      persistQueue.schedule(TITLES_KEY, () => storage.writeRecipeTitles(userId, titles()))
+      persistQueue.schedule(TITLES_KEY, () =>
+        storage.writeRecipeTitles(
+          userId,
+          titlesAskedAt > householdLeftAt ? foreignTitles.value : [],
+        ),
+      )
     }
 
     // Text and image have a number each (serverSeq, imageSeq): the newer one
@@ -450,6 +480,14 @@ export function defineRecipesStore(
       }
     }
 
+    // The draft on the version `next`, with its text and the image of the
+    // draft. Only for one that changes no word of the version it is based on:
+    // any other one keeps its base, or saving it would replace the version of
+    // the other device without a question.
+    function onVersion(draft: RecipeDraft, next: Recipe): RecipeDraft {
+      return { ...draft, baseSeq: next.serverSeq, content: contentOf(next) }
+    }
+
     // undefined if there is none, null if that cannot be read.
     async function readStoredDraft(id: string): Promise<RecipeDraft | undefined | null> {
       const stored = await readStoredDrafts()
@@ -490,16 +528,20 @@ export function defineRecipesStore(
       for (const id of changedDrafts) if (!olderHere.has(id)) persistDraft(id)
     }
 
-    // The names of the device, or those of the server if it was faster.
+    // The names of the device, unless they are outdated: the server was
+    // faster, or the user has left a household.
     async function mergeStoredTitles() {
-      if (titlesFromServer) {
+      const outdated = () => titlesAskedAt > 0 || householdLeftAt > 0
+      if (outdated()) {
         persistTitles()
         return
       }
       const started = generation
       const userId = currentUserId()
       const stored = userId && (await storage.readRecipeTitles(userId))
-      if (stored && started === generation && !titlesFromServer) storedTitles.value = stored
+      if (!stored || started !== generation || outdated()) return
+      storedTitles.value = stored
+      if (stored.length > 0) awaitingTitles.value = false
     }
 
     const stopListening = storage.onOpenedLate?.(() => {
@@ -514,10 +556,11 @@ export function defineRecipesStore(
     // it changes anything. So if the recipe moves on (a newer serverSeq) or
     // is gone, its draft goes too, when no editor shows it (holdDraft) and
     // it loses nothing: it is based on the version here and changes nothing
-    // against it, or it already says what `next` says. Any other draft
+    // against it, or it already says what `next` says. startEdit() builds a
+    // fresh one from the new version when needed. One that only changes the
+    // image goes on with the new text instead (onVersion). Any other draft
     // stays as it is, base included, so a change never vanishes and saving
-    // it leads to the conflict sheet. A draft is never moved to the new
-    // version: startEdit() builds a fresh one from it when needed.
+    // it leads to the conflict sheet.
     // `stored` is the draft as stored on the device: if another tab stored
     // a newer one, that one is judged instead of the one here. null: it
     // cannot be read. Then there may be one, and a photo that waited stays
@@ -540,6 +583,17 @@ export function defineRecipesStore(
         if (onPrevious || saysNext) {
           dropDraft(id)
           draftStays = false
+        } else if (
+          next &&
+          judged.baseSeq === previous.serverSeq &&
+          !draftChangesText(judged, previous)
+        ) {
+          // Not setDraft(): the user changed nothing, so a save that is
+          // running still finds the draft it sent (draftRevisions).
+          drafts.value[id] = withImageChange(onVersion(judged, next))
+          touchedDrafts.add(id)
+          changedDrafts.add(id)
+          persistDraft(id)
         }
       }
       if (next) {
@@ -582,6 +636,7 @@ export function defineRecipesStore(
           if (!images.draftChange(id) || drafts.value[id] || !recipe) continue
           drafts.value[id] = withImageChange(draftFrom(toRaw(recipe)))
         }
+        localRead.value = true
       })()
       return restoring
     }
@@ -637,14 +692,20 @@ export function defineRecipesStore(
      * The recipe an item comes from (`recipeId` of the item), with its name
      * if the user can read it. null for an item without one and for an own
      * recipe known to be deleted: the server forgets it, but tells nobody,
-     * so the item here names it until its list loads again. Reactive.
+     * so the item here names it until its list loads again. `pending` while
+     * a missing name may still come: after a start, until the device was read
+     * and, if it had no names, the first sync is over or the connection is
+     * down. Reactive.
      */
     function originOf(recipeId: string | null | undefined): RecipeOrigin | null {
       if (!recipeId) return null
       const own = recipes.value[recipeId]
       if (own) return { recipeId, title: own.title }
       if (deletedHere.value.has(recipeId) || goneElsewhere.value.has(recipeId)) return null
-      return { recipeId, title: foreignTitleById.value.get(recipeId) ?? null }
+      const title = foreignTitleById.value.get(recipeId)
+      if (title !== undefined) return { recipeId, title }
+      const pending = !localRead.value || awaitingTitles.value
+      return pending ? { recipeId, title: null, pending } : { recipeId, title: null }
     }
 
     /**
@@ -652,12 +713,19 @@ export function defineRecipesStore(
      * when someone put a recipe on a list right after writing it: recipes
      * have no live events (ADR 0016). One sync for all of them, and only one
      * ever per recipe: one that stays unknown is not for this user to read.
-     * Before the first sync it does nothing, that one is about to come.
+     * Nor does it ask for one a list named before the last sync began: that
+     * answer would have it. Before the first sync it only takes note of them.
      */
     async function findTitles(recipeIds: string[]) {
       const started = generation
+      for (const id of recipeIds) if (!titleWantedAt.has(id)) titleWantedAt.set(id, ++clock)
       const unknown = () =>
-        recipeIds.filter((id) => !askedTitles.has(id) && originOf(id)?.title === null)
+        recipeIds.filter(
+          (id) =>
+            !askedTitles.has(id) &&
+            titleWantedAt.get(id)! > titlesAskedAt &&
+            originOf(id)?.title === null,
+        )
       if (collectionStatus.value === 'idle' || unknown().length === 0) return
       // A running one may name them already.
       if (syncing) await syncing
@@ -772,7 +840,8 @@ export function defineRecipesStore(
         }
         collection.value = current
         storedTitles.value = null
-        titlesFromServer = true
+        titlesAskedAt = startedAt
+        awaitingTitles.value = false
         persistTitles()
         status.value = 'ready'
         collectionStatus.value = 'ready'
@@ -783,6 +852,7 @@ export function defineRecipesStore(
         status.value = 'error'
         collectionStatus.value = 'error'
         errorCode.value = apiErrorCode(err)
+        awaitingTitles.value = false
       }
     }
 
@@ -824,10 +894,17 @@ export function defineRecipesStore(
       events.on('groupRemoved', () => {
         // The recipes of that household are not for this device any more. The
         // sync brings back the names of the others; if it fails, none stay.
-        persistTitles(() => [])
+        householdLeftAt = ++clock
+        persistTitles()
         syncAfterChange()
       }),
     ])
+
+    // Without a connection no sync comes, so nothing waits for its names.
+    const stopWatching = events.onStatusChange?.((next) => {
+      if (next === 'offline') awaitingTitles.value = false
+    })
+    if (stopWatching) unsubscribeOnDispose([stopWatching])
 
     /**
      * Loads one recipe fresh, e.g. when it is opened. An own recipe is kept
@@ -1028,7 +1105,7 @@ export function defineRecipesStore(
      * stores a newer one of it (written by another tab) that changes
      * something (`changes`, e.g. RecipeDraftControl.storedChanges): that
      * one stays, and with it the draft here. For an editor that goes away
-     * or follows a newer version while its own draft changes nothing.
+     * while its own draft changes nothing.
      * Reads the device first, so it also keeps the draft if it changed
      * here meanwhile or the user changed. Resolves to whether it is gone.
      */
@@ -1049,6 +1126,39 @@ export function defineRecipesStore(
       }
       dropDraft(id)
       return true
+    }
+
+    /**
+     * For an editor whose draft changes nothing, or only the image, when the
+     * store has a newer version: the draft goes, or with a change of the
+     * image goes on from that version, with its text. `stays` is asked right
+     * before, so a word typed while the device was read still counts; it gets
+     * the draft another tab stored on the device, if that is newer. Resolves
+     * to the draft to go on with, null if the one here stays.
+     */
+    async function followNewest(
+      id: string,
+      stays: (newer: RecipeDraft | null) => boolean,
+    ): Promise<RecipeDraft | null> {
+      const started = generation
+      const revision = draftRevisions.get(id)
+      const stored = await readStoredDraft(id)
+      const here = drafts.value[id]
+      const newest = recipes.value[id]
+      if (started !== generation || !here || !newest) return null
+      if (draftRevisions.get(id) !== revision) return null
+      const newer = stored && Date.parse(stored.updatedAt) > Date.parse(here.updatedAt)
+      if (stays(newer ? stored : null)) return null
+      if (here.imageChange) {
+        // Newer than the one on the device, or startEdit() would take that.
+        const updatedAt = new Date().toISOString()
+        setDraft({ ...onVersion(toRaw(here), newest), updatedAt }, true)
+      } else {
+        dropDraft(id)
+        // Stored with its first change, like a new draft.
+        setDraft(draftFrom(newest), false)
+      }
+      return drafts.value[id]!
     }
 
     /**
@@ -1081,7 +1191,8 @@ export function defineRecipesStore(
      * one replaced with its baseSeq. Only one save per draft runs; a second
      * call while it runs gets the same result. See SaveResult for the
      * outcomes; it never throws for a failed request. An image that waits is
-     * sent after it.
+     * sent after it. A draft that only changes the image leaves the text as
+     * the server has it, also if it was changed elsewhere.
      */
     function saveDraft(id: string, options: SaveOptions = {}): Promise<SaveResult> {
       const running = saving.get(id)
@@ -1099,6 +1210,7 @@ export function defineRecipesStore(
       const started = generation
       const revision = draftRevisions.get(sent.id)
       const content = copyOf(sent.content)
+      const untouched = untouchedBase(sent, content, options.base)
       try {
         let recipe: Recipe
         if (options.overwrite !== undefined) {
@@ -1123,13 +1235,13 @@ export function defineRecipesStore(
             }
             recipe = await service.replace(sent.id, recipe.serverSeq, content)
           }
-        } else if (changesOnlyImage(sent, content)) {
+        } else if (untouched) {
           // Replacing the text by itself would make it a new version, and a
           // draft on another device would ask about a change that is none
-          // (ADR 0018, point 6). But another device may have changed the
-          // text: then it is a conflict, as with replace().
+          // (ADR 0018, point 6). If another device changed the text, theirs
+          // is the only change: nothing to ask, the recipe has both.
           recipe = await service.get(sent.id)
-          if (!sameContent(recipe, content)) return conflict(started, recipe)
+          return await saved(started, sent, revision, recipe, untouched)
         } else {
           recipe = await service.replace(sent.id, sent.baseSeq, content)
         }
@@ -1142,13 +1254,17 @@ export function defineRecipesStore(
       }
     }
 
-    // Whether a draft changes the image and says word for word what the
-    // version it is based on says. In doubt (this device does not hold that
-    // version) it does not.
-    function changesOnlyImage(draft: RecipeDraft, content: RecipeContent): boolean {
-      const base = recipes.value[draft.id]
-      if (!draft.imageChange || base?.serverSeq !== draft.baseSeq) return false
-      return sameContent(base, content)
+    // The version a draft is based on, if the draft changes the image and
+    // not a word of that version; otherwise null. Also in doubt: if neither
+    // this store nor the caller (`known`) has that version any more.
+    function untouchedBase(
+      draft: RecipeDraft,
+      content: RecipeContent,
+      known: Recipe | null | undefined,
+    ): Recipe | null {
+      if (!draft.imageChange) return null
+      const base = [recipes.value[draft.id], known].find((r) => r?.serverSeq === draft.baseSeq)
+      return base && unchangedFrom(base, content) ? toRaw(base) : null
     }
 
     // RECIPE_OUTDATED: loads the newest version. If it says what the draft
@@ -1191,17 +1307,22 @@ export function defineRecipesStore(
     // Holds the saved recipe. The draft goes, unless it changed while the
     // save was on the way, here or in another tab (stored on the device
     // after `sent`): then the newer one stays, now based on the saved version.
+    // `untouched` is the base of a draft whose text was not sent, as it only
+    // changed the image (untouchedBase).
     async function saved(
       started: number,
       sent: RecipeDraft,
       revision: number | undefined,
       recipe: Recipe,
+      untouched: Recipe | null = null,
     ): Promise<SaveResult> {
       if (started === generation) {
         setRecipe(recipe)
+        // A sync may have brought an even newer text since it was asked for.
+        if (untouched) recipe = toRaw(recipes.value[recipe.id]) ?? recipe
         // Before the draft goes: its image waits from now on.
         if (sent.imageChange) images.promote(sent.id, sent.imageChange)
-        await finishDraft(started, sent, revision, recipe)
+        await finishDraft(started, sent, revision, recipe, untouched)
       }
       // One refused before is not sent again.
       if (started !== generation || !images.canSend(sent.id)) return { kind: 'saved', recipe }
@@ -1213,10 +1334,24 @@ export function defineRecipesStore(
       sent: RecipeDraft,
       revision: number | undefined,
       recipe: Recipe,
+      untouched: Recipe | null,
     ) {
-      // A draft that stays: on the saved version.
+      // A draft that stays: on the saved version. If that has a text from
+      // elsewhere, the draft takes it over as well, unless it changes a word
+      // by now: then it keeps its base, and saving it asks. An editor that
+      // shows the draft still has the old text: on the new base, that would
+      // replace the text from elsewhere without a question.
+      const textFromElsewhere = untouched !== null && !sameContent(recipe, contentOf(untouched))
       const goOn = (draft: RecipeDraft) => {
-        setDraft({ ...draft, baseSeq: recipe.serverSeq }, true)
+        if (!textFromElsewhere) {
+          setDraft({ ...draft, baseSeq: recipe.serverSeq }, true)
+          return
+        }
+        const follows =
+          !heldOpen.has(sent.id) &&
+          draft.baseSeq === untouched.serverSeq &&
+          !draftChangesText(draft, untouched)
+        setDraft(follows ? onVersion(draft, recipe) : draft, true)
       }
       if (draftRevisions.get(sent.id) === revision) {
         const stored = await readStoredDraft(sent.id)
@@ -1352,6 +1487,7 @@ export function defineRecipesStore(
       updateDraft,
       discardDraft,
       discardDraftUnlessNewerStored,
+      followNewest,
       keepAsNew,
       saveDraft,
       remove,
