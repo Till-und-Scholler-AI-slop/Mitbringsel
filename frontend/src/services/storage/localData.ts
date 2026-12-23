@@ -1,10 +1,19 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPObjectStore } from 'idb'
 
 import type { RecipeDraft } from '@/services/recipeContent'
+import { withImageDefaults } from '@/services/recipeImage'
 import { keyBetween } from '@/services/sortKey'
 import type { OutboxChange, OutboxEntry } from '@/services/sync/outbox'
 import { compareCreatedAt } from '@/stores/storeHelpers'
-import type { Group, Item, ItemSuggestion, List, MeResponse, Recipe } from '@/types/api'
+import type {
+  Group,
+  Item,
+  ItemSuggestion,
+  List,
+  MeResponse,
+  Recipe,
+  RecipeImageState,
+} from '@/types/api'
 
 /**
  * Keeps the data of the signed-in user in IndexedDB, so the app can start
@@ -171,13 +180,8 @@ function withSortKeys(items: UnkeyedItem[]): Item[] {
 }
 
 // A recipe as stored on the device: app versions from before the images
-// (ADR 0018) lacked image and imageSeq. 0 is older than every image, so the
-// next one the server names wins.
-type StoredRecipe = Omit<Recipe, 'image' | 'imageSeq'> & Partial<Pick<Recipe, 'image' | 'imageSeq'>>
-
-function normalizeRecipe(recipe: StoredRecipe): Recipe {
-  return { ...recipe, image: recipe.image ?? null, imageSeq: recipe.imageSeq ?? 0 }
-}
+// (ADR 0018) lacked image and imageSeq (withImageDefaults).
+type StoredRecipe = Omit<Recipe, 'image' | 'imageSeq'> & Partial<RecipeImageState>
 
 // An outbox entry as stored; its seq is the key.
 type StoredChange = Omit<OutboxEntry, 'seq'>
@@ -473,7 +477,7 @@ export function createLocalData(
         userId,
         'readonly',
         null,
-        async (target) => (await target.getAll()).map(normalizeRecipe),
+        async (target) => (await target.getAll()).map((r) => withImageDefaults(r)),
         options,
       ),
     writeRecipes(userId, put, removeIds) {

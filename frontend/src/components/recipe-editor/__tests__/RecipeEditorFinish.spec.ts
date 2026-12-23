@@ -132,6 +132,7 @@ describe('RecipeEditor, the end', () => {
 
     expect(wrapper.find('.cover').exists()).toBe(true)
     expect(wrapper.find('.cover .letters').exists()).toBe(false)
+    expect(wrapper.find('img').exists()).toBe(false)
     expect(wrapper.get('.end h2').text()).toBe('Ohne Namen')
   })
 })

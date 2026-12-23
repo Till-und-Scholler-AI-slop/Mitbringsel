@@ -17,6 +17,8 @@ const props = defineProps<{
   title: string
   /** The element that shows the title on the page; null without one: no bar. */
   titleElement: HTMLElement | null
+  /** Whether the page shows a photo, which the buttons may stand on. */
+  photo?: boolean
 }>()
 
 const { t } = useI18n()
@@ -61,7 +63,7 @@ function goBack() {
 </script>
 
 <template>
-  <header ref="top" :class="['top', { 'top--bar': titleGone }]">
+  <header ref="top" :class="['top', { 'top--bar': titleGone, 'top--photo': photo }]">
     <!-- exact: with a modifier key the browser opens the link itself. -->
     <a
       class="back press-sticker"
@@ -166,6 +168,15 @@ function goBack() {
 
 .word {
   display: none;
+}
+
+/* A photo can have any color, blue too: a dark ring with a white one inside
+   it shows on each. Not in the menu, which has its own surface. */
+@media (width < 48rem) {
+  .top--photo:not(.top--bar) :deep(:is(a, button):not([role='menuitem']):focus-visible) {
+    outline-color: var(--color-on-accent);
+    box-shadow: 0 0 0 var(--border-width-lg) var(--color-accent-white);
+  }
 }
 
 /* On the green bar the blue ring would hardly show. */

@@ -5,7 +5,7 @@ import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import { useToastsStore } from '@/stores/toasts'
-import { makeGroup, makeRecipe, makeUser } from '@/test/fixtures'
+import { makeGroup, makeRecipe, makeRecipeImage, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred, stubMatchMedia } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { Recipe, RecipeIngredient } from '@/types/api'
@@ -139,6 +139,29 @@ describe('RecipeReadView', () => {
     expect(wrapper.findAll('h1')).toHaveLength(1)
     expect(wrapper.get('a.edit').attributes('href')).toBe('/recipes/r1/edit')
     expect(wrapper.find('.draft').exists()).toBe(false)
+  })
+
+  it('shows the image of the recipe, in a higher frame', async () => {
+    const image = makeRecipeImage({ id: 'i1' })
+    fake.services.recipes.get.mockResolvedValue(curry({ image, imageSeq: 9 }))
+
+    const { wrapper } = await mountView()
+
+    const img = wrapper.get('.head img')
+    expect(img.attributes('src')).toBe('/api/v1/recipes/r1/images/i1/large')
+    expect(img.attributes('alt')).toBe('Bild zu Linsencurry')
+    expect(wrapper.get('.head .picture').classes()).toContain('picture--photo')
+    expect(wrapper.get('header.top').classes()).toContain('top--photo')
+  })
+
+  it('stays as it was without an image', async () => {
+    fake.services.recipes.get.mockResolvedValue(curry())
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('.head img').exists()).toBe(false)
+    expect(wrapper.get('.head .picture').classes()).not.toContain('picture--photo')
+    expect(wrapper.get('header.top').classes()).not.toContain('top--photo')
   })
 
   it('shows the copy on this device at once and then the fresh one', async () => {

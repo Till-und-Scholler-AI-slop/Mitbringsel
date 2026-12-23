@@ -3,12 +3,14 @@ import type {
   Recipe,
   RecipeCollection,
   RecipeContent,
+  RecipeImageSize,
   RecipeList,
   RecipeSummary,
   ReplaceRecipeRequest,
 } from '@/types/api'
 
-import { apiDelete, apiGet, apiPostJson, apiPut, apiPutJson } from './client'
+import { withImageDefaults } from '../recipeImage'
+import { API_BASE, apiDelete, apiGet, apiPostJson, apiPut, apiPutJson } from './client'
 
 /** What the recipes store needs from the backend; tests replace it with a fake. */
 export interface RecipesService {
@@ -56,15 +58,28 @@ const savePath = (id: string) => `${recipePath(id)}/save`
 // explode false). UUIDs need no encoding, the comma stays a comma.
 const manyPath = (ids: string[]) => `${RECIPES_PATH}?ids=${ids.join(',')}`
 
+/**
+ * The address of a file of an image, for an <img>. `imageId` is
+ * `Recipe.image.id`: another picture has another address.
+ */
+export function recipeImageUrl(recipeId: string, imageId: string, size: RecipeImageSize): string {
+  return `${API_BASE}${recipePath(recipeId)}/images/${imageId}/${size}`
+}
+
+// Every recipe and summary goes through withImageDefaults: a server from
+// before the images (after a rollback) answers without the two fields.
 export const recipesService: RecipesService = {
-  create: (req) => apiPostJson<Recipe>(RECIPES_PATH, req),
-  get: (id) => apiGet<Recipe>(recipePath(id)),
+  create: async (req) => withImageDefaults(await apiPostJson<Recipe>(RECIPES_PATH, req)),
+  get: async (id) => withImageDefaults(await apiGet<Recipe>(recipePath(id))),
   getMany: async (ids) =>
-    ids.length === 0 ? [] : (await apiGet<RecipeList>(manyPath(ids))).recipes,
-  collection: async () => (await apiGet<RecipeCollection>(COLLECTION_PATH)).recipes,
-  replace: (id, baseSeq, content) => {
+    ids.length === 0
+      ? []
+      : (await apiGet<RecipeList>(manyPath(ids))).recipes.map((r) => withImageDefaults(r)),
+  collection: async () =>
+    (await apiGet<RecipeCollection>(COLLECTION_PATH)).recipes.map((s) => withImageDefaults(s)),
+  replace: async (id, baseSeq, content) => {
     const body: ReplaceRecipeRequest = { baseSeq, recipe: content }
-    return apiPutJson<Recipe>(recipePath(id), body)
+    return withImageDefaults(await apiPutJson<Recipe>(recipePath(id), body))
   },
   remove: (id) => apiDelete(recipePath(id)),
   save: (id) => apiPut(savePath(id)),

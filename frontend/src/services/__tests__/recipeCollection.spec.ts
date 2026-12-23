@@ -18,7 +18,7 @@ import { emptyRecipeContent, type RecipeDraft } from '../recipeContent'
 import { draftChanges as editorDraftChanges } from '@/composables/useRecipeDraft'
 import type { MineEntry } from '@/stores/recipes'
 import { createFakeStores } from '@/test/stores'
-import { makeRecipe } from '@/test/fixtures'
+import { makeRecipe, makeRecipeImage } from '@/test/fixtures'
 import type { Recipe, RecipeIngredient, RecipeSummary } from '@/types/api'
 
 const ME = { id: 'u1', displayName: 'Lena', avatarUrl: null }
@@ -110,6 +110,7 @@ function entry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
     servings: 4,
     durationMinutes: null,
     visibility: 'private',
+    image: null,
     author: ME,
     copiedFrom: null,
     saved: false,
@@ -232,6 +233,8 @@ describe('collectionAreas', () => {
           ingredients: [ingredient('Rote Linsen'), ingredient('Kokosmilch')],
           copiedFrom: { recipeId: 'o1', authorName: 'Sophie' },
           createdAt: '2026-03-01T10:00:00Z',
+          image: makeRecipeImage({ id: 'img1' }),
+          imageSeq: 9,
         }),
       ),
     ]).mine
@@ -244,6 +247,7 @@ describe('collectionAreas', () => {
       servings: 3,
       durationMinutes: 35,
       visibility: 'households',
+      image: makeRecipeImage({ id: 'img1' }),
       author: ME,
       copiedFrom: 'Sophie',
       saved: false,
@@ -257,6 +261,23 @@ describe('collectionAreas', () => {
       ingredientNames: ['Rote Linsen', 'Kokosmilch'],
       folded: { title: 'linsencurry', ingredients: ['rote linsen', 'kokosmilch'] },
     })
+  })
+
+  it('shows the image of a summary, and of the saved recipe below a draft', () => {
+    const image = makeRecipeImage({ id: 'img1' })
+    const changed = { ...emptyRecipeContent(), title: 'Neu' }
+    const a = areas(
+      [
+        own(recipe({ id: 'm1', image, imageSeq: 9 }), draft({ id: 'm1', content: changed })),
+        own(null, draft({ id: 'd1', content: changed })),
+      ],
+      [{ ...summary({ id: 'h1' }), image, imageSeq: 9 }],
+    )
+    expect(a.mine.map((e) => [e.id, e.draft, e.image])).toEqual([
+      ['m1', true, image],
+      ['d1', true, null],
+    ])
+    expect(a.households[0]?.image).toEqual(image)
   })
 
   it('reads a summary of someone else', () => {

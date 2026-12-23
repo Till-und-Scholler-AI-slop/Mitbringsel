@@ -10,6 +10,7 @@ import type {
   List,
   MeResponse,
   Recipe,
+  RecipeImage,
 } from '@/types/api'
 
 const DEFAULT_TIMESTAMP = '2026-01-01T10:00:00Z'
@@ -187,6 +188,19 @@ export function makeRecipe(overrides: Partial<Recipe> = {}): Recipe {
     serverSeq: 1,
     image: null,
     imageSeq: 0,
+    ...overrides,
+  }
+}
+
+/** Build a `RecipeImage` fixture: the middle of a landscape picture. */
+export function makeRecipeImage(overrides: Partial<RecipeImage> = {}): RecipeImage {
+  return {
+    id: 'img1',
+    width: 1600,
+    height: 1067,
+    focusX: 0.5,
+    focusY: 0.5,
+    zoom: 1,
     ...overrides,
   }
 }

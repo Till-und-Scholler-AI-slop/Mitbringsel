@@ -1,6 +1,6 @@
 // What a recipe without a picture shows where the picture goes: a colored
 // area with two letters of its title (design boards "rezepte-weg3b-*",
-// #285). The picture field comes later at the same place.
+// #285).
 //
 // The color comes from the recipe's ID, not from its title as in the
 // prototype, so it does not change while the title is typed. The colors

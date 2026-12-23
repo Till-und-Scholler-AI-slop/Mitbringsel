@@ -8,7 +8,7 @@ import { ApiError } from '@/services/api/client'
 import { contentOf, type RecipeDraft } from '@/services/recipeContent'
 import type { SaveResult } from '@/stores/recipes'
 import { useToastsStore } from '@/stores/toasts'
-import { makeGroup, makeRecipe, makeUser } from '@/test/fixtures'
+import { makeGroup, makeRecipe, makeRecipeImage, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { Recipe } from '@/types/api'
@@ -146,6 +146,24 @@ describe('RecipeEditor, editing a saved recipe', () => {
     expect(hint()).toBe('Speichern ändert es für alle, die es sehen.')
     // Nothing stored until something changes.
     expect(fake.storage.writeRecipeDraft).not.toHaveBeenCalled()
+  })
+
+  it('shows the image of the saved recipe, also a new one; the draft stays unchanged', async () => {
+    const { wrapper } = await editing(curry({ image: makeRecipeImage({ id: 'i1' }), imageSeq: 5 }))
+    const img = () => wrapper.get('.end .recipe-picture img').attributes()
+    expect(img()).toMatchObject({
+      src: '/api/v1/recipes/r1/images/i1/large',
+      alt: 'Bild zu Linsencurry',
+    })
+
+    // From another device, taken over by a sync or a fetch.
+    const image = makeRecipeImage({ id: 'i2' })
+    fake.services.recipes.get.mockResolvedValue(curry({ image, imageSeq: 8 }))
+    await fake.stores.recipes.fetch('r1')
+    await flushPromises()
+
+    expect(img().src).toBe('/api/v1/recipes/r1/images/i2/large')
+    expect(status()).toBe('Zuletzt gespeichert heute, 18:20')
   })
 
   it('says when there are changes not saved yet', async () => {

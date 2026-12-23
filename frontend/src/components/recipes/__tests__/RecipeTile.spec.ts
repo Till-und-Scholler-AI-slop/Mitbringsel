@@ -3,6 +3,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 
 import { createAppI18n, type Locale } from '@/i18n'
 import { fold, searchEntries, type CollectionEntry } from '@/services/recipeCollection'
+import { makeRecipeImage } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
 
 import RecipeTile from '../RecipeTile.vue'
@@ -18,6 +19,7 @@ function entry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
     servings: 4,
     durationMinutes: 35,
     visibility: 'households',
+    image: null,
     author: { id: 'u1', displayName: 'Lena', avatarUrl: null },
     copiedFrom: null,
     saved: false,
@@ -79,6 +81,15 @@ describe('RecipeTile', () => {
     const cover = w.get('.cover')
     expect(cover.attributes('aria-hidden')).toBe('true')
     expect(cover.text()).toBe('Li')
+  })
+
+  it('shows the image of the entry; its title stays all a screen reader hears', async () => {
+    const w = await mountTile(entry({ image: makeRecipeImage({ id: 'i1' }) }))
+
+    const img = w.get('img')
+    expect(img.attributes('src')).toBe('/api/v1/recipes/r1/images/i1/preview')
+    expect(img.attributes('alt')).toBe('')
+    expect(w.get('a').text()).toBe('Linsencurry')
   })
 
   it('keeps the whole long title in the DOM', async () => {

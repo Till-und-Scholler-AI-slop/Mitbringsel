@@ -3,7 +3,7 @@ import { useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
-import RecipeCover from '@/components/recipes/RecipeCover.vue'
+import RecipePicture from '@/components/recipes/RecipePicture.vue'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 
 import ClassifyCard from './ClassifyCard.vue'
@@ -13,7 +13,7 @@ import IngredientSlip from './IngredientSlip.vue'
 import VisibilityPicker from './VisibilityPicker.vue'
 
 // The right column of the two (designs "rezepte-weg3b-d6", "d7"): what
-// "Zum Schluss" holds on the phone next to the steps. The cover, the slip,
+// "Zum Schluss" holds on the phone next to the steps. The picture, the slip,
 // which grows with the steps and whose "ändern" opens a step, what is
 // optional, the hint on saving (`alert`: in red with a bin, the recipe was
 // deleted elsewhere, #409) and, for a saved recipe, "Rezept löschen".
@@ -32,7 +32,11 @@ const headingId = useId()
        not under the one of the open step. -->
   <aside class="finish" :aria-labelledby="headingId">
     <h2 :id="headingId" class="sr-only">{{ t('recipes.editor.aside') }}</h2>
-    <RecipeCover :recipe-id="draft.id" :title="draft.content.value.title" />
+    <RecipePicture
+      :recipe-id="draft.id"
+      :title="draft.content.value.title"
+      :image="draft.image.value"
+    />
     <IngredientSlip heading :content="draft.content.value" @change="$emit('change', $event)" />
     <DurationRow />
     <ClassifyCard />
