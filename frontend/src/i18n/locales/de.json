@@ -1129,7 +1129,8 @@
       "said": {
         "sent": "Die Änderung am Bild ist gesendet",
         "canceled": "Senden abgebrochen",
-        "discarded": "Verworfen"
+        "discarded": "Verworfen",
+        "theirs": "Die Änderung vom anderen Gerät bleibt"
       },
       "discardDialog": {
         "newTitle": "Neues Bild verwerfen?",
@@ -1137,6 +1138,7 @@
         "newOverNone": "Dein neues Bild gibt es nur auf diesem Gerät, danach ist es weg. „{title}“ zeigt dann wieder kein Bild.",
         "cropTitle": "Neuen Ausschnitt verwerfen?",
         "crop": "Deinen neuen Ausschnitt gibt es nur auf diesem Gerät. „{title}“ zeigt dann wieder den alten.",
+        "cropPointless": "Dein neuer Ausschnitt galt einem Bild, das es nicht mehr gibt. An „{title}“ ändert sich nichts.",
         "removedTitle": "Bild doch behalten?",
         "removed": "Du hast das Bild auf diesem Gerät entfernt. „{title}“ zeigt es dann wieder.",
         "removedConfirm": "Bild behalten",

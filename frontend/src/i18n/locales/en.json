@@ -1129,7 +1129,8 @@
       "said": {
         "sent": "The picture change was sent",
         "canceled": "Sending canceled",
-        "discarded": "Discarded"
+        "discarded": "Discarded",
+        "theirs": "The change from the other device stays"
       },
       "discardDialog": {
         "newTitle": "Discard new picture?",
@@ -1137,6 +1138,7 @@
         "newOverNone": "Your new picture is only on this device and will be gone. “{title}” will have no picture again.",
         "cropTitle": "Discard new crop?",
         "crop": "Your new crop is only on this device. “{title}” will show the old one again.",
+        "cropPointless": "Your new crop was for a picture that is gone. “{title}” stays as it is.",
         "removedTitle": "Keep the picture after all?",
         "removed": "You removed the picture on this device. “{title}” will show it again.",
         "removedConfirm": "Keep picture",

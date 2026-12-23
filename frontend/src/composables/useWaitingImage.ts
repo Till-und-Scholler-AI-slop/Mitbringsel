@@ -1,7 +1,7 @@
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
-import type { ImageChangeKind } from '@/services/recipeImageChange'
-import type { ImageResult } from '@/stores/recipeImages'
+import { sameImage, type ImageChangeKind } from '@/services/recipeImageChange'
+import { isSameChange, type ImageResult, type ImageStatus } from '@/stores/recipeImages'
 import { useRecipeImageNewsStore } from '@/stores/recipeImageNews'
 import { useRecipesStore } from '@/stores/recipes'
 
@@ -10,6 +10,16 @@ import { useRecipesStore } from '@/stores/recipes'
  * server for good, or the image was changed on another device as well.
  */
 export type WaitingState = 'sending' | 'waiting' | 'refused' | 'conflict'
+
+/**
+ * How long a window takes no answer after it opened. Longer than a double
+ * tap, whose second tap may land on a button of the window, and than a tap
+ * that was on its way to the page when the question opened by itself.
+ */
+const UNREAD_MS = 500
+
+/** The two windows: the question between two images, and before throwing one away. */
+type WindowName = 'question' | 'discard'
 
 /**
  * The image of an own recipe that is not on the server yet, for the page of
@@ -23,26 +33,66 @@ export function useWaitingImage(id: () => string) {
   const news = useRecipeImageNewsStore()
 
   const status = computed(() => recipes.imageStatus(id()))
-  const kind = computed<ImageChangeKind>(() => {
-    const { files, image } = recipes.shownImage(id())
-    if (files) return 'new'
-    return image ? 'crop' : 'removed'
+  const kind = computed<ImageChangeKind>(() => status.value?.kind ?? 'new')
+  /** A crop whose image was replaced or removed elsewhere: nothing of it is shown. */
+  const pointless = computed(
+    () =>
+      kind.value === 'crop' &&
+      sameImage(recipes.shownImage(id()).image, recipes.get(id())?.image ?? null),
+  )
+
+  // The open window and what it is about. Another tab may save another image
+  // or settle this one meanwhile: the window closes then, as its words, and
+  // the answer the user is about to give, are not about that one.
+  const opened = shallowRef<{ name: WindowName; about: ImageStatus } | null>(null)
+  watch(status, (now) => {
+    if (opened.value && !isSameChange(opened.value.about, now)) opened.value = null
   })
 
+  // Counted from when the window is on the page (post), which can take a
+  // moment on a slow phone. Closing it is not held up.
+  let openedAt = 0
+  watch(
+    opened,
+    (now) => {
+      if (now) openedAt = performance.now()
+    },
+    { flush: 'post' },
+  )
+
+  function openWindow(name: WindowName) {
+    if (status.value) opened.value = { name, about: status.value }
+  }
+  const windowModel = (name: WindowName) =>
+    computed({
+      get: () => opened.value?.name === name,
+      set(open) {
+        if (open) openWindow(name)
+        else if (opened.value?.name === name) opened.value = null
+      },
+    })
   /** Whether the question between two images is open. */
-  const asking = ref(false)
+  const asking = windowModel('question')
   /** Whether the question before throwing it away is open. */
-  const discarding = ref(false)
+  const discarding = windowModel('discard')
+
+  // An answer in the open window, with what the user saw there.
+  function answer(act: (about: ImageStatus) => void) {
+    if (!opened.value || performance.now() - openedAt < UNREAD_MS) return
+    const { about } = opened.value
+    clear()
+    act(about)
+  }
+
   /** Sent from the card: it stays while it is sent, so the page does not jump. */
   const fromCard = ref(false)
-  /** The outcome of the last try on this page, or that it was thrown away. */
-  const outcome = ref<ImageResult['kind'] | 'discarded' | null>(null)
+  /** The outcome of the last try on this page, or what the user chose in a window. */
+  const outcome = ref<ImageResult['kind'] | 'discarded' | 'theirs' | null>(null)
   /** The error code of the last try, while the change waits because of it. */
   const failure = ref<string | null>(null)
 
   function clear() {
-    asking.value = false
-    discarding.value = false
+    opened.value = null
     fromCard.value = false
     outcome.value = null
     failure.value = null
@@ -66,42 +116,44 @@ export function useWaitingImage(id: () => string) {
       clear()
       outcome.value = result.kind
       if (result.kind === 'waiting') failure.value = result.code
-      asking.value = result.kind === 'conflict'
+      if (result.kind === 'conflict') openWindow('question')
     },
     { immediate: true },
   )
 
   // The outcome comes back as news (useRecipeImageResults).
-  function send(start: (id: string) => unknown) {
+  function send(start: () => unknown) {
     clear()
     fromCard.value = true
-    start(id())
+    start()
   }
 
   return {
     status,
     kind,
+    pointless,
     state,
     asking,
     discarding,
     outcome,
     failure,
     /** "Erneut versuchen". */
-    retry: () => send(recipes.sendImage),
+    retry: () => send(() => recipes.sendImage(id())),
     /** Stops sending; the change waits as before. */
     cancel: () => recipes.cancelImage(id()),
     /** Throws the change away: the image of the server shows again. */
-    discard() {
-      clear()
-      recipes.discardImage(id())
-      outcome.value = 'discarded'
-    },
+    discard: () =>
+      answer((about) => {
+        recipes.discardImage(id(), about)
+        outcome.value = 'discarded'
+      }),
     /** The answers to the question between two images. */
-    takeMine: () => send(recipes.takeMyImage),
-    takeTheirs() {
-      clear()
-      recipes.takeOtherImage(id())
-    },
+    takeMine: () => answer((about) => send(() => recipes.takeMyImage(id(), about))),
+    takeTheirs: () =>
+      answer((about) => {
+        recipes.takeOtherImage(id(), about)
+        outcome.value = 'theirs'
+      }),
   }
 }
 

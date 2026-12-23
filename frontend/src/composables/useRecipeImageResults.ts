@@ -1,4 +1,4 @@
-import { onScopeDispose } from 'vue'
+import { onScopeDispose, shallowReactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -25,7 +25,7 @@ export function useRecipeImageResults(): void {
   const toasts = useToastsStore()
   const errorText = useErrorText()
   // The toast per recipe that says its image is missing.
-  const missing = new Map<string, number>()
+  const missing = shallowReactive(new Map<string, number>())
 
   function open(name: 'recipe' | 'recipe-edit', id: string) {
     void router.push({ name, params: { id } })
@@ -46,11 +46,21 @@ export function useRecipeImageResults(): void {
     if (toast !== undefined) toasts.close(toast)
   }
 
+  // Nothing waits any more: settled in another tab, or the user signed out.
+  // Such a toast has no clock and would go on saying it, to the next user too.
+  watch(
+    () => [...missing.keys()].filter((id) => recipes.imageStatus(id) === null),
+    (settled) => settled.forEach(closeMissing),
+  )
+
+  const isNew = (id: string) => recipes.imageStatus(id)?.kind === 'new'
+
   function showMissing(id: string, title: string, detail: string) {
-    const image = recipes.shownImage(id).files !== null
     const toast = toasts.show({
       kind: 'error',
-      text: t(`recipes.waitingImage.toast.${image ? 'imageMissing' : 'changeMissing'}`, { title }),
+      text: t(`recipes.waitingImage.toast.${isNew(id) ? 'imageMissing' : 'changeMissing'}`, {
+        title,
+      }),
       detail,
       actionLabel: t('recipes.waitingImage.toast.toRecipe'),
       onEnd: (reason) => {
@@ -67,7 +77,7 @@ export function useRecipeImageResults(): void {
       case 'waiting':
         return errorText(result.code)
       case 'refused':
-        return recipes.shownImage(id).files
+        return isNew(id)
           ? t('recipes.waitingImage.toast.refusedImage')
           : t('recipes.waitingImage.toast.refused')
       case 'conflict':

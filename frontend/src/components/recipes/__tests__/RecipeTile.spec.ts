@@ -99,6 +99,8 @@ describe('RecipeTile', () => {
 
   describe('image not sent yet', () => {
     const waiting = (mark: ImageMark): ImageStatus => ({
+      key: 'k',
+      kind: 'new',
       mark,
       onlyInThisTab: false,
       progress: 40,

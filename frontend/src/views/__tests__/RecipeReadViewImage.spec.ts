@@ -24,6 +24,10 @@ const OLD = makeRecipeImage({ id: 'old' })
 const MINE = makeRecipeImage({ id: 'mine' })
 const THEIRS = makeRecipeImage({ id: 'theirs' })
 
+// As in useWaitingImage: a window takes no answer before.
+const UNREAD_MS = 500
+
+let now: number
 let fake: FakeStoresContext
 let wrapper: VueWrapper | undefined
 let device: Map<string, ImageEntry>
@@ -52,6 +56,8 @@ function setOnline(online: boolean) {
 }
 
 beforeEach(() => {
+  now = 10_000
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
   Object.assign(URL, { createObjectURL: () => 'blob:mine', revokeObjectURL: vi.fn() })
   device = new Map()
@@ -118,6 +124,15 @@ const said = (w: VueWrapper) => w.get('.waiting [role="status"]').text()
 const dialog = () => document.querySelector<HTMLDialogElement>('dialog[open]')
 const dialogButton = (text: string) =>
   [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.includes(text))!
+// Once the window has been open for a moment.
+async function answerWindow(text: string) {
+  now += UNREAD_MS
+  await tap(text)
+}
+async function tap(text: string) {
+  dialogButton(text).click()
+  await flushPromises()
+}
 const focus = () => plain(document.activeElement?.textContent ?? '')
 
 async function press(w: VueWrapper, label: string) {
@@ -130,6 +145,14 @@ async function press(w: VueWrapper, label: string) {
 async function answerWith(state: RecipeImageState | ApiError) {
   if (state instanceof ApiError) answer.reject(state)
   else answer.resolve(state)
+  await flushPromises()
+}
+
+// Another tab changed what the device keeps, and this one reads it.
+async function otherTab(waiting: ImageChange | undefined) {
+  if (waiting) device.set('r1', { id: 'r1', attempts: [], waiting })
+  else device.delete('r1')
+  await fake.stores.recipes.startEdit('r1')
   await flushPromises()
 }
 
@@ -254,6 +277,49 @@ describe('RecipeReadView, image not sent yet', () => {
     expect(focus()).toBe('Erneut versuchen')
   })
 
+  it("shows someone else's recipe with the image it was loaded with", async () => {
+    server = { ...recipe(OLD), author: { id: 'u2', displayName: 'Tom', avatarUrl: null } }
+    const w = await mountPage()
+
+    expect(w.get('.picture img').attributes('src')).toContain('/images/old/')
+  })
+
+  it('has one way to stop it: on the mark, or on the card while that is there', async () => {
+    const w = await mountPage(newImage())
+    await press(w, 'Erneut versuchen')
+
+    expect(labels(w)).toEqual(['Abbrechen'])
+    expect(w.find('.image-mark button').exists()).toBe(false)
+  })
+
+  it('a removal can be stopped at once', async () => {
+    fake.services.recipes.removeImage.mockImplementation(
+      (_id, _seq, options) =>
+        new Promise((_, reject) =>
+          options?.signal?.addEventListener('abort', () =>
+            reject(new ApiError(ERROR_CODE_NETWORK)),
+          ),
+        ),
+    )
+    const w = await mountPage(removal)
+    await press(w, 'Erneut versuchen')
+    await press(w, 'Abbrechen')
+
+    expect(labels(w)).toEqual(['Erneut versuchen', 'Verwerfen'])
+  })
+
+  it('does not go on saying that it waits once another tab has sent it', async () => {
+    const w = await mountPage(newImage())
+    await press(w, 'Erneut versuchen')
+    await answerWith(new ApiError('RATE_LIMITED', 429))
+    expect(said(w)).toContain('Bild noch nicht gesendet')
+
+    await otherTab(undefined)
+
+    expect(card(w).exists()).toBe(false)
+    expect(said(w)).toBe('')
+  })
+
   describe('throwing it away', () => {
     it.each<[string, ImageChange, RecipeImage | null, string]>([
       ['over an image', newImage(), OLD, '„Linsencurry“ zeigt dann wieder das alte Bild.'],
@@ -274,11 +340,71 @@ describe('RecipeReadView, image not sent yet', () => {
       expect(mark(w)).not.toBeNull()
     })
 
+    // The image it was for was replaced or removed on another device.
+    it.each([
+      ['removed', null],
+      ['replaced', THEIRS],
+    ])('says of a crop that nothing changes if its image was %s', async (_, image) => {
+      server = recipe(image, 7)
+      const w = await mountPage({ ...stamp, kind: 'crop', image: { ...OLD, zoom: 2 } })
+      await press(w, 'Verwerfen')
+
+      expect(dialog()?.textContent).toContain('Neuen Ausschnitt verwerfen?')
+      expect(dialog()?.textContent).toContain('An „Linsencurry“ ändert sich nichts.')
+    })
+
+    it('takes no answer from the second tap of a double tap', async () => {
+      const w = await mountPage(newImage())
+      await press(w, 'Verwerfen')
+      now += UNREAD_MS - 1
+      await tap('Verwerfen')
+
+      expect(dialog()?.textContent).toContain('Neues Bild verwerfen?')
+      expect(device.get('r1')?.waiting).toBeDefined()
+
+      now += 1
+      await tap('Verwerfen')
+      expect(dialog()).toBeNull()
+      expect(device.get('r1')?.waiting).toBeUndefined()
+    })
+
+    it('can be closed at once', async () => {
+      const w = await mountPage(newImage())
+      await press(w, 'Verwerfen')
+      await tap('Behalten')
+
+      expect(dialog()).toBeNull()
+      expect(mark(w)).toBe('Bild wartet')
+    })
+
+    it.each<[string, ImageChange | undefined]>([
+      ['nothing waits any more', undefined],
+      ['another image waits', newImage({ key: 'k2', image: THEIRS })],
+      // It arrived, and only its crop waits now.
+      ['only its crop waits', { ...stamp, key: 'change1', kind: 'crop', image: OLD }],
+    ])('closes when %s, and throws nothing away', async (_, waiting) => {
+      const w = await mountPage(newImage())
+      await press(w, 'Verwerfen')
+      expect(dialog()).not.toBeNull()
+
+      await otherTab(waiting)
+
+      expect(dialog()).toBeNull()
+      expect(device.get('r1')?.waiting).toEqual(waiting)
+    })
+
+    it('stays open when the same image is read again', async () => {
+      const w = await mountPage(newImage())
+      await press(w, 'Verwerfen')
+      await otherTab(newImage())
+
+      expect(dialog()).not.toBeNull()
+    })
+
     it('shows the image of the server again', async () => {
       const w = await mountPage(newImage())
       await press(w, 'Verwerfen')
-      dialogButton('Verwerfen').click()
-      await flushPromises()
+      await answerWindow('Verwerfen')
 
       expect(dialog()).toBeNull()
       expect(mark(w)).toBeNull()
@@ -320,8 +446,7 @@ describe('RecipeReadView, image not sent yet', () => {
       await press(w, 'Erneut versuchen')
       await outdated(THEIRS)
       answer = deferred()
-      dialogButton('Bild von diesem Gerät nehmen').click()
-      await flushPromises()
+      await answerWindow('Bild von diesem Gerät nehmen')
 
       expect(dialog()).toBeNull()
       expect(labels(w)).toEqual(['Abbrechen'])
@@ -338,12 +463,84 @@ describe('RecipeReadView, image not sent yet', () => {
       await fake.stores.recipes.fetch('r1')
       setOnline(false)
       await press(w, 'Ansehen')
-      dialogButton('Bild vom anderen Gerät nehmen').click()
-      await flushPromises()
+      await answerWindow('Bild vom anderen Gerät nehmen')
 
       expect(card(w).exists()).toBe(false)
       expect(w.get('.picture img').attributes('src')).toContain('/images/theirs/')
+      expect(said(w)).toBe('Die Änderung vom anderen Gerät bleibt')
       expect(fake.services.recipes.putImage).not.toHaveBeenCalled()
+    })
+
+    it.each(['Bild von diesem Gerät nehmen', 'Bild vom anderen Gerät nehmen'])(
+      'the second tap of a double tap on "Ansehen" does not choose: %s',
+      async (label) => {
+        const w = await mountPage(newImage({ conflict: { image: THEIRS, imageSeq: 7 } }))
+        await press(w, 'Ansehen')
+        await tap(label)
+
+        expect(dialog()).not.toBeNull()
+        expect(device.get('r1')?.waiting).toBeDefined()
+        expect(fake.services.recipes.putImage).not.toHaveBeenCalled()
+
+        await answerWindow(label)
+        expect(dialog()).toBeNull()
+      },
+    )
+
+    it('a tap meant for "Abbrechen" does not choose when the question opens by itself', async () => {
+      const w = await mountPage(newImage())
+      await press(w, 'Erneut versuchen')
+      now += 5_000
+      await outdated(THEIRS)
+      await tap('Bild vom anderen Gerät nehmen')
+
+      expect(dialog()).not.toBeNull()
+      expect(device.get('r1')?.waiting).toBeDefined()
+
+      dialog()!.close()
+      await flushPromises()
+      expect(dialog()).toBeNull()
+    })
+
+    it.each<[string, ImageChange | undefined]>([
+      ['it is settled', undefined],
+      [
+        'another image waits',
+        newImage({ key: 'k2', image: OLD, conflict: { image: THEIRS, imageSeq: 7 } }),
+      ],
+      ['the other one changed again', newImage({ conflict: { image: null, imageSeq: 8 } })],
+    ])('the question closes when %s', async (_, waiting) => {
+      const w = await mountPage(newImage({ conflict: { image: THEIRS, imageSeq: 7 } }))
+      await press(w, 'Ansehen')
+      expect(dialog()).not.toBeNull()
+
+      await otherTab(waiting)
+
+      expect(dialog()).toBeNull()
+      expect(device.get('r1')?.waiting).toEqual(waiting)
+      expect(labels(w)).toEqual(waiting ? ['Ansehen'] : [])
+    })
+
+    it('offline the one from this device is locked', async () => {
+      const w = await mountPage(newImage({ conflict: { image: THEIRS, imageSeq: 7 } }))
+      setOnline(false)
+      await press(w, 'Ansehen')
+      await answerWindow('Bild von diesem Gerät nehmen')
+
+      expect(dialogButton('Bild von diesem Gerät nehmen').getAttribute('aria-disabled')).toBe(
+        'true',
+      )
+      expect(dialog()).not.toBeNull()
+      expect(fake.services.recipes.putImage).not.toHaveBeenCalled()
+    })
+
+    it('card and question name the same if only the crop of the new image is open', async () => {
+      const cropped = { ...MINE, zoom: 3 }
+      const w = await mountPage(newImage({ conflict: { image: cropped, imageSeq: 7 } }))
+
+      expect(card(w).get('h2').text()).toBe('Zwei Ausschnitte, einer bleibt')
+      await press(w, 'Ansehen')
+      expect(dialog()?.textContent).toContain('Welcher Ausschnitt soll bleiben?')
     })
 
     it('says "with or without" where one side has no image', async () => {

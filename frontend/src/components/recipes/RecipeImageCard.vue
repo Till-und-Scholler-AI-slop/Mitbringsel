@@ -7,6 +7,7 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 import type { IconName } from '@/components/base/icons'
 import type { WaitingState } from '@/composables/useWaitingImage'
 import type { ImageChangeKind } from '@/services/recipeImageChange'
+import type { ImageConflict } from '@/stores/recipeImages'
 
 // In the view of an own recipe: its image is not on the server yet, and what
 // can be done about it (boards "rezepte-bild2-wartet", "-wartet-offline",
@@ -20,8 +21,8 @@ const props = defineProps<{
   state: WaitingState
   /** What the user did here. */
   kind: ImageChangeKind
-  /** What was done on the other device; with the state "conflict". */
-  theirs: ImageChangeKind | null
+  /** What the question is about; with the state "conflict". */
+  conflict: ImageConflict | null
   online: boolean
   onlyInThisTab: boolean
   /** Why the last try failed, if there was one. */
@@ -42,9 +43,13 @@ const icon = computed<IconName>(() => {
   return props.state === 'waiting' && locked.value ? 'cloudOff' : 'cloudUpload'
 })
 
+// Not by `kind`: of a new image that arrived, only the crop may be open.
 const conflictTitle = computed(() => {
-  if (props.kind === 'removed' || props.theirs === 'removed') return text('conflict.cardRemoved')
-  return text(props.kind === 'crop' ? 'conflict.cardCrops' : 'conflict.cardTwo')
+  const mine = props.conflict?.mine.change
+  if (mine === 'removed' || props.conflict?.theirs.change === 'removed') {
+    return text('conflict.cardRemoved')
+  }
+  return text(mine === 'crop' ? 'conflict.cardCrops' : 'conflict.cardTwo')
 })
 
 const title = computed(() => {

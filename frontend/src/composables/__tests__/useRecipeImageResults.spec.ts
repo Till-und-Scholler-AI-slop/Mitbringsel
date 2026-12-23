@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { defineComponent, ref } from 'vue'
+import { defineComponent, ref, shallowRef } from 'vue'
 
 import { createAppI18n } from '@/i18n'
-import type { ImageResult, ShownImage } from '@/stores/recipeImages'
+import type { ImageResult, ImageStatus } from '@/stores/recipeImages'
 import { useRecipeImageNewsStore } from '@/stores/recipeImageNews'
 import { useToastsStore } from '@/stores/toasts'
-import { makeNewImage, makeRecipe, makeRecipeImage } from '@/test/fixtures'
+import { makeRecipe } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { RecipeDraft } from '@/stores/recipes'
@@ -16,19 +16,27 @@ import { useRecipeImageResults } from '../useRecipeImageResults'
 // Where the outcome of sending an image is told: on the page of the recipe
 // (as news) or anywhere else (as a toast).
 
-const LOCAL: ShownImage = { key: 'local/i1', image: makeRecipeImage(), files: makeNewImage() }
-const REMOTE: ShownImage = { key: 'i1', image: makeRecipeImage(), files: null }
+const NEW: ImageStatus = {
+  key: 'k',
+  kind: 'new',
+  mark: 'imageWaits',
+  onlyInThisTab: false,
+  progress: null,
+  code: null,
+  conflict: null,
+}
 
 let fake: FakeStoresContext
 let wrapper: VueWrapper
 let router: ReturnType<typeof createTestRouter>
 let end: (id: string, result: ImageResult) => void
 let stopped: boolean
-const shown = ref<ShownImage>(LOCAL)
+// What waits; null: nothing any more.
+const status = shallowRef<ImageStatus | null>(NEW)
 const draft = ref<RecipeDraft | null>(null)
 
 beforeEach(async () => {
-  shown.value = LOCAL
+  status.value = NEW
   draft.value = null
   stopped = false
   fake = createFakeStores({
@@ -36,7 +44,7 @@ beforeEach(async () => {
       recipes: {
         get: (id) => makeRecipe({ id, title: 'Linsencurry' }),
         draft: () => draft.value,
-        shownImage: () => shown.value,
+        imageStatus: () => status.value,
         onImageResult: (listener) => {
           end = listener
           return () => (stopped = true)
@@ -90,8 +98,8 @@ describe('useRecipeImageResults', () => {
     expect(router.currentRoute.value.fullPath).toBe('/recipes/r1')
   })
 
-  it('names a crop or a removal a change', () => {
-    shown.value = REMOTE
+  it.each(['crop', 'removed'] as const)('names it a change: %s', (kind) => {
+    status.value = { ...NEW, kind }
     end('r1', WAITING)
 
     expect(toasts().toasts[0]!.text).toBe('Die Änderung am Bild von „Linsencurry“ fehlt noch')
@@ -149,6 +157,18 @@ describe('useRecipeImageResults', () => {
     expect(toasts().toasts).toHaveLength(1)
 
     end('r1', { kind: 'sent' })
+    expect(toasts().toasts).toEqual([])
+  })
+
+  // Settled in another tab, or signed out (the store is empty then).
+  it('takes the message away once nothing waits any more', async () => {
+    end('r1', WAITING)
+    status.value = { ...NEW, mark: 'sending' }
+    await flushPromises()
+    expect(toasts().toasts).toHaveLength(1)
+
+    status.value = null
+    await flushPromises()
     expect(toasts().toasts).toEqual([])
   })
 
