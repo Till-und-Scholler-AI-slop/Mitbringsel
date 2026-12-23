@@ -9,4 +9,6 @@ export interface RecipeOrigin {
   recipeId: string
   /** null: not among the recipes the user can read, as far as this device knows. */
   title: string | null
+  /** The name may still come (just after a start): do not say that it is unknown. */
+  pending?: true
 }

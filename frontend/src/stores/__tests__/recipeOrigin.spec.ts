@@ -58,13 +58,88 @@ function setup(collection: RecipeSummary[] = [], userId: () => string | null = (
 describe('originOf', () => {
   it('names the recipes of the household and the saved ones, others stay unknown', async () => {
     const { recipes } = setup([lasagne, quiche])
-    expect(recipes.originOf(LASAGNE)).toEqual({ recipeId: LASAGNE, title: null })
-
     await recipes.sync()
 
     expect(recipes.originOf(LASAGNE)).toEqual({ recipeId: LASAGNE, title: 'Lasagne' })
     expect(recipes.originOf(QUICHE)?.title).toBe('Lauch-Quiche')
     expect(recipes.originOf('r-private')).toEqual({ recipeId: 'r-private', title: null })
+  })
+
+  describe('while a name may still come (pending)', () => {
+    const PENDING = { recipeId: LASAGNE, title: null, pending: true }
+    const UNKNOWN = { recipeId: LASAGNE, title: null }
+
+    it('waits for the device, then knows at once what it had', async () => {
+      const { recipes, storage } = setup()
+      storage.readRecipeTitles.mockResolvedValue([title(quiche)])
+      expect(recipes.originOf(LASAGNE)).toEqual(PENDING)
+
+      await recipes.loadLocal()
+
+      expect(recipes.originOf(QUICHE)).toEqual({ recipeId: QUICHE, title: 'Lauch-Quiche' })
+      expect(recipes.originOf(LASAGNE)).toEqual(UNKNOWN)
+    })
+
+    it.each([
+      ['never stored any', null],
+      ['stored that there are none', []],
+    ])('waits for the first answer if the device %s', async (_, stored) => {
+      const { recipes, services, storage } = setup()
+      storage.readRecipeTitles.mockResolvedValue(stored)
+      const answer = deferred<RecipeSummary[]>()
+      services.recipes.collection.mockReturnValueOnce(answer.promise)
+      const syncing = recipes.sync()
+      await flushPromises()
+      expect(recipes.originOf(LASAGNE)).toEqual(PENDING)
+
+      answer.resolve([quiche])
+      await syncing
+
+      expect(recipes.originOf(LASAGNE)).toEqual(UNKNOWN)
+    })
+
+    it('stops waiting when the first sync fails, also while the next one runs', async () => {
+      const { recipes, services } = setup()
+      services.recipes.collection.mockRejectedValueOnce(offline())
+      await recipes.sync()
+      expect(recipes.originOf(LASAGNE)).toEqual(UNKNOWN)
+
+      services.recipes.collection.mockReturnValueOnce(deferred<RecipeSummary[]>().promise)
+      void recipes.sync()
+      await flushPromises()
+
+      expect(recipes.originOf(LASAGNE)).toEqual(UNKNOWN)
+    })
+
+    it('does not wait for a server without a connection, but for the device', async () => {
+      const { recipes, events } = setup()
+      events.setStatus('offline')
+      expect(recipes.originOf(LASAGNE)).toEqual(PENDING)
+
+      await recipes.loadLocal()
+      expect(recipes.originOf(LASAGNE)).toEqual(UNKNOWN)
+
+      // Still unknown until the server says more, so nothing flickers.
+      events.setStatus('connecting')
+      expect(recipes.originOf(LASAGNE)).toEqual(UNKNOWN)
+    })
+
+    it('waits again for the next user, unless there is no connection', async () => {
+      const userId = ref<string | null>(ME)
+      const { recipes, events } = setup([], () => userId.value)
+      await recipes.sync()
+      userId.value = 'u2'
+      await flushPromises()
+      await recipes.loadLocal()
+      expect(recipes.originOf(LASAGNE)).toEqual(PENDING)
+
+      events.setStatus('offline')
+      userId.value = 'u3'
+      await flushPromises()
+      expect(recipes.originOf(LASAGNE)).toEqual(PENDING)
+      await recipes.loadLocal()
+      expect(recipes.originOf(LASAGNE)).toEqual(UNKNOWN)
+    })
   })
 
   it.each([undefined, null])('is null for an item without a recipe (%s)', (recipeId) => {
@@ -174,6 +249,26 @@ describe('names on the device', () => {
     expect(recipes.originOf(LASAGNE)?.title).toBeNull()
   })
 
+  it('an answer from before leaving brings no name back to the device', async () => {
+    const { recipes, services, events, lastWritten } = setup([quiche])
+    const before = deferred<RecipeSummary[]>()
+    services.recipes.collection.mockReturnValueOnce(before.promise)
+    void recipes.sync()
+    await flushPromises()
+    services.recipes.collection.mockRejectedValueOnce(offline())
+
+    events.emit(groupRemoved)
+    before.resolve([lasagne, quiche])
+    await flushPromises()
+    expect(recipes.collectionStatus).toBe('error')
+    expect(lastWritten()).toEqual([])
+
+    // One asked for afterwards is right again.
+    await recipes.sync()
+    await flushPromises()
+    expect(lastWritten()).toEqual([title(quiche)])
+  })
+
   it('asks again when opening a recipe of someone else finds it gone', async () => {
     const { recipes, services } = setup([lasagne])
     await recipes.sync()
@@ -197,6 +292,48 @@ describe('names on the device', () => {
 
     expect(recipes.originOf(LASAGNE)?.title).toBeNull()
     expect(storage.writeRecipeTitles.mock.calls.map(([user]) => user)).not.toContain('u2')
+  })
+
+  it('does not show the names read from the device to the next user', async () => {
+    const userId = ref<string | null>(ME)
+    const { recipes, storage } = setup([], () => userId.value)
+    storage.readRecipeTitles.mockResolvedValueOnce([title(lasagne)])
+    await recipes.loadLocal()
+    expect(recipes.originOf(LASAGNE)?.title).toBe('Lasagne')
+
+    userId.value = 'u2'
+    await flushPromises()
+
+    expect(recipes.originOf(LASAGNE)?.title).toBeNull()
+  })
+
+  it('reads the names of the next user, also after an answer for the previous one', async () => {
+    const userId = ref<string | null>(ME)
+    const { recipes, events, storage } = setup([lasagne], () => userId.value)
+    await recipes.sync()
+    events.emit(groupRemoved)
+    await flushPromises()
+
+    userId.value = 'u2'
+    await flushPromises()
+    storage.readRecipeTitles.mockResolvedValue([title(quiche)])
+    await recipes.loadLocal()
+
+    expect(recipes.originOf(QUICHE)?.title).toBe('Lauch-Quiche')
+  })
+
+  it('a recipe the previous user deleted is one the next user cannot read', async () => {
+    const userId = ref<string | null>(ME)
+    const { recipes, services } = setup([], () => userId.value)
+    recipes.recipes[OWN] = own()
+    services.recipes.remove.mockResolvedValue(undefined)
+    await recipes.remove(OWN)
+    expect(recipes.originOf(OWN)).toBeNull()
+
+    userId.value = 'u2'
+    await flushPromises()
+
+    expect(recipes.originOf(OWN)).toMatchObject({ recipeId: OWN, title: null })
   })
 
   describe('when the storage opens late (#489)', () => {
@@ -223,6 +360,27 @@ describe('names on the device', () => {
 
       expect(lastWritten()).toEqual([title(quiche)])
       expect(recipes.originOf(LASAGNE)?.title).toBeNull()
+    })
+
+    it.each([
+      ['with names from before', [lasagne]],
+      ['without any', null],
+    ])('clears them if the user has left a household, %s', async (_, first) => {
+      const { recipes, services, events, storage, lastWritten } = setup()
+      if (first) services.recipes.collection.mockResolvedValueOnce(first)
+      else services.recipes.collection.mockRejectedValueOnce(offline())
+      await recipes.sync()
+      services.recipes.collection.mockRejectedValue(offline())
+      events.emit(groupRemoved)
+      await flushPromises()
+      storage.readRecipeTitles.mockResolvedValue([title(lasagne), title(quiche)])
+      storage.writeRecipeTitles.mockClear()
+
+      for (const [listener] of storage.onOpenedLate.mock.calls) listener()
+      await flushPromises()
+
+      expect(lastWritten()).toEqual([])
+      expect(recipes.originOf(QUICHE)?.title).toBeNull()
     })
   })
 
@@ -308,6 +466,56 @@ describe('findTitles', () => {
     await flushPromises()
 
     expect(synced()).toBe(1)
+  })
+
+  it('does not ask again for one a list named before the last sync began', async () => {
+    const { recipes, synced } = setup([])
+    // The list of the device is there before the first sync.
+    await recipes.findTitles([LASAGNE])
+    await recipes.sync()
+
+    await recipes.findTitles([LASAGNE])
+    await flushPromises()
+    expect(synced()).toBe(1)
+
+    await recipes.findTitles([LASAGNE, QUICHE])
+    await flushPromises()
+    expect(synced()).toBe(2)
+  })
+
+  it('asks for one named while the last sync ran, or before one that failed', async () => {
+    const { recipes, services, synced } = setup([])
+    services.recipes.collection.mockRejectedValueOnce(offline())
+    await recipes.findTitles([LASAGNE])
+    await recipes.sync()
+    await recipes.findTitles([LASAGNE])
+    await flushPromises()
+    expect(synced()).toBe(2)
+
+    const answer = deferred<RecipeSummary[]>()
+    services.recipes.collection.mockReturnValueOnce(answer.promise)
+    void recipes.sync()
+    void recipes.findTitles([QUICHE])
+    answer.resolve([])
+    await flushPromises()
+    expect(synced()).toBe(4)
+  })
+
+  it('asks for the next user again', async () => {
+    const userId = ref<string | null>(ME)
+    const { recipes, synced } = setup([], () => userId.value)
+    await recipes.sync()
+    await recipes.findTitles([LASAGNE])
+    await flushPromises()
+    expect(synced()).toBe(2)
+
+    userId.value = 'u2'
+    await flushPromises()
+    await recipes.sync()
+    await recipes.findTitles([LASAGNE])
+    await flushPromises()
+
+    expect(synced()).toBe(4)
   })
 
   it('leaves it to the first sync, before and while it runs', async () => {

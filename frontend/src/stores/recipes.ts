@@ -16,7 +16,7 @@ import type { RecipeOrigin, RecipeTitle } from '@/services/recipeOrigin'
 import type { ShrunkPhoto } from '@/services/shrinkPhoto'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
-import { liveSocket, type ServerEvents } from '@/services/sync/socket'
+import { liveSocket, type LiveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -98,6 +98,9 @@ export type RecipesLocal = Pick<
 > &
   RecipeImagesLocal &
   Partial<Pick<LocalData, 'onOpenedLate'>>
+
+/** The live connection. The part about its status is optional, for tests. */
+type RecipesEvents = ServerEvents & Partial<Pick<LiveSocket, 'status' | 'onStatusChange'>>
 
 /** How old the last successful sync may be before syncIfStale() syncs again (ADR 0016). */
 export const COLLECTION_MAX_AGE_MS = 60_000
@@ -187,7 +190,7 @@ export function defineRecipesStore(
   service: RecipesService,
   currentUserId: () => string | null,
   storage: RecipesLocal = localData,
-  events: ServerEvents = liveSocket,
+  events: RecipesEvents = liveSocket,
 ) {
   return defineStore('recipes', () => {
     const recipes = ref<Record<string, Recipe>>({})
@@ -245,9 +248,20 @@ export function defineRecipesStore(
     // The names of others' recipes as the device had them, until the first
     // answer of the server replaces them (then null).
     const storedTitles = shallowRef<RecipeTitle[] | null>(null)
-    let titlesFromServer = false
-    // Recipes nobody here knew and the server was asked for (findTitles).
+    // When the sync that brought the names of the server began, and when the
+    // user last left a household (clock values, 0: never). Names from before
+    // that must not be on the device any more.
+    let titlesAskedAt = 0
+    let householdLeftAt = 0
+    // When a list first named a recipe (clock value), and the recipes nobody
+    // here knew and the server was asked for (findTitles).
+    const titleWantedAt = new Map<string, number>()
     const askedTitles = new Set<string>()
+    // Until both say so, a missing name does not mean that the user cannot
+    // read the recipe (originOf): the device was read, and it had names or
+    // there is no first answer of the server to wait for.
+    const localRead = ref(false)
+    const awaitingTitles = ref(events.status !== 'offline')
 
     // Told how sending an image went (onImageResult).
     const imageListeners = new Set<(id: string, result: ImageResult) => void>()
@@ -319,8 +333,12 @@ export function defineRecipesStore(
       goneElsewhere.value.clear()
       deletedHere.value.clear()
       storedTitles.value = null
-      titlesFromServer = false
+      titlesAskedAt = 0
+      householdLeftAt = 0
+      titleWantedAt.clear()
       askedTitles.clear()
+      localRead.value = false
+      awaitingTitles.value = events.status !== 'offline'
     }
 
     watch(currentUserId, reset)
@@ -357,12 +375,17 @@ export function defineRecipesStore(
       })
     }
 
-    // Writes the names of others' recipes as `titles` has them then. Only
-    // with an answer of the server: before it there is nothing newer to write.
-    function persistTitles(titles: () => RecipeTitle[] = () => foreignTitles.value) {
+    // Writes the names of others' recipes as the server gave them; none if
+    // the user left a household since that answer was asked for.
+    function persistTitles() {
       const userId = currentUserId()
       if (!userId) return
-      persistQueue.schedule(TITLES_KEY, () => storage.writeRecipeTitles(userId, titles()))
+      persistQueue.schedule(TITLES_KEY, () =>
+        storage.writeRecipeTitles(
+          userId,
+          titlesAskedAt > householdLeftAt ? foreignTitles.value : [],
+        ),
+      )
     }
 
     // Text and image have a number each (serverSeq, imageSeq): the newer one
@@ -505,16 +528,20 @@ export function defineRecipesStore(
       for (const id of changedDrafts) if (!olderHere.has(id)) persistDraft(id)
     }
 
-    // The names of the device, or those of the server if it was faster.
+    // The names of the device, unless they are outdated: the server was
+    // faster, or the user has left a household.
     async function mergeStoredTitles() {
-      if (titlesFromServer) {
+      const outdated = () => titlesAskedAt > 0 || householdLeftAt > 0
+      if (outdated()) {
         persistTitles()
         return
       }
       const started = generation
       const userId = currentUserId()
       const stored = userId && (await storage.readRecipeTitles(userId))
-      if (stored && started === generation && !titlesFromServer) storedTitles.value = stored
+      if (!stored || started !== generation || outdated()) return
+      storedTitles.value = stored
+      if (stored.length > 0) awaitingTitles.value = false
     }
 
     const stopListening = storage.onOpenedLate?.(() => {
@@ -609,6 +636,7 @@ export function defineRecipesStore(
           if (!images.draftChange(id) || drafts.value[id] || !recipe) continue
           drafts.value[id] = withImageChange(draftFrom(toRaw(recipe)))
         }
+        localRead.value = true
       })()
       return restoring
     }
@@ -664,14 +692,20 @@ export function defineRecipesStore(
      * The recipe an item comes from (`recipeId` of the item), with its name
      * if the user can read it. null for an item without one and for an own
      * recipe known to be deleted: the server forgets it, but tells nobody,
-     * so the item here names it until its list loads again. Reactive.
+     * so the item here names it until its list loads again. `pending` while
+     * a missing name may still come: after a start, until the device was read
+     * and, if it had no names, the first sync is over or the connection is
+     * down. Reactive.
      */
     function originOf(recipeId: string | null | undefined): RecipeOrigin | null {
       if (!recipeId) return null
       const own = recipes.value[recipeId]
       if (own) return { recipeId, title: own.title }
       if (deletedHere.value.has(recipeId) || goneElsewhere.value.has(recipeId)) return null
-      return { recipeId, title: foreignTitleById.value.get(recipeId) ?? null }
+      const title = foreignTitleById.value.get(recipeId)
+      if (title !== undefined) return { recipeId, title }
+      const pending = !localRead.value || awaitingTitles.value
+      return pending ? { recipeId, title: null, pending } : { recipeId, title: null }
     }
 
     /**
@@ -679,12 +713,19 @@ export function defineRecipesStore(
      * when someone put a recipe on a list right after writing it: recipes
      * have no live events (ADR 0016). One sync for all of them, and only one
      * ever per recipe: one that stays unknown is not for this user to read.
-     * Before the first sync it does nothing, that one is about to come.
+     * Nor does it ask for one a list named before the last sync began: that
+     * answer would have it. Before the first sync it only takes note of them.
      */
     async function findTitles(recipeIds: string[]) {
       const started = generation
+      for (const id of recipeIds) if (!titleWantedAt.has(id)) titleWantedAt.set(id, ++clock)
       const unknown = () =>
-        recipeIds.filter((id) => !askedTitles.has(id) && originOf(id)?.title === null)
+        recipeIds.filter(
+          (id) =>
+            !askedTitles.has(id) &&
+            titleWantedAt.get(id)! > titlesAskedAt &&
+            originOf(id)?.title === null,
+        )
       if (collectionStatus.value === 'idle' || unknown().length === 0) return
       // A running one may name them already.
       if (syncing) await syncing
@@ -799,7 +840,8 @@ export function defineRecipesStore(
         }
         collection.value = current
         storedTitles.value = null
-        titlesFromServer = true
+        titlesAskedAt = startedAt
+        awaitingTitles.value = false
         persistTitles()
         status.value = 'ready'
         collectionStatus.value = 'ready'
@@ -810,6 +852,7 @@ export function defineRecipesStore(
         status.value = 'error'
         collectionStatus.value = 'error'
         errorCode.value = apiErrorCode(err)
+        awaitingTitles.value = false
       }
     }
 
@@ -851,10 +894,17 @@ export function defineRecipesStore(
       events.on('groupRemoved', () => {
         // The recipes of that household are not for this device any more. The
         // sync brings back the names of the others; if it fails, none stay.
-        persistTitles(() => [])
+        householdLeftAt = ++clock
+        persistTitles()
         syncAfterChange()
       }),
     ])
+
+    // Without a connection no sync comes, so nothing waits for its names.
+    const stopWatching = events.onStatusChange?.((next) => {
+      if (next === 'offline') awaitingTitles.value = false
+    })
+    if (stopWatching) unsubscribeOnDispose([stopWatching])
 
     /**
      * Loads one recipe fresh, e.g. when it is opened. An own recipe is kept
