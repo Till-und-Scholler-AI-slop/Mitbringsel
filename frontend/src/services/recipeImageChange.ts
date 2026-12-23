@@ -14,6 +14,8 @@ interface ChangeBase {
   /** New with every change made here, so two of them can be told apart. */
   key: string
   changedAt: string
+  /** When its draft was saved; only for a change that waits. */
+  savedAt?: string
   /**
    * The image the change started from, as the server had it. Sending names
    * its imageSeq; the rest tells what happened elsewhere since.

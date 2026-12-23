@@ -193,7 +193,6 @@ export function makeRecipe(overrides: Partial<Recipe> = {}): Recipe {
   }
 }
 
-/** Build a `RecipeImage` fixture: the middle of a landscape picture. */
 /** A photo chosen on this device that is not on the server yet. */
 export function makeNewImage(
   overrides: Partial<Extract<ImageChange, { kind: 'new' }>> = {},
@@ -210,6 +209,7 @@ export function makeNewImage(
   }
 }
 
+/** Build a `RecipeImage` fixture: the middle of a landscape picture. */
 export function makeRecipeImage(overrides: Partial<RecipeImage> = {}): RecipeImage {
   return {
     id: 'img1',

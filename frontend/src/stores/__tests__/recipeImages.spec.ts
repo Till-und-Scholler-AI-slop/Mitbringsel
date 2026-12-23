@@ -8,8 +8,10 @@ import { ref } from 'vue'
 import { ApiError, ERROR_CODE_NETWORK, ERROR_CODE_UNKNOWN } from '@/services/api/client'
 import type { ImageUpload, RecipesService } from '@/services/api/recipes'
 import { contentOf } from '@/services/recipeContent'
+import type { ImageEntry } from '@/services/recipeImageChange'
 import type { ShrunkPhoto } from '@/services/shrinkPhoto'
 import { createLocalData, type LocalData } from '@/services/storage/localData'
+import { readUnsentData } from '@/services/unsentData'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { defineRecipesStore } from '@/stores/recipes'
 import { makeRecipe, makeRecipeImage, makeUser } from '@/test/fixtures'
@@ -42,15 +44,19 @@ type Request = 'putImage' | 'setImageCrop' | 'removeImage' | 'get'
 function fakeServer() {
   const recipes = new Map<string, Recipe>()
   let seq = 100
+  // The changes of images, in order.
   const log: string[] = []
+  const signals: AbortSignal[] = []
   const trouble: { kind: 'lose' | 'fail'; request: Request; error: ApiError }[] = []
   let gate: Promise<unknown> | null = null
 
   async function serve<T>(request: Request, entry: string, apply: () => T): Promise<T> {
-    log.push(entry)
-    const held = gate
-    gate = null
-    await held
+    if (request !== 'get') {
+      log.push(entry)
+      const held = gate
+      gate = null
+      await held
+    }
     const next = trouble[0]?.request === request ? trouble.shift() : undefined
     if (next?.kind === 'fail') throw next.error
     const answer = structuredClone(apply())
@@ -97,6 +103,7 @@ function fakeServer() {
     unsave: vi.fn(),
     putImage: (id, { meta }: ImageUpload, options) => {
       options?.onProgress?.(40)
+      if (options?.signal) signals.push(options.signal)
       const answer = serve('putImage', `put ${meta.id} @${meta.baseSeq}`, () => {
         const current = recipe(id)
         if (current.image?.id === meta.id) return stateOf(current)
@@ -130,13 +137,14 @@ function fakeServer() {
   return {
     service,
     log,
+    signals,
     recipes,
     setImage,
     image: (id = R1) => recipes.get(id)?.image ?? null,
     seq: (id = R1) => recipes.get(id)!.imageSeq,
     lose: (request: Request) => trouble.push({ kind: 'lose', request, error: offline() }),
     fail: (request: Request, error = offline()) => trouble.push({ kind: 'fail', request, error }),
-    // Holds the next image request until the returned promise resolves.
+    // Holds the next change of an image until the returned promise resolves.
     hold() {
       const held = deferred<void>()
       gate = held.promise
@@ -175,6 +183,45 @@ const choose = (byte?: number, crop?: typeof CROP) => (store: Store) =>
   void store.chooseImage(R1, photo(byte), crop)
 
 const stored = async (data: LocalData) => (await data.readRecipeImages(ME)) ?? []
+
+const bytes = (picture: { files: { large: ArrayBuffer } | null }) =>
+  picture.files && [...new Uint8Array(picture.files.large)]
+
+// Text and image: the text is sent as well.
+const alsoText = (store: Store) =>
+  store.updateDraft(R1, { ...contentOf(store.get(R1)!), title: 'Neu' })
+
+// Saves a photo and stops while it is on its way.
+async function uploading(store: Store, byte = 1) {
+  const held = server.hold()
+  await store.startEdit(R1)
+  store.chooseImage(R1, photo(byte))
+  const saved = await store.saveDraft(R1)
+  if (saved.kind !== 'saved') throw new Error(saved.kind)
+  await vi.waitFor(() => expect(server.log).toHaveLength(1))
+  return { held, image: saved.image! }
+}
+
+// A device without space for a photo, while smaller entries still fit.
+function fullDevice() {
+  const data = createLocalData()
+  const device = { full: true }
+  const hasPhoto = (entry?: ImageEntry) =>
+    entry?.draft?.kind === 'new' || entry?.waiting?.kind === 'new'
+  const storage: LocalData = {
+    ...data,
+    async updateRecipeImage(userId, id, change) {
+      let refused = false
+      const done = await data.updateRecipeImage(userId, id, (entry) => {
+        const next = change(entry)
+        refused = device.full && hasPhoto(next)
+        return refused ? entry : next
+      })
+      return done && !refused
+    },
+  }
+  return { device, storage }
+}
 
 beforeEach(async () => {
   indexedDB = new IDBFactory()
@@ -215,6 +262,16 @@ describe('in a draft', () => {
     expect(server.log).toEqual([])
   })
 
+  it('takes only the crop from a whole image', async () => {
+    const { store } = await openTab()
+    await store.startEdit(R1)
+    store.chooseImage(R1, photo(), { ...OLD, ...CROP })
+
+    const { image } = store.draftImage(R1)
+    expect(image).toMatchObject({ width: 1600, height: 1200, ...CROP })
+    expect(image?.id).not.toBe(OLD.id)
+  })
+
   it('needs a draft', async () => {
     const { store } = await openTab()
     expect(store.chooseImage(R1, photo())).toBe(false)
@@ -232,7 +289,7 @@ describe('in a draft', () => {
     const { id } = store.startNew()
     store.chooseImage(id, photo())
     store.removeImage(id)
-    expect(store.draftImage(id)).toEqual({ key: '', image: null, files: null })
+    expect(store.draftImage(id)).toMatchObject({ key: '', image: null, files: null })
     expect(store.draft(id)?.imageChange).toBeUndefined()
   })
 
@@ -259,7 +316,7 @@ describe('in a draft', () => {
     expect(store.draftImage(R1).key).not.toBe(waiting.key)
     store.discardDraft(R1)
 
-    expect(store.draftImage(R1)).toEqual(waiting)
+    expect(store.draftImage(R1)).toMatchObject(waiting)
     expect(store.imageStatus(R1)?.mark).toBe('imageWaits')
   })
 
@@ -367,6 +424,7 @@ describe('sending', () => {
     })
     expect(store.imageStatus(R1)).toEqual({
       mark: 'imageWaits',
+      onlyInThisTab: false,
       progress: null,
       code: null,
       conflict: null,
@@ -461,6 +519,171 @@ describe('sending', () => {
   })
 })
 
+describe('saving a draft that only changes the image', () => {
+  it('does not make a new version of the text', async () => {
+    const { store } = await openTab()
+    const { serverSeq } = store.get(R1)!
+
+    expect(await edit(store, choose())).toEqual({ kind: 'sent' })
+
+    expect(server.service.replace).not.toHaveBeenCalled()
+    expect(store.get(R1)!.serverSeq).toBe(serverSeq)
+    expect(store.draft(R1)).toBeNull()
+  })
+
+  it('sends the text as soon as it says something else', async () => {
+    const { store } = await openTab()
+    await edit(store, (s) => {
+      choose()(s)
+      alsoText(s)
+    })
+    expect(server.recipes.get(R1)?.title).toBe('Neu')
+    expect(server.image()?.id).toBe(store.get(R1)?.image?.id)
+  })
+
+  it('still notices that the recipe was changed elsewhere', async () => {
+    const { store } = await openTab()
+    await store.startEdit(R1)
+    choose()(store)
+    const theirs = { ...server.recipes.get(R1)!, title: 'Anderswo', serverSeq: 99 }
+    server.recipes.set(R1, theirs)
+
+    expect(await store.saveDraft(R1)).toMatchObject({
+      kind: 'conflict',
+      current: { title: 'Anderswo' },
+    })
+
+    expect(server.log).toEqual([])
+    expect(store.draftImage(R1).files).not.toBeNull()
+    // "Meine behalten" sends the text, and the photo with it.
+    const result = await store.saveDraft(R1, { overwrite: 99 })
+    expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
+    expect(server.recipes.get(R1)?.title).not.toBe('Anderswo')
+  })
+
+  it('does not claim to have saved without the network', async () => {
+    const { store } = await openTab()
+    await store.startEdit(R1)
+    choose()(store)
+    server.fail('get')
+    expect(await store.saveDraft(R1)).toEqual({ kind: 'offline' })
+    expect(store.draft(R1)?.imageChange).toBeDefined()
+  })
+})
+
+describe('on a device that cannot store the photo', () => {
+  it.each<[string, () => void, object]>([
+    ['no network', () => server.fail('putImage'), { kind: 'waiting' }],
+    ['another image there', () => server.setImage(R1, null), { kind: 'conflict' }],
+    [
+      'a refusal',
+      () => server.fail('putImage', apiError('RECIPE_IMAGE_INVALID', 400)),
+      { kind: 'refused' },
+    ],
+  ])('keeps it in this tab after %s', async (_name, trouble, result) => {
+    const { store } = await openTab({ storage: fullDevice().storage })
+    trouble()
+
+    expect(await edit(store, choose(7))).toMatchObject(result)
+    await store.sync()
+
+    expect(bytes(store.shownImage(R1))).toEqual([7, 1])
+    expect(store.imageStatus(R1)?.onlyInThisTab).toBe(true)
+  })
+
+  it('sends it with "Erneut versuchen", and keeps it when canceled', async () => {
+    const { store } = await openTab({ storage: fullDevice().storage })
+    const { image } = await uploading(store)
+    store.cancelImage(R1)
+    expect(await image).toEqual({ kind: 'canceled' })
+
+    expect(store.imageStatus(R1)).toMatchObject({ mark: 'imageWaits', onlyInThisTab: true })
+    expect(await store.sendImage(R1)).toEqual({ kind: 'sent' })
+    expect(store.imageStatus(R1)).toBeNull()
+  })
+
+  it('says so in the editor, until there is space', async () => {
+    const { device, storage } = fullDevice()
+    const { store } = await openTab({ storage })
+    await store.startEdit(R1)
+    expect(store.draftImage(R1).onlyInThisTab).toBe(false)
+
+    choose(7)(store)
+    await vi.waitFor(() => expect(store.draftImage(R1).onlyInThisTab).toBe(true))
+
+    device.full = false
+    await store.sync()
+    expect(store.draftImage(R1).onlyInThisTab).toBe(false)
+    const { store: reloaded } = await openTab()
+    await reloaded.startEdit(R1)
+    expect(bytes(reloaded.draftImage(R1))).toEqual([7, 1])
+  })
+
+  it('says it only about the photo that is not stored', async () => {
+    const { device, storage } = fullDevice()
+    device.full = false
+    const { store } = await openTab({ storage })
+    server.fail('putImage')
+    await edit(store, choose(1))
+    device.full = true
+
+    await store.startEdit(R1)
+    choose(2)(store)
+
+    await vi.waitFor(() => expect(store.draftImage(R1).onlyInThisTab).toBe(true))
+    expect(store.imageStatus(R1)?.onlyInThisTab).toBe(false)
+  })
+
+  it('leaves the draft without a photo after a reload, not with a hint at one', async () => {
+    const { store } = await openTab({ storage: fullDevice().storage })
+    await store.startEdit(R1)
+    choose()(store)
+    await flushPromises()
+
+    const { store: reloaded } = await openTab()
+    await reloaded.startEdit(R1)
+    expect(reloaded.draft(R1)?.imageChange).toBeUndefined()
+    expect(reloaded.draftImage(R1).image).toEqual(OLD)
+  })
+
+  it('counts when signing out', async () => {
+    const { storage } = fullDevice()
+    const { store } = await openTab({ storage })
+    server.fail('putImage')
+    await edit(store, choose())
+    expect((await readUnsentData(storage, ME)).images).toBe(0)
+    expect((await readUnsentData(storage, ME, store.imagesOnlyInThisTab())).images).toBe(1)
+
+    await store.sendImage(R1)
+    expect(store.imagesOnlyInThisTab()).toEqual([])
+  })
+
+  it('stores a photo late without taking the newer one of another tab away', async () => {
+    const { device, storage } = fullDevice()
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 23, 10) })
+    try {
+      const { store: a } = await openTab({ storage })
+      const { store: b } = await openTab()
+      server.fail('putImage')
+      await edit(a, choose(1))
+      vi.setSystemTime(Date.UTC(2026, 11, 23, 11))
+      server.fail('putImage')
+      await edit(b, choose(2))
+
+      device.full = false
+      await a.sync()
+
+      expect(bytes(a.shownImage(R1))).toEqual([2, 1])
+      const [entry] = await stored(storage)
+      expect(entry?.waiting?.image?.id).toBe(b.shownImage(R1).image!.id)
+      // Both tries are known: neither leads to a question.
+      expect(entry?.attempts).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('after an answer that was lost', () => {
   it('sends the same image again without a question', async () => {
     const { store } = await openTab()
@@ -513,6 +736,30 @@ describe('after an answer that was lost', () => {
     await edit(store, choose(1))
     store.discardImage(R1)
     expect(await edit(store, choose(2))).toEqual({ kind: 'sent' })
+  })
+})
+
+describe('attempts', () => {
+  it('are on the device before anything is sent', async () => {
+    const { store, data } = await openTab()
+    const { held, image } = await uploading(store)
+    const [entry] = await stored(data)
+    expect(entry?.attempts).toEqual([entry?.waiting?.image])
+    held.resolve()
+    await image
+  })
+
+  it('do not take a removal made elsewhere for an own one that was thrown away', async () => {
+    const { store } = await openTab()
+    server.fail('removeImage')
+    await edit(store, (s) => s.removeImage(R1))
+    store.discardImage(R1)
+    server.setImage(R1, null)
+
+    expect(await edit(store, choose())).toMatchObject({
+      kind: 'conflict',
+      conflict: { theirs: { change: 'removed' } },
+    })
   })
 })
 
@@ -635,6 +882,58 @@ describe('changed elsewhere', () => {
     expect(store.shownImage(R1).image).toEqual(theirs)
   })
 
+  it.each(['of the draft', 'that waits'])(
+    'crops the image that is shown, not the one a crop %s was for',
+    async (which) => {
+      const { store } = await openTab()
+      if (which === 'that waits') {
+        server.fail('setImageCrop')
+        await edit(store, (s) => s.cropImage(R1, CROP))
+      }
+      await store.startEdit(R1)
+      if (which === 'of the draft') store.cropImage(R1, CROP)
+      server.setImage(R1, THEIRS)
+      await store.sync()
+      expect(store.draftImage(R1).image).toEqual(THEIRS)
+
+      store.cropImage(R1, OTHER_CROP)
+
+      expect(store.draftImage(R1).image).toEqual({ ...THEIRS, ...OTHER_CROP })
+      const result = await store.saveDraft(R1)
+      expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
+      expect(server.image()).toEqual({ ...THEIRS, ...OTHER_CROP })
+    },
+  )
+
+  it('removes the image that is shown instead of a crop that is pointless', async () => {
+    const { store } = await openTab()
+    await store.startEdit(R1)
+    store.cropImage(R1, CROP)
+    server.setImage(R1, THEIRS)
+    await store.sync()
+
+    store.removeImage(R1)
+
+    const result = await store.saveDraft(R1)
+    expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
+    expect(server.image()).toBeNull()
+  })
+
+  it('does not take a conflict along to a new recipe', async () => {
+    const { store } = await conflicting(choose(1), THEIRS)
+    await store.startEdit(R1)
+    alsoText(store)
+    server.recipes.delete(R1)
+    expect(await store.saveDraft(R1)).toEqual({ kind: 'gone' })
+    const { id } = store.keepAsNew(R1)!
+    server.fail('putImage')
+
+    const result = await store.saveDraft(id)
+
+    expect(result.kind === 'saved' && (await result.image)).toMatchObject({ kind: 'waiting' })
+    expect(store.imageStatus(id)).toMatchObject({ mark: 'imageWaits', conflict: null })
+  })
+
   it('has nothing to ask if both removed it', async () => {
     const { result } = await conflicting((s) => s.removeImage(R1), null)
     expect(result).toEqual({ kind: 'sent' })
@@ -644,7 +943,11 @@ describe('changed elsewhere', () => {
     const { store } = await openTab()
     server.setImage(R1, THEIRS)
     server.fail('get')
-    expect(await edit(store, choose())).toMatchObject({ kind: 'waiting' })
+    const both = (s: Store) => {
+      alsoText(s)
+      choose()(s)
+    }
+    expect(await edit(store, both)).toMatchObject({ kind: 'waiting' })
     expect(await store.sendImage(R1)).toMatchObject({ kind: 'conflict' })
   })
 
@@ -709,13 +1012,52 @@ describe('while it is being sent', () => {
     await store.saveDraft(R1)
     await vi.waitFor(() => expect(server.log).toHaveLength(1))
 
-    const second = edit(store, (s) => s.cropImage(R1, CROP))
-    await flushPromises()
+    // Saved while the photo is still on its way, and the photo goes on.
+    await store.startEdit(R1)
+    store.cropImage(R1, CROP)
+    const second = await store.saveDraft(R1)
+    expect(store.imageStatus(R1)?.mark).toBe('sending')
+    expect(store.shownImage(R1).image).toMatchObject(CROP)
+    expect(server.signals[0]!.aborted).toBe(false)
     held.resolve()
 
-    expect(await second).toEqual({ kind: 'sent' })
+    expect(second.kind === 'saved' && (await second.image)).toEqual({ kind: 'sent' })
     expect(server.log.map((l) => l.split(' ')[0])).toEqual(['put', 'crop'])
     expect(server.image()).toMatchObject(CROP)
+  })
+
+  describe('with a new crop waiting behind the upload', () => {
+    async function withCropBehind() {
+      const tab = await openTab()
+      const first = await uploading(tab.store)
+      await tab.store.startEdit(R1)
+      tab.store.cropImage(R1, CROP)
+      const saved = await tab.store.saveDraft(R1)
+      if (saved.kind !== 'saved') throw new Error(saved.kind)
+      return { ...tab, first: first.image, second: saved.image! }
+    }
+
+    it('cancels both', async () => {
+      const { store, first, second } = await withCropBehind()
+      store.cancelImage(R1)
+
+      expect(server.signals[0]!.aborted).toBe(true)
+      await first
+      expect(await second).toEqual({ kind: 'canceled' })
+      expect(store.imageStatus(R1)?.mark).toBe('imageWaits')
+      expect(server.log).toHaveLength(1)
+    })
+
+    it.each<[string, (store: Store) => unknown]>([
+      ['thrown away', (s) => s.discardImage(R1)],
+      ['deleted with the recipe', (s) => s.remove(R1)],
+      ['replaced by another photo', (s) => edit(s, choose(2))],
+      ['left by the user', (s) => s.reset()],
+    ])('stops the upload when it is %s', async (_name, act) => {
+      const { store } = await withCropBehind()
+      await act(store)
+      expect(server.signals[0]!.aborted).toBe(true)
+    })
   })
 
   it('goes on from the sent image in a draft opened meanwhile', async () => {
@@ -780,12 +1122,145 @@ describe('while it is being sent', () => {
     held.resolve()
 
     expect(saved.kind === 'saved' && (await saved.image)).toEqual({ kind: 'nothing' })
+    expect(server.signals[0]!.aborted).toBe(true)
     expect(store.shownImage(R1).image).toBeNull()
     expect(await data.readRecipeImages('u2')).toEqual([])
   })
 })
 
 describe('two tabs', () => {
+  it('sends the photo of a draft the other tab went on writing', async () => {
+    const { store: a } = await openTab()
+    const { store: b } = await openTab()
+    await a.startEdit(R1)
+    await b.startEdit(R1)
+    choose(7)(a)
+    await flushPromises()
+    alsoText(b)
+    await flushPromises()
+
+    const { store: reloaded } = await openTab()
+    await reloaded.startEdit(R1)
+    expect(bytes(reloaded.draftImage(R1))).toEqual([7, 1])
+    expect(reloaded.draft(R1)).toMatchObject({ content: { title: 'Neu' } })
+    const result = await reloaded.saveDraft(R1)
+
+    expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
+    expect(server.image()?.id).toBe(reloaded.get(R1)?.image?.id)
+  })
+
+  it('keeps the photo as a draft if the other tab saves without having shown it', async () => {
+    const { store: a } = await openTab()
+    const { store: b, data } = await openTab()
+    await a.startEdit(R1)
+    await b.startEdit(R1)
+    choose(7)(a)
+    await flushPromises()
+
+    alsoText(b)
+    expect(await b.saveDraft(R1)).toEqual({ kind: 'saved', recipe: b.get(R1) })
+
+    expect(server.log).toEqual([])
+    expect(b.draft(R1)).toMatchObject({ baseSeq: b.get(R1)!.serverSeq })
+    expect(bytes(b.draftImage(R1))).toEqual([7, 1])
+    expect((await data.readRecipeDrafts(ME))?.map((d) => d.id)).toEqual([R1])
+    const result = await b.saveDraft(R1)
+    expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
+  })
+
+  it('shows a photo whose draft the other tab threw away as a draft', async () => {
+    const { store: a } = await openTab()
+    const { store: b, data } = await openTab()
+    await a.startEdit(R1)
+    await b.startEdit(R1)
+    alsoText(b)
+    choose(7)(a)
+    await flushPromises()
+    b.discardDraft(R1)
+    await flushPromises()
+    expect(await data.readRecipeDrafts(ME)).toEqual([])
+
+    const { store: reloaded } = await openTab()
+
+    expect(reloaded.draft(R1)?.imageChange).toBeDefined()
+    expect((await readUnsentData(data, ME)).drafts).toBe(1)
+    reloaded.discardDraft(R1)
+    await vi.waitFor(async () => expect(await stored(data)).toEqual([]))
+  })
+
+  it('leaving an unchanged editor does not throw the photo of the other tab away', async () => {
+    const { store: a } = await openTab()
+    const { store: b } = await openTab()
+    await a.startEdit(R1)
+    await b.startEdit(R1)
+    choose(7)(a)
+    await flushPromises()
+    b.updateDraft(R1, contentOf(b.get(R1)!))
+
+    expect(await b.discardDraftUnlessNewerStored(R1, () => true)).toBe(false)
+    expect(bytes(b.draftImage(R1))).toEqual([7, 1])
+  })
+
+  it('reads what the other tab chose when the editor opens, and with a sync', async () => {
+    const { store: a } = await openTab()
+    const { store: b } = await openTab()
+    const { store: c } = await openTab()
+    await a.startEdit(R1)
+    choose(7)(a)
+    await flushPromises()
+
+    await b.startEdit(R1)
+    expect(bytes(b.draftImage(R1))).toEqual([7, 1])
+    expect(b.draft(R1)?.imageChange).toBe(a.draft(R1)?.imageChange)
+    await c.sync()
+    expect(bytes(c.draftImage(R1))).toEqual([7, 1])
+  })
+
+  it('a sync leaves the photo of a new recipe that is not saved yet', async () => {
+    const { store, data } = await openTab()
+    const { id } = store.startNew()
+    store.chooseImage(id, photo(7))
+    await flushPromises()
+
+    await store.sync()
+    const { store: other } = await openTab()
+    await other.sync()
+
+    expect(bytes(store.draftImage(id))).toEqual([7, 1])
+    expect(await stored(data)).toHaveLength(1)
+  })
+
+  it('a photo that waited goes to a draft only the other tab has, when the recipe is gone', async () => {
+    const { store: a } = await openTab()
+    server.fail('putImage')
+    await edit(a, choose(7))
+    const { store: b } = await openTab()
+    await a.startEdit(R1)
+    alsoText(a)
+    await flushPromises()
+    server.recipes.delete(R1)
+
+    await b.sync()
+
+    await a.saveDraft(R1)
+    expect(bytes(a.draftImage(a.keepAsNew(R1)!.id))).toEqual([7, 1])
+  })
+
+  it('an answer about one photo does not mark the newer one of the other tab', async () => {
+    const { store: a } = await openTab()
+    const { store: b, data } = await openTab()
+    const { held } = await uploading(a)
+    server.fail('putImage')
+    await edit(b, choose(2))
+    server.fail('putImage', apiError('RECIPE_IMAGE_INVALID', 400))
+    held.resolve()
+    await flushPromises()
+
+    const [entry] = await stored(data)
+    expect(entry?.waiting?.image?.id).toBe(b.shownImage(R1).image?.id)
+    expect(entry?.waiting?.refused).toBeUndefined()
+  })
+
   it('has nothing to do once the other tab has sent it', async () => {
     const { store: a } = await openTab()
     server.fail('putImage')

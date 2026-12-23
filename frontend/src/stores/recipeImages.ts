@@ -68,11 +68,19 @@ export interface ShownImage {
   files: { large: ArrayBuffer; preview: ArrayBuffer } | null
 }
 
+/** The image as the editor shows it. */
+export interface DraftImage extends ShownImage {
+  /** As in ImageStatus: the device could not store what the editor shows. */
+  onlyInThisTab: boolean
+}
+
 /** "Bild wartet", "Änderung wartet" (crop, removal), "Wird gesendet", "Nicht gesendet". */
 export type ImageMark = 'imageWaits' | 'changeWaits' | 'sending' | 'refused'
 
 export interface ImageStatus {
   mark: ImageMark
+  /** The device could not store the change (it is full): closing this tab loses it. */
+  onlyInThisTab: boolean
   /** 0 to 100 while files are being sent; null otherwise. */
   progress: number | null
   /** The error code with `refused`. */
@@ -95,6 +103,8 @@ export interface RecipeImagesHost {
   adoptImage(id: string, now: RecipeImageState, heldSeq: number): void
   /** The server says that the recipe is gone. */
   recipeGone(id: string): void
+  /** The draft of a recipe has another change of the image now, or none (draftChange). */
+  draftImageChanged(id: string): void
 }
 
 const RECIPE_IMAGE_OUTDATED: ApiErrorCode = 'RECIPE_IMAGE_OUTDATED'
@@ -122,6 +132,33 @@ function failureOf(err: unknown): Failure {
 function waiting(err: unknown): ImageResult {
   const retryAfterSeconds = err instanceof ApiError ? err.retryAfterSeconds : undefined
   return { kind: 'waiting', code: apiErrorCode(err), retryAfterSeconds }
+}
+
+type EntryChange = (entry: ImageEntry) => ImageEntry
+
+// `entry` after `changes`, one after the other.
+function applied(changes: EntryChange[], id: string, entry: ImageEntry | undefined) {
+  return changes.reduce((e, fn) => pruned(fn(e ?? { id, attempts: [] })), entry)
+}
+
+// Whether `found` is a change of another tab made after `at`. `replaced` is
+// the one that was in its place here. A change can reach the device late (it
+// was full, or did not open), and the last one the user made wins.
+function isNewer(
+  found: ImageChange | undefined,
+  replaced: ImageChange | undefined,
+  foundAt: string | undefined,
+  at: string,
+): boolean {
+  return found !== undefined && found.key !== replaced?.key && (foundAt ?? '') > at
+}
+
+/** Sending one change; `previous` is the one it waits for. */
+interface SendJob {
+  key: string
+  controller: AbortController
+  promise: Promise<ImageResult>
+  previous?: SendJob
 }
 
 const LOCAL_KEY = 'local/'
@@ -165,6 +202,10 @@ function conflictOf({ waiting: mine, attempts }: ImageEntry): ImageConflict | nu
  * here at once and on the device in one transaction. So two tabs cannot
  * undo each other's changes, and a function that names a `key` does nothing
  * if another tab has put another change there.
+ *
+ * What is held here is always the state of the device plus the changes it
+ * does not have yet (`unwritten`), also if it cannot store them: then they
+ * are tried again with the next change and the next time it is read.
  */
 export function createRecipeImages(
   service: Pick<RecipesService, 'get' | 'putImage' | 'setImageCrop' | 'removeImage'>,
@@ -175,114 +216,173 @@ export function createRecipeImages(
   const entries = shallowRef<Record<string, ImageEntry>>({})
   const progress = shallowRef<Record<string, number | null>>({})
   // The keys of `progress` are the recipes being sent.
-  const sending = new Map<
-    string,
-    { key: string; controller: AbortController; promise: Promise<ImageResult> }
-  >()
+  const sending = new Map<string, SendJob>()
 
   // Bumped on reset: answers of an older generation are dropped.
   let generation = 0
-  // Counts the changes per recipe, so refresh() can tell which happened
-  // while it read the device.
-  const revisions = new Map<string, number>()
-  // Not stored on the device (no IndexedDB, no space): only this tab has them.
-  const unstored = new Set<string>()
-  // Resolves when every write so far is done.
-  let written: Promise<unknown> = Promise.resolve()
+  // The changes per recipe the device does not have yet, in order.
+  const unwritten = new Map<string, EntryChange[]>()
+  // The recipes whose last write failed (no IndexedDB, no space), with the
+  // keys of the changes the device has: any other one is only in this tab.
+  const unstored = shallowRef<Record<string, { draft?: string; waiting?: string }>>({})
+  // Reading and writing the device, one after the other: so what is read
+  // plus `unwritten` is never missing a change nor has it twice.
+  let queue: Promise<void> = Promise.resolve()
 
   function reset() {
     generation++
-    for (const { controller } of sending.values()) controller.abort()
+    for (const id of sending.keys()) stop(id)
     sending.clear()
     entries.value = {}
     progress.value = {}
-    revisions.clear()
-    unstored.clear()
+    unwritten.clear()
+    unstored.value = {}
+    queue = Promise.resolve()
   }
 
   // ---- State ----
 
   function put(id: string, entry: ImageEntry | undefined) {
+    const before = draftChange(id)
     const next = { ...entries.value }
     if (entry) next[id] = entry
     else delete next[id]
     entries.value = next
+    if (draftChange(id) !== before) host.draftImageChanged(id)
+  }
+
+  /** The key of the change the draft of this recipe has; undefined for none. */
+  function draftChange(id: string): string | undefined {
+    return entries.value[id]?.draft?.key
+  }
+
+  function inTurn(task: (userId: string) => Promise<void>): Promise<void> {
+    const started = generation
+    queue = queue
+      .then(async () => {
+        const userId = host.currentUserId()
+        if (userId && started === generation) await task(userId)
+      })
+      .catch((err: unknown) => console.warn('recipe image: storage failed', err))
+    return queue
   }
 
   // Changes the entry of a recipe, here and on the device. Resolves when the
   // device has it (or could not store it).
-  async function change(id: string, fn: (entry: ImageEntry) => ImageEntry): Promise<void> {
-    const apply = (entry: ImageEntry | undefined) => pruned(fn(entry ?? { id, attempts: [] }))
-    put(id, apply(entries.value[id]))
-    revisions.set(id, (revisions.get(id) ?? 0) + 1)
-    const userId = host.currentUserId()
-    if (!userId) return
+  async function change(id: string, fn: EntryChange): Promise<void> {
+    put(id, applied([fn], id, entries.value[id]))
+    if (!host.currentUserId()) return
+    unwritten.set(id, [...(unwritten.get(id) ?? []), fn])
+    await inTurn((userId) => write(userId, id))
+  }
+
+  // Brings what is unwritten for this recipe to the device. Only in turn.
+  async function write(userId: string, id: string) {
+    const changes = unwritten.get(id)
+    // Written already, together with an earlier change.
+    if (!changes) return
     const started = generation
-    const write = storage.updateRecipeImage(userId, id, apply)
-    written = Promise.all([written, write])
-    const stored = await write
+    let device: { draft?: string; waiting?: string } = {}
+    const stored = await storage.updateRecipeImage(userId, id, (entry) => {
+      device = { draft: entry?.draft?.key, waiting: entry?.waiting?.key }
+      return applied(changes, id, entry)
+    })
     if (started !== generation) return
-    if (stored) unstored.delete(id)
-    else unstored.add(id)
+    const others = { ...unstored.value }
+    delete others[id]
+    unstored.value = stored ? others : { ...others, [id]: device }
+    if (!stored) return
+    const since = unwritten.get(id)?.slice(changes.length) ?? []
+    if (since.length > 0) unwritten.set(id, since)
+    else unwritten.delete(id)
   }
 
   /** Reads what the device stores: another tab may have changed it. */
-  async function refresh(): Promise<void> {
-    const userId = host.currentUserId()
-    if (!userId) return
-    const started = generation
-    await written
-    const before = new Map(revisions)
-    const stored = await storage.readRecipeImages(userId)
-    if (!stored || started !== generation) return
-    const byId = new Map(stored.map((entry) => [entry.id, entry]))
-    for (const id of new Set([...Object.keys(entries.value), ...byId.keys()])) {
-      if (unstored.has(id) || revisions.get(id) !== before.get(id)) continue
-      put(id, byId.get(id))
-    }
+  function refresh(): Promise<void> {
+    return inTurn(async (userId) => {
+      const started = generation
+      const stored = await storage.readRecipeImages(userId)
+      if (!stored || started !== generation) return
+      const byId = new Map(stored.map((entry) => [entry.id, entry]))
+      const ids = [...Object.keys(entries.value), ...byId.keys(), ...unwritten.keys()]
+      for (const id of new Set(ids)) {
+        put(id, applied(unwritten.get(id) ?? [], id, byId.get(id)))
+      }
+      // It could not store these before; by now there may be space.
+      for (const id of Object.keys(unstored.value)) await write(userId, id)
+    })
+  }
+
+  // Whether the change in this place is only in this tab, not on the device.
+  function onlyHere(id: string, place: 'draft' | 'waiting'): boolean {
+    const device = unstored.value[id]
+    const key = entries.value[id]?.[place]?.key
+    return device !== undefined && key !== undefined && device[place] !== key
+  }
+
+  /** The entries the device could not store as they are here. */
+  function onlyInThisTab(): ImageEntry[] {
+    return Object.keys(unstored.value).flatMap((id) => entries.value[id] ?? [])
   }
 
   // ---- Changes in a draft ----
 
-  // Sets the change of the draft, on top of the change that waits. Returns
-  // its key; undefined if the draft leaves the image as it is.
+  // The change that decides what is shown: the one of the draft (`draft`),
+  // else the one that waits, else none (the image of the server). A crop of
+  // an image that was replaced elsewhere has nothing to show any more.
+  function topChange(id: string, { draft = false } = {}): ImageChange | undefined {
+    const { draft: ofDraft, waiting: waits } = entries.value[id] ?? {}
+    const server = host.serverImage(id).image
+    const shows = (c: ImageChange | undefined) =>
+      c !== undefined && (c.kind !== 'crop' || c.image.id === server?.id)
+    if (draft && shows(ofDraft)) return ofDraft
+    return shows(waits) ? waits : undefined
+  }
+
+  // Sets the change of the draft, on top of what the editor shows. null: the
+  // draft leaves the image as it is.
   function setDraft(
     id: string,
     next: (key: string, changedAt: string, base: RecipeImageState) => ImageChange | null,
-  ): string | undefined {
-    const entry = entries.value[id]
-    const base = entry?.draft?.base ?? entry?.waiting?.base ?? host.serverImage(id)
-    const draft = next(uuidv7(), new Date().toISOString(), base) ?? undefined
-    void change(id, (e) => ({ ...e, draft }))
-    return draft?.key
+  ) {
+    const replaced = entries.value[id]?.draft
+    const base = topChange(id, { draft: true })?.base ?? host.serverImage(id)
+    const changedAt = new Date().toISOString()
+    const draft = next(uuidv7(), changedAt, base)
+    if (!draft) return dropDraft(id)
+    void change(id, (e) =>
+      isNewer(e.draft, replaced, e.draft?.changedAt, changedAt) ? e : { ...e, draft },
+    )
   }
 
   // What the image is without the change of the draft.
   function belowDraft(id: string): RecipeImage | null {
-    const waits = entries.value[id]?.waiting
+    const waits = topChange(id)
     return waits ? waits.image : host.serverImage(id).image
   }
 
   /** A new photo for the draft of `id`. */
   function choose(id: string, photo: ShrunkPhoto, crop: ImageCrop = CENTERED) {
     const { width, height, large, preview } = photo
+    // One by one: a whole RecipeImage is an ImageCrop too, and its ID must
+    // not get in here.
+    const { focusX, focusY, zoom } = crop
     // The ID of the image is new with every photo, so a repeated upload is
     // recognised and another photo is another image.
-    const image = { id: uuidv7(), width, height, ...crop }
-    return setDraft(id, (key, changedAt, base) => {
+    const image = { id: uuidv7(), width, height, focusX, focusY, zoom }
+    setDraft(id, (key, changedAt, base) => {
       return { key, changedAt, base, kind: 'new', image, large, preview }
     })
   }
 
-  /** Another part of the image; nothing without an image. */
+  /** Another part of the image the editor shows; nothing without an image. */
   function crop(id: string, { focusX, focusY, zoom }: ImageCrop) {
-    const { draft, waiting: waits } = entries.value[id] ?? {}
-    const top = draft ?? waits
+    const top = topChange(id, { draft: true })
     const below = belowDraft(id)
     const current = top ? top.image : below
-    if (!current) return draft?.key
+    if (!current) return
     const image = { ...current, focusX, focusY, zoom }
-    return setDraft(id, (key, changedAt, base) => {
+    setDraft(id, (key, changedAt, base) => {
       if (sameImage(image, below)) return null
       if (top?.kind !== 'new') return { key, changedAt, base, kind: 'crop', image }
       const { large, preview } = top
@@ -293,16 +393,20 @@ export function createRecipeImages(
   /** Takes the image away. */
   function remove(id: string) {
     const below = belowDraft(id)
-    return setDraft(id, (key, changedAt, base) =>
+    setDraft(id, (key, changedAt, base) =>
       below ? { key, changedAt, base, kind: 'removed', image: null } : null,
     )
   }
 
   // ---- Drafts and recipes come and go ----
 
-  /** The draft is gone, and its image with it. */
+  /**
+   * The draft is gone, and its image with it. By its key: an image another
+   * tab has chosen for the draft since was never shown here.
+   */
   function dropDraft(id: string) {
-    if (entries.value[id]?.draft) void change(id, (e) => ({ ...e, draft: undefined }))
+    const key = draftChange(id)
+    if (key) void change(id, (e) => (e.draft?.key === key ? { ...e, draft: undefined } : e))
   }
 
   /**
@@ -310,15 +414,15 @@ export function createRecipeImages(
    * one that waited before.
    */
   function promote(id: string, key: string) {
-    const saved = entries.value[id]?.draft
+    const { draft: saved, waiting: replaced } = entries.value[id] ?? {}
     if (saved?.key !== key) return
-    const running = sending.get(id)
     // Not worth finishing, unless only the crop is another one.
-    const held = entries.value[id]?.waiting
-    if (running && held?.image?.id !== saved.image?.id) running.controller.abort()
+    if (replaced?.image?.id !== saved.image?.id) stop(id)
+    const savedAt = new Date().toISOString()
+    const waits: ImageChange = { ...saved, savedAt }
     void change(id, (e) => ({
       ...e,
-      waiting: saved,
+      waiting: isNewer(e.waiting, replaced, e.waiting?.savedAt, savedAt) ? e.waiting : waits,
       // Another tab may have chosen another image for the draft since.
       draft: e.draft?.key === key ? undefined : e.draft,
     }))
@@ -327,26 +431,28 @@ export function createRecipeImages(
   /**
    * The recipe is gone, and what waited with it. With `keepPhoto` (a draft
    * of it stays) a photo that waited moves to the draft, for a new recipe.
-   * Returns the key of the change the draft has now.
    */
-  function dropRecipe(id: string, keepPhoto: boolean): string | undefined {
+  function dropRecipe(id: string, keepPhoto: boolean) {
     const entry = entries.value[id]
-    if (!entry) return undefined
-    sending.get(id)?.controller.abort()
-    const photo = keepPhoto && entry.waiting?.kind === 'new' ? entry.waiting : undefined
+    if (!entry) return
+    stop(id)
+    const waits = entry.waiting
+    // What the server said about it was about the old recipe.
+    const photo =
+      keepPhoto && waits?.kind === 'new'
+        ? { ...waits, savedAt: undefined, refused: undefined, conflict: undefined }
+        : undefined
     void change(id, (e) => ({ id, draft: e.draft ?? photo, attempts: [] }))
-    return (entry.draft ?? photo)?.key
   }
 
   /**
    * The draft of `id` goes on as the draft of a new recipe. Only a photo can
    * come along: the image of the old recipe is gone from the server.
    */
-  function moveDraft(id: string, newId: string): string | undefined {
+  function moveDraft(id: string, newId: string) {
     const draft = entries.value[id]?.draft
-    if (draft?.kind !== 'new') return undefined
+    if (draft?.kind !== 'new') return
     void change(newId, (e) => ({ ...e, draft: { ...draft, base: { image: null, imageSeq: 0 } } }))
-    return draft.key
   }
 
   /** The recipes with an entry. */
@@ -378,11 +484,18 @@ export function createRecipeImages(
     })
   }
 
-  // Changes the change that waits, if it is still this one.
-  function changeWaiting(id: string, key: string, patch: Partial<ImageEntry>, waits = {}) {
+  // Notes what sending the change `key` led to: `waits` in the change, if it
+  // still waits, and `attempts` in any case. What was sent was sent, also if
+  // another tab has put another change there since.
+  function noteAttempt(
+    id: string,
+    key: string,
+    attempts: (before: ImageEntry['attempts']) => ImageEntry['attempts'],
+    waits: Pick<ImageChange, 'refused' | 'conflict'> = {},
+  ) {
     return change(id, (e) => {
-      if (!e.waiting || e.waiting.key !== key) return e
-      return { ...e, ...patch, waiting: { ...e.waiting, ...waits } }
+      const next = { ...e, attempts: attempts(e.attempts) }
+      return e.waiting?.key === key ? { ...next, waiting: { ...e.waiting, ...waits } } : next
     })
   }
 
@@ -411,12 +524,12 @@ export function createRecipeImages(
   function send(id: string): Promise<ImageResult> {
     const key = entries.value[id]?.waiting?.key
     if (!key) return Promise.resolve({ kind: 'nothing' })
-    const running = sending.get(id)
-    if (running?.key === key && !running.controller.signal.aborted) return running.promise
+    const previous = sending.get(id)
+    if (previous?.key === key && !previous.controller.signal.aborted) return previous.promise
     const controller = new AbortController()
     const promise = (async () => {
       // One request per recipe at a time: the next one starts from its answer.
-      await running?.promise
+      await previous?.promise
       return run(id, controller.signal)
     })()
       .catch((err: unknown): ImageResult => {
@@ -430,7 +543,7 @@ export function createRecipeImages(
         delete others[id]
         progress.value = others
       })
-    sending.set(id, { key, controller, promise })
+    sending.set(id, { key, controller, promise, previous })
     progress.value = { ...progress.value, [id]: null }
     return promise
   }
@@ -445,14 +558,17 @@ export function createRecipeImages(
       const sent = entry?.waiting
       if (!sent) return { kind: 'nothing' }
       if (sent.refused) return { kind: 'refused', code: sent.refused }
+      if (signal.aborted) return { kind: 'canceled' }
       // Whether something else came in its place while this waited.
       const replaced = () => started !== generation || entries.value[id]?.waiting?.key !== sent.key
 
       // Remembered before it is sent: the tab may be closed on the way.
       const earlier = entry.attempts
-      const known = earlier.some((image) => sameImage(image, sent.image))
-      const attempts = known ? earlier : [...earlier, sent.image]
-      await changeWaiting(id, sent.key, { attempts })
+      const isSent = (image: RecipeImage | null) => sameImage(image, sent.image)
+      const known = earlier.some(isSent)
+      await noteAttempt(id, sent.key, (a) => (a.some(isSent) ? a : [...a, sent.image]))
+      // For an answer that says it did not arrive.
+      const withoutThis = (a: ImageEntry['attempts']) => (known ? a : a.filter((i) => !isSent(i)))
       if (replaced()) return { kind: 'nothing' }
       if (signal.aborted) return { kind: 'canceled' }
 
@@ -482,7 +598,7 @@ export function createRecipeImages(
         }
         if (failure === 'refused') {
           const code = apiErrorCode(err)
-          await changeWaiting(id, sent.key, { attempts: earlier }, { refused: code })
+          await noteAttempt(id, sent.key, withoutThis, { refused: code })
           return { kind: 'refused', code }
         }
         return signal.aborted ? { kind: 'canceled' } : waiting(err)
@@ -505,24 +621,39 @@ export function createRecipeImages(
         return { kind: 'pointless', image: now.image ? 'new' : 'removed' }
       }
       if (verdict === 'ask') {
-        await changeWaiting(id, sent.key, { attempts: earlier }, { conflict: now })
+        await noteAttempt(id, sent.key, withoutThis, { conflict: now })
         const conflict = conflictOf(entries.value[id] ?? { id, attempts: [] })
         return conflict ? { kind: 'conflict', conflict } : { kind: 'nothing' }
       }
-      await change(id, (e) => rebased({ ...e, attempts: earlier }, sent.base.imageSeq, now))
+      await change(id, (e) =>
+        rebased({ ...e, attempts: withoutThis(e.attempts) }, sent.base.imageSeq, now),
+      )
     }
     return { kind: 'waiting', code: RECIPE_IMAGE_OUTDATED }
   }
 
+  // Aborts what is being sent for this recipe, also the upload that the
+  // last change waits for.
+  function stop(id: string) {
+    for (let job = sending.get(id); job; job = job.previous) job.controller.abort()
+  }
+
   /** Stops sending. The change waits as before; it may have arrived already. */
   function cancel(id: string) {
-    sending.get(id)?.controller.abort()
+    stop(id)
   }
 
   /** Throws away what waits, without asking the server ("Verwerfen"). */
   function discard(id: string) {
-    cancel(id)
-    void change(id, (e) => ({ ...e, waiting: undefined }))
+    stop(id)
+    const key = entries.value[id]?.waiting?.key
+    if (!key) return
+    void change(id, (e) => {
+      if (e.waiting?.key !== key) return e
+      // A removal leaves no trace that tells whose it was. Thrown away here,
+      // one made elsewhere later must not count as this one: better ask.
+      return { ...e, waiting: undefined, attempts: e.attempts.filter((i) => i !== null) }
+    })
   }
 
   /**
@@ -553,19 +684,22 @@ export function createRecipeImages(
     return waits !== undefined && !waits.refused
   }
 
-  /**
-   * The image of a recipe as this device shows it: with the change that
-   * waits, and for the editor (`draft`) also with the one of the draft.
-   */
-  function shown(id: string, { draft = false } = {}): ShownImage {
-    const entry = entries.value[id]
-    const server = host.serverImage(id).image
-    const top = (draft && entry?.draft) || entry?.waiting
-    // A crop of an image that was replaced elsewhere has nothing to show.
-    if (!top || (top.kind === 'crop' && top.image.id !== server?.id)) {
-      return shownFromServer(server)
+  /** The image of a recipe as this device shows it: with the change that waits. */
+  function shown(id: string): ShownImage {
+    return shownWith(topChange(id), id)
+  }
+
+  /** The image as the editor shows it: also with the change of the draft. */
+  function shownInDraft(id: string): DraftImage {
+    const place = entries.value[id]?.draft ? 'draft' : 'waiting'
+    return {
+      ...shownWith(topChange(id, { draft: true }), id),
+      onlyInThisTab: onlyHere(id, place),
     }
-    return shownFrom(top)
+  }
+
+  function shownWith(top: ImageChange | undefined, id: string): ShownImage {
+    return top ? shownFrom(top) : shownFromServer(host.serverImage(id).image)
   }
 
   /** What the mark on the image says; null if nothing waits. */
@@ -577,6 +711,7 @@ export function createRecipeImages(
     const waitsMark = waits.kind === 'new' ? 'imageWaits' : 'changeWaits'
     return {
       mark: waits.refused ? 'refused' : isSending ? 'sending' : waitsMark,
+      onlyInThisTab: onlyHere(id, 'waiting'),
       progress: progress.value[id] ?? null,
       code: waits.refused ?? null,
       conflict: conflictOf(entry),
@@ -587,6 +722,8 @@ export function createRecipeImages(
     reset,
     refresh,
     ids,
+    draftChange,
+    onlyInThisTab,
     choose,
     crop,
     remove,
@@ -602,6 +739,7 @@ export function createRecipeImages(
     takeOther,
     canSend,
     shown,
+    shownInDraft,
     status,
   }
 }

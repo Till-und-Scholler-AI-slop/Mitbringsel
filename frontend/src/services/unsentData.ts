@@ -1,5 +1,5 @@
 import { draftChanges } from '@/services/recipeEditor'
-import type { ImageChange } from '@/services/recipeImageChange'
+import type { ImageEntry } from '@/services/recipeImageChange'
 import type { LocalData, ReadOptions } from '@/services/storage/localData'
 
 // Signing out also deletes what a newer app version stored (localData.clear),
@@ -32,24 +32,31 @@ export interface UnsentData {
  * account would delete. Reads local data and not the stores, so what other
  * tabs stored counts too. A new object store with unsent data has to be
  * counted here as well, or signing out deletes it without asking.
+ * `onlyHere` are the images the device could not store (recipes store,
+ * imagesOnlyInThisTab): signing out deletes them too.
  *
  * Never rejects: a part that cannot be read counts as nothing and is logged,
  * because it must not block signing out or deleting the account.
  */
-export async function readUnsentData(storage: UnsentReader, userId: string): Promise<UnsentData> {
-  const [{ pending, recipes }, drafts, waiting] = await Promise.all([
+export async function readUnsentData(
+  storage: UnsentReader,
+  userId: string,
+  onlyHere: readonly ImageEntry[] = [],
+): Promise<UnsentData> {
+  const [{ pending, recipes }, stored] = await Promise.all([
     readPending(storage, userId),
-    countDrafts(storage, userId),
-    readWaitingImages(storage, userId),
+    readImages(storage, userId),
   ])
+  const entries = [...new Map([...stored, ...onlyHere].map((e) => [e.id, e])).values()]
+  const drafts = await countDrafts(storage, userId, entries)
+  const waiting = entries.flatMap((entry) => entry.waiting ?? [])
   const images = waiting.filter(({ kind }) => kind === 'new').length
   return { pending: pending + waiting.length - images, drafts, images, recipes }
 }
 
-async function readWaitingImages(storage: UnsentReader, userId: string): Promise<ImageChange[]> {
+async function readImages(storage: UnsentReader, userId: string): Promise<ImageEntry[]> {
   try {
-    const entries = (await storage.readRecipeImages(userId, ANY_VERSION)) ?? []
-    return entries.flatMap(({ waiting }) => (waiting ? [waiting] : []))
+    return (await storage.readRecipeImages(userId, ANY_VERSION)) ?? []
   } catch (err) {
     console.warn('unsent data: could not read recipe images', err)
     return []
@@ -76,17 +83,25 @@ async function readPending(
 
 // Drafts that change something, as the recipe collection counts them
 // (draftChanges): a new recipe never saved, or a saved one with edits.
-// A draft opened and left as it was is none.
-async function countDrafts(storage: UnsentReader, userId: string): Promise<number> {
+// A draft opened and left as it was is none, unless it has an image: only
+// the images know that, not the draft (RecipeDraft.imageChange).
+async function countDrafts(
+  storage: UnsentReader,
+  userId: string,
+  images: ImageEntry[],
+): Promise<number> {
+  const changed = new Set(images.flatMap(({ id, draft }) => (draft ? [id] : [])))
   try {
     const [drafts, recipes] = await Promise.all([
       storage.readRecipeDrafts(userId, ANY_VERSION),
       storage.readRecipes(userId, ANY_VERSION),
     ])
     const saved = new Map((recipes ?? []).map((recipe) => [recipe.id, recipe]))
-    return (drafts ?? []).filter((draft) => draftChanges(draft, saved.get(draft.id) ?? null)).length
+    for (const draft of drafts ?? []) {
+      if (draftChanges(draft, saved.get(draft.id) ?? null)) changed.add(draft.id)
+    }
   } catch (err) {
     console.warn('unsent data: could not read recipe drafts', err)
-    return 0
   }
+  return changed.size
 }

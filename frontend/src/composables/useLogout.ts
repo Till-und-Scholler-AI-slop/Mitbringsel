@@ -8,14 +8,15 @@ import { apiErrorCode } from '@/services/api/client'
 import { localData } from '@/services/storage/localData'
 import { readUnsentData, type UnsentData, type UnsentReader } from '@/services/unsentData'
 import { useAuthStore } from '@/stores/auth'
+import { useRecipesStore } from '@/stores/recipes'
 import { useToastsStore } from '@/stores/toasts'
 
 /**
  * Signs out and goes to the login page; shared by the header and the sidebar.
  * Signing out deletes everything stored on this device. If that would lose
  * something the server does not have (unsent changes, recipe drafts or
- * recipe images, see readUnsentData), it opens a confirmation dialog first instead of dropping
- * it right away.
+ * recipe images, see readUnsentData), it opens a confirmation dialog first
+ * instead of dropping it right away.
  *
  * Signing out requires a connection so the server ends the session and clears
  * the HttpOnly cookie. If the request fails despite navigator.onLine, the user
@@ -25,6 +26,7 @@ import { useToastsStore } from '@/stores/toasts'
 export function useLogout(storage: UnsentReader = localData) {
   const { t } = useI18n()
   const auth = useAuthStore()
+  const recipeStore = useRecipesStore()
   const router = useRouter()
   const toasts = useToastsStore()
   const { online } = useOnlineStatus()
@@ -83,7 +85,7 @@ export function useLogout(storage: UnsentReader = localData) {
     checking = true
     let unsent: UnsentData
     try {
-      unsent = await readUnsentData(storage, userId)
+      unsent = await readUnsentData(storage, userId, recipeStore.imagesOnlyInThisTab())
     } finally {
       checking = false
     }

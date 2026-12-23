@@ -36,9 +36,11 @@ export interface RecipeDraft {
    */
   copiedFromId?: string
   /**
-   * The change of the image that belongs to this draft (ImageChange.key),
-   * stored next to it with its files. Left out while the draft leaves the
-   * image as it is.
+   * The change of the image that belongs to this draft (ImageChange.key);
+   * left out while the draft leaves the image as it is. The recipes store
+   * sets it from the images on this device (stores/recipeImages.ts), which
+   * alone know. Never stored with the draft: a draft read from the device
+   * does not have it.
    */
   imageChange?: string
   content: RecipeContent

@@ -18,6 +18,7 @@ import {
 import { localData } from '@/services/storage/localData'
 import { readUnsentData, type UnsentReader } from '@/services/unsentData'
 import { useAuthStore } from '@/stores/auth'
+import { useRecipesStore } from '@/stores/recipes'
 import type { AccountDeletionPreview } from '@/types/api'
 
 /** The status code and error code the server answers when the groups changed. */
@@ -44,6 +45,7 @@ export type AccountDeletionPhase = 'loading' | 'loadError' | 'ready' | 'sending'
  * count too: unsent changes (`pendingCount`), the recipes whose ingredients
  * are among them (`unsentRecipes`), recipe drafts that change something
  * (`unsavedDrafts`) and images of recipes not sent yet (`unsentImages`).
+ * Images the device could not store count as well, from this tab only.
  */
 export function useAccountDeletion(
   service: AccountDeletionService = accountDeletionService,
@@ -51,6 +53,7 @@ export function useAccountDeletion(
 ) {
   const { t } = useI18n()
   const auth = useAuthStore()
+  const recipeStore = useRecipesStore()
   const router = useRouter()
   const { online } = useOnlineStatus()
 
@@ -98,7 +101,7 @@ export function useAccountDeletion(
       const [fresh, unsent] = await Promise.all([
         service.getPreview(),
         userId
-          ? readUnsentData(storage, userId)
+          ? readUnsentData(storage, userId, recipeStore.imagesOnlyInThisTab())
           : { pending: 0, drafts: 0, images: 0, recipes: [] },
       ])
       if (run !== loadRun) return false

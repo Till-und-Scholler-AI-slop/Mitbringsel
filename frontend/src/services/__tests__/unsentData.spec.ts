@@ -154,7 +154,7 @@ describe('readUnsentData', () => {
       { id: 'r2', waiting: makeNewImage({ refused: 'RECIPE_IMAGE_INVALID' }), attempts: [] },
       { id: 'r3', waiting: { ...common, key: 'c', kind: 'crop', image: base.image }, attempts: [] },
       { id: 'r4', waiting: { ...common, key: 'd', kind: 'removed', image: null }, attempts: [] },
-      // Belongs to a draft, which counts by itself, and nothing at all.
+      // Belongs to a draft, and nothing at all.
       { id: 'r5', draft: makeNewImage(), attempts: [] },
       { id: 'r6', attempts: [null] },
     ]
@@ -162,17 +162,29 @@ describe('readUnsentData', () => {
 
     expect(await readUnsentData(storage, 'u1')).toEqual({
       pending: 3,
-      drafts: 0,
+      drafts: 1,
       images: 2,
       recipes: [],
     })
   })
 
   it('counts a draft that only changes the image', async () => {
-    const drafts = [{ ...draftOf(SAVED), imageChange: 'change1' }]
-    const storage = fakeStorage({ recipes: [SAVED], drafts })
+    const images = [{ id: 'r1', draft: makeNewImage(), attempts: [] }]
+    const storage = fakeStorage({ recipes: [SAVED], drafts: [draftOf(SAVED)], images })
 
     expect((await readUnsentData(storage, 'u1')).drafts).toBe(1)
+  })
+
+  it('counts an image only the tab has, once', async () => {
+    const waiting = makeNewImage()
+    const crop = { ...waiting, kind: 'crop' as const, image: waiting.image }
+    const storage = fakeStorage({ images: [{ id: 'r1', waiting: crop, attempts: [] }] })
+    const here = [
+      { id: 'r1', waiting, attempts: [] },
+      { id: 'r2', waiting, attempts: [] },
+    ]
+
+    expect(await readUnsentData(storage, 'u1', here)).toMatchObject({ pending: 0, images: 2 })
   })
 
   it('counts the rest when the images are unreadable', async () => {
