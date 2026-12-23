@@ -51,7 +51,9 @@ import type {
  *
  * And the same goes, for a while, for a database that does not open: a tab
  * of an older app version that does not close its connection, e.g. because
- * the browser froze it in the background, blocks the upgrade (#489). Nobody
+ * the browser froze it in the background, blocks the upgrade (#489). A tab
+ * frozen in the middle of a transaction counts the same, as nothing else gets
+ * through until that one ends (#559); only when opening, not later. Nobody
  * waits longer than OPEN_TIMEOUT_MS for it. What is read then is null, what
  * is written is dropped, only `clear` is made up for. The request to open
  * stays, so the database opens as soon as the other tab is gone;
@@ -162,7 +164,8 @@ export const LOCAL_DATA_DB_NAME = 'mitbringsel'
 // 8: added the recipeTitles store.
 export const LOCAL_DATA_DB_VERSION = 8
 // How long a call waits for the database to open. Opening takes a few
-// milliseconds; only if another tab blocks an upgrade it may take for ever.
+// milliseconds; only if another tab blocks an upgrade, or holds a transaction
+// that does not end, it may take for ever.
 // If that tab is frozen, no `blocked` event comes (seen in Chrome), nor does
 // one for the second tab that waits, so there only the time tells.
 export const OPEN_TIMEOUT_MS = 3000
@@ -280,6 +283,15 @@ function withinTimeout<T>(p: Promise<T>, ms: number): { promise: Promise<T>; giv
   return { promise, giveUp }
 }
 
+// Waits until a transaction gets through. Another tab may hold one that never
+// ends, because the browser froze that tab in the middle of it: the database
+// opens then, but every later transaction waits (#559). On all stores and
+// 'readwrite', so that it waits for whatever claim() would wait for.
+async function getsThrough(d: DB) {
+  const tx = d.transaction([...d.objectStoreNames], 'readwrite')
+  await inTx(tx, () => tx.objectStore('meta').getKey(ME_KEY))
+}
+
 // Removes the data of a user who signed out while the database did not open
 // (pendingWipes). Only if it is still theirs: someone else may own it by now.
 async function wipeSignedOut(d: DB) {
@@ -368,6 +380,7 @@ export function createLocalData(
       terminated: forget,
     }).then(async (d) => {
       try {
+        await getsThrough(d)
         await wipeSignedOut(d)
       } catch (err) {
         // Nobody may read what should be gone. The next call tries again.
@@ -403,10 +416,19 @@ export function createLocalData(
       d = await db()
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'VersionError')) throw err
-      const opened = openDB<Schema>(name)
+      const opened = openDB<Schema>(name).then(async (d) => {
+        try {
+          await getsThrough(d)
+        } catch (err) {
+          d.close()
+          throw err
+        }
+        return d
+      })
       let newer: DB
       try {
-        // This may wait as well: for a tab that is upgrading it once more.
+        // This may wait as well: for a tab that is upgrading it once more, or
+        // for one that holds a transaction.
         newer = await withinTimeout(opened, openTimeoutMs).promise
       } catch (err) {
         opened.then((late) => late.close()).catch(() => {})
