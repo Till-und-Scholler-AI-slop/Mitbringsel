@@ -191,9 +191,31 @@ export function scaledAmount(
 
   const start = scaledNumber(quantity, unit, from, to, format, isWholeInRange)
   const end = scaledNumber(range.end, unit, from, to, format, isWholeInRange)
+  return { text: rangeOf(start, end, unit, format), note: range.rest }
+}
+
+/**
+ * A range for the servings it was entered for, written like the one of
+ * scaledAmount: "4–6 EL", "⅓–⅔ l".
+ */
+export function rangeText(
+  start: number,
+  end: number,
+  unit: IngredientUnit | null | undefined,
+  format: LineFormat,
+): string {
+  return rangeOf(enteredNumber(start, format), enteredNumber(end, format), unit, format)
+}
+
+function rangeOf(
+  start: ScaledNumber,
+  end: ScaledNumber,
+  unit: IngredientUnit | null | undefined,
+  format: LineFormat,
+): string {
   // Both may round to the same: "4", not "4–4".
   const number = start.number === end.number ? end.number : `${start.number}–${end.number}`
-  return { text: withUnitWord(number, end.value, unit, format), note: range.rest }
+  return withUnitWord(number, end.value, unit, format)
 }
 
 interface ScaledNumber {

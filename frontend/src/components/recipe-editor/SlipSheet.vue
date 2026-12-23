@@ -16,7 +16,7 @@ const emit = defineEmits<{ change: [step: number] }>()
 const { t } = useI18n()
 const draft = useRecipeDraft()
 const open = ref(false)
-const count = computed(() => slipCount(slipOf(draft.content.value)))
+const count = computed(() => slipCount(slipOf(draft.content.value, draft.locale.value)))
 
 function change(step: number) {
   open.value = false
@@ -34,7 +34,12 @@ function change(step: number) {
     <template #subtitle>
       <p class="intro">{{ t('recipes.editor.slip.intro') }}</p>
     </template>
-    <IngredientSlip v-if="open" :content="draft.content.value" @change="change" />
+    <IngredientSlip
+      v-if="open"
+      :content="draft.content.value"
+      :recipe-locale="draft.locale.value"
+      @change="change"
+    />
   </BaseDialog>
 </template>
 

@@ -6,22 +6,25 @@ import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useLineFormat } from '@/composables/useLineFormat'
 import { quantityText } from '@/services/ingredientLine'
 import { slipCount, slipOf, type SlipRow } from '@/services/recipeEditor'
-import type { RecipeContent } from '@/types/api'
+import { rangeText } from '@/services/recipeScale'
+import type { Recipe, RecipeContent } from '@/types/api'
 
 // The ingredient slip (design board "rezepte-weg3b-a4"): every ingredient
 // of the recipe once, under the first step that needs it, the same one
 // added up with "auch Schritt 3". "ändern" opens that step. With `heading`
 // the slip names itself (h3) and its steps are h4; in the sheet the sheet's
-// title (h2) names it and the steps are h3.
-const props = withDefaults(defineProps<{ content: RecipeContent; heading?: boolean }>(), {
-  heading: false,
-})
+// title (h2) names it and the steps are h3. A range is read in the language
+// of the recipe and written in that of the app, as on the reading page.
+const props = withDefaults(
+  defineProps<{ content: RecipeContent; recipeLocale: Recipe['locale']; heading?: boolean }>(),
+  { heading: false },
+)
 defineEmits<{ change: [step: number] }>()
 
 const { t } = useI18n()
 const format = useLineFormat()
 
-const groups = computed(() => slipOf(props.content))
+const groups = computed(() => slipOf(props.content, props.recipeLocale))
 const count = computed(() => slipCount(groups.value))
 // "8 · für 4" on the slip, said in words: "8 Zutaten, für 4 Portionen".
 const summary = computed(() =>
@@ -34,6 +37,12 @@ const summaryLabel = computed(() =>
   }),
 )
 const stepTag = computed(() => (props.heading ? 'h4' : 'h3'))
+
+function amountOf(row: SlipRow): string {
+  return row.quantity === null || row.rangeEnd === null
+    ? quantityText(row, format.value)
+    : rangeText(row.quantity, row.rangeEnd, row.unit, format.value)
+}
 
 // "heiß, optional" after the name, joined as on the reading page.
 function extraOf(row: SlipRow): string {
@@ -74,7 +83,7 @@ function also(steps: number[]): string {
       </div>
       <ul class="rows">
         <li v-for="(row, i) in group.rows" :key="i" class="row">
-          <span class="quantity">{{ quantityText(row, format) }}</span>
+          <span class="quantity">{{ amountOf(row) }}</span>
           <span class="name">
             {{ row.name }}
             <span v-if="extraOf(row)" class="extra">{{ extraOf(row) }}</span>

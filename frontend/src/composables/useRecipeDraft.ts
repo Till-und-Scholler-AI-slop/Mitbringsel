@@ -22,6 +22,7 @@ import {
   type SaveProblem,
 } from '@/services/recipeEditor'
 import type { DraftImage } from '@/stores/recipeImages'
+import { usePreferencesStore } from '@/stores/preferences'
 import { useRecipesStore } from '@/stores/recipes'
 import type { Recipe, RecipeContent, RecipeIngredientInput } from '@/types/api'
 
@@ -53,6 +54,11 @@ export interface RecipeDraftControl {
    * recipe, and for a draft based on a version this device no longer holds.
    */
   base: Recipe | null
+  /**
+   * The language of the recipe, in which its ranges are read. A new one gets
+   * that of the user when it is saved.
+   */
+  locale: ComputedRef<Recipe['locale']>
   /**
    * The image with the change of the draft, which the store keeps
    * (chooseImage, cropImage, removeImage): it is no part of `content`.
@@ -163,6 +169,8 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   // editor follows) leaves `base` null: leaving then asks, nothing is lost.
   const opened = recipes.get(draft.id)
   const base = edit && opened?.serverSeq === draft.baseSeq ? opened : null
+  const preferences = usePreferencesStore()
+  const locale = computed(() => (base ?? recipes.get(draft.id))?.locale ?? preferences.locale)
   const content = shallowRef(forEditing(draft.content))
   // A saved recipe opens at the end, as the overview of what it says.
   const editor = shallowRef(
@@ -276,6 +284,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     id: draft.id,
     edit,
     base,
+    locale,
     image,
     hasNewPhoto,
     content,
