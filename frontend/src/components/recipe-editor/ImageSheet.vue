@@ -5,7 +5,6 @@ import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/base/BaseDialog.vue'
 import BaseIconButton from '@/components/base/BaseIconButton.vue'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
-import { sameCrop } from '@/services/imageCrop'
 import type { ImageCrop } from '@/services/recipeImageChange'
 import { shrinkPhoto, type ShrinkResult } from '@/services/shrinkPhoto'
 import { useRecipesStore } from '@/stores/recipes'
@@ -100,8 +99,7 @@ async function toMenu() {
 }
 
 function apply(crop: ImageCrop) {
-  const { image } = shown.value
-  if (image && !sameCrop(image, crop)) recipes.cropImage(draft.id, crop)
+  recipes.cropImage(draft.id, crop)
   open.value = false
 }
 

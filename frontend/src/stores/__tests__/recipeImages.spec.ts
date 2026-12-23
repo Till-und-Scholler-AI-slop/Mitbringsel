@@ -319,8 +319,9 @@ describe('in a draft', () => {
 
     const late = store.removeImageWithUndo(R1)!
     store.chooseImage(R1, photo(2))
+    const second = store.draftImage(R1).image?.id
     late()
-    expect(store.draftImage(R1).files?.large).toEqual(photo(2).large)
+    expect(store.draftImage(R1).image?.id).toBe(second)
 
     store.discardDraft(R1)
     expect(late()).toBe(false)

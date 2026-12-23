@@ -556,6 +556,7 @@ describe('RecipeEditor, saving with a picture', () => {
   it.each([
     ['a new photo', 'Deine Änderungen hier gehen verloren, auch das neue Foto.'],
     ['only another crop', 'Deine Änderungen hier gehen verloren.'],
+    ['only the removal', 'Deine Änderungen hier gehen verloren.'],
     ['a photo that waits since before', 'Deine Änderungen hier gehen verloren.'],
   ])('says what reloading throws away: %s', async (what, detail) => {
     const { recipes } = fake.stores
@@ -579,12 +580,13 @@ describe('RecipeEditor, saving with a picture', () => {
     }
     const { saved } = await editor({ image: SERVER_IMAGE })
     await open('Bild ändern')
-    if (what === 'a new photo') await pick()
+    if (what === 'only the removal') await click(button('Bild entfernen'))
     else {
-      await click(button('Ausschnitt anpassen'))
+      if (what === 'a new photo') await pick()
+      else await click(button('Ausschnitt anpassen'))
       await press('ArrowRight')
+      await click(button('Übernehmen'))
     }
-    await click(button('Übernehmen'))
     recipes.updateDraft('r1', { ...contentOf(saved!), title: 'Dal' })
     const newer = { ...saved!, title: 'Vom Handy', serverSeq: saved!.serverSeq + 1 }
     fake.services.recipes.get.mockResolvedValue(newer)
