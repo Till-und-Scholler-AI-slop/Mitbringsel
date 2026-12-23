@@ -21,7 +21,7 @@ import { useRemoveItems } from '@/composables/useRemoveItems'
 import { useSortDrag } from '@/composables/useSortDrag'
 import { type SortEdge, useSortKeyboard } from '@/composables/useSortKeyboard'
 import { groupItems, unknownNames } from '@/services/itemCategory/grouping'
-import { rowControlNow } from '@/services/rowControl'
+import { listRest, rowControlNow } from '@/services/rowControl'
 import { useItemsStore } from '@/stores/items'
 import { useRecentChangesStore } from '@/stores/recentChanges'
 import type { GroupMember, Item, List, Unit } from '@/types/api'
@@ -131,6 +131,18 @@ watch(groups, async () => {
   else rowControlNow(focused)?.focus({ preventScroll: true })
 })
 
+// The switch "Nach Kategorien" goes with the last open item, e.g. when someone
+// else checks it off. The focus it had goes to what comes next in the list.
+watch(
+  () => open.value.length > 0,
+  async () => {
+    const hadFocus = document.activeElement?.closest('[data-group-switch]')
+    await nextTick()
+    if (!hadFocus || document.activeElement !== document.body) return
+    listRest()?.focus({ preventScroll: true })
+  },
+)
+
 // Sorting the open items with the keyboard and by dragging (issue #140); the
 // store finds the keys, this component only names the place. In the grouped
 // view an item only moves within its group.
@@ -236,8 +248,9 @@ function startAssigning() {
   assigning.value = true
 }
 
-// "Zeigen" moves the focus to the row while the key may still be down: a held
-// Enter would go on pressing there and check the item off.
+// "Zeigen" and the item form move the focus here while the key may still be
+// down: a held Enter would go on pressing there, check the item off or open the
+// form again.
 function onHeldEnter(event: KeyboardEvent) {
   if (event.repeat) event.preventDefault()
 }
@@ -291,6 +304,8 @@ const liftedCategory = computed(() =>
 
     <BaseEmptyState
       v-else-if="isEmpty"
+      data-list-rest
+      tabindex="-1"
       :title="t('list.empty.title')"
       :description="t('list.empty.description')"
     >
@@ -299,7 +314,7 @@ const liftedCategory = computed(() =>
 
     <template v-else>
       <!-- Without open items there is nothing to group. -->
-      <GroupSwitch v-if="open.length > 0" :key="list.id" v-model="grouped" />
+      <GroupSwitch v-if="open.length > 0" :key="list.id" v-model="grouped" data-group-switch />
 
       <div
         v-if="displayedGroups && displayedGroups.length > 0"
@@ -344,7 +359,13 @@ const liftedCategory = computed(() =>
         </ItemGroup>
       </div>
 
-      <ul v-else-if="open.length > 0" ref="openList" class="open" @keydown="onKeydown">
+      <ul
+        v-else-if="open.length > 0"
+        ref="openList"
+        class="open"
+        @keydown="onKeydown"
+        @keydown.enter="onHeldEnter"
+      >
         <!-- Where the dragged row lands; first in the DOM, so the rows sliding
            over it paint above it. It only shows once the row moves, after
            the hint is gone, so the hint's :first-child rule in ItemRow still
@@ -380,6 +401,7 @@ const liftedCategory = computed(() =>
         :heading="grouped"
         @toggle="toggle"
         @remove="removeChecked(list.id, $event)"
+        @keydown.enter="onHeldEnter"
       />
     </template>
 
