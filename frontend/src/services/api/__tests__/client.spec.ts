@@ -325,6 +325,28 @@ describe('timeout', () => {
     expect(call.error).toMatchObject({ code: 'NETWORK', status: undefined })
   })
 
+  it('gives up with NETWORK when the caller aborts it, also before it starts', async () => {
+    stubHangingFetch()
+    const controller = new AbortController()
+    const { signal } = controller
+    const calls = [
+      track(apiGet('/me', { signal })),
+      track(apiPutJson('/me', {}, { signal })),
+      track(apiDeleteWithResponse('/me', { signal })),
+    ]
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.map((call) => call.settled)).toEqual([false, false, false])
+
+    controller.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.map((call) => (call.error as ApiError).code)).toEqual(Array(3).fill('NETWORK'))
+
+    vi.mocked(fetch).mockClear()
+    await expect(apiGet('/me', { signal })).rejects.toMatchObject({ code: 'NETWORK' })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('still waits just before the timeout', async () => {
     stubHangingFetch()
 

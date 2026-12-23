@@ -16,6 +16,7 @@ interface Props {
   recipeId: string
   title: string
   image: RecipeImage | null
+  files?: { large: ArrayBuffer; preview: ArrayBuffer } | null
   size?: 'tile' | 'head'
 }
 
@@ -204,5 +205,97 @@ describe('RecipePicture', () => {
     const w = await mountPicture({ size, title })
 
     expect(w.get('img').attributes('alt')).toBe(alt)
+  })
+
+  describe('with the files of this device', () => {
+    const files = () => ({
+      large: new Uint8Array([1, 2, 3]).buffer,
+      preview: new Uint8Array([4]).buffer,
+    })
+    const created: Blob[] = []
+    const revoked: string[] = []
+
+    // jsdom has no object URLs.
+    beforeEach(() => {
+      created.length = revoked.length = 0
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => `blob:${created.push(blob)}`,
+        revokeObjectURL: (url: string) => void revoked.push(url),
+      })
+    })
+
+    afterEach(() => {
+      wrapper?.unmount()
+      wrapper = undefined
+      Reflect.deleteProperty(URL, 'createObjectURL')
+      Reflect.deleteProperty(URL, 'revokeObjectURL')
+    })
+
+    it.each([
+      [undefined, 3],
+      ['head', 3],
+      ['tile', 1],
+    ] as const)('as %s it shows the file with %i bytes', async (size, bytes) => {
+      const w = await mountPicture({ size, files: files() })
+
+      expect(w.get('img').attributes('src')).toBe('blob:1')
+      expect(created.map((blob) => [blob.size, blob.type])).toEqual([[bytes, 'image/jpeg']])
+    })
+
+    it('keeps the picture when the same files are read again or cropped', async () => {
+      const w = await mountPicture({ files: files() })
+      const img = w.get('img').element
+      await w.get('img').trigger('load')
+
+      await w.setProps({ files: files(), image: makeRecipeImage({ id: 'i1', zoom: 2 }) })
+
+      expect(w.get('img').element).toBe(img)
+      expect(shown(w)).toBe(true)
+      expect(created).toHaveLength(1)
+      expect(revoked).toEqual([])
+    })
+
+    it('releases the file for another image and at the end', async () => {
+      const w = await mountPicture({ files: files() })
+
+      await w.setProps({ files: files(), image: makeRecipeImage({ id: 'i2' }) })
+      expect(w.get('img').attributes('src')).toBe('blob:2')
+      expect(revoked).toEqual(['blob:1'])
+
+      await w.setProps({ files: null, image: makeRecipeImage({ id: 'i3' }) })
+      expect(w.findAll('img').map((img) => img.attributes('src'))).toEqual([
+        '/api/v1/recipes/r1/images/i3/large',
+      ])
+      expect(revoked).toEqual(['blob:1', 'blob:2'])
+
+      await w.setProps({ files: files() })
+      w.unmount()
+      wrapper = undefined
+      expect(revoked).toEqual(['blob:1', 'blob:2', 'blob:3'])
+    })
+
+    // Otherwise the cover would show after every upload, until the same
+    // picture is loaded from the server.
+    it('keeps showing the file once it is uploaded, below the one of the server', async () => {
+      const w = await mountPicture({ files: files() })
+      const local = w.get('img').element
+      await w.get('img').trigger('load')
+
+      await w.setProps({ files: null })
+
+      const [below, above] = w.findAll('img')
+      expect(below!.element).toBe(local)
+      expect(below!.classes()).toContain('photo--shown')
+      expect(revoked).toEqual([])
+      expect(above!.attributes('src')).toBe('/api/v1/recipes/r1/images/i1/large')
+      // One picture for a screen reader, not two.
+      expect(w.findAll('img').map((img) => img.attributes('alt'))).toEqual([
+        'Bild zu Linsencurry',
+        '',
+      ])
+
+      await above!.trigger('error')
+      expect(w.findAll('img').map((img) => img.element)).toEqual([local])
+    })
   })
 })
