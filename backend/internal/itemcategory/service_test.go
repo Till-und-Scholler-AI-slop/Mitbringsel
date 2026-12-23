@@ -118,30 +118,19 @@ func TestService_Set(t *testing.T) {
 	})
 }
 
-func TestService_Set_clockAhead(t *testing.T) {
-	tests := []struct {
-		name  string
-		ahead time.Duration
-		want  time.Time
-	}{
-		{"behind stays", -time.Hour, testNow.Add(-time.Hour)},
-		{"at the limit stays", item.MaxClockSkew, testNow.Add(item.MaxClockSkew)},
-		{"above the limit becomes the server time", item.MaxClockSkew + time.Millisecond, testNow},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := &fakeRepo{}
-			_, err := newTestService(repo, fakeMembers{}, nil).Set(context.Background(), uuid.New(), uuid.New(),
-				Assignment{Name: "Eier", Category: ptr(Chilled), Clock: mustHLC(t, testNow.Add(tt.ahead), 7, "anna")})
-			if err != nil {
-				t.Fatalf("Set() error = %v", err)
-			}
-			// The counter and the node stay, so changes of one device keep
-			// their order.
-			if want := mustHLC(t, tt.want, 7, "anna"); repo.got.Clock != want {
-				t.Errorf("clock = %s, want %s", repo.got.Clock, want)
-			}
-		})
+// Only the repository knows the stored clock, so it must get the one that was
+// sent. If the service limited it, a later change could look older (#564).
+func TestService_Set_passesTheClockAsSent(t *testing.T) {
+	for _, ahead := range []time.Duration{-time.Hour, item.MaxClockSkew, 24 * time.Hour} {
+		repo := &fakeRepo{}
+		sent := mustHLC(t, testNow.Add(ahead), 7, "anna")
+		if _, err := newTestService(repo, fakeMembers{}, nil).Set(context.Background(), uuid.New(), uuid.New(),
+			Assignment{Name: "Eier", Category: ptr(Chilled), Clock: sent}); err != nil {
+			t.Fatalf("Set() error = %v", err)
+		}
+		if repo.got.Clock != sent || !repo.gotNow.Equal(testNow) {
+			t.Errorf("%v ahead: the repository got %s at %s, want %s at %s", ahead, repo.got.Clock, repo.gotNow, sent, testNow)
+		}
 	}
 }
 

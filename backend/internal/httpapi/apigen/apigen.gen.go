@@ -1044,8 +1044,9 @@ type AddItemsBatchRequest struct {
 	// `<wall>-<counter>-<node>` (docs/sync.md), from the device that
 	// made it. It counts for every field the batch writes. Each batch
 	// needs a clock of its own; a repeated request sends the same one.
-	// A clock more than 5 minutes ahead of the server is stored as the
-	// server time.
+	// A clock more than 5 minutes ahead of the server is compared as it
+	// was sent, but not stored: a field gets the server time, or if that
+	// is not later than the stored clock, the smallest step above it.
 	Clock string `json:"clock"`
 
 	// Creates The new items, in the order of the recipe. May be empty.
@@ -1140,9 +1141,9 @@ type BatchNoteChange struct {
 type CreateItemRequest struct {
 	// Clock Optional. The hybrid logical clock (HLC) of the change,
 	// `<wall>-<counter>-<node>` (docs/sync.md), from the device that
-	// made it. Without it the server stamps the change itself. A clock
-	// more than 5 minutes ahead of the server is set to the server
-	// time. Otherwise `INVALID_REQUEST`.
+	// made it. Without it the server stamps the change itself. For a
+	// clock more than 5 minutes ahead of the server, the server time is
+	// stored. An invalid clock is `INVALID_REQUEST`.
 	Clock *string `json:"clock,omitempty"`
 
 	// ID Optional. A UUID chosen by the client (UUIDv7); the server picks
@@ -2167,8 +2168,10 @@ type SetItemCategoryRequest struct {
 
 	// Clock The hybrid logical clock (HLC) of the assignment,
 	// `<wall>-<counter>-<node>` (docs/sync.md), from the device that
-	// made it. A clock more than 5 minutes ahead of the server is set
-	// to the server time. Otherwise `INVALID_REQUEST`.
+	// made it. A clock more than 5 minutes ahead of the server is
+	// compared as it was sent, but not stored: the assignment gets the
+	// server time, or if that is not later than the stored clock, the
+	// smallest step above it. An invalid clock is `INVALID_REQUEST`.
 	Clock string `json:"clock"`
 
 	// Name 1 to 100 characters after trimming whitespace, otherwise
@@ -2242,8 +2245,10 @@ type UpdateItemRequest struct {
 	// Clock Optional. The hybrid logical clock (HLC) of the change,
 	// `<wall>-<counter>-<node>` (docs/sync.md), from the device that
 	// made it. Without it the server stamps the change itself. A clock
-	// more than 5 minutes ahead of the server is set to the server
-	// time. Otherwise `INVALID_REQUEST`.
+	// more than 5 minutes ahead of the server is compared as it was
+	// sent, but not stored: the field gets the server time, or if that
+	// is not later than the stored clock, the smallest step above it.
+	// An invalid clock is `INVALID_REQUEST`.
 	Clock *string `json:"clock,omitempty"`
 
 	// ListID Moves the item to another list of the same household. The list

@@ -47,7 +47,7 @@ type ItemClock interface {
 // clockFor returns the clock a change is stamped with: the one the client
 // sent, or a new one from the server if it sent none (older clients). It
 // returns false if the sent clock is not a valid HLC. A clock too far ahead
-// is limited later by item.Merge, not here.
+// is limited later by item.Accept, not here.
 func clockFor(sent *string, clock ItemClock) (item.HLC, bool) {
 	if sent == nil {
 		return clock.Next(), true

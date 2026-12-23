@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -270,6 +271,92 @@ func TestSet_database(t *testing.T) {
 			itemcategory.Assignment{Name: "Eier", Clock: clockAt(t, 1, "anna")}, time.Now())
 		if !errors.Is(err, itemcategory.ErrGroupNotFound) {
 			t.Errorf("Set() error = %v, want ErrGroupNotFound", err)
+		}
+	})
+}
+
+// The limit for a clock that runs ahead, and what happens if the limited
+// clock is not greater than the stored one (#564).
+func TestSet_clockAhead(t *testing.T) {
+	d := newTestDB(t)
+	ctx := context.Background()
+	repo := itemcategory.NewPostgresRepository(d.pool)
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	at := func(offset time.Duration, counter uint16, node string) item.HLC {
+		t.Helper()
+		clock, err := item.NewHLC(now.Add(offset), counter, node)
+		if err != nil {
+			t.Fatalf("NewHLC: %v", err)
+		}
+		return clock
+	}
+	const limit, over = item.MaxClockSkew, item.MaxClockSkew + time.Millisecond
+
+	tests := []struct {
+		name string
+		// before is stored first, "" for no entry. It is within the limit.
+		before, sent item.HLC
+		// want is the clock stored afterwards; wins says whose category.
+		want item.HLC
+		wins bool
+	}{
+		{"a new entry, at the limit", "", at(limit, 7, "anna"), at(limit, 7, "anna"), true},
+		{"a new entry, above the limit", "", at(over, 7, "anna"), at(0, 7, "anna"), true},
+		{"above an older one", at(-time.Hour, 0, "ben"), at(over, 7, "anna"), at(0, 7, "anna"), true},
+		{"above one that is newer than the server", at(3*time.Minute, 2, "ben"), at(over, 7, "anna"), at(3*time.Minute, 3, "anna"), true},
+		{"above its own earlier one of the same moment", at(0, 7, "anna"), at(time.Hour, 7, "anna"), at(0, 8, "anna"), true},
+		{"a full counter", at(limit, math.MaxUint16, "ben"), at(over, 0, "anna"), at(over, 0, "anna"), true},
+		{"within the limit it can still lose", at(3*time.Minute, 0, "ben"), at(2*time.Minute, 0, "anna"), at(3*time.Minute, 0, "ben"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			groupID := d.household(t)
+			if tt.before != "" {
+				if _, changed, err := repo.Set(ctx, groupID, itemcategory.Assignment{Name: "Eier", Category: ptr(itemcategory.Chilled), Clock: tt.before}, now); err != nil || !changed {
+					t.Fatalf("first Set() = %t, %v", changed, err)
+				}
+			}
+
+			got, changed, err := repo.Set(ctx, groupID, itemcategory.Assignment{Name: "Eier", Category: ptr(itemcategory.Pantry), Clock: tt.sent}, now)
+
+			if err != nil || changed != tt.wins {
+				t.Fatalf("Set() changed = %t, %v; want %t", changed, err, tt.wins)
+			}
+			want := itemcategory.Chilled
+			if tt.wins {
+				want = itemcategory.Pantry
+			}
+			requireAssignment(t, got, &want, tt.want)
+			requireAssignment(t, d.entries(t, groupID)["Eier"], &want, tt.want)
+		})
+	}
+
+	// The second attempt must see the stored clock of the first one: if two
+	// requests raised the same clock, one device would miss a change.
+	t.Run("many at once never store the same clock twice", func(t *testing.T) {
+		groupID := d.household(t)
+		const requests = 12
+		clocks := make([]string, requests)
+		var wg sync.WaitGroup
+		for i := range requests {
+			// Stamped here: at may end the test, which only its goroutine may do.
+			clock := at(time.Hour, uint16(i), "anna")
+			wg.Go(func() {
+				got, changed, err := repo.Set(ctx, groupID, itemcategory.Assignment{Name: "Eier", Category: ptr(itemcategory.Pantry), Clock: clock}, now)
+				if err != nil || !changed {
+					t.Errorf("Set() changed = %t, %v; want every one to win", changed, err)
+					return
+				}
+				clocks[i] = *got.CategoryClock
+			})
+		}
+		wg.Wait()
+		slices.Sort(clocks)
+		if n := len(slices.Compact(slices.Clone(clocks))); n != requests {
+			t.Errorf("%d different clocks for %d requests: %v", n, requests, clocks)
+		}
+		if last := *d.entries(t, groupID)["Eier"].CategoryClock; last != clocks[requests-1] {
+			t.Errorf("stored %s, want the greatest, %s", last, clocks[requests-1])
 		}
 	})
 }

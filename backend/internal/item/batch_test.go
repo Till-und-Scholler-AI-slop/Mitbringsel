@@ -516,28 +516,24 @@ func TestService_AddBatch_repeat(t *testing.T) {
 		})
 	}
 
-	// Without a change there is no entry, so the next attempt is a first one.
-	// Nothing can double: the batch is stored once at most.
-	t.Run("a batch that changed nothing is stored when it wins later, but only once", func(t *testing.T) {
+	// Without a change there is no entry that would recognise the repeat. The
+	// clocks alone must do: what lost once loses again.
+	t.Run("a batch that changed nothing never does later", func(t *testing.T) {
 		f := newBatchFixture()
 		flour := f.flour(t)
 		// Ben's clock is a little ahead of the server, which is allowed.
 		f.change(t, flour.ID, Change{Quantity: Some(ptr(900.0))}, mustHLC(t, serverNow.Add(4*time.Minute), 0, "ben"))
 		f.pub.reset()
 		f.repo.activities = nil
-		batch, clock := Batch{RecipeID: f.recipeID, Updates: []BatchUpdate{raise(flour.ID)}}, f.clock(t, 240, "anna")
+		batch, clock := Batch{RecipeID: f.recipeID, Updates: []BatchUpdate{raise(flour.ID)}}, mustHLC(t, serverNow.Add(3*time.Minute), 0, "anna")
 
-		requireAmount(t, f.add(t, batch, clock).Items[0], 900, ptr(UnitGram))
+		for i := range 4 {
+			f.svc.now = func() time.Time { return serverNow.Add(time.Duration(10*i) * time.Minute) }
+			requireAmount(t, f.add(t, batch, clock).Items[0], 900, ptr(UnitGram))
+		}
 		f.requireNothingHappened(t)
 		if len(f.repo.batches) != 0 {
 			t.Errorf("%d batches recorded, want none", len(f.repo.batches))
-		}
-		for i := range 3 {
-			f.svc.now = func() time.Time { return serverNow.Add(time.Duration(10*(i+1)) * time.Minute) }
-			requireAmount(t, f.add(t, batch, clock).Items[0], 700, ptr(UnitGram))
-		}
-		if len(f.repo.activities) != 1 || len(f.pub.changed) != 1 || len(f.repo.historyUses) != 1 {
-			t.Errorf("%d activities, %d events, %d history writes; want one each", len(f.repo.activities), len(f.pub.changed), len(f.repo.historyUses))
 		}
 	})
 }

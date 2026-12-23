@@ -66,8 +66,8 @@ type Assignment struct {
 	Name string
 	// Category is nil to go back to the computed category.
 	Category *Category
-	// Clock is the clock of the device that made the assignment. The later
-	// one wins.
+	// Clock is the clock of the device that made the assignment, as it was
+	// sent. The later one wins (item.Accept).
 	Clock item.HLC
 }
 
@@ -80,9 +80,10 @@ type MemberLookup interface {
 // Repository stores assignments.
 type Repository interface {
 	// Set stores the assignment unless one with the same or a later clock is
-	// stored, and returns the entry as it is stored afterwards. changed is
-	// false if the stored one stays. now is the server time. It returns
-	// ErrGroupNotFound if the group is gone.
+	// stored, and returns the entry as it is stored afterwards. item.Accept
+	// decides who wins and which clock is stored. changed is false if the
+	// stored one stays. now is the server time. It returns ErrGroupNotFound
+	// if the group is gone.
 	Set(ctx context.Context, groupID uuid.UUID, a Assignment, now time.Time) (s suggestion.Suggestion, changed bool, err error)
 }
 

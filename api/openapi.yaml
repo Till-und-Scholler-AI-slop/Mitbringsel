@@ -859,8 +859,7 @@ paths:
         later than the stored one changes nothing and is no error: the answer
         is `200` with what is stored, so repeating a request is harmless.
         The exception is a `clock` more than 5 minutes ahead of the server:
-        each repeat gets the server's time, so it can win over a change in
-        between.
+        a repeat wins again, so it can replace a change in between.
         The household gets one `itemCategoryChanged` event if something was
         stored, and no activity entry.
 
@@ -1219,7 +1218,9 @@ paths:
         if the `clock` of the request is newer than the one stored for it.
         Without a `clock` the server gives the request the newest clock, so
         the latest request wins. Sending the same change with the same
-        `clock` again changes nothing.
+        `clock` again changes nothing. The exception is a `clock` more than
+        5 minutes ahead of the server: a repeat wins again, so it can replace
+        a change in between.
 
         Moving: send `listId` to move the item to another list of the same
         household. Other fields may come along in the same request; the
@@ -2609,9 +2610,9 @@ components:
           description: |
             Optional. The hybrid logical clock (HLC) of the change,
             `<wall>-<counter>-<node>` (docs/sync.md), from the device that
-            made it. Without it the server stamps the change itself. A clock
-            more than 5 minutes ahead of the server is set to the server
-            time. Otherwise `INVALID_REQUEST`.
+            made it. Without it the server stamps the change itself. For a
+            clock more than 5 minutes ahead of the server, the server time is
+            stored. An invalid clock is `INVALID_REQUEST`.
 
     AddItemsBatchRequest:
       type: object
@@ -2637,8 +2638,9 @@ components:
             `<wall>-<counter>-<node>` (docs/sync.md), from the device that
             made it. It counts for every field the batch writes. Each batch
             needs a clock of its own; a repeated request sends the same one.
-            A clock more than 5 minutes ahead of the server is stored as the
-            server time.
+            A clock more than 5 minutes ahead of the server is compared as it
+            was sent, but not stored: a field gets the server time, or if that
+            is not later than the stored clock, the smallest step above it.
         creates:
           type: array
           maxItems: 100
@@ -2837,8 +2839,10 @@ components:
             Optional. The hybrid logical clock (HLC) of the change,
             `<wall>-<counter>-<node>` (docs/sync.md), from the device that
             made it. Without it the server stamps the change itself. A clock
-            more than 5 minutes ahead of the server is set to the server
-            time. Otherwise `INVALID_REQUEST`.
+            more than 5 minutes ahead of the server is compared as it was
+            sent, but not stored: the field gets the server time, or if that
+            is not later than the stored clock, the smallest step above it.
+            An invalid clock is `INVALID_REQUEST`.
 
     Unit:
       type: string
@@ -3642,8 +3646,10 @@ components:
           description: |
             The hybrid logical clock (HLC) of the assignment,
             `<wall>-<counter>-<node>` (docs/sync.md), from the device that
-            made it. A clock more than 5 minutes ahead of the server is set
-            to the server time. Otherwise `INVALID_REQUEST`.
+            made it. A clock more than 5 minutes ahead of the server is
+            compared as it was sent, but not stored: the assignment gets the
+            server time, or if that is not later than the stored clock, the
+            smallest step above it. An invalid clock is `INVALID_REQUEST`.
 
     ActivityEntry:
       type: object
