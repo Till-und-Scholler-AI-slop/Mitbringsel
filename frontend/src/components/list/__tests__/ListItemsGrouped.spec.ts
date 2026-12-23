@@ -311,7 +311,7 @@ describe('ListItems: sorting inside a group', () => {
 
   describe('by dragging', () => {
     // Rows of 58px, 6px apart, and 44px from one group to the next. jsdom has
-    // no layout.
+    // no layout. Headings are 26px high and end 4px above their first row.
     const TOPS: Record<string, number> = {
       bread: 30,
       milk: 132,
@@ -322,8 +322,17 @@ describe('ListItems: sorting inside a group', () => {
 
     function stubLayout() {
       for (const [name, get] of [
-        ['offsetTop', (el: HTMLElement) => TOPS[el.dataset.sortId ?? ''] ?? 0],
-        ['offsetHeight', () => 58],
+        [
+          'offsetTop',
+          (el: HTMLElement) => {
+            const { sortId } = el.dataset
+            if (sortId) return TOPS[sortId] ?? 0
+            const first = el.closest('section')?.querySelector<HTMLElement>('[data-sort-id]')
+            const rowsTop = TOPS[first?.dataset.sortId ?? ''] ?? 0
+            return el.matches('.head') ? rowsTop - 30 : rowsTop
+          },
+        ],
+        ['offsetHeight', (el: HTMLElement) => (el.matches('.head') ? 26 : 58)],
       ] as const) {
         const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)!
         Object.defineProperty(HTMLElement.prototype, name, {

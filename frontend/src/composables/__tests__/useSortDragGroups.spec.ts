@@ -2,22 +2,25 @@ import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
 
+import type { Neighbours } from '@/services/sortDrag'
+
 import { SORT_DROP_MS, SORT_LONG_PRESS_MS, useSortDrag } from '../useSortDrag'
 
 // Dragging inside a group of the grouped view (ADR 0020): one element around
 // all groups, each group with a <ul> of its own. The flat list is covered by
 // useSortDrag.spec.ts.
 
-type Groups = Record<string, string[]>
+type Groups = Partial<Record<string, string[]>>
 
 const ROW = 58
 const GAP = 6
 const HEAD = 30
 
 // Shared order: m1 b1 m2 p1 m3. Rows of 58px, 6px apart, a heading of 30px
-// above each group. bakery: b1 30–88; chilled: m1 118–176, m2 182–240,
-// m3 246–304; pantry: p1 334–392.
+// above each group. bakery: b1 30–88; chilled: heading 88–118, m1 118–176,
+// m2 182–240, m3 246–304; pantry: heading 304–334, p1 334–392.
 const ORDER = ['m1', 'b1', 'm2', 'p1', 'm3']
+const MIDDLES: Record<string, number> = { b1: 59, m1: 147, m2: 211, m3: 275, p1: 363 }
 const GROUPS: Groups = { bakery: ['b1'], chilled: ['m1', 'm2', 'm3'], pantry: ['p1'] }
 
 let stopScope: (() => void) | null = null
@@ -31,9 +34,25 @@ function setup({ reducedMotion = false } = {}) {
       removeEventListener() {},
     })),
   )
+  // The browser tells when the list changes its size.
+  let resized: (() => void) | null = null
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: () => void) {}
+      observe() {
+        resized = this.callback
+      }
+      disconnect() {
+        resized = null
+      }
+    },
+  )
   const order = ref(ORDER)
   const groups = ref(GROUPS)
   const area = document.createElement('div')
+  // Set below; the rows are drawn once before.
+  const shown: { drag?: ReturnType<typeof useSortDrag> } = {}
   // The gap of the area is not that of the rows.
   area.style.rowGap = '18px'
   document.body.append(area)
@@ -55,13 +74,27 @@ function setup({ reducedMotion = false } = {}) {
   // stays as long as it is in the same group.
   function render() {
     let top = 0
-    const lists = Object.entries(groups.value).map(([name, ids]) => {
+    // As ListItems shows them: the groups of the lift stay, and late rows of a
+    // group come last.
+    const names = Object.keys({ ...GROUPS, ...groups.value }).filter(
+      (name) => name in groups.value || shown.drag?.heldGroups.value.includes(name),
+    )
+    const lists = names.flatMap((name) => {
+      const own = groups.value[name] ?? []
+      const ids = shown.drag?.displayedIds(own, name) ?? own
+      const head =
+        area.querySelector<HTMLElement>(`[data-sort-head="${name}"]`) ??
+        document.createElement('h2')
+      head.dataset.sortHead = name
+      Object.defineProperty(head, 'offsetTop', { value: top, configurable: true })
+      Object.defineProperty(head, 'offsetHeight', { value: HEAD, configurable: true })
       const list =
         area.querySelector<HTMLElement>(`[data-group="${name}"]`) ?? document.createElement('ul')
       list.dataset.group = name
       list.style.rowGap = `${GAP}px`
       top += HEAD
       const from = top
+      Object.defineProperty(list, 'offsetTop', { value: from, configurable: true })
       list.replaceChildren(
         ...ids.map((id) => {
           const row = list.querySelector<HTMLElement>(`[data-sort-id="${id}"]`) ?? newRow(id)
@@ -71,10 +104,10 @@ function setup({ reducedMotion = false } = {}) {
           return row
         }),
       )
-      top -= GAP
+      if (ids.length > 0) top -= GAP
       const to = top
       list.getBoundingClientRect = () => rect(from, to)
-      return list
+      return [head, list]
     })
     area.replaceChildren(...lists)
     const height = top
@@ -92,31 +125,47 @@ function setup({ reducedMotion = false } = {}) {
   render()
 
   const onDrop = vi.fn<(id: string, toIndex: number) => void>()
+  const onDropInGroup = vi.fn<(id: string, group: string, neighbours: Neighbours) => void>()
   const onAnnounce = vi.fn<(id: string, place: number, count: number) => void>()
   const scope = effectScope()
-  const drag = scope.run(() =>
+  const sorting = scope.run(() =>
     useSortDrag({
       list: () => area,
       openIds: () => [...order.value],
-      groupOf: (id) => Object.values(groups.value).find((ids) => ids.includes(id)) ?? [],
+      groupOf: (id) => Object.values(groups.value).find((ids) => ids?.includes(id)) ?? [],
       topEdge: () => 0,
       bottomEdge: () => 800,
       onDrop,
+      onDropInGroup,
       onAnnounce,
     }),
   )!
+  shown.drag = sorting
   stopScope = () => scope.stop()
 
   // Someone else assigns names to other categories: the order stays.
   async function regroup(next: Groups) {
+    const { height } = area.getBoundingClientRect()
     groups.value = next
     render()
     await flushPromises()
+    if (area.getBoundingClientRect().height !== height) resized?.()
   }
   const part = (id: string, selector: string) =>
     area.querySelector<HTMLElement>(`[data-sort-id="${id}"] ${selector}`)!
   const grip = (id: string) => part(id, '[data-sort-grip]')
-  return { order, area, toggled, onDrop, onAnnounce, drag, regroup, part, grip }
+  return {
+    order,
+    area,
+    toggled,
+    onDrop,
+    onDropInGroup,
+    onAnnounce,
+    drag: sorting,
+    regroup,
+    part,
+    grip,
+  }
 }
 
 function pointer(target: Element, type: string, y: number) {
@@ -194,47 +243,176 @@ describe('useSortDrag: inside a group', () => {
     expect(onAnnounce).not.toHaveBeenCalled()
   })
 
-  it('stops at the edge of the group and goes back when released over another one', () => {
-    const { drag, grip, onDrop } = setup()
+  it('keeps the order of the lift in every group', async () => {
+    const { drag, grip, regroup } = setup()
 
     pointer(grip('m1'), 'pointerdown', 147)
-    pointer(grip('m1'), 'pointermove', 380)
-    expect(drag.styleOf('m1')).toMatchObject({
-      transform: 'translateY(128px) scale(1.03) rotate(-2deg)',
-    })
-    expect(drag.styleOf('p1')).toMatchObject({ transform: undefined })
+    pointer(grip('m1'), 'pointermove', 220)
+    await regroup({ bakery: ['b1'], chilled: ['m1', 'm3'], pantry: ['p1', 'm2'] })
 
-    pointer(grip('m1'), 'pointerup', 380) // 76px below the group
+    expect(drag.displayedIds(['x', 'm3', 'm1'], 'chilled')).toEqual(['m1', 'm3', 'x'])
+    // m2 stood in another group at the lift.
+    expect(drag.displayedIds(['m2', 'p1'], 'pantry')).toEqual(['p1', 'm2'])
+  })
+})
+
+describe('useSortDrag: into another group', () => {
+  it.each([
+    {
+      name: 'the top of the group below',
+      item: 'm1',
+      by: 160,
+      slot: 270,
+      target: { group: 'pantry', top: 240, height: 152 },
+      neighbours: { beforeId: null, afterId: 'p1' },
+    },
+    {
+      name: 'the end of the group below, as far as the row goes',
+      item: 'm1',
+      by: 290,
+      slot: 334,
+      target: { group: 'pantry', top: 240, height: 152 },
+      neighbours: { beforeId: 'p1', afterId: null },
+    },
+    {
+      name: 'the end of the group above',
+      item: 'm1',
+      by: -40,
+      slot: 94,
+      target: { group: 'bakery', top: 0, height: 152 },
+      neighbours: { beforeId: 'b1', afterId: null },
+    },
+    {
+      name: 'the top of the group above, as far as the row goes',
+      item: 'm1',
+      by: -190,
+      slot: 30,
+      target: { group: 'bakery', top: 0, height: 152 },
+      neighbours: { beforeId: null, afterId: 'b1' },
+    },
+    {
+      name: 'the middle of a group',
+      item: 'p1',
+      by: -150,
+      slot: 182,
+      target: { group: 'chilled', top: 88, height: 280 },
+      neighbours: { beforeId: 'm1', afterId: 'm2' },
+    },
+    {
+      name: 'the top of a group, still on its heading',
+      item: 'p1',
+      by: -240,
+      slot: 118,
+      target: { group: 'chilled', top: 88, height: 280 },
+      neighbours: { beforeId: null, afterId: 'm1' },
+    },
+    {
+      name: 'a group past another one',
+      item: 'b1',
+      by: 270,
+      slot: 270,
+      target: { group: 'pantry', top: 240, height: 152 },
+      neighbours: { beforeId: null, afterId: 'p1' },
+    },
+  ])('drops at $name', ({ item, by, slot, target, neighbours }) => {
+    const { drag, grip, onDrop, onDropInGroup, onAnnounce } = setup()
+
+    const y = MIDDLES[item]!
+    pointer(grip(item), 'pointerdown', y)
+    pointer(grip(item), 'pointermove', y + by)
+    expect(drag.slot.value).toEqual({ top: slot, height: ROW })
+    expect(drag.target.value).toEqual(target)
+
+    pointer(grip(item), 'pointerup', y + by)
+    // It settles in the gap, and the group stays marked until then.
+    expect(drag.target.value).toEqual(target)
     vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDropInGroup).toHaveBeenCalledExactlyOnceWith(item, target.group, neighbours)
     expect(onDrop).not.toHaveBeenCalled()
+    // Its new group and place are only known once the category changed.
+    expect(onAnnounce).not.toHaveBeenCalled()
+    expect(drag.target.value).toBeNull()
   })
 
-  it('keeps the only row of a group where it is', () => {
-    const { drag, grip, onDrop } = setup()
+  it('moves everything between the two places aside, headings too', () => {
+    const { drag, grip } = setup()
+
+    pointer(grip('m1'), 'pointerdown', 147)
+    // Only held, it has no target yet.
+    expect(drag.target.value).toBeNull()
+    pointer(grip('m1'), 'pointermove', 307)
+
+    for (const id of ['m2', 'm3']) {
+      expect(drag.styleOf(id)).toMatchObject({ transform: 'translateY(-64px)' })
+    }
+    expect(drag.headingStyleOf('pantry')).toMatchObject({ transform: 'translateY(-64px)' })
+    for (const id of ['b1', 'p1']) expect(drag.styleOf(id)).toMatchObject({ transform: undefined })
+    for (const group of ['bakery', 'chilled']) {
+      expect(drag.headingStyleOf(group)).toMatchObject({ transform: undefined })
+    }
+  })
+
+  it('stays in its group until it has left the heading above it', () => {
+    const { drag, grip } = setup()
+
+    pointer(grip('m1'), 'pointerdown', 147)
+    pointer(grip('m1'), 'pointermove', 147 - HEAD + 1)
+    expect(drag.target.value).toBeNull()
+    pointer(grip('m1'), 'pointermove', 147 - HEAD)
+    expect(drag.target.value).toMatchObject({ group: 'bakery' })
+  })
+
+  it.each([
+    { name: 'back at its own place', end: (y: number) => ({ type: 'pointerup', y }) },
+    { name: 'far outside the list', end: () => ({ type: 'pointerup', y: 500 }) },
+    { name: 'when the browser cancels', end: (y: number) => ({ type: 'pointercancel', y }) },
+  ])('writes nothing $name', ({ end }) => {
+    const { drag, grip, onDrop, onDropInGroup } = setup()
 
     pointer(grip('p1'), 'pointerdown', 363)
-    pointer(grip('p1'), 'pointermove', 330)
-    expect(drag.styleOf('p1')).toMatchObject({
-      transform: 'translateY(0px) scale(1.03) rotate(-2deg)',
-    })
-    pointer(grip('p1'), 'pointerup', 330)
+    pointer(grip('p1'), 'pointermove', 200)
+    pointer(grip('p1'), 'pointermove', 363)
+    const { type, y } = end(363)
+    pointer(grip('p1'), type, y)
     vi.advanceTimersByTime(SORT_DROP_MS)
 
+    expect(drag.dragging.value).toBe(false)
     expect(onDrop).not.toHaveBeenCalled()
+    expect(onDropInGroup).not.toHaveBeenCalled()
   })
 
-  it('stops scrolling at the end of the group, not of the list', () => {
+  it('writes nothing after Escape over another group', () => {
+    const { drag, grip, onDropInGroup } = setup()
+
+    pointer(grip('m1'), 'pointerdown', 147)
+    pointer(grip('m1'), 'pointermove', 307)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(drag.target.value).toBeNull()
+    pointer(grip('m1'), 'pointerup', 307)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDropInGroup).not.toHaveBeenCalled()
+  })
+
+  it('drops at once with reduced motion', () => {
+    const { grip, onDropInGroup } = setup({ reducedMotion: true })
+
+    pointer(grip('m1'), 'pointerdown', 147)
+    pointer(grip('m1'), 'pointermove', 307)
+    pointer(grip('m1'), 'pointerup', 307)
+
+    expect(onDropInGroup).toHaveBeenCalledOnce()
+  })
+
+  it('scrolls on through the other groups to the end of the list', () => {
     const { area, grip } = setup()
-    const chilled = area.querySelector<HTMLElement>('[data-group="chilled"]')!
-    const far = (bottom: number) => () =>
+    area.getBoundingClientRect = () =>
       ({
         left: 0,
         right: 390,
-        top: 100 - window.scrollY,
-        bottom: bottom - window.scrollY,
+        top: 0 - window.scrollY,
+        bottom: 3000 - window.scrollY,
       }) as DOMRect
-    chilled.getBoundingClientRect = far(1000)
-    area.getBoundingClientRect = far(3000)
     vi.stubGlobal(
       'scrollBy',
       vi.fn((_x: number, y: number) => (window.scrollY += y)),
@@ -242,23 +420,11 @@ describe('useSortDrag: inside a group', () => {
 
     pointer(grip('m1'), 'pointerdown', 147)
     pointer(grip('m1'), 'pointermove', 795)
-    vi.advanceTimersByTime(3000)
+    vi.advanceTimersByTime(5000)
 
-    // The end of the group (1000) shows at the bottom edge (800) at 200.
-    expect(window.scrollY).toBeGreaterThanOrEqual(200)
-    expect(window.scrollY).toBeLessThan(200 + 14)
-  })
-
-  it('keeps the order of the lift only in the group of the dragged row', async () => {
-    const { drag, grip, regroup } = setup()
-
-    pointer(grip('m1'), 'pointerdown', 147)
-    pointer(grip('m1'), 'pointermove', 220)
-    await regroup({ bakery: ['b1'], chilled: ['m1', 'm3'], pantry: ['p1', 'm2'] })
-
-    expect(drag.displayedIds(['x', 'm1', 'm3'])).toEqual(['m1', 'm3', 'x'])
-    // m2 was measured with the dragged row, but stands in another group now.
-    expect(drag.displayedIds(['p1', 'm2'])).toEqual(['p1', 'm2'])
+    // The end of the list (3000) shows at the bottom edge (800) at 2200.
+    expect(window.scrollY).toBeGreaterThanOrEqual(2200)
+    expect(window.scrollY).toBeLessThan(2200 + 14)
   })
 })
 
@@ -315,10 +481,10 @@ describe('useSortDrag: the groups change during a drag', () => {
     pointer(grip('m1'), 'pointermove', 221)
     await regroup({ bakery: ['b1'], chilled: ['m1', 'm3'], pantry: ['m2', 'p1'] })
 
-    // Its old place went up by 64px (182 to 118); the pointer moved 10px, so
-    // it is past m3 now, where the group ends.
+    // Its old place went up by 64px (182 to 118) and the pointer moved 10px, so
+    // it is past m3 now, but not past the next heading.
     expect(drag.styleOf('m1')).toMatchObject({
-      transform: 'translateY(64px) scale(1.03) rotate(-2deg)',
+      transform: 'translateY(74px) scale(1.03) rotate(-2deg)',
     })
     expect(drag.slot.value).toEqual({ top: 182, height: ROW })
     pointer(grip('m1'), 'pointerup', 221)
@@ -378,7 +544,7 @@ describe('useSortDrag: the groups change during a drag', () => {
     pointer(grip('m3'), 'pointermove', 200) // past m2, right after m1
     await regroup({ bakery: ['b1'], chilled: ['m1', 'p1', 'm3'], pantry: ['m2'] })
     // Among the rows of the lift this is the place of m3 itself.
-    expect(drag.slot.value).toEqual({ top: 246, height: ROW })
+    expect(drag.slot.value).toEqual({ top: 182, height: ROW })
 
     pointer(grip('m3'), 'pointermove', 201)
     pointer(grip('m3'), 'pointerup', 201)
@@ -405,5 +571,118 @@ describe('useSortDrag: the groups change during a drag', () => {
     pointer(next, 'pointerup', 211)
     next.click()
     expect(toggled).toHaveBeenCalledExactlyOnceWith('m3')
+  })
+
+  it('keeps a group that someone else empties while the row is over it', async () => {
+    const { drag, grip, regroup, onDropInGroup } = setup()
+
+    pointer(grip('m1'), 'pointerdown', 147)
+    pointer(grip('m1'), 'pointermove', 350)
+    await regroup({ bakery: ['b1'], chilled: ['m1', 'm2', 'm3'] })
+
+    expect(drag.heldGroups.value).toEqual(['bakery', 'chilled', 'pantry'])
+    expect(drag.slot.value).toEqual({ top: 270, height: ROW })
+    expect(drag.target.value).toEqual({ group: 'pantry', top: 240, height: 88 })
+    pointer(grip('m1'), 'pointerup', 350)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDropInGroup).toHaveBeenCalledExactlyOnceWith('m1', 'pantry', {
+      beforeId: null,
+      afterId: null,
+    })
+    expect(drag.heldGroups.value).toEqual([])
+  })
+
+  it('writes nothing when only the list moving puts the row back to its place', async () => {
+    const { drag, grip, regroup, onDrop, onDropInGroup } = setup()
+
+    pointer(grip('m3'), 'pointerdown', 275)
+    pointer(grip('m3'), 'pointermove', 325)
+    expect(drag.target.value).toMatchObject({ group: 'pantry' })
+    // Pushed down by a new row further up, while another one joins above it.
+    await regroup({ bakery: ['b1', 'x'], chilled: ['m1', 'm2', 'y', 'm3'], pantry: ['p1'] })
+    expect(drag.target.value).toBeNull()
+
+    pointer(grip('m3'), 'pointerup', 325)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(onDropInGroup).not.toHaveBeenCalled()
+  })
+
+  it('reaches an emptied group above, too', async () => {
+    const { drag, grip, regroup } = setup()
+
+    pointer(grip('p1'), 'pointerdown', 363)
+    pointer(grip('p1'), 'pointermove', 10)
+    await regroup({ chilled: ['m1', 'm2', 'm3'], pantry: ['p1'] })
+
+    expect(drag.slot.value).toEqual({ top: 30, height: ROW })
+    expect(drag.target.value).toEqual({ group: 'bakery', top: 0, height: 88 })
+  })
+
+  it.each([
+    { name: 'a row', next: { bakery: ['b1'], chilled: ['m2', 'm3', 'x', 'm1'], pantry: ['p1'] } },
+    {
+      name: 'a group',
+      next: { bakery: ['b1'], chilled: ['m1', 'm2', 'm3'], frozen: ['x'], pantry: ['p1'] },
+    },
+  ])('makes room with $name that came after the lift, but is no place there', async ({ next }) => {
+    const { drag, grip, regroup, onDropInGroup } = setup()
+    pointer(grip('p1'), 'pointerdown', 363)
+    pointer(grip('p1'), 'pointermove', 320)
+    expect(drag.target.value).toMatchObject({ group: 'chilled' })
+    await regroup(next)
+
+    // Still at the pointer, wherever its old place is now.
+    pointer(grip('p1'), 'pointermove', 319)
+    pointer(grip('p1'), 'pointerup', 319)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDropInGroup).toHaveBeenCalledExactlyOnceWith('p1', 'chilled', {
+      beforeId: 'm3',
+      afterId: null,
+    })
+  })
+
+  it('keeps the chosen place when a late row comes in above while the row settles', async () => {
+    const { drag, grip, regroup, onDropInGroup } = setup()
+
+    pointer(grip('m1'), 'pointerdown', 147)
+    pointer(grip('m1'), 'pointermove', 400)
+    pointer(grip('m1'), 'pointerup', 400)
+    await regroup({ bakery: ['b1', 'x'], chilled: ['m1', 'm2', 'm3'], pantry: ['p1'] })
+    expect(drag.target.value).toMatchObject({ group: 'pantry' })
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDropInGroup).toHaveBeenCalledExactlyOnceWith('m1', 'pantry', {
+      beforeId: 'p1',
+      afterId: null,
+    })
+  })
+
+  it('writes nothing when the dragged item itself goes to the group it is over', async () => {
+    const { drag, grip, regroup, onDrop, onDropInGroup } = setup()
+
+    pointer(grip('m1'), 'pointerdown', 147)
+    pointer(grip('m1'), 'pointermove', 307)
+    await regroup({ bakery: ['b1'], chilled: ['m2', 'm3'], pantry: ['m1', 'p1'] })
+    expect(drag.dragging.value).toBe(false)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(onDropInGroup).not.toHaveBeenCalled()
+  })
+
+  it('writes nothing when the dragged item is gone', async () => {
+    const { order, drag, grip, onDropInGroup } = setup()
+
+    pointer(grip('m1'), 'pointerdown', 147)
+    pointer(grip('m1'), 'pointermove', 307)
+    pointer(grip('m1'), 'pointerup', 307)
+    order.value = ORDER.filter((id) => id !== 'm1')
+    await flushPromises()
+    expect(drag.dragging.value).toBe(false)
+    vi.advanceTimersByTime(SORT_DROP_MS)
+
+    expect(onDropInGroup).not.toHaveBeenCalled()
   })
 })

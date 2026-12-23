@@ -390,6 +390,7 @@
     },
     "sort": {
       "grip": "{name} verschieben",
+      "goal": "nach {group}",
       "place": "{name}, Platz {place} von {count}",
       "atTop": "{name}, Platz 1 von {count}, ganz oben",
       "atBottom": "{name}, Platz {count} von {count}, ganz unten",

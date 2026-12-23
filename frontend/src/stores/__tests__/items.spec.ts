@@ -5336,6 +5336,104 @@ describe('items store: shared order', () => {
     },
   )
 
+  describe('the undo of a reorder', () => {
+    const keys = (outbox: { changes: () => OutboxChange[] }) =>
+      outbox.changes().map((c) => (c.kind === 'update' ? [c.itemId, c.change.sortKey] : [c.kind]))
+
+    it('is not there if nothing moved', async () => {
+      const { store } = await keyed()
+
+      expect(await store.reorder('l1', 'i2', 1)).toBeNull()
+    })
+
+    it('gives the old key back, also while the move waits in the outbox', async () => {
+      const { store, outbox } = await keyed()
+
+      const move = await store.reorder('l1', 'i4', 0)
+      await move!.undo()
+
+      expect(keys(outbox)).toEqual([
+        ['i4', 'Zz'],
+        ['i4', 'a3'],
+      ])
+      expect(names(store.openItems('l1'))).toEqual(['Milch', 'Brot', 'Eier', 'Käse'])
+    })
+
+    it('goes back one move at a time offline', async () => {
+      const { store, outbox } = await keyed()
+
+      await store.reorder('l1', 'i4', 0)
+      const second = await store.reorder('l1', 'i4', 1)
+      await second!.undo()
+
+      expect(keys(outbox).at(-1)).toEqual(['i4', 'Zz'])
+    })
+
+    it('leaves a later move of its own', async () => {
+      const { store, outbox } = await keyed()
+
+      const first = await store.reorder('l1', 'i4', 0)
+      await store.reorder('l1', 'i4', 1)
+      const before = keys(outbox)
+      await first!.undo()
+
+      expect(keys(outbox)).toEqual(before)
+    })
+
+    it('gives every key back that the move changed', async () => {
+      const service = fakeService([
+        { ...item('i1', 'Milch'), sortKey: 'a0' },
+        { ...item('i2', 'Brot'), sortKey: 'a1' },
+        { ...item('i3', 'Eier'), sortKey: 'a1' },
+        { ...item('i4', 'Käse'), sortKey: 'a2' },
+      ])
+      const { store, outbox } = setup(service)
+      await store.load('l1')
+
+      const move = await store.reorder('l1', 'i4', 2)
+      await move!.undo()
+
+      expect(keys(outbox).slice(2)).toEqual([
+        ['i4', 'a2'],
+        ['i3', 'a1'],
+      ])
+    })
+
+    it.each([
+      { name: 'after the answer', answered: true },
+      { name: 'while the move still waits', answered: false },
+    ])('leaves an item that someone else moved since, $name', async ({ answered }) => {
+      const { store, outbox, events } = await keyed()
+      const move = await store.reorder('l1', 'i4', 0)
+      if (answered) {
+        outbox.answer({ kind: 'update', item: later(item('i4', 'Käse'), 2, { sortKey: 'Zz' }) })
+      }
+      events.emit(changed(later(item('i4', 'Käse'), 3, { sortKey: 'a1V' })))
+      await flushPromises()
+      const before = keys(outbox)
+
+      await move!.undo()
+
+      expect(keys(outbox)).toEqual(before)
+    })
+
+    it('leaves an item that is gone or in another list', async () => {
+      const { store, outbox } = await keyed()
+      await store.load('l2')
+      const gone = await store.reorder('l1', 'i4', 0)
+      const moved = await store.reorder('l1', 'i3', 0)
+      // The same key in another list says something else.
+      await store.update('i3', { listId: 'l2', sortKey: store.byId('i3')!.sortKey })
+      await store.startRemovingItem('i4')!.commit()
+      const before = keys(outbox)
+
+      await gone!.undo()
+      await moved!.undo()
+
+      expect(keys(outbox)).toEqual(before)
+    })
+  })
+
   it('repairs equal keys left by concurrent moves with several updates', async () => {
     const service = fakeService([
       { ...item('i1', 'Milch'), sortKey: 'a0' },

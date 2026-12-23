@@ -11,7 +11,7 @@ import {
 import type { CategoryAssignment, ItemCategory } from '@/services/itemCategory/categories'
 import type { AddableRow, MergeRecipe, NewItemFields } from '@/services/recipeMerge'
 import { isAcceptedClientKey, keyBetween, SortKeyError } from '@/services/sortKey'
-import { compareOrder, endKey, keysForMove } from '@/services/sortOrder'
+import { compareOrder, endKey, type KeyChange, keysForMove } from '@/services/sortOrder'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
 import { suggestionHistoryKey } from '@/services/suggestions'
@@ -70,6 +70,15 @@ export type NewItem = Omit<CreateItemRequest, 'id' | 'clock' | 'sortKey'>
 
 /** The fields an edit changes; the store adds the clock. */
 export type ItemChange = Omit<UpdateItemRequest, 'clock'>
+
+/** An item that was moved in the order, and the way back. */
+export interface ItemMove {
+  /**
+   * Puts the item back where it was, as a new change. An item that someone else
+   * moved since, or that is gone, stays as it is.
+   */
+  undo: () => Promise<void>
+}
 
 /** Which kind of own change the server refused. */
 export type ItemRejectionKind =
@@ -1414,16 +1423,43 @@ export function defineItemsStore(
      * concurrent moves that left equal keys, the tied neighbours get new
      * keys too (keysForMove). These updates share one hold, so a refusal
      * of them is reported once. Nothing happens if the item stays where it
-     * is or no key fits.
+     * is or no key fits; then the answer is null, else the way back.
      */
-    async function reorder(listId: string, itemId: string, toIndex: number): Promise<void> {
-      const changes: OutboxChange[] = keysForMove(itemsOf(listId), itemId, toIndex).map(
-        ({ itemId: id, sortKey }) => ({
-          kind: 'update',
-          itemId: id,
-          change: { sortKey, clock: hlc.next() },
-        }),
-      )
+    async function reorder(
+      listId: string,
+      itemId: string,
+      toIndex: number,
+    ): Promise<ItemMove | null> {
+      const moved = keysForMove(itemsOf(listId), itemId, toIndex).map((change) => ({
+        ...change,
+        before: byId(change.itemId)?.sortKey ?? '',
+        confirmed: locate(change.itemId)?.item.sortKey,
+      }))
+      if (moved.length === 0) return null
+      await writeKeys(moved)
+
+      // Only keys that are still from this move. While it waits in the outbox
+      // it hides what the server has, which someone else may have changed.
+      const undo = () =>
+        writeKeys(
+          moved.flatMap(({ itemId: id, sortKey, before, confirmed }) => {
+            const item = byId(id)
+            if (item?.listId !== listId || item.sortKey !== sortKey) return []
+            const now = locate(id)?.item.sortKey
+            if (now !== confirmed && now !== sortKey && now !== before) return []
+            return isAcceptedClientKey(before) ? [{ itemId: id, sortKey: before }] : []
+          }),
+        )
+      return { undo }
+    }
+
+    // Several keys share one hold, so a refusal of them is reported once.
+    async function writeKeys(keys: readonly KeyChange[]): Promise<void> {
+      const changes: OutboxChange[] = keys.map(({ itemId, sortKey }) => ({
+        kind: 'update',
+        itemId,
+        change: { sortKey, clock: hlc.next() },
+      }))
       const [only] = changes
       if (changes.length > 1) {
         await writeTogether(changes)
