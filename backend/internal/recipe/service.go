@@ -219,7 +219,7 @@ func (s *Service) Unsave(ctx context.Context, actor, id uuid.UUID) error {
 // readable (else ErrNotFound), author (else ErrForbidden), then the
 // content, so a stranger learns nothing from the validation.
 func (s *Service) Replace(ctx context.Context, actor, id uuid.UUID, baseSeq int64, in Content) (Recipe, error) {
-	if err := s.requireAuthor(ctx, actor, id); err != nil {
+	if err := requireAuthor(ctx, s.repo, actor, id); err != nil {
 		return Recipe{}, err
 	}
 	content, err := normalizeContent(in)
@@ -270,7 +270,7 @@ func (s *Service) whyNotUpdated(ctx context.Context, tx Repository, id uuid.UUID
 // Delete removes the actor's recipe with its ingredients and saves. Copies
 // of it stay and lose their link to it.
 func (s *Service) Delete(ctx context.Context, actor, id uuid.UUID) error {
-	if err := s.requireAuthor(ctx, actor, id); err != nil {
+	if err := requireAuthor(ctx, s.repo, actor, id); err != nil {
 		return err
 	}
 	ok, err := s.repo.Delete(ctx, id, actor)
@@ -286,9 +286,13 @@ func (s *Service) Delete(ctx context.Context, actor, id uuid.UUID) error {
 
 // requireAuthor returns ErrNotFound if the actor may not read the recipe and
 // ErrForbidden if they may read it but did not write it. It reads only the
-// author, still through the read rule, so 404 comes before 403.
-func (s *Service) requireAuthor(ctx context.Context, actor, id uuid.UUID) error {
-	author, err := s.repo.ReadableAuthorOf(ctx, actor, id)
+// author, still through the read rule, so 404 comes before 403. The
+// interface names the one method it needs, so both services can use it with
+// their repository.
+func requireAuthor(ctx context.Context, repo interface {
+	ReadableAuthorOf(ctx context.Context, viewer, id uuid.UUID) (uuid.UUID, error)
+}, actor, id uuid.UUID) error {
+	author, err := repo.ReadableAuthorOf(ctx, actor, id)
 	if errors.Is(err, ErrNotFound) {
 		return ErrNotFound
 	}

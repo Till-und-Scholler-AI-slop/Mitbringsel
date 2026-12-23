@@ -460,6 +460,12 @@ func writeRecipeError(w http.ResponseWriter, op string, err error) {
 		writeError(w, http.StatusConflict, apigen.ErrorCodeRecipeOutdated)
 	case errors.Is(err, recipe.ErrIDTaken):
 		writeError(w, http.StatusConflict, apigen.ErrorCodeRecipeIDTaken)
+	case errors.Is(err, recipe.ErrImageOutdated):
+		writeError(w, http.StatusConflict, apigen.ErrorCodeRecipeImageOutdated)
+	case errors.Is(err, recipe.ErrImageNotFound):
+		// The browser then also drops the image it has stored.
+		w.Header().Set("Cache-Control", "no-store")
+		writeError(w, http.StatusNotFound, apigen.ErrorCodeRecipeImageNotFound)
 	case errors.Is(err, recipe.ErrTooManyRecipes):
 		writeError(w, http.StatusConflict, apigen.ErrorCodeTooManyRecipes)
 	case errors.Is(err, recipe.ErrTooManySaves):
@@ -480,6 +486,11 @@ func writeRecipeError(w http.ResponseWriter, op string, err error) {
 		writeError(w, http.StatusBadRequest, apigen.ErrorCodeRecipeStepsInvalid)
 	case errors.Is(err, recipe.ErrInvalidIngredients):
 		writeError(w, http.StatusBadRequest, apigen.ErrorCodeRecipeIngredientsInvalid)
+	case errors.Is(err, recipe.ErrImageInvalid):
+		// The reason helps to find a bug in the app: it should never send
+		// such an image.
+		slog.Warn("recipes: "+op, "error", err)
+		writeError(w, http.StatusBadRequest, apigen.ErrorCodeRecipeImageInvalid)
 	default:
 		slog.Error("recipes: "+op, "error", err)
 		writeError(w, http.StatusInternalServerError, apigen.ErrorCodeInternal)

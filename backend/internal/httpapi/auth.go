@@ -21,7 +21,8 @@ const (
 )
 
 // logoutHandler deletes the session and the cookie. Without a cookie the
-// user is logged out already, which is not an error.
+// user is logged out already, which is not an error. The browser drops its
+// cache in every case.
 func logoutHandler(sessions SessionManager, env config.Env) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(sessionCookieName(env))
@@ -29,6 +30,7 @@ func logoutHandler(sessions SessionManager, env config.Env) http.HandlerFunc {
 		// exists in this cookie, so without it the stored session is
 		// unusable.
 		clearSessionCookie(w, env)
+		clearBrowserCache(w)
 		if err != nil {
 			w.WriteHeader(http.StatusNoContent)
 			return

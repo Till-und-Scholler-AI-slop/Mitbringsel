@@ -192,6 +192,7 @@ func TestDeleteMeHandler(t *testing.T) {
 				cleared = c
 			}
 		}
+		requireCacheCleared(t, rec)
 		if cleared == nil || cleared.MaxAge >= 0 || cleared.Value != "" {
 			t.Errorf("session cookie = %+v, want one that expires now", cleared)
 		}

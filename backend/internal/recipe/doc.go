@@ -4,5 +4,7 @@
 // the model, the fixed value sets and the Repository interface, validate.go
 // checks and cleans what an author sends, service.go holds the rules of
 // create, get, replace and delete, and recipe_repo.go stores recipes in
-// PostgreSQL. Collection, saves and copies follow in a later step.
+// PostgreSQL. The images of recipes (ADR 0018) have a service of their own in
+// image.go: image_check.go decides which files are accepted, image_dir.go
+// keeps them in a folder, image_repo.go stores the rest.
 package recipe

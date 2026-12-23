@@ -24,7 +24,7 @@ Verworfene Alternativen:
 - **Blockierender Docker-`HEALTHCHECK` auf Dump-Alter:** `deploy.sh` nutzt `docker compose up --wait`; ein `unhealthy`-Status beim Erststart oder während eines manuellen Backup-Fixes würde automatische Rollbacks der gesamten App auslösen.
 - **Längere Aufbewahrung (z. B. weekly/monthly):** Widerspricht der bestehenden 14-Tage-Frist für personenbezogene Daten.
 
-**Nachtrag #285 (Bilder für Rezepte, [ADR 0018](0018-bilder-fuer-rezepte.md)):** Volume und Sicherung gibt es; das Backend schreibt erst ab Schritt 4 von A19 Bilder hinein.
+**Nachtrag #285 (Bilder für Rezepte, [ADR 0018](0018-bilder-fuer-rezepte.md)):** Das Backend legt die Bilder von Rezepten als Dateien in ein eigenes Volume, sie gehören mit in die Sicherung.
 
 - **Was:** `backup-offsite` sichert nach dem Dump auch das Volume mit den Bildern, ohne `.tmp`-Dateien. Es bindet das Volume nur lesend ein und bleibt ohne Zugang zu Datenbank und Traefik. Anders als bei den Dumps liegt keine zweite Kopie auf dem Server; `docker compose down -v` löscht auch die Bilder. Der optionale PC-Pull holt sie nicht.
 - **Frist:** eigener Tag `recipe-images` und eigenes `restic forget --tag recipe-images --group-by host --keep-within-daily 14d --prune`. Jeder Stand enthält nur die Dateien, die es gerade gibt; ein gelöschtes Bild ist also nach spätestens 14 Tagen auch aus der Sicherung verschwunden (dazu kommt die Zeit im Bucket, siehe Konsequenzen).

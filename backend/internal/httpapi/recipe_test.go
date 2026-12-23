@@ -39,6 +39,10 @@ type fakeRecipes struct {
 	// repeated create.
 	created bool
 	err     error
+	// imageState is what the changes of an image return, imageFile what
+	// Open returns.
+	imageState recipe.ImageState
+	imageFile  string
 
 	// calls lists the methods that were called, with their arguments.
 	calls []string
@@ -48,6 +52,10 @@ type fakeRecipes struct {
 	gotContent recipe.Content
 	// gotIDs are the IDs of the last GetMany, as the handler passed them.
 	gotIDs []uuid.UUID
+	// gotImage is the upload of the last Put, gotCrop the crop of the last
+	// SetCrop.
+	gotImage recipe.NewImage
+	gotCrop  recipe.Crop
 }
 
 func (f *fakeRecipes) record(format string, args ...any) {
@@ -276,6 +284,8 @@ func recipeDeps(env config.Env, recipes RecipeService) Deps {
 		Sessions: &fakeSessions{fakeValidator: fakeValidator{validToken: groupToken}},
 		Users:    &fakeUsers{users: map[uuid.UUID]user.User{testUserID: testUser()}},
 		Recipes:  recipes,
+		// The same fake stands for both services, so calls has them all.
+		RecipeImages: recipes.(RecipeImageService),
 	}
 }
 
@@ -284,8 +294,9 @@ func recipeDeps(env config.Env, recipes RecipeService) Deps {
 func sendRecipeRequest(router http.Handler, env config.Env, method, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.AddCookie(&http.Cookie{Name: sessionCookieName(env), Value: groupToken})
+	req.Header.Set("Content-Type", contentTypeOf(body))
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
+	router.ServeHTTP(deadlineRecorder{rec}, req)
 	return rec
 }
 
@@ -838,10 +849,10 @@ type recipeRoute struct {
 	method, path, body string
 }
 
-// allRecipeRoutes lists the recipe routes of the contract, except the four of
-// the image: the server does not serve them yet (step 4 of A19).
+// allRecipeRoutes lists the recipe routes of the contract. The ones of the
+// image come from recipe_image_test.go.
 func allRecipeRoutes() []recipeRoute {
-	return []recipeRoute{
+	return append([]recipeRoute{
 		{http.MethodPost, recipesPath, createRecipeBody(minimalRecipeContentJSON)},
 		{http.MethodGet, recipePathFor(), ""},
 		{http.MethodPut, recipePathFor(), replaceRecipeBody(1, minimalRecipeContentJSON)},
@@ -850,7 +861,7 @@ func allRecipeRoutes() []recipeRoute {
 		{http.MethodGet, myRecipesPath, ""},
 		{http.MethodPut, recipeSavePathFor(), ""},
 		{http.MethodDelete, recipeSavePathFor(), ""},
-	}
+	}, recipeImageRoutes()...)
 }
 
 // TestRecipeErrors makes sure every error of the service ends as its own
@@ -866,6 +877,9 @@ func TestRecipeErrors(t *testing.T) {
 		{recipe.ErrPublicDisabled, http.StatusForbidden, apigen.ErrorCodeRecipePublicDisabled},
 		{recipe.ErrOutdated, http.StatusConflict, apigen.ErrorCodeRecipeOutdated},
 		{recipe.ErrIDTaken, http.StatusConflict, apigen.ErrorCodeRecipeIDTaken},
+		{recipe.ErrImageInvalid, http.StatusBadRequest, apigen.ErrorCodeRecipeImageInvalid},
+		{recipe.ErrImageOutdated, http.StatusConflict, apigen.ErrorCodeRecipeImageOutdated},
+		{recipe.ErrImageNotFound, http.StatusNotFound, apigen.ErrorCodeRecipeImageNotFound},
 		{recipe.ErrTooManyRecipes, http.StatusConflict, apigen.ErrorCodeTooManyRecipes},
 		{recipe.ErrTooManySaves, http.StatusConflict, apigen.ErrorCodeTooManyRecipeSaves},
 		{recipe.ErrSaveOwn, http.StatusBadRequest, apigen.ErrorCodeInvalidRequest},
@@ -900,6 +914,10 @@ func TestRecipeBadRequests(t *testing.T) {
 			{http.MethodDelete, recipesPath + "/not-a-uuid"},
 			{http.MethodPut, recipesPath + "/not-a-uuid/save"},
 			{http.MethodDelete, recipesPath + "/not-a-uuid/save"},
+			{http.MethodPut, recipesPath + "/not-a-uuid/image"},
+			{http.MethodDelete, recipesPath + "/not-a-uuid/image?baseSeq=1"},
+			{http.MethodPut, recipesPath + "/not-a-uuid/image/crop"},
+			{http.MethodGet, recipesPath + "/not-a-uuid/images/" + testImageID.String() + "/large"},
 		} {
 			recipes := &fakeRecipes{recipe: testRecipe()}
 
@@ -1001,6 +1019,9 @@ func TestRecipeRoutes(t *testing.T) {
 		{http.MethodPost, myRecipesPath, "GET"},
 		{http.MethodPost, recipePathFor(), "GET, PUT, DELETE"},
 		{http.MethodGet, recipeSavePathFor(), "PUT, DELETE"},
+		{http.MethodGet, recipeImagePathFor(), "PUT, DELETE"},
+		{http.MethodDelete, recipeImageCropPathFor(), "PUT"},
+		{http.MethodPut, recipeImageFilePathFor("large"), "GET"},
 	}
 
 	t.Run("wrong method → 405 with Allow", func(t *testing.T) {
@@ -1049,8 +1070,9 @@ func TestRecipeWrites_rateLimitedPerUser(t *testing.T) {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.RemoteAddr = ip + ":1234"
 		req.AddCookie(&http.Cookie{Name: sessionCookieName(config.EnvDevelopment), Value: groupToken})
+		req.Header.Set("Content-Type", contentTypeOf(body))
 		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
+		router.ServeHTTP(deadlineRecorder{rec}, req)
 		return rec
 	}
 	writes := []struct{ method, path, body string }{
@@ -1059,9 +1081,11 @@ func TestRecipeWrites_rateLimitedPerUser(t *testing.T) {
 		{http.MethodDelete, recipePathFor(), ""},
 		{http.MethodPut, recipeSavePathFor(), ""},
 		{http.MethodDelete, recipeSavePathFor(), ""},
+		{http.MethodPut, recipeImageCropPathFor(), setCropBody},
+		{http.MethodDelete, recipeImagePathFor() + "?baseSeq=9", ""},
 	}
 
-	// Create, replace, delete, save and unsave share one budget.
+	// All writes share one budget, except uploads of images.
 	for i := range recipeWriteRateLimit {
 		w := writes[i%len(writes)]
 		if rec := sendFrom("192.0.2.1", w.method, w.path, w.body); rec.Code/100 != 2 {
@@ -1077,8 +1101,16 @@ func TestRecipeWrites_rateLimitedPerUser(t *testing.T) {
 		t.Errorf("service calls = %d, want %d", len(recipes.calls), recipeWriteRateLimit)
 	}
 
+	// Uploads have a budget of their own, which is full until now.
+	for i := range recipeImageUploadRateLimit {
+		if rec := sendFrom("192.0.2.1", http.MethodPut, recipeImagePathFor(), uploadBody()); rec.Code != http.StatusOK {
+			t.Fatalf("upload %d: status = %d", i+1, rec.Code)
+		}
+	}
+	requireRateLimited(t, sendFrom("192.0.2.2", http.MethodPut, recipeImagePathFor(), uploadBody()))
+
 	// Reading is not limited.
-	for _, path := range []string{recipePathFor(), getRecipesPath(testRecipeID), myRecipesPath} {
+	for _, path := range []string{recipePathFor(), getRecipesPath(testRecipeID), myRecipesPath, recipeImageFilePathFor("preview")} {
 		if rec := sendFrom("192.0.2.1", http.MethodGet, path, ""); rec.Code != http.StatusOK {
 			t.Errorf("GET %s after the limit: status = %d, want 200", path, rec.Code)
 		}

@@ -121,6 +121,7 @@ func deleteMeHandler(accounts AccountService, env config.Env) http.HandlerFunc {
 		// This route sets no other cookie.
 		w.Header().Del("Set-Cookie")
 		clearSessionCookie(w, env)
+		clearBrowserCache(w)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

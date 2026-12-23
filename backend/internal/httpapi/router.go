@@ -25,11 +25,14 @@ const (
 	// A client that lost its connection retries with a growing pause, so
 	// even a bad network stays far below this.
 	wsUpgradeRateLimit = 30
-	// Create, replace and delete of recipes and saving and unsaving them
-	// together. An editor saves on request, not on every keystroke, and
-	// saving is one tap, so a person stays far below this; a script that
-	// writes in a loop does not.
+	// Create, replace and delete of recipes, saving and unsaving them, and
+	// cropping and removing their images together. An editor saves on
+	// request, not on every keystroke, and saving is one tap, so a person
+	// stays far below this; a script that writes in a loop does not.
 	recipeWriteRateLimit = 30
+	// Uploads of recipe images (contract of putRecipeImage). Each one is up
+	// to 2 MiB and is decoded to check it.
+	recipeImageUploadRateLimit = 10
 	// "Auf die Liste" is one tap per recipe, so even planning a whole week
 	// stays below this. A batch writes up to 100 items in one transaction.
 	itemsBatchRateLimit = 30
@@ -82,6 +85,8 @@ type Deps struct {
 	Suggestions SuggestionService
 	Categories  ItemCategoryService
 	Recipes     RecipeService
+	// RecipeImages stores and serves the images of recipes.
+	RecipeImages RecipeImageService
 	// ItemClock stamps the item changes that arrive over REST.
 	ItemClock ItemClock
 	// Hub holds the live connections of /api/v1/ws.
@@ -138,6 +143,7 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 	// One limiter for all recipe writes: each route gets a closure that
 	// holds the same *limiter, so their requests count together.
 	recipeWriteLimit := rateLimit(newLimiter(recipeWriteRateLimit, time.Minute, time.Now), userKey(deps.Env))
+	imageUploadLimit := rateLimit(newLimiter(recipeImageUploadRateLimit, time.Minute, time.Now), userKey(deps.Env))
 	batchLimit := rateLimit(newLimiter(itemsBatchRateLimit, time.Minute, time.Now), userKey(deps.Env))
 
 	r.handle(http.MethodGet, HealthPath, healthHandler(deps.DB))
@@ -207,6 +213,13 @@ func newRouter(deps Deps, ws wsConfig) http.Handler {
 	r.handle(http.MethodGet, myRecipesPath, protect(listMyRecipesHandler(deps.Recipes)))
 	r.handle(http.MethodPut, recipeSavePath, protect(recipeWriteLimit(saveRecipeHandler(deps.Recipes))))
 	r.handle(http.MethodDelete, recipeSavePath, protect(recipeWriteLimit(unsaveRecipeHandler(deps.Recipes))))
+
+	// Uploads have a limit of their own; crop and remove are small and count
+	// with the other writes.
+	r.handle(http.MethodPut, recipeImagePath, protect(imageUploadLimit(putRecipeImageHandler(deps.RecipeImages, imageUploadTimeout))))
+	r.handle(http.MethodDelete, recipeImagePath, protect(recipeWriteLimit(deleteRecipeImageHandler(deps.RecipeImages))))
+	r.handle(http.MethodPut, recipeImageCropPath, protect(recipeWriteLimit(setRecipeImageCropHandler(deps.RecipeImages))))
+	r.handle(http.MethodGet, recipeImageFilePath, protect(getRecipeImageHandler(deps.RecipeImages)))
 
 	// Outside development the route does not exist at all and answers 404
 	// like any unknown path, instead of being registered and then refused.

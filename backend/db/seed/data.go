@@ -1,6 +1,8 @@
 package seed
 
 import (
+	"image/color"
+
 	"github.com/google/uuid"
 
 	"tuolino/internal/group"
@@ -181,6 +183,8 @@ type recipeSpec struct {
 	ID      uuid.UUID
 	Author  string
 	Content recipe.Content
+	// Image is nil for a recipe without one.
+	Image *imageSpec
 }
 
 // ptr returns a pointer to a copy of v, for the optional fields of a
@@ -192,7 +196,8 @@ func ptr[T any](v T) *T { return &v }
 // sections and ingredients tied to a step, a recipe without ingredients,
 // a title at the limit and Chloé's recipes in English. Anna's and
 // Chloé's household recipes are readable by everyone, because all three
-// share "Familie Müller-Lüdenscheidt".
+// share "Familie Müller-Lüdenscheidt". Three have a picture: landscape,
+// portrait with a crop off the centre, and square.
 var recipeSpecs = []recipeSpec{
 	{
 		ID:     uuid.MustParse("0194a3c0-0000-7000-8000-00000000a001"),
@@ -221,6 +226,11 @@ var recipeSpecs = []recipeSpec{
 				"Knoblauch im Olivenöl andünsten, die Tomaten dazugeben und zehn Minuten köcheln lassen.",
 				"Alles mischen und mit Basilikum servieren.",
 			},
+		},
+		Image: &imageSpec{
+			Width: 1600, Height: 1067,
+			Table: color.RGBA{R: 92, G: 134, B: 120, A: 255}, Food: color.RGBA{R: 196, G: 62, B: 40, A: 255},
+			Crop: recipe.Crop{FocusX: 0.5, FocusY: 0.5, Zoom: 1},
 		},
 	},
 	{
@@ -252,6 +262,11 @@ var recipeSpecs = []recipeSpec{
 				"Äpfel schälen, in Spalten schneiden und mit Zimt mischen.",
 				"Teig in die Form drücken, mit Äpfeln belegen, Mandeln darüber streuen und bei 180 °C 45 Minuten backen.",
 			},
+		},
+		Image: &imageSpec{
+			Width: 1200, Height: 1200,
+			Table: color.RGBA{R: 158, G: 112, B: 78, A: 255}, Food: color.RGBA{R: 214, G: 164, B: 84, A: 255},
+			Crop: recipe.Crop{FocusX: 0.5, FocusY: 0.5, Zoom: 1},
 		},
 	},
 	{
@@ -314,6 +329,11 @@ var recipeSpecs = []recipeSpec{
 				"Fry the pepper with the cumin, add the tomatoes and simmer for ten minutes.",
 				"Make four hollows, crack the eggs into them and cook covered until the whites are set.",
 			},
+		},
+		Image: &imageSpec{
+			Width: 1067, Height: 1600,
+			Table: color.RGBA{R: 70, G: 98, B: 148, A: 255}, Food: color.RGBA{R: 222, G: 120, B: 36, A: 255},
+			Crop: recipe.Crop{FocusX: 0.4, FocusY: 0.6, Zoom: 1.5},
 		},
 	},
 	{
