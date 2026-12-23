@@ -16,9 +16,24 @@ import type {
   Recipe,
   RecipeContent,
   RecipeDiet,
+  RecipeImage,
   RecipeIngredientInput,
   RecipeSeason,
 } from '@/types/api'
+
+/** Where the server has an image. */
+export interface ImageSource {
+  recipeId: string
+  imageId: string
+}
+
+/** The image of a copied recipe. */
+export interface CopiedImage {
+  /** The image of the original, as the user saw it. */
+  original: ImageSource
+  /** The image the copy gets: the same size and crop with an ID of its own. */
+  image: RecipeImage
+}
 
 /**
  * A recipe being written or changed on this device and not saved yet. At
@@ -35,6 +50,13 @@ export interface RecipeDraft {
    * is created. Drafts stored before copying existed do not have it.
    */
   copiedFromId?: string
+  /**
+   * The image of that recipe, which the copy takes along: only what it is
+   * called, never a file (ADR 0018). It counts until the copy is saved for
+   * the first time; what the user changes about it is a change like any
+   * other (`imageChange`).
+   */
+  copiedImage?: CopiedImage
   /**
    * The change of the image that belongs to this draft (ImageChange.key);
    * left out while the draft leaves the image as it is. The recipes store

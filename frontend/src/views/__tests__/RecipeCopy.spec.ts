@@ -4,9 +4,10 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createWebHistory, RouterView, type Router, type RouterHistory } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
-import { makeRecipe, makeUser } from '@/test/fixtures'
+import { makeRecipe, makeRecipeImage, makeUser } from '@/test/fixtures'
 import { createTestRouter, stubMatchMedia } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
+import { useToastsStore } from '@/stores/toasts'
 import type { Recipe } from '@/types/api'
 
 import RecipeEditorView from '../RecipeEditorView.vue'
@@ -129,6 +130,60 @@ describe('copying a recipe', () => {
     // Stored already, although nothing was changed yet.
     expect(wrapper.get('header.bar .status').text()).toMatch(/^Entwurf gesichert/)
     expect(fake.services.recipes.create).not.toHaveBeenCalled()
+  })
+
+  it('shows the image of the original at once, also in the sheet for it', async () => {
+    fake.services.recipes.get.mockResolvedValue(
+      lasagne({ image: makeRecipeImage({ id: 'p1' }), imageSeq: 7 }),
+    )
+    const { wrapper } = await open('/recipes/r1')
+    await copy(wrapper)
+    await click('Das war der letzte Schritt')
+
+    const url = '/api/v1/recipes/r1/images/p1/large'
+    expect(wrapper.get('.editor-picture img').attributes('src')).toBe(url)
+
+    await click('Bild ändern')
+    const inSheet = [...dialog()!.querySelectorAll('img')].map((img) => img.getAttribute('src'))
+    expect(inSheet).toContain(url)
+    const actions = [...dialog()!.querySelectorAll('button')]
+    actions.find((b) => textOf(b)?.startsWith('Ausschnitt anpassen'))!.click()
+    await flushPromises()
+    expect(textOf(dialog()!.querySelector('h2'))).toBe('Ausschnitt')
+    for (const img of dialog()!.querySelectorAll('img')) {
+      expect(img.getAttribute('src')).toMatch(/^\/api\/v1\/recipes\/r1\/images\/p1\//)
+    }
+  })
+
+  it.each([
+    ['says so if the image did not come along', null, 0, 1],
+    ['says nothing about the image if it did', makeRecipeImage({ id: 'own' }), 8, 0],
+  ])('%s', async (_, image, imageSeq, hints) => {
+    fake.services.recipes.get.mockResolvedValue(
+      lasagne({ image: makeRecipeImage({ id: 'p1' }), imageSeq: 7 }),
+    )
+    fake.services.recipes.create.mockImplementation(({ id, recipe }) =>
+      Promise.resolve(
+        makeRecipe({
+          ...(recipe as Partial<Recipe>),
+          id: id!,
+          author: { id: ME, displayName: 'Lena', avatarUrl: null },
+          image,
+          imageSeq,
+        }),
+      ),
+    )
+    const { wrapper, router } = await open('/recipes/r1')
+    await copy(wrapper)
+    const { id } = drafts()[0]!
+    await click('Das war der letzte Schritt')
+    await click('Speichern')
+
+    // Saved in both cases.
+    await isAt(router, `/recipes/${id}`)
+    const texts = useToastsStore().toasts.map((toast) => toast.text)
+    expect(texts).toContain('Lasagne gespeichert')
+    expect(texts.filter((text) => text === 'Das Bild ist nicht dabei')).toHaveLength(hints)
   })
 
   it('takes the servings and amounts as saved, not as chosen on the page', async () => {

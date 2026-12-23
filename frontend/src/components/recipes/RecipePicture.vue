@@ -20,11 +20,13 @@ import RecipePhoto from './RecipePhoto.vue'
 // (ShownImage of the recipes store). Once it is uploaded, the one of the
 // server fades in over it, instead of over the cover: it is the same
 // picture, and the user sees no change.
+// `source`: a copy not saved yet, whose picture is the one of the original.
 const props = defineProps<{
   recipeId: string
   title: string
   image: RecipeImage | null
   files?: ShownImage['files']
+  source?: ShownImage['source']
   size?: 'tile' | 'head'
 }>()
 
@@ -66,9 +68,11 @@ const localUrl = useObjectUrl(() => {
 })
 
 const serverUrl = computed(() => {
-  const { image, files, recipeId } = props
+  const { image, files, recipeId, source } = props
   if (!image || files || !fileSize.value) return null
-  return recipeImageUrl(recipeId, image.id, fileSize.value)
+  return source
+    ? recipeImageUrl(source.recipeId, source.imageId, fileSize.value)
+    : recipeImageUrl(recipeId, image.id, fileSize.value)
 })
 
 // Next to a tile stands its title, which is all a screen reader hears of it.

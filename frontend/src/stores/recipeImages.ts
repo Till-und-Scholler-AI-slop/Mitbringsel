@@ -7,6 +7,7 @@ import {
   HTTP_STATUS_UNAUTHORIZED,
 } from '@/services/api/client'
 import type { RecipesService } from '@/services/api/recipes'
+import type { ImageSource } from '@/services/recipeContent'
 import {
   CENTERED,
   changedElsewhere,
@@ -66,6 +67,11 @@ export interface ShownImage {
   image: RecipeImage | null
   /** The JPEG files, if it is not on the server yet; otherwise it has an address (recipeImageUrl). */
   files: { large: ArrayBuffer; preview: ArrayBuffer } | null
+  /**
+   * Where the server has the picture, if not at the recipe itself: a copy
+   * that is not saved yet shows the image of the original.
+   */
+  source?: ImageSource
 }
 
 /** The image as the editor shows it. */
@@ -109,8 +115,13 @@ export type RecipeImagesLocal = Pick<LocalData, 'readRecipeImages' | 'updateReci
 /** What the images need from the recipes store they belong to. */
 export interface RecipeImagesHost {
   currentUserId(): string | null
-  /** The image of a recipe as the server had it last. */
+  /**
+   * The image of a recipe as the server had it last. For the draft of a copy
+   * never saved, the one it takes along: the server will store it with it.
+   */
   serverImage(id: string): RecipeImageState
+  /** Where the image of such a draft is until then. */
+  copySource(id: string): ImageSource | undefined
   /**
    * Takes over an answer of the server. `heldSeq` is the imageSeq held when
    * it was asked for: a lower one in the answer means the server went back
@@ -494,12 +505,43 @@ export function createRecipeImages(
 
   /**
    * The draft of `id` goes on as the draft of a new recipe. Only a photo can
-   * come along: the image of the old recipe is gone from the server.
+   * come along: the image of the old recipe is gone from the server. Unless
+   * the draft is a copy that still takes along `copied`: then so can what
+   * was changed about that.
    */
-  function moveDraft(id: string, newId: string) {
+  function moveDraft(id: string, newId: string, copied: RecipeImage | null = null) {
     const draft = entries.value[id]?.draft
-    if (draft?.kind !== 'new') return
-    void change(newId, (e) => ({ ...e, draft: { ...draft, base: { image: null, imageSeq: 0 } } }))
+    if (!draft || (draft.kind !== 'new' && !copied)) return
+    const base = { image: copied, imageSeq: 0 }
+    void change(newId, (e) => ({ ...e, draft: { ...draft, base } }))
+  }
+
+  /** What the image is once the draft of `id` is saved; undefined: the draft leaves it as it is. */
+  function wantedByDraft(id: string): RecipeImage | null | undefined {
+    return entries.value[id]?.draft?.image
+  }
+
+  /**
+   * The copy of a recipe was created and has the image `now`. Its crop went
+   * with it, so the change of the draft (`key`) may be done; without an image
+   * there is nothing to crop. If the server has the image that was taken
+   * along (`copiedId`), any other change goes on from there: the recipe may
+   * be from an earlier try, before the user changed the image.
+   */
+  function copyCreated(
+    id: string,
+    key: string | undefined,
+    copiedId: string,
+    { image, imageSeq }: RecipeImageState,
+  ) {
+    if (!entries.value[id]) return
+    const now = { image: image && { ...image }, imageSeq }
+    const isDone = (c: ImageChange) =>
+      c.key === key && (sameImage(c.image, image) || (c.kind === 'crop' && imageSeq === 0))
+    void change(id, (e) => {
+      const rest = e.draft && isDone(e.draft) ? { ...e, draft: undefined } : e
+      return image?.id === copiedId ? rebased(rest, 0, now) : rest
+    })
   }
 
   /** The recipes with an entry. */
@@ -759,7 +801,9 @@ export function createRecipeImages(
   }
 
   function shownWith(top: ImageChange | undefined, id: string): ShownImage {
-    return top ? shownFrom(top) : shownFromServer(host.serverImage(id).image)
+    const shown = top ? shownFrom(top) : shownFromServer(host.serverImage(id).image)
+    const source = shown.image && !shown.files ? host.copySource(id) : undefined
+    return source ? { ...shown, source } : shown
   }
 
   /** What the mark on the image says; null if nothing waits. */
@@ -794,6 +838,8 @@ export function createRecipeImages(
     promote,
     dropRecipe,
     moveDraft,
+    wantedByDraft,
+    copyCreated,
     noticeServer,
     send,
     cancel,

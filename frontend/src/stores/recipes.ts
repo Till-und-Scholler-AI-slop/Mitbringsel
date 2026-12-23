@@ -7,6 +7,7 @@ import {
   contentOf,
   emptyRecipeContent,
   sameContent,
+  type CopiedImage,
   type RecipeDraft,
 } from '@/services/recipeContent'
 import { draftChanges } from '@/services/recipeEditor'
@@ -28,6 +29,7 @@ import {
 import { newerByServerSeq, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
 import type {
   ApiErrorCode,
+  CreateRecipeRequest,
   Recipe,
   RecipeContent,
   RecipeImageState,
@@ -46,8 +48,10 @@ export type SaveResult =
    * Stored on the server; the draft is gone (unless it changed meanwhile).
    * `image` is there if an image waits: it is being sent now, the recipe
    * does not wait for it.
+   * `imageMissing`: a copy that was to take the image of the original along
+   * was created without it.
    */
-  | { kind: 'saved'; recipe: Recipe; image?: Promise<ImageResult> }
+  | { kind: 'saved'; recipe: Recipe; image?: Promise<ImageResult>; imageMissing?: true }
   /** No network or a timeout: nothing is sent later on its own. */
   | { kind: 'offline' }
   /** Saved elsewhere since the draft started; `current` is the newest version. */
@@ -233,9 +237,11 @@ export function defineRecipesStore(
     const images = createRecipeImages(service, storage, {
       currentUserId,
       serverImage(id) {
-        const { image = null, imageSeq = 0 } = toRaw(recipes.value[id]) ?? {}
+        const taken: Partial<RecipeImageState> = { image: copiedImage(id)?.image }
+        const { image = null, imageSeq = 0 } = toRaw(recipes.value[id]) ?? taken
         return { image: copyOf(image), imageSeq }
       },
+      copySource: (id) => copiedImage(id)?.original,
       adoptImage,
       async recipeGone(id) {
         const started = generation
@@ -257,6 +263,13 @@ export function defineRecipesStore(
         if (held) drafts.value[id] = withImageChange(toRaw(held))
       },
     })
+
+    // The image a draft takes along from the original (startCopy). Not once
+    // the recipe exists: then it has an image of its own, or none.
+    function copiedImage(id: string): CopiedImage | undefined {
+      const draft = drafts.value[id]
+      return draft?.baseSeq === null && !recipes.value[id] ? draft.copiedImage : undefined
+    }
 
     // Which change of the image a draft has is only decided there, never by
     // the draft: two tabs write drafts over each other, and what one of them
@@ -846,14 +859,22 @@ export function defineRecipesStore(
      * Starts a copy of someone else's recipe ("Kopieren und anpassen"): the
      * draft of a new recipe with the content of `original`, visible only to
      * the user. Works offline and sends nothing: like any new recipe it is
-     * created when the user saves it. Each call starts another copy.
+     * created when the user saves it. Each call starts another copy. The
+     * image comes along: the server copies it when the recipe is created.
      */
     function startCopy(original: Recipe): RecipeDraft {
       const now = new Date().toISOString()
+      const image = copyOf(original.image)
       const copy: RecipeDraft = {
         id: uuidv7(),
         baseSeq: null,
         copiedFromId: original.id,
+        copiedImage: image
+          ? {
+              original: { recipeId: original.id, imageId: image.id },
+              image: { ...image, id: uuidv7() },
+            }
+          : undefined,
         content: { ...contentOf(original), visibility: 'private' },
         editor: null,
         createdAt: now,
@@ -945,17 +966,20 @@ export function defineRecipesStore(
      * After `gone`: turns the draft into the draft of a new recipe, with a
      * new ID and no baseSeq, stored on this device. Saving it is then an
      * ordinary create that can be repeated, also after a reload. A new photo
-     * comes along, the image of the deleted recipe is gone. The editor
-     * goes on with the returned draft (its new ID). null for an unknown draft.
+     * comes along, the image of the deleted recipe is gone. (A copy never
+     * saved still has the one of the original.) The editor goes on with the
+     * returned draft (its new ID). null for an unknown draft.
      */
     function keepAsNew(id: string): RecipeDraft | null {
       const held = drafts.value[id]
       if (!held) return null
       const newId = uuidv7()
-      images.moveDraft(id, newId)
+      const taken = held.baseSeq === null ? copyOf(held.copiedImage) : undefined
+      images.moveDraft(id, newId, taken?.image)
       const renamed: RecipeDraft = {
         ...toRaw(held),
         id: newId,
+        copiedImage: taken,
         baseSeq: null,
         updatedAt: new Date().toISOString(),
       }
@@ -988,6 +1012,7 @@ export function defineRecipesStore(
       const started = generation
       const revision = draftRevisions.get(sent.id)
       const content = copyOf(sent.content)
+      const copyImage = copyImageOf(sent)
       try {
         let recipe: Recipe
         if (options.overwrite !== undefined) {
@@ -999,6 +1024,7 @@ export function defineRecipesStore(
           recipe = await service.create({
             id: sent.id,
             copiedFromId: sent.copiedFromId,
+            copyImage,
             recipe: content,
           })
           if (!sameContent(recipe, content)) {
@@ -1012,6 +1038,9 @@ export function defineRecipesStore(
             }
             recipe = await service.replace(sent.id, recipe.serverSeq, content)
           }
+          if (sent.copiedImage && started === generation) {
+            images.copyCreated(sent.id, sent.imageChange, sent.copiedImage.image.id, recipe)
+          }
         } else if (changesOnlyImage(sent, content)) {
           // Replacing the text by itself would make it a new version, and a
           // draft on another device would ask about a change that is none
@@ -1022,13 +1051,30 @@ export function defineRecipesStore(
         } else {
           recipe = await service.replace(sent.id, sent.baseSeq, content)
         }
-        return await saved(started, sent, revision, recipe)
+        const result = await saved(started, sent, revision, recipe)
+        // 0: it never had one. Any other number without an image says that it
+        // was removed since, by the user on another device.
+        const imageMissing = copyImage !== undefined && !recipe.image && recipe.imageSeq === 0
+        return result.kind === 'saved' && imageMissing ? { ...result, imageMissing } : result
       } catch (err) {
         if (err instanceof ApiError && err.code === RECIPE_OUTDATED) {
           return outdated(started, sent, revision, content)
         }
         return failed(started, sent.id, err)
       }
+    }
+
+    // The image the server is to copy when it creates the recipe: the one of
+    // the original with the crop chosen here. undefined if the draft is no
+    // such copy, or if the user removed the image or chose another one.
+    function copyImageOf(draft: RecipeDraft): CreateRecipeRequest['copyImage'] {
+      const taken = draft.baseSeq === null ? draft.copiedImage : undefined
+      if (!taken) return undefined
+      const wanted = images.wantedByDraft(draft.id)
+      const image = wanted === undefined ? taken.image : wanted
+      if (image?.id !== taken.image.id) return undefined
+      const { id, focusX, focusY, zoom } = image
+      return { id, originalId: taken.original.imageId, focusX, focusY, zoom }
     }
 
     // Whether a draft changes the image and says word for word what the
