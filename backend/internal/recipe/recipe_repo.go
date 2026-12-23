@@ -252,6 +252,9 @@ func (r *PostgresRepository) Collection(ctx context.Context, viewer uuid.UUID) (
 			SavedAt:         row.SavedAt,
 			CreatedAt:       row.CreatedAt,
 			UpdatedAt:       row.UpdatedAt,
+			Image: toImage(row.ImageID, row.ImageWidth, row.ImageHeight,
+				row.ImageFocusX, row.ImageFocusY, row.ImageZoom),
+			ImageSeq: row.ImageSeq,
 		}
 	}
 	return out, nil
@@ -322,6 +325,9 @@ func fromRow(row sqlcgen.ListReadableRecipesRow, ingredients []sqlcgen.RecipeIng
 		CreatedAt: rec.CreatedAt,
 		UpdatedAt: rec.UpdatedAt,
 		ServerSeq: rec.ServerSeq,
+		Image: toImage(row.ImageID, row.ImageWidth, row.ImageHeight,
+			row.ImageFocusX, row.ImageFocusY, row.ImageZoom),
+		ImageSeq: row.ImageSeq,
 	}
 	if row.OriginalID != nil {
 		out.CopiedFrom = &Origin{RecipeID: *row.OriginalID}
@@ -341,6 +347,24 @@ func fromRow(row sqlcgen.ListReadableRecipesRow, ingredients []sqlcgen.RecipeIng
 		}
 	}
 	return out
+}
+
+// toImage builds the image from its nullable columns. sqlc gives every query
+// a row type of its own, so it takes the columns and not a row. They are all
+// set or all NULL (recipe_images_all_or_none_check, and the LEFT JOIN without
+// a row); checking each one keeps a broken row from causing a panic.
+func toImage(id *uuid.UUID, width, height *int32, focusX, focusY, zoom *float64) *Image {
+	if id == nil || width == nil || height == nil || focusX == nil || focusY == nil || zoom == nil {
+		return nil
+	}
+	return &Image{
+		ID:     *id,
+		Width:  int(*width),
+		Height: int(*height),
+		FocusX: *focusX,
+		FocusY: *focusY,
+		Zoom:   *zoom,
+	}
 }
 
 // The helpers below convert between the domain types and the plain types

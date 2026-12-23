@@ -133,6 +133,9 @@ const (
 	ErrorCodeRateLimited              ErrorCode = "RATE_LIMITED"
 	ErrorCodeRecipeFieldInvalid       ErrorCode = "RECIPE_FIELD_INVALID"
 	ErrorCodeRecipeIDTaken            ErrorCode = "RECIPE_ID_TAKEN"
+	ErrorCodeRecipeImageInvalid       ErrorCode = "RECIPE_IMAGE_INVALID"
+	ErrorCodeRecipeImageNotFound      ErrorCode = "RECIPE_IMAGE_NOT_FOUND"
+	ErrorCodeRecipeImageOutdated      ErrorCode = "RECIPE_IMAGE_OUTDATED"
 	ErrorCodeRecipeIngredientsInvalid ErrorCode = "RECIPE_INGREDIENTS_INVALID"
 	ErrorCodeRecipeNotFound           ErrorCode = "RECIPE_NOT_FOUND"
 	ErrorCodeRecipeOutdated           ErrorCode = "RECIPE_OUTDATED"
@@ -141,6 +144,7 @@ const (
 	ErrorCodeRecipeStepsInvalid       ErrorCode = "RECIPE_STEPS_INVALID"
 	ErrorCodeRecipeTitleInvalid       ErrorCode = "RECIPE_TITLE_INVALID"
 	ErrorCodeRecipeVisibilityInvalid  ErrorCode = "RECIPE_VISIBILITY_INVALID"
+	ErrorCodeRequestTimeout           ErrorCode = "REQUEST_TIMEOUT"
 	ErrorCodeTooManyGroups            ErrorCode = "TOO_MANY_GROUPS"
 	ErrorCodeTooManyInvites           ErrorCode = "TOO_MANY_INVITES"
 	ErrorCodeTooManyLists             ErrorCode = "TOO_MANY_LISTS"
@@ -216,6 +220,12 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeRecipeIDTaken:
 		return true
+	case ErrorCodeRecipeImageInvalid:
+		return true
+	case ErrorCodeRecipeImageNotFound:
+		return true
+	case ErrorCodeRecipeImageOutdated:
+		return true
 	case ErrorCodeRecipeIngredientsInvalid:
 		return true
 	case ErrorCodeRecipeNotFound:
@@ -231,6 +241,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeRecipeTitleInvalid:
 		return true
 	case ErrorCodeRecipeVisibilityInvalid:
+		return true
+	case ErrorCodeRequestTimeout:
 		return true
 	case ErrorCodeTooManyGroups:
 		return true
@@ -756,6 +768,24 @@ func (e RecipeDifficulty) Valid() bool {
 	case RecipeDifficultyElaborate:
 		return true
 	case RecipeDifficultyMedium:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecipeImageSize.
+const (
+	RecipeImageSizeLarge   RecipeImageSize = "large"
+	RecipeImageSizePreview RecipeImageSize = "preview"
+)
+
+// Valid indicates whether the value is a known member of the RecipeImageSize enum.
+func (e RecipeImageSize) Valid() bool {
+	switch e {
+	case RecipeImageSizeLarge:
+		return true
+	case RecipeImageSizePreview:
 		return true
 	default:
 		return false
@@ -1731,6 +1761,18 @@ type PongMessage struct {
 // PongMessageType defines model for PongMessage.Type.
 type PongMessageType string
 
+// PutRecipeImageRequest defines model for PutRecipeImageRequest.
+type PutRecipeImageRequest struct {
+	// Large The JPEG for the recipe page.
+	Large []byte `json:"large"`
+
+	// Meta The JSON part of an upload.
+	Meta RecipeImageMeta `json:"meta"`
+
+	// Preview The JPEG for the cards.
+	Preview []byte `json:"preview"`
+}
+
 // ReadyMessage Server to client: the connection is set up and joined to all groups of the user. The client reloads what it has loaded via REST.
 type ReadyMessage struct {
 	Type ReadyMessageType `json:"type"`
@@ -1747,24 +1789,34 @@ type Recipe struct {
 
 	// CopiedFrom The recipe this one was copied from; null if it is no copy, or if
 	// the original is deleted or not readable for the logged-in user.
-	CopiedFrom      *RecipeOrigin      `json:"copiedFrom"`
-	Course          *RecipeCourse      `json:"course"`
-	CreatedAt       time.Time          `json:"createdAt"`
-	Cuisine         *RecipeCuisine     `json:"cuisine"`
-	Description     *string            `json:"description"`
-	Diets           []RecipeDiet       `json:"diets"`
-	Difficulty      *RecipeDifficulty  `json:"difficulty"`
-	DurationMinutes *int               `json:"durationMinutes"`
-	ID              uuid.UUID          `json:"id"`
-	Ingredients     []RecipeIngredient `json:"ingredients"`
-	Locale          Locale             `json:"locale"`
+	CopiedFrom      *RecipeOrigin     `json:"copiedFrom"`
+	Course          *RecipeCourse     `json:"course"`
+	CreatedAt       time.Time         `json:"createdAt"`
+	Cuisine         *RecipeCuisine    `json:"cuisine"`
+	Description     *string           `json:"description"`
+	Diets           []RecipeDiet      `json:"diets"`
+	Difficulty      *RecipeDifficulty `json:"difficulty"`
+	DurationMinutes *int              `json:"durationMinutes"`
+	ID              uuid.UUID         `json:"id"`
+
+	// Image null if the recipe has no image.
+	Image *RecipeImage `json:"image"`
+
+	// ImageSeq New on every change of the image, removing it included; 0 if the
+	// recipe never had one. Send it as `baseSeq` when changing the image.
+	// A copy with a higher `imageSeq` has the newer image, whatever its
+	// `serverSeq` says.
+	ImageSeq    RecipeImageSeq     `json:"imageSeq"`
+	Ingredients []RecipeIngredient `json:"ingredients"`
+	Locale      Locale             `json:"locale"`
 
 	// Saved Whether the logged-in user saved this recipe.
 	Saved   bool           `json:"saved"`
 	Seasons []RecipeSeason `json:"seasons"`
 
 	// ServerSeq New on every save. Send it as `baseSeq` when replacing the
-	// recipe; clients compare it to tell an outdated copy.
+	// recipe; clients compare it to tell an outdated copy. A change of
+	// the image does not count, see `imageSeq`.
 	ServerSeq int64     `json:"serverSeq"`
 	Servings  int       `json:"servings"`
 	SourceURL *string   `json:"sourceUrl"`
@@ -1860,6 +1912,86 @@ type RecipeDiet string
 // RecipeDifficulty How hard the recipe is; the frontend translates it.
 type RecipeDifficulty string
 
+// RecipeImage The image of a recipe and which part of it is shown. The files always
+// hold the whole picture; each frame (card, header, editor) crops it.
+// At `zoom` 1 the picture just fills the frame. The focus point moves
+// as close to the centre of the frame as the edges of the picture
+// allow.
+type RecipeImage struct {
+	// FocusX One coordinate of the focus point: 0 is the left or upper edge of the
+	// picture, 1 the right or lower one, 0.5 the middle.
+	FocusX RecipeImageFocus `json:"focusX"`
+
+	// FocusY One coordinate of the focus point: 0 is the left or upper edge of the
+	// picture, 1 the right or lower one, 0.5 the middle.
+	FocusY RecipeImageFocus `json:"focusY"`
+
+	// Height Height of the large file in pixels.
+	Height int `json:"height"`
+
+	// ID Unique only within the recipe.
+	ID uuid.UUID `json:"id"`
+
+	// Width Width of the large file in pixels.
+	Width int `json:"width"`
+
+	// Zoom How far the picture is enlarged; 1 just fills the frame.
+	Zoom RecipeImageZoom `json:"zoom"`
+}
+
+// RecipeImageFocus One coordinate of the focus point: 0 is the left or upper edge of the
+// picture, 1 the right or lower one, 0.5 the middle.
+type RecipeImageFocus = float64
+
+// RecipeImageMeta The JSON part of an upload.
+type RecipeImageMeta struct {
+	// BaseSeq New on every change of the image, removing it included; 0 if the
+	// recipe never had one. Send it as `baseSeq` when changing the image.
+	// A copy with a higher `imageSeq` has the newer image, whatever its
+	// `serverSeq` says.
+	BaseSeq RecipeImageSeq `json:"baseSeq"`
+
+	// FocusX One coordinate of the focus point: 0 is the left or upper edge of the
+	// picture, 1 the right or lower one, 0.5 the middle.
+	FocusX RecipeImageFocus `json:"focusX"`
+
+	// FocusY One coordinate of the focus point: 0 is the left or upper edge of the
+	// picture, 1 the right or lower one, 0.5 the middle.
+	FocusY RecipeImageFocus `json:"focusY"`
+
+	// ID A UUIDv7 the client picks when the user chooses the photo, so a
+	// repeated upload is recognised.
+	ID uuid.UUID `json:"id"`
+
+	// Zoom How far the picture is enlarged; 1 just fills the frame.
+	Zoom RecipeImageZoom `json:"zoom"`
+}
+
+// RecipeImageSeq New on every change of the image, removing it included; 0 if the
+// recipe never had one. Send it as `baseSeq` when changing the image.
+// A copy with a higher `imageSeq` has the newer image, whatever its
+// `serverSeq` says.
+type RecipeImageSeq = int64
+
+// RecipeImageSize Which file: `large` for the recipe page, `preview` for the cards. Any
+// other value is `INVALID_REQUEST`.
+type RecipeImageSize string
+
+// RecipeImageState What the server stores about the image after a change.
+type RecipeImageState struct {
+	// Image null if the recipe has no image.
+	Image *RecipeImage `json:"image"`
+
+	// ImageSeq New on every change of the image, removing it included; 0 if the
+	// recipe never had one. Send it as `baseSeq` when changing the image.
+	// A copy with a higher `imageSeq` has the newer image, whatever its
+	// `serverSeq` says.
+	ImageSeq RecipeImageSeq `json:"imageSeq"`
+}
+
+// RecipeImageZoom How far the picture is enlarged; 1 just fills the frame.
+type RecipeImageZoom = float64
+
 // RecipeIngredient One line of the ingredient list as the server answers it. Every
 // field is always sent; empty ones are `null`. Every ingredient name
 // is a valid item name, so it can go onto a shopping list as it is.
@@ -1950,6 +2082,15 @@ type RecipeSummary struct {
 	DurationMinutes *int              `json:"durationMinutes"`
 	ID              uuid.UUID         `json:"id"`
 
+	// Image null if the recipe has no image.
+	Image *RecipeImage `json:"image"`
+
+	// ImageSeq New on every change of the image, removing it included; 0 if the
+	// recipe never had one. Send it as `baseSeq` when changing the image.
+	// A copy with a higher `imageSeq` has the newer image, whatever its
+	// `serverSeq` says.
+	ImageSeq RecipeImageSeq `json:"imageSeq"`
+
 	// IngredientNames The ingredient names in order, for search and the ingredient filter.
 	IngredientNames []string `json:"ingredientNames"`
 
@@ -2038,6 +2179,29 @@ type SetItemCategoryRequest struct {
 // SetListArchivedRequest defines model for SetListArchivedRequest.
 type SetListArchivedRequest struct {
 	Archived bool `json:"archived"`
+}
+
+// SetRecipeImageCropRequest defines model for SetRecipeImageCropRequest.
+type SetRecipeImageCropRequest struct {
+	// BaseSeq New on every change of the image, removing it included; 0 if the
+	// recipe never had one. Send it as `baseSeq` when changing the image.
+	// A copy with a higher `imageSeq` has the newer image, whatever its
+	// `serverSeq` says.
+	BaseSeq RecipeImageSeq `json:"baseSeq"`
+
+	// FocusX One coordinate of the focus point: 0 is the left or upper edge of the
+	// picture, 1 the right or lower one, 0.5 the middle.
+	FocusX RecipeImageFocus `json:"focusX"`
+
+	// FocusY One coordinate of the focus point: 0 is the left or upper edge of the
+	// picture, 1 the right or lower one, 0.5 the middle.
+	FocusY RecipeImageFocus `json:"focusY"`
+
+	// ImageID The image the crop was chosen for.
+	ImageID uuid.UUID `json:"imageId"`
+
+	// Zoom How far the picture is enlarged; 1 just fills the frame.
+	Zoom RecipeImageZoom `json:"zoom"`
 }
 
 // SetRoleRequest defines model for SetRoleRequest.
@@ -2176,6 +2340,13 @@ type GetRecipesParams struct {
 	Ids []uuid.UUID `form:"ids" json:"ids"`
 }
 
+// DeleteRecipeImageParams defines parameters for DeleteRecipeImage.
+type DeleteRecipeImageParams struct {
+	// BaseSeq The `imageSeq` the change started from. Missing or not a number
+	// is `INVALID_REQUEST`.
+	BaseSeq int64 `form:"baseSeq" json:"baseSeq"`
+}
+
 // DevLoginJSONRequestBody defines body for DevLogin for application/json ContentType.
 type DevLoginJSONRequestBody = DevLoginRequest
 
@@ -2226,3 +2397,9 @@ type CreateRecipeJSONRequestBody = CreateRecipeRequest
 
 // ReplaceRecipeJSONRequestBody defines body for ReplaceRecipe for application/json ContentType.
 type ReplaceRecipeJSONRequestBody = ReplaceRecipeRequest
+
+// PutRecipeImageMultipartRequestBody defines body for PutRecipeImage for multipart/form-data ContentType.
+type PutRecipeImageMultipartRequestBody = PutRecipeImageRequest
+
+// SetRecipeImageCropJSONRequestBody defines body for SetRecipeImageCrop for application/json ContentType.
+type SetRecipeImageCropJSONRequestBody = SetRecipeImageCropRequest

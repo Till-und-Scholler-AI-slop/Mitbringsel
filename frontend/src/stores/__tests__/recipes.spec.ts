@@ -48,6 +48,8 @@ function summary(r: Recipe, relations: RecipeSummary['relations'] = ['mine']): R
     savedAt: null,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+    image: r.image,
+    imageSeq: r.imageSeq,
   }
 }
 

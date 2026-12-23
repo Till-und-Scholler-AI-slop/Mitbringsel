@@ -24,6 +24,7 @@ var (
 	testRecipeID = uuid.MustParse("0190a8c4-0000-7000-8000-0000000000d1")
 	// testOriginID is the recipe testRecipe was copied from.
 	testOriginID = uuid.MustParse("0190a8c4-0000-7000-8000-0000000000d2")
+	testImageID  = uuid.MustParse("0190a8c4-0000-7000-8000-0000000000d3")
 	recipeTime   = time.Date(2026, time.December, 18, 9, 30, 0, 0, testZone)
 )
 
@@ -110,6 +111,17 @@ func (f *fakeRecipes) Unsave(_ context.Context, actor, id uuid.UUID) error {
 	return f.err
 }
 
+// testRecipeImage has a different value in every field, so two swapped ones
+// show.
+func testRecipeImage() *recipe.Image {
+	return &recipe.Image{ID: testImageID, Width: 1600, Height: 1067, FocusX: 0.25, FocusY: 0.75, Zoom: 1.5}
+}
+
+// wantRecipeImageResponse is testRecipeImage as the API answers it.
+func wantRecipeImageResponse() *apigen.RecipeImage {
+	return &apigen.RecipeImage{ID: testImageID, Width: 1600, Height: 1067, FocusX: 0.25, FocusY: 0.75, Zoom: 1.5}
+}
+
 // testRecipe is a recipe with every field set, its times in testZone.
 func testRecipe() recipe.Recipe {
 	course := recipe.CourseMain
@@ -150,6 +162,8 @@ func testRecipe() recipe.Recipe {
 		CreatedAt:  recipeTime,
 		UpdatedAt:  recipeTime.Add(time.Hour),
 		ServerSeq:  7,
+		Image:      testRecipeImage(),
+		ImageSeq:   9,
 	}
 }
 
@@ -191,6 +205,8 @@ func wantRecipeResponse() apigen.Recipe {
 		CreatedAt:  recipeTime.UTC(),
 		UpdatedAt:  recipeTime.Add(time.Hour).UTC(),
 		ServerSeq:  7,
+		Image:      wantRecipeImageResponse(),
+		ImageSeq:   9,
 	}
 }
 
@@ -509,6 +525,8 @@ func testSummary() recipe.Summary {
 		SavedAt:         ptr(recipeTime.Add(2 * time.Hour)),
 		CreatedAt:       recipeTime,
 		UpdatedAt:       recipeTime.Add(time.Hour),
+		Image:           testRecipeImage(),
+		ImageSeq:        9,
 	}
 }
 
@@ -540,6 +558,8 @@ func wantSummaryResponse() apigen.RecipeSummary {
 		SavedAt:         ptr(recipeTime.Add(2 * time.Hour).UTC()),
 		CreatedAt:       recipeTime.UTC(),
 		UpdatedAt:       recipeTime.Add(time.Hour).UTC(),
+		Image:           wantRecipeImageResponse(),
+		ImageSeq:        9,
 	}
 }
 
@@ -601,7 +621,7 @@ func TestListMyRecipes(t *testing.T) {
 		want := map[string]string{
 			"durationMinutes": "null", "course": "null", "difficulty": "null", "cuisine": "null",
 			"diets": "[]", "seasons": "[]", "ingredientNames": "[]", "relations": `["mine"]`,
-			"saved": "false", "savedAt": "null",
+			"saved": "false", "savedAt": "null", "image": "null", "imageSeq": "0",
 		}
 		for key, value := range want {
 			if got, ok := raw.Recipes[0][key]; !ok || string(got) != value {
@@ -773,7 +793,7 @@ func TestRecipeResponses(t *testing.T) {
 			"description": "null", "sourceUrl": "null", "durationMinutes": "null",
 			"course": "null", "difficulty": "null", "cuisine": "null", "copiedFrom": "null",
 			"diets": "[]", "seasons": "[]", "ingredients": "[]", "steps": "[]",
-			"saved": "false",
+			"saved": "false", "image": "null", "imageSeq": "0",
 		}
 		for key, value := range want {
 			if got, ok := raw[key]; !ok || string(got) != value {
@@ -818,7 +838,8 @@ type recipeRoute struct {
 	method, path, body string
 }
 
-// allRecipeRoutes lists every recipe route of the contract.
+// allRecipeRoutes lists the recipe routes of the contract, except the four of
+// the image: the server does not serve them yet (step 4 of A19).
 func allRecipeRoutes() []recipeRoute {
 	return []recipeRoute{
 		{http.MethodPost, recipesPath, createRecipeBody(minimalRecipeContentJSON)},

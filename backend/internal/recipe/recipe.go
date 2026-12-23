@@ -321,6 +321,21 @@ type Origin struct {
 	AuthorName string
 }
 
+// Image is the image of a recipe and which part of it is shown (ADR 0018).
+// The files lie outside the database and are fetched on their own.
+type Image struct {
+	// ID is picked by the client and unique only within the recipe.
+	ID uuid.UUID
+	// Width and Height are the size of the large file in pixels.
+	Width  int
+	Height int
+	// FocusX and FocusY (0 to 1) are the point to keep in view, Zoom (1 to
+	// 4) how far the picture is enlarged.
+	FocusX float64
+	FocusY float64
+	Zoom   float64
+}
+
 // Recipe is a stored recipe as one reader sees it.
 type Recipe struct {
 	ID     uuid.UUID
@@ -340,6 +355,12 @@ type Recipe struct {
 	// ServerSeq is new on every save; a replace names the one it started
 	// from, so an outdated edit is noticed.
 	ServerSeq int64
+	// Image is nil if the recipe has none.
+	Image *Image
+	// ImageSeq is new on every change of the image, removing it included; 0
+	// if the recipe never had one. Such a change leaves ServerSeq and
+	// UpdatedAt as they are.
+	ImageSeq int64
 }
 
 // Summary is one entry of a user's collection: what a card, the search,
@@ -372,6 +393,10 @@ type Summary struct {
 	SavedAt   *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// Image and ImageSeq are the ones of the whole recipe, so a client sees
+	// a new image here without loading the recipe again.
+	Image    *Image
+	ImageSeq int64
 }
 
 // NewRecipe is what a client sends to create a recipe.

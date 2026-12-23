@@ -185,6 +185,8 @@ export function makeRecipe(overrides: Partial<Recipe> = {}): Recipe {
     createdAt: DEFAULT_TIMESTAMP,
     updatedAt: DEFAULT_TIMESTAMP,
     serverSeq: 1,
+    image: null,
+    imageSeq: 0,
     ...overrides,
   }
 }

@@ -1282,11 +1282,10 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
 
-  # Recipes (#285). Routed on development and staging only; production
-  # answers 404 until the release step of #285. Recipes belong to
-  # their author, not to a household; who may read one follows from its
-  # visibility (see recipe_readable in backend/db/migrations/00014_recipes.sql). A recipe that is
-  # not readable looks like one that does not exist (RECIPE_NOT_FOUND).
+  # Recipes (#285). Recipes belong to their author, not to a household; who
+  # may read one follows from its visibility (see recipe_readable in
+  # backend/db/migrations/00014_recipes.sql). A recipe that is not readable
+  # looks like one that does not exist (RECIPE_NOT_FOUND).
   /me/recipes:
     get:
       operationId: listMyRecipes
@@ -1560,6 +1559,247 @@ paths:
           $ref: "#/components/responses/Error"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+
+  # The image of a recipe (#285, ADR 0018). Contract only: the server does not
+  # serve these four routes yet and answers 404 NOT_FOUND, like for any
+  # unknown path, until step 4 of A19 (docs/roadmap.md).
+  /recipes/{recipeId}/image:
+    parameters:
+      - $ref: "#/components/parameters/RecipeId"
+    put:
+      operationId: putRecipeImage
+      summary: Upload the image of a recipe
+      description: |
+        Sets or replaces the one image of the recipe. Only the author may do
+        this; someone else who can read the recipe gets `403` `FORBIDDEN`.
+        The recipe itself does not change: its `serverSeq` and `updatedAt`
+        stay, only `imageSeq` is new.
+
+        The client makes two JPEGs of the photo, `large` and `preview`; the
+        original never leaves the device. The three parts come in the order
+        `meta`, `large`, `preview`. The image is `400` `RECIPE_IMAGE_INVALID`
+        if one of these does not hold:
+
+        - Both files are complete JPEGs of at most 1 MiB each.
+        - The longest side is at most 1600 px (`large`) and 640 px
+          (`preview`).
+        - Both have the same aspect ratio, rounded to 1 px.
+        - Neither contains metadata. Only the segments that belong to the
+          picture, JFIF, Adobe and the colour profile are allowed; EXIF, XMP,
+          IPTC, comments and bytes after the end of the image are not. The
+          client removes them before sending, because a photo can tell where
+          it was taken.
+        - `focusX`, `focusY` and `zoom` are inside their limits.
+
+        A missing part, a wrong order, a broken `meta` or the nil UUID as
+        `id` is `INVALID_REQUEST`. The whole body is at most 2 MiB plus
+        64 KiB, a larger one is `400` `INVALID_REQUEST` as well. It has to
+        arrive within 60 seconds, otherwise the answer is `408`
+        `REQUEST_TIMEOUT`: nothing is wrong with the image, sending it again
+        on a faster connection can work.
+
+        `baseSeq` is the `imageSeq` the change started from. If the image
+        changed since (for example from another device), the answer is `409`
+        `RECIPE_IMAGE_OUTDATED` and nothing changes. Repeating an upload is
+        harmless: if `id` is already the image of the recipe, the answer is
+        the current state, whatever `baseSeq` says. Such a repeated upload
+        changes nothing, not even the crop: compare the crop in the answer
+        and send a different one with `PUT /recipes/{recipeId}/image/crop`.
+
+        At most 10 uploads per minute and user.
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/PutRecipeImageRequest"
+            encoding:
+              meta:
+                contentType: application/json
+              large:
+                contentType: image/jpeg
+              preview:
+                contentType: image/jpeg
+      responses:
+        "200":
+          description: The image as it is stored now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeImageState"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "408":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteRecipeImage
+      summary: Remove the image of a recipe
+      description: |
+        Only the author may do this; someone else who can read the recipe
+        gets `403` `FORBIDDEN`. The recipe itself does not change; `image` is
+        `null` afterwards and `imageSeq` is new.
+
+        If the image changed since `baseSeq`, the answer is `409`
+        `RECIPE_IMAGE_OUTDATED` and nothing changes. If the recipe has no
+        image (any more), the answer is the current state, whatever `baseSeq`
+        says, so repeating is harmless.
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: baseSeq
+          in: query
+          required: true
+          description: |
+            The `imageSeq` the change started from. Missing or not a number
+            is `INVALID_REQUEST`.
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: The state as it is stored now, `image` is `null`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeImageState"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+
+  /recipes/{recipeId}/image/crop:
+    parameters:
+      - $ref: "#/components/parameters/RecipeId"
+    put:
+      operationId: setRecipeImageCrop
+      summary: Change which part of the image is shown
+      description: |
+        Changes only the crop, without a new upload. Only the author may do
+        this; someone else who can read the recipe gets `403` `FORBIDDEN`.
+        The recipe itself does not change, only `imageSeq` is new. A value
+        outside its limits is `400` `RECIPE_IMAGE_INVALID`.
+
+        If the image changed since `baseSeq`, or `imageId` is not the image
+        of the recipe (any more), the answer is `409` `RECIPE_IMAGE_OUTDATED`
+        and nothing changes. If `imageId` is the image and has this crop
+        already, the answer is the current state, whatever `baseSeq` says, so
+        repeating is harmless.
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetRecipeImageCropRequest"
+      responses:
+        "200":
+          description: The image as it is stored now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeImageState"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+
+  /recipes/{recipeId}/images/{imageId}/{size}:
+    parameters:
+      - $ref: "#/components/parameters/RecipeId"
+      - name: imageId
+        in: path
+        required: true
+        description: The `id` of `Recipe.image`.
+        schema:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+      - name: size
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/RecipeImageSize"
+    get:
+      operationId: getRecipeImage
+      summary: Get the image of a recipe as a file
+      description: |
+        Whoever may read the recipe may read its image. Everything else is
+        `404` `RECIPE_IMAGE_NOT_FOUND`, so it gives nothing away: a recipe
+        that is not readable or does not exist, an image that was replaced or
+        removed, a file that is missing. That answer is `no-store`.
+
+        The browser asks again every time (`private, no-cache`). It sends the
+        `ETag` back in `If-None-Match`, and the server checks the session and
+        the read rule before it answers `304`.
+      tags: [recipes]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The JPEG, with `X-Content-Type-Options` `nosniff`.
+          headers:
+            Cache-Control:
+              description: Always `private, no-cache`.
+              schema:
+                type: string
+            ETag:
+              schema:
+                type: string
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: The browser has this image already; no content.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
 
@@ -2605,7 +2845,9 @@ components:
 
     # Recipes (#285). An editor, whatever it looks like, produces one
     # RecipeContent; the server checks it and replaces the recipe with it.
-    # Fields that come later are only added: image, hidden, publishedAt.
+    # Fields that come later are only added: hidden, publishedAt. The image is
+    # not one of them: it is uploaded on its own after the recipe is saved, so
+    # saving the text never touches it (ADR 0018).
 
     RecipeContent:
       type: object
@@ -2804,6 +3046,8 @@ components:
         - createdAt
         - updatedAt
         - serverSeq
+        - image
+        - imageSeq
       properties:
         id:
           type: string
@@ -2879,7 +3123,15 @@ components:
           format: int64
           description: |
             New on every save. Send it as `baseSeq` when replacing the
-            recipe; clients compare it to tell an outdated copy.
+            recipe; clients compare it to tell an outdated copy. A change of
+            the image does not count, see `imageSeq`.
+        image:
+          allOf:
+            - $ref: "#/components/schemas/RecipeImage"
+          nullable: true
+          description: null if the recipe has no image.
+        imageSeq:
+          $ref: "#/components/schemas/RecipeImageSeq"
 
     RecipeAuthor:
       type: object
@@ -2937,6 +3189,8 @@ components:
         - savedAt
         - createdAt
         - updatedAt
+        - image
+        - imageSeq
       properties:
         id:
           type: string
@@ -3004,6 +3258,159 @@ components:
         updatedAt:
           type: string
           format: date-time
+        image:
+          allOf:
+            - $ref: "#/components/schemas/RecipeImage"
+          nullable: true
+          description: null if the recipe has no image.
+        imageSeq:
+          $ref: "#/components/schemas/RecipeImageSeq"
+
+    # The image of a recipe (ADR 0018). The files are fetched from
+    # GET /recipes/{recipeId}/images/{imageId}/{size}; the client builds that
+    # address from the IDs.
+
+    RecipeImage:
+      type: object
+      description: |
+        The image of a recipe and which part of it is shown. The files always
+        hold the whole picture; each frame (card, header, editor) crops it.
+        At `zoom` 1 the picture just fills the frame. The focus point moves
+        as close to the centre of the frame as the edges of the picture
+        allow.
+      required: [id, width, height, focusX, focusY, zoom]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: Unique only within the recipe.
+        width:
+          type: integer
+          minimum: 1
+          maximum: 1600
+          description: Width of the large file in pixels.
+        height:
+          type: integer
+          minimum: 1
+          maximum: 1600
+          description: Height of the large file in pixels.
+        focusX:
+          $ref: "#/components/schemas/RecipeImageFocus"
+        focusY:
+          $ref: "#/components/schemas/RecipeImageFocus"
+        zoom:
+          $ref: "#/components/schemas/RecipeImageZoom"
+
+    RecipeImageFocus:
+      type: number
+      format: double
+      minimum: 0
+      maximum: 1
+      description: |
+        One coordinate of the focus point: 0 is the left or upper edge of the
+        picture, 1 the right or lower one, 0.5 the middle.
+
+    RecipeImageZoom:
+      type: number
+      format: double
+      minimum: 1
+      maximum: 4
+      description: How far the picture is enlarged; 1 just fills the frame.
+
+    RecipeImageSeq:
+      type: integer
+      format: int64
+      minimum: 0
+      description: |
+        New on every change of the image, removing it included; 0 if the
+        recipe never had one. Send it as `baseSeq` when changing the image.
+        A copy with a higher `imageSeq` has the newer image, whatever its
+        `serverSeq` says.
+
+    RecipeImageState:
+      type: object
+      description: What the server stores about the image after a change.
+      required: [image, imageSeq]
+      properties:
+        image:
+          allOf:
+            - $ref: "#/components/schemas/RecipeImage"
+          nullable: true
+          description: null if the recipe has no image.
+        imageSeq:
+          $ref: "#/components/schemas/RecipeImageSeq"
+
+    RecipeImageSize:
+      type: string
+      description: |
+        Which file: `large` for the recipe page, `preview` for the cards. Any
+        other value is `INVALID_REQUEST`.
+      enum: [large, preview]
+
+    RecipeImageMeta:
+      type: object
+      description: The JSON part of an upload.
+      required: [id, baseSeq, focusX, focusY, zoom]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: |
+            A UUIDv7 the client picks when the user chooses the photo, so a
+            repeated upload is recognised.
+        baseSeq:
+          $ref: "#/components/schemas/RecipeImageSeq"
+        focusX:
+          $ref: "#/components/schemas/RecipeImageFocus"
+        focusY:
+          $ref: "#/components/schemas/RecipeImageFocus"
+        zoom:
+          $ref: "#/components/schemas/RecipeImageZoom"
+
+    PutRecipeImageRequest:
+      type: object
+      required: [meta, large, preview]
+      properties:
+        meta:
+          $ref: "#/components/schemas/RecipeImageMeta"
+        # x-go-type: without it oapi-codegen uses a file type of the extra
+        # module github.com/oapi-codegen/runtime.
+        large:
+          type: string
+          format: binary
+          x-go-type: "[]byte"
+          description: The JPEG for the recipe page.
+        preview:
+          type: string
+          format: binary
+          x-go-type: "[]byte"
+          description: The JPEG for the cards.
+
+    SetRecipeImageCropRequest:
+      type: object
+      required: [imageId, baseSeq, focusX, focusY, zoom]
+      properties:
+        imageId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+          description: The image the crop was chosen for.
+        baseSeq:
+          $ref: "#/components/schemas/RecipeImageSeq"
+        focusX:
+          $ref: "#/components/schemas/RecipeImageFocus"
+        focusY:
+          $ref: "#/components/schemas/RecipeImageFocus"
+        zoom:
+          $ref: "#/components/schemas/RecipeImageZoom"
 
     RecipeCollection:
       type: object
@@ -3598,6 +4005,10 @@ components:
         - TOO_MANY_RECIPES
         - TOO_MANY_RECIPE_SAVES
         - ITEM_CATEGORY_INVALID
+        - RECIPE_IMAGE_INVALID
+        - RECIPE_IMAGE_OUTDATED
+        - RECIPE_IMAGE_NOT_FOUND
+        - REQUEST_TIMEOUT
       # Go constant names; without them oapi-codegen would turn NOT_FOUND
       # into NOTFOUND.
       x-enum-varnames:
@@ -3647,6 +4058,10 @@ components:
         - TooManyRecipes
         - TooManyRecipeSaves
         - ItemCategoryInvalid
+        - RecipeImageInvalid
+        - RecipeImageOutdated
+        - RecipeImageNotFound
+        - RequestTimeout
 
     # WebSocket messages (see GET /ws). Every message has a `type` with a
     # single allowed value, so the TypeScript types narrow on it and the
