@@ -47,6 +47,7 @@ const {
   confirmOpen: logoutConfirmOpen,
   pendingCount,
   unsavedDrafts,
+  unsentImages,
   unsentRecipes,
   busy: loggingOut,
   error: logoutError,
@@ -196,6 +197,7 @@ function onListKeydown(event: KeyboardEvent, list: List) {
       v-model:open="logoutConfirmOpen"
       :pending-count="pendingCount"
       :unsaved-drafts="unsavedDrafts"
+      :unsent-images="unsentImages"
       :unsent-recipes="unsentRecipes"
       :loading="loggingOut"
       :error="logoutError"

@@ -13,6 +13,8 @@ const props = defineProps<{
   pendingCount: number
   /** Recipe drafts that are not saved yet. */
   unsavedDrafts: number
+  /** Photos of saved recipes that are not sent yet. */
+  unsentImages: number
   /** The recipes whose ingredients are among the unsent changes, by title. */
   unsentRecipes: string[]
   loading?: boolean
@@ -25,7 +27,7 @@ const { t } = useI18n()
 const recipesText = useUnsentRecipesText()
 
 // One paragraph per kind of loss: each has its own number and so its own
-// plural, and only the drafts can be saved before signing out.
+// plural, and what can be done before signing out is another thing for each.
 const message = computed(() => {
   const paragraphs: string[] = []
   if (props.pendingCount > 0) {
@@ -34,6 +36,7 @@ const message = computed(() => {
     paragraphs.push([body, recipesText(props.unsentRecipes)].filter(Boolean).join(' '))
   }
   if (props.unsavedDrafts > 0) paragraphs.push(t('logout.confirm.drafts', props.unsavedDrafts))
+  if (props.unsentImages > 0) paragraphs.push(t('logout.confirm.images', props.unsentImages))
   return paragraphs
 })
 </script>

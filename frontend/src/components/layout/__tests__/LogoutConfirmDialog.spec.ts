@@ -12,13 +12,14 @@ function mountDialog(
   props: {
     pendingCount?: number
     unsavedDrafts?: number
+    unsentImages?: number
     unsentRecipes?: string[]
     loading?: boolean
     error?: string | null
   } = {},
 ) {
   return mountWithDialog(LogoutConfirmDialog, {
-    props: { pendingCount: 2, unsavedDrafts: 0, unsentRecipes: [], ...props },
+    props: { pendingCount: 2, unsavedDrafts: 0, unsentImages: 0, unsentRecipes: [], ...props },
   })
 }
 
@@ -29,6 +30,10 @@ const ONE_DRAFT =
   '1 recipe draft is not saved yet and will be lost when you sign out. To keep it, save it under “Recipes” first.'
 const THREE_DRAFTS =
   '3 recipe drafts are not saved yet and will be lost when you sign out. To keep them, save them under “Recipes” first.'
+const ONE_IMAGE =
+  '1 recipe picture is not sent yet and will be lost when you sign out. To keep it, open the recipe first and tap “Try again”.'
+const TWO_IMAGES =
+  '2 recipe pictures are not sent yet and will be lost when you sign out. To keep them, open the recipes first and tap “Try again”.'
 
 describe('LogoutConfirmDialog', () => {
   it.each([
@@ -46,6 +51,20 @@ describe('LogoutConfirmDialog', () => {
       expect(wrapper.findAll('.message-text').map((text) => text.text())).toEqual(texts)
     },
   )
+
+  it.each([
+    { pendingCount: 0, unsavedDrafts: 0, unsentImages: 1, texts: [ONE_IMAGE] },
+    {
+      pendingCount: 1,
+      unsavedDrafts: 1,
+      unsentImages: 2,
+      texts: [ONE_CHANGE, ONE_DRAFT, TWO_IMAGES],
+    },
+  ])('names $unsentImages images last', ({ texts, ...props }) => {
+    const wrapper = mountDialog(props)
+
+    expect(wrapper.findAll('.message-text').map((text) => text.text())).toEqual(texts)
+  })
 
   it('names the recipes in the paragraph of the changes, before the drafts', () => {
     const wrapper = mountDialog({

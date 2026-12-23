@@ -419,14 +419,14 @@ export function editorStateOf(
 
 /**
  * Whether a draft stored on this device changes the saved `recipe`: its
- * content says something else (unchangedFrom), or a line is typed into its
- * ingredient field. A draft of a recipe that is not here (never saved, or
- * gone) always counts. A change opened and left as it was is none, e.g. one
- * stored when the editor showed a step and then closed without its leave
- * guard (the app was closed).
+ * content says something else (unchangedFrom), it changes the image, or a
+ * line is typed into its ingredient field. A draft of a recipe that is not
+ * here (never saved, or gone) always counts. A change opened and left as it
+ * was is none, e.g. one stored when the editor showed a step and then closed
+ * without its leave guard (the app was closed).
  */
 export function draftChanges(draft: RecipeDraft, recipe: Recipe | null): boolean {
-  if (!recipe) return true
+  if (!recipe || draft.imageChange) return true
   const content = forEditing(draft.content)
   const { line } = editorStateOf(draft.editor, content.steps?.length ?? 0)
   return trimSpace(line) !== '' || !unchangedFrom(recipe, content)

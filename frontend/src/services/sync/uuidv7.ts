@@ -56,3 +56,12 @@ export function uuidv7(
     hex.slice(20),
   ].join('-')
 }
+
+/**
+ * When a UUIDv7 was made, by the clock of the device that made it. null for
+ * an ID of another version, which has no time in it.
+ */
+export function uuidv7Time(id: string): Date | null {
+  const match = /^([0-9a-f]{8})-([0-9a-f]{4})-7/i.exec(id)
+  return match && new Date(parseInt(match[1]! + match[2]!, 16))
+}

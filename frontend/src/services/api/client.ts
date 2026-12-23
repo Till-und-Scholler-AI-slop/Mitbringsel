@@ -52,8 +52,8 @@ export const DEFAULT_RETRY_AFTER_SECONDS = 30
 
 // Retry-After can also be a date; the backend only sends whole seconds, so
 // anything else counts as "not given".
-function readRetryAfter(response: Response): number | undefined {
-  const seconds = Number(response.headers.get('Retry-After'))
+function readRetryAfter(header: string | null): number | undefined {
+  const seconds = Number(header)
   return Number.isInteger(seconds) && seconds > 0 ? seconds : undefined
 }
 
@@ -67,9 +67,9 @@ function isApiErrorBody(value: unknown): value is ApiErrorBody {
   )
 }
 
-async function readErrorCode(response: Response): Promise<string> {
+async function readErrorCode(readBody: () => unknown): Promise<string> {
   try {
-    const body: unknown = await response.json()
+    const body = await readBody()
     return isApiErrorBody(body) ? body.error.code : ERROR_CODE_UNKNOWN
   } catch {
     // Body is not JSON (e.g. a proxy error page): the status is all we know.
@@ -117,11 +117,11 @@ async function request<T>(
       if (response.status === HTTP_STATUS_UNAUTHORIZED) {
         unauthenticatedHandler?.()
       }
-      const code = await readErrorCode(response)
+      const code = await readErrorCode(() => response.json())
       // A body that hung until the timeout is a network problem, like a
       // hanging success body: the status alone must not decide what happens.
       if (controller.signal.aborted) throw new ApiError(ERROR_CODE_NETWORK)
-      throw new ApiError(code, response.status, readRetryAfter(response))
+      throw new ApiError(code, response.status, readRetryAfter(response.headers.get('Retry-After')))
     }
 
     try {
@@ -193,4 +193,56 @@ export async function apiDeleteWithResponse<T>(path: string): Promise<T> {
 /** DELETEs with `body` as JSON. Resolves without a value (204 No Content). */
 export async function apiDeleteJson(path: string, body: unknown): Promise<void> {
   return request(path, jsonInit('DELETE', body), noBody)
+}
+
+/**
+ * How long an upload may take. The server waits 60 seconds for the files
+ * and answers 408 then; a longer limit here lets that answer arrive, which
+ * says more than a cut connection.
+ */
+export const UPLOAD_TIMEOUT_MS = 90_000
+
+export interface UploadOptions {
+  /** Called with 0 to 100 while the body is on its way. */
+  onProgress?: (percent: number) => void
+  /** Aborts the upload; it then fails as NETWORK. It may have arrived all the same. */
+  signal?: AbortSignal
+}
+
+/**
+ * PUTs a form with files and returns the JSON the endpoint answers with.
+ * Fails like the other calls. With XMLHttpRequest, because fetch does not
+ * tell how much of a body was sent.
+ */
+export async function apiUpload<T>(
+  path: string,
+  form: FormData,
+  { onProgress, signal }: UploadOptions = {},
+): Promise<T> {
+  const xhr = new XMLHttpRequest()
+  const abort = () => xhr.abort()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const fail = () => reject(new ApiError(ERROR_CODE_NETWORK))
+      if (signal?.aborted) return fail()
+      xhr.open('PUT', `${API_BASE}${path}`)
+      xhr.timeout = UPLOAD_TIMEOUT_MS
+      xhr.onload = () => resolve()
+      xhr.onerror = xhr.ontimeout = xhr.onabort = fail
+      xhr.upload.onprogress = ({ lengthComputable, loaded, total }) => {
+        if (lengthComputable) onProgress?.(Math.floor((loaded / total) * 100))
+      }
+      signal?.addEventListener('abort', abort)
+      xhr.send(form)
+    })
+  } finally {
+    signal?.removeEventListener('abort', abort)
+  }
+  const readBody = (): unknown => JSON.parse(xhr.responseText)
+  if (xhr.status < 200 || xhr.status > 299) {
+    if (xhr.status === HTTP_STATUS_UNAUTHORIZED) unauthenticatedHandler?.()
+    const retryAfter = readRetryAfter(xhr.getResponseHeader('Retry-After'))
+    throw new ApiError(await readErrorCode(readBody), xhr.status, retryAfter)
+  }
+  return readBody() as T
 }

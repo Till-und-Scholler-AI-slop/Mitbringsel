@@ -13,6 +13,7 @@ import {
   makeRecipe,
   makeSuggestion,
   makeUser,
+  makeNewImage,
 } from '@/test/fixtures'
 import type { Group, Item, ItemSuggestion, List, MeResponse, Recipe } from '@/types/api'
 
@@ -20,6 +21,7 @@ import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 
 import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { createOutbox, type Outbox, type OutboxChange } from '@/services/sync/outbox'
+import type { ImageEntry } from '@/services/recipeImageChange'
 import { readUnsentData } from '@/services/unsentData'
 
 import {
@@ -95,6 +97,10 @@ function draft(id: string, title: string): RecipeDraft {
     createdAt: '2026-01-01T10:00:00Z',
     updatedAt: '2026-01-01T10:05:00Z',
   }
+}
+
+function imageEntry(id: string): ImageEntry {
+  return { id, waiting: makeNewImage(), attempts: [null] }
 }
 
 // Recipes and drafts come back in no particular order.
@@ -640,6 +646,60 @@ describe('localData', () => {
     expect(await data.readRecipeDrafts(ANNA)).toEqual([draft(OTHER_RECIPE, 'Soup')])
   })
 
+  it('upgrades a database of version 6 and keeps its drafts', async () => {
+    const old = createLocalData(LOCAL_DATA_DB_NAME, 6)
+    await old.claim(me(ANNA))
+    await old.writeRecipeDraft(ANNA, draft(OTHER_RECIPE, 'Soup'))
+
+    expect(await data.readRecipeImages(ANNA)).toEqual([])
+    expect(await data.readRecipeDrafts(ANNA)).toEqual([draft(OTHER_RECIPE, 'Soup')])
+    await data.updateRecipeImage(ANNA, RECIPE, () => imageEntry(RECIPE))
+    expect(await data.readRecipeImages(ANNA)).toEqual([imageEntry(RECIPE)])
+  })
+
+  describe('recipe images', () => {
+    beforeEach(() => data.claim(me(ANNA)))
+
+    it('keeps the files of a photo, byte by byte', async () => {
+      await data.updateRecipeImage(ANNA, RECIPE, () => imageEntry(RECIPE))
+
+      const [entry] = (await data.readRecipeImages(ANNA)) ?? []
+      expect(entry?.waiting).toEqual(makeNewImage())
+      const waiting = entry?.waiting
+      if (waiting?.kind !== 'new') throw new Error('no new image')
+      expect([...new Uint8Array(waiting.large)]).toEqual([1, 2, 3])
+    })
+
+    it('gives the change what is stored now, also by another tab, and removes with undefined', async () => {
+      const otherTab = createLocalData()
+      await otherTab.updateRecipeImage(ANNA, RECIPE, () => imageEntry(RECIPE))
+      const change = vi.fn<(entry: ImageEntry | undefined) => undefined>()
+
+      expect(await data.updateRecipeImage(ANNA, RECIPE, change)).toBe(true)
+
+      expect(change).toHaveBeenCalledWith(imageEntry(RECIPE))
+      expect(await otherTab.readRecipeImages(ANNA)).toEqual([])
+    })
+
+    it('neither shows nor changes the images of another user, who removes them', async () => {
+      await data.updateRecipeImage(ANNA, RECIPE, () => imageEntry(RECIPE))
+
+      expect(await data.readRecipeImages(BEN)).toBeNull()
+      expect(await data.updateRecipeImage(BEN, RECIPE, () => undefined)).toBe(false)
+      expect(await data.readRecipeImages(ANNA)).toHaveLength(1)
+
+      await data.claim(me(BEN))
+      expect(await data.readRecipeImages(BEN)).toEqual([])
+    })
+
+    it('are gone after signing out', async () => {
+      await data.updateRecipeImage(ANNA, RECIPE, () => imageEntry(RECIPE))
+      await data.clear()
+      await data.claim(me(ANNA))
+      expect(await data.readRecipeImages(ANNA)).toEqual([])
+    })
+  })
+
   // The version of the old tab, and the change that is new after it.
   describe.each<[string, number, OutboxChange]>([
     [
@@ -749,6 +809,7 @@ describe('localData', () => {
     // connection open and does not close it for anyone.
     beforeEach(async () => {
       await fillForAnna()
+      await data.updateRecipeImage(ANNA, RECIPE, () => imageEntry(RECIPE))
       const req = indexedDB.open(LOCAL_DATA_DB_NAME, NEWER_VERSION)
       req.onupgradeneeded = () => {
         req.result.createObjectStore('future').put('secret', 'key')
@@ -788,8 +849,18 @@ describe('localData', () => {
     })
 
     it('counts the unsent changes and drafts that signing out would delete', async () => {
-      expect(await readUnsentData(data, ANNA)).toEqual({ pending: 1, drafts: 1, recipes: [] })
-      expect(await readUnsentData(data, BEN)).toEqual({ pending: 0, drafts: 0, recipes: [] })
+      expect(await readUnsentData(data, ANNA)).toEqual({
+        pending: 1,
+        drafts: 1,
+        images: 1,
+        recipes: [],
+      })
+      expect(await readUnsentData(data, BEN)).toEqual({
+        pending: 0,
+        drafts: 0,
+        images: 0,
+        recipes: [],
+      })
     })
 
     it('removes everything when another user claims, and does not become theirs', async () => {

@@ -13,8 +13,8 @@ import { useToastsStore } from '@/stores/toasts'
 /**
  * Signs out and goes to the login page; shared by the header and the sidebar.
  * Signing out deletes everything stored on this device. If that would lose
- * something the server does not have (unsent changes or recipe drafts, see
- * readUnsentData), it opens a confirmation dialog first instead of dropping
+ * something the server does not have (unsent changes, recipe drafts or
+ * recipe images, see readUnsentData), it opens a confirmation dialog first instead of dropping
  * it right away.
  *
  * Signing out requires a connection so the server ends the session and clears
@@ -33,6 +33,7 @@ export function useLogout(storage: UnsentReader = localData) {
   const confirmOpen = ref(false)
   const pendingCount = ref(0)
   const unsavedDrafts = ref(0)
+  const unsentImages = ref(0)
   const unsentRecipes = ref<string[]>([])
   const busy = ref(false)
   const errorCode = ref<string | null>(null)
@@ -87,9 +88,10 @@ export function useLogout(storage: UnsentReader = localData) {
       checking = false
     }
     if (auth.user?.id !== userId || !online.value) return
-    if (unsent.pending > 0 || unsent.drafts > 0) {
+    if (unsent.pending > 0 || unsent.drafts > 0 || unsent.images > 0) {
       pendingCount.value = unsent.pending
       unsavedDrafts.value = unsent.drafts
+      unsentImages.value = unsent.images
       unsentRecipes.value = unsent.recipes
       confirmOpen.value = true
       return
@@ -107,6 +109,7 @@ export function useLogout(storage: UnsentReader = localData) {
     confirmOpen,
     pendingCount,
     unsavedDrafts,
+    unsentImages,
     unsentRecipes,
     busy,
     error,

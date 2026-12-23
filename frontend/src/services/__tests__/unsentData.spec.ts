@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { contentOf, type RecipeDraft } from '@/services/recipeContent'
+import type { ImageEntry } from '@/services/recipeImageChange'
 import type { OutboxEntry } from '@/services/sync/outbox'
-import { makeRecipe } from '@/test/fixtures'
+import { makeNewImage, makeRecipe, makeRecipeImage } from '@/test/fixtures'
 import type { Recipe } from '@/types/api'
 
 import { readUnsentData, type UnsentReader } from '../unsentData'
@@ -38,6 +39,7 @@ function fakeStorage(
     outbox?: OutboxEntry[] | null
     recipes?: Recipe[] | null
     drafts?: RecipeDraft[] | null
+    images?: ImageEntry[] | null
   } = {},
 ) {
   return {
@@ -46,6 +48,9 @@ function fakeStorage(
     readRecipeDrafts: vi
       .fn<UnsentReader['readRecipeDrafts']>()
       .mockResolvedValue(local.drafts ?? null),
+    readRecipeImages: vi
+      .fn<UnsentReader['readRecipeImages']>()
+      .mockResolvedValue(local.images ?? null),
   }
 }
 
@@ -85,7 +90,12 @@ describe('readUnsentData', () => {
   ])('counts $name as $drafts', async ({ draft, drafts }) => {
     const storage = fakeStorage({ recipes: [SAVED], drafts: [draft] })
 
-    expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 0, drafts, recipes: [] })
+    expect(await readUnsentData(storage, 'u1')).toEqual({
+      pending: 0,
+      drafts,
+      images: 0,
+      recipes: [],
+    })
   })
 
   it('counts outbox entries and drafts separately', async () => {
@@ -95,7 +105,12 @@ describe('readUnsentData', () => {
       drafts: [draftOf(SAVED, 'Pfannkuchen mit Apfel')],
     })
 
-    expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 2, drafts: 1, recipes: [] })
+    expect(await readUnsentData(storage, 'u1')).toEqual({
+      pending: 2,
+      drafts: 1,
+      images: 0,
+      recipes: [],
+    })
   })
 
   it.each<{ name: string; outbox: OutboxEntry[]; recipes: string[] }>([
@@ -126,14 +141,54 @@ describe('readUnsentData', () => {
     expect(await readUnsentData(storage, 'u1')).toEqual({
       pending: outbox.length,
       drafts: 0,
+      images: 0,
       recipes,
     })
+  })
+
+  it('counts photos that wait, and crops and removals as changes', async () => {
+    const base = { image: makeRecipeImage(), imageSeq: 3 }
+    const common = { changedAt: '2026-01-02T10:00:00Z', base }
+    const images: ImageEntry[] = [
+      { id: 'r1', waiting: makeNewImage(), attempts: [] },
+      { id: 'r2', waiting: makeNewImage({ refused: 'RECIPE_IMAGE_INVALID' }), attempts: [] },
+      { id: 'r3', waiting: { ...common, key: 'c', kind: 'crop', image: base.image }, attempts: [] },
+      { id: 'r4', waiting: { ...common, key: 'd', kind: 'removed', image: null }, attempts: [] },
+      // Belongs to a draft, which counts by itself, and nothing at all.
+      { id: 'r5', draft: makeNewImage(), attempts: [] },
+      { id: 'r6', attempts: [null] },
+    ]
+    const storage = fakeStorage({ outbox: [entry(1)], images })
+
+    expect(await readUnsentData(storage, 'u1')).toEqual({
+      pending: 3,
+      drafts: 0,
+      images: 2,
+      recipes: [],
+    })
+  })
+
+  it('counts a draft that only changes the image', async () => {
+    const drafts = [{ ...draftOf(SAVED), imageChange: 'change1' }]
+    const storage = fakeStorage({ recipes: [SAVED], drafts })
+
+    expect((await readUnsentData(storage, 'u1')).drafts).toBe(1)
+  })
+
+  it('counts the rest when the images are unreadable', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const storage = fakeStorage({ outbox: [entry(1)] })
+    storage.readRecipeImages.mockRejectedValue(new Error('idb'))
+
+    expect(await readUnsentData(storage, 'u1')).toMatchObject({ pending: 1, images: 0 })
+    expect(warn).toHaveBeenCalledTimes(1)
   })
 
   it('counts nothing when nothing is stored (null)', async () => {
     expect(await readUnsentData(fakeStorage(), 'u1')).toEqual({
       pending: 0,
       drafts: 0,
+      images: 0,
       recipes: [],
     })
   })
@@ -143,7 +198,12 @@ describe('readUnsentData', () => {
     const storage = fakeStorage({ drafts: [draftOf(SAVED)] })
     storage.readOutbox.mockRejectedValue(new Error('idb'))
 
-    expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 0, drafts: 1, recipes: [] })
+    expect(await readUnsentData(storage, 'u1')).toEqual({
+      pending: 0,
+      drafts: 1,
+      images: 0,
+      recipes: [],
+    })
     expect(warn).toHaveBeenCalledTimes(1)
   })
 
@@ -154,7 +214,12 @@ describe('readUnsentData', () => {
       const storage = fakeStorage({ outbox: [entry(1)], drafts: [draftOf(SAVED)] })
       storage[method].mockRejectedValue(new Error('idb'))
 
-      expect(await readUnsentData(storage, 'u1')).toEqual({ pending: 1, drafts: 0, recipes: [] })
+      expect(await readUnsentData(storage, 'u1')).toEqual({
+        pending: 1,
+        drafts: 0,
+        images: 0,
+        recipes: [],
+      })
       expect(warn).toHaveBeenCalledTimes(1)
     },
   )

@@ -772,6 +772,10 @@ describe('draftChanges', () => {
     expect(draftChanges(draftOf(contentOf(recipe), typed), recipe)).toBe(true)
   })
 
+  it('finds another image a change', () => {
+    expect(draftChanges({ ...draftOf(), imageChange: 'change1' }, recipe)).toBe(true)
+  })
+
   it('compares with the recipe as saved now, also when the draft is based on an older one', () => {
     const newer = { ...recipe, title: 'Linsencurry scharf', serverSeq: 5 }
 
