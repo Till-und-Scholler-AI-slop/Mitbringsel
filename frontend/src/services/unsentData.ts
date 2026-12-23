@@ -24,7 +24,8 @@ export interface UnsentData {
 /**
  * Counts what only this device holds and what signing out or deleting the
  * account would delete. Reads local data and not the stores, so what other
- * tabs stored counts too.
+ * tabs stored counts too. A new object store with unsent data has to be
+ * counted here as well, or signing out deletes it without asking.
  *
  * Never rejects: a part that cannot be read counts as nothing and is logged,
  * because it must not block signing out or deleting the account.
