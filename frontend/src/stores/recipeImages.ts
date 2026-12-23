@@ -103,6 +103,11 @@ export interface RecipeImagesHost {
   adoptImage(id: string, now: RecipeImageState, heldSeq: number): void
   /** The server says that the recipe is gone. */
   recipeGone(id: string): Promise<void>
+  /**
+   * Sending ended, once per send() that did something: whoever asked for it
+   * may be gone from the screen by then. Not after a reset (another user).
+   */
+  sendingEnded(id: string, result: ImageResult): void
   /** The draft of a recipe has another change of the image now, or none (draftChange). */
   draftImageChanged(id: string): void
 }
@@ -530,6 +535,7 @@ export function createRecipeImages(
     if (!key) return Promise.resolve({ kind: 'nothing' })
     const previous = sending.get(id)
     if (previous?.key === key && !previous.controller.signal.aborted) return previous.promise
+    const started = generation
     const controller = new AbortController()
     const promise = (async () => {
       // One request per recipe at a time: the next one starts from its answer.
@@ -549,6 +555,9 @@ export function createRecipeImages(
       })
     sending.set(id, { key, controller, promise, previous })
     progress.value = { ...progress.value, [id]: null }
+    void promise.then((result) => {
+      if (started === generation) host.sendingEnded(id, result)
+    })
     return promise
   }
 

@@ -1099,6 +1099,121 @@
         "noHits": "Keine Liste und kein Haushalt mit diesem Namen."
       }
     },
+    "waitingImage": {
+      "mark": {
+        "imageWaits": "Bild wartet",
+        "changeWaits": "Änderung wartet",
+        "sending": "Wird gesendet",
+        "refused": "Nicht gesendet"
+      },
+      "sendingImage": "Bild wird gesendet",
+      "sendingChange": "Änderung wird gesendet",
+      "sendingText": "Du kannst weiterstöbern, solange die App offen bleibt.",
+      "cancel": "Abbrechen",
+      "cancelLabel": "Senden des Bildes abbrechen",
+      "imageTitle": "Bild noch nicht gesendet",
+      "imageText": "Das Rezept ist gespeichert. Das neue Bild gibt es bisher nur auf diesem Gerät.",
+      "imageOffline": "Offline. Senden geht wieder mit Verbindung. Bis dahin bleibt das neue Bild auf diesem Gerät.",
+      "changeTitle": "Änderung am Bild noch nicht gesendet",
+      "changeText": "Das Rezept ist gespeichert. Die Änderung am Bild gibt es bisher nur auf diesem Gerät.",
+      "changeOffline": "Offline. Senden geht wieder mit Verbindung. Bis dahin bleibt die Änderung auf diesem Gerät.",
+      "onlyInThisTab": "Dein Gerät konnte das Bild nicht speichern. Schließt du die App oder lädst sie neu, ist es weg.",
+      "changeOnlyInThisTab": "Dein Gerät konnte die Änderung nicht speichern. Schließt du die App oder lädst sie neu, ist sie weg.",
+      "retry": "Erneut versuchen",
+      "discard": "Verwerfen",
+      "refusedTitle": "Dieses Bild klappt nicht",
+      "refusedText": "Der Server nimmt es nicht an, auch nicht beim nächsten Versuch. Das Rezept ist gespeichert.",
+      "refusedChangeTitle": "Diese Änderung klappt nicht",
+      "refusedChangeText": "Der Server nimmt die Änderung am Bild nicht an, auch nicht beim nächsten Versuch. Das Rezept ist gespeichert.",
+      "chooseOther": "Anderes Bild wählen",
+      "said": {
+        "sent": "Die Änderung am Bild ist gesendet",
+        "canceled": "Senden abgebrochen",
+        "discarded": "Verworfen"
+      },
+      "discardDialog": {
+        "newTitle": "Neues Bild verwerfen?",
+        "newOverOld": "Dein neues Bild gibt es nur auf diesem Gerät, danach ist es weg. „{title}“ zeigt dann wieder das alte Bild.",
+        "newOverNone": "Dein neues Bild gibt es nur auf diesem Gerät, danach ist es weg. „{title}“ zeigt dann wieder kein Bild.",
+        "cropTitle": "Neuen Ausschnitt verwerfen?",
+        "crop": "Deinen neuen Ausschnitt gibt es nur auf diesem Gerät. „{title}“ zeigt dann wieder den alten.",
+        "removedTitle": "Bild doch behalten?",
+        "removed": "Du hast das Bild auf diesem Gerät entfernt. „{title}“ zeigt es dann wieder.",
+        "removedConfirm": "Bild behalten",
+        "keep": "Behalten",
+        "back": "Zurück",
+        "confirm": "Verwerfen"
+      },
+      "conflict": {
+        "cardTwo": "Zwei Bilder, eins bleibt",
+        "cardCrops": "Zwei Ausschnitte, einer bleibt",
+        "cardRemoved": "Mit Bild oder ohne?",
+        "look": "Ansehen",
+        "image": "Welches Bild soll bleiben?",
+        "crop": "Welcher Ausschnitt soll bleiben?",
+        "here": "Von diesem Gerät",
+        "there": "Von einem anderen Gerät",
+        "new": "Neu",
+        "cropped": "Neu zugeschnitten",
+        "removed": "Entfernt",
+        "offline": "Geht erst wieder mit Verbindung.",
+        "newNew": {
+          "text": "Du hast auf einem anderen Gerät auch ein neues Bild gewählt. Ein Rezept hat nur eins.",
+          "mine": "Bild von diesem Gerät nehmen",
+          "mineDetail": "Ersetzt das vom anderen Gerät.",
+          "theirs": "Bild vom anderen Gerät nehmen",
+          "theirsDetail": "Dein Bild von diesem Gerät geht verloren."
+        },
+        "newRemoved": {
+          "text": "Du hast das Bild auf einem anderen Gerät entfernt, bevor dein neues gesendet war.",
+          "mine": "Bild von diesem Gerät nehmen",
+          "mineDetail": "Das Rezept hat dann wieder ein Bild.",
+          "theirs": "Ohne Bild lassen",
+          "theirsDetail": "Dein Bild von diesem Gerät geht verloren."
+        },
+        "newCrop": {
+          "text": "Du hast das alte Bild auf einem anderen Gerät neu zugeschnitten, bevor dein neues gesendet war.",
+          "mine": "Bild von diesem Gerät nehmen",
+          "mineDetail": "Ersetzt das alte Bild.",
+          "theirs": "Altes Bild behalten",
+          "theirsDetail": "Dein Bild von diesem Gerät geht verloren."
+        },
+        "removedNew": {
+          "text": "Du hast das Bild hier entfernt und auf einem anderen Gerät ein neues gewählt.",
+          "mine": "Ohne Bild lassen",
+          "mineDetail": "Entfernt das Bild vom anderen Gerät.",
+          "theirs": "Bild vom anderen Gerät nehmen",
+          "theirsDetail": "Das Rezept hat dann wieder ein Bild."
+        },
+        "removedCrop": {
+          "text": "Du hast das Bild hier entfernt und auf einem anderen Gerät neu zugeschnitten.",
+          "mine": "Ohne Bild lassen",
+          "mineDetail": "Entfernt das Bild für alle.",
+          "theirs": "Bild behalten",
+          "theirsDetail": "Mit dem Ausschnitt vom anderen Gerät."
+        },
+        "cropCrop": {
+          "text": "Du hast dasselbe Bild hier und auf einem anderen Gerät neu zugeschnitten.",
+          "mine": "Ausschnitt von diesem Gerät nehmen",
+          "mineDetail": "Ersetzt den vom anderen Gerät.",
+          "theirs": "Ausschnitt vom anderen Gerät nehmen",
+          "theirsDetail": "Dein Ausschnitt von diesem Gerät geht verloren."
+        }
+      },
+      "toast": {
+        "imageMissing": "Das Bild zu „{title}“ fehlt noch",
+        "changeMissing": "Die Änderung am Bild von „{title}“ fehlt noch",
+        "refused": "Der Server nimmt sie nicht an.",
+        "refusedImage": "Der Server nimmt es nicht an.",
+        "choose": "Du hast das Bild auch auf einem anderen Gerät geändert. Wähle, was bleibt.",
+        "toRecipe": "Zum Rezept",
+        "replaced": "„{title}“ hat schon ein neues Bild",
+        "replacedDetail": "Du hast es auf einem anderen Gerät gewählt. Dein Ausschnitt galt dem alten.",
+        "removed": "„{title}“ hat kein Bild mehr",
+        "removedDetail": "Du hast es auf einem anderen Gerät entfernt. Dein Ausschnitt fällt damit weg.",
+        "adjust": "Anpassen"
+      }
+    },
     "delete": {
       "title": "„{title}“ löschen?",
       "households": "Auch weg für alle in {names}, auch wenn sie es gemerkt haben. Kopien von anderen bleiben. Das lässt sich nicht rückgängig machen.",

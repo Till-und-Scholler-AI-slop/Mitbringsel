@@ -6,7 +6,9 @@ import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { useDurationText } from '@/composables/useDurationText'
 import { hitRange, type CollectionEntry, type SearchHit } from '@/services/recipeCollection'
 import { splitHighlight, type HighlightParts } from '@/services/suggestions'
+import { useRecipesStore } from '@/stores/recipes'
 
+import RecipeImageMark from './RecipeImageMark.vue'
 import RecipeMarks from './RecipeMarks.vue'
 import RecipePicture from './RecipePicture.vue'
 
@@ -32,6 +34,7 @@ const props = withDefaults(
 )
 
 const { t } = useI18n()
+const recipes = useRecipesStore()
 const durationText = useDurationText()
 
 const title = computed(() => props.entry.title || t('recipes.list.untitled'))
@@ -42,6 +45,18 @@ const details = computed(() => {
   parts.push(t('recipes.tile.servings', { count: servings }))
   return parts.join(' · ')
 })
+
+// An own recipe shows the image this device has not sent yet, with a mark.
+// The mark is read here and not by the page: while an image is sent it is
+// asked for many times a second, and only this word can change.
+const picture = computed(() =>
+  props.entry.mine
+    ? recipes.shownImage(props.entry.id)
+    : { image: props.entry.image, files: undefined },
+)
+const imageMark = computed(() =>
+  props.entry.mine ? (recipes.imageStatus(props.entry.id)?.mark ?? null) : null,
+)
 
 // The parts of the title or ingredient around the hit; null where the range
 // cannot be mapped back (the text then shows without a highlight).
@@ -73,7 +88,13 @@ const to = computed<RouteLocationRaw>(() => ({
 <template>
   <article class="tile">
     <div class="frame">
-      <RecipePicture :recipe-id="entry.id" :title="entry.title" :image="entry.image" size="tile" />
+      <RecipePicture
+        :recipe-id="entry.id"
+        :title="entry.title"
+        :image="picture.image"
+        :files="picture.files"
+        size="tile"
+      />
     </div>
     <div class="text">
       <h2 class="title" :class="{ 'title--untitled': !entry.title }">
@@ -94,6 +115,8 @@ const to = computed<RouteLocationRaw>(() => ({
         ><template v-else>{{ ingredientHit.name }}</template>
       </p>
       <RecipeMarks :entry="entry" />
+      <!-- Drawn on the picture, but read after the title. -->
+      <RecipeImageMark v-if="imageMark" class="image-mark-place" :mark="imageMark" />
     </div>
   </article>
 </template>
@@ -116,6 +139,16 @@ const to = computed<RouteLocationRaw>(() => ({
   border-radius: 18px;
   box-shadow: var(--shadow-sticker);
   overflow: hidden;
+}
+
+/* Placed against the tile, inside the frame of the picture; the tile stays
+   one link, so a tap on it opens the recipe too. */
+.image-mark-place {
+  position: absolute;
+  top: calc(7px + var(--border-width-md));
+  left: calc(7px + var(--border-width-md));
+  max-width: calc(100% - 2 * (7px + var(--border-width-md)));
+  pointer-events: none;
 }
 
 .text {

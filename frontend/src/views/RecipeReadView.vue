@@ -12,6 +12,8 @@ import RecipeCopyButton from '@/components/recipes/RecipeCopyButton.vue'
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
 import RecipeDraftHint from '@/components/recipes/RecipeDraftHint.vue'
 import RecipeFacts from '@/components/recipes/RecipeFacts.vue'
+import RecipeImageMark from '@/components/recipes/RecipeImageMark.vue'
+import RecipeImageWaiting from '@/components/recipes/RecipeImageWaiting.vue'
 import RecipePicture from '@/components/recipes/RecipePicture.vue'
 import RecipeSaveButton from '@/components/recipes/RecipeSaveButton.vue'
 import RecipeSlip from '@/components/recipes/RecipeSlip.vue'
@@ -24,6 +26,7 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { usePageReplace } from '@/composables/usePageReplace'
 import { draftChanges } from '@/composables/useRecipeDraft'
+import { useWaitingImage, useWaitingImageFocus } from '@/composables/useWaitingImage'
 import { backOrReplace } from '@/router/historyNav'
 import { apiErrorCode, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { rememberDeletedRecipe, wasDeletedHere } from '@/services/deletedRecipes'
@@ -170,6 +173,21 @@ const draft = computed(() => {
   return held && draftChanges(held, recipes.get(props.id)) ? held : null
 })
 
+// The picture: of an own recipe with the change this device has not sent yet
+// (its mark on the picture, its card below).
+const waitingImage = useWaitingImage(() => props.id)
+const imageStatus = waitingImage.status
+const picture = computed(() =>
+  own.value
+    ? recipes.shownImage(props.id)
+    : { image: recipe.value?.image ?? null, files: undefined },
+)
+const waitingParts = ref<InstanceType<typeof RecipeImageWaiting> | null>(null)
+useWaitingImageFocus(
+  waitingImage,
+  () => waitingParts.value?.firstButton() ?? head.value?.querySelector('h1') ?? null,
+)
+
 // Kept in what was fetched, so the page stays as it is.
 function onBookmark(saved: boolean) {
   if (fetched.value) fetched.value = { ...fetched.value, saved }
@@ -200,7 +218,7 @@ function toList() {
       <RecipeTopBar
         :title="recipe?.title ?? ''"
         :title-element="desktop ? null : head"
-        :photo="Boolean(recipe?.image)"
+        :photo="picture.image !== null"
       >
         <RecipeActions
           v-if="own && !leaving"
@@ -227,12 +245,23 @@ function toList() {
           <div v-if="recipe || draft" class="intro">
             <template v-if="recipe">
               <div ref="head" class="head">
-                <div :class="['picture', { 'picture--photo': recipe.image }]">
+                <div :class="['picture', { 'picture--photo': picture.image }]">
                   <RecipePicture
                     :recipe-id="recipe.id"
                     :title="recipe.title"
-                    :image="recipe.image"
+                    :image="picture.image"
+                    :files="picture.files"
                     size="head"
+                  />
+                  <RecipeImageMark
+                    v-if="own && imageStatus"
+                    class="picture-mark"
+                    large
+                    :mark="imageStatus.mark"
+                    :upload="waitingImage.kind.value === 'new'"
+                    :progress="imageStatus.progress"
+                    :cancelable="waitingImage.state.value !== 'sending'"
+                    @cancel="waitingImage.cancel"
                   />
                 </div>
                 <RecipeTitleTag :title="recipe.title" :lang="recipe.locale" />
@@ -245,6 +274,12 @@ function toList() {
               </div>
             </template>
 
+            <RecipeImageWaiting
+              v-if="own && recipe"
+              ref="waitingParts"
+              :recipe="recipe"
+              :waiting="waitingImage"
+            />
             <RecipeDraftHint v-if="draft" :recipe-id="id" />
           </div>
 
@@ -337,6 +372,7 @@ function toList() {
 /* As high as on the board at 390px, then it grows with the page. The width
    is set, or the least height would widen it on a smaller phone. */
 .picture {
+  position: relative;
   width: 100%;
   aspect-ratio: 366 / 184;
   min-height: 184px;
@@ -345,6 +381,14 @@ function toList() {
   border: var(--border-width-lg) solid var(--color-on-accent);
   border-radius: 28px;
   box-shadow: 0 5px 0 var(--color-shadow);
+}
+
+/* As on its board, clear of the round corner. */
+.picture-mark {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
 }
 
 /* A photo gets more height on the phone (board "rezepte-ansicht-d-fremd"),

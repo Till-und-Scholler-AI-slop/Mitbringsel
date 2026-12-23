@@ -1845,3 +1845,44 @@ describe('two tabs', () => {
     await vi.waitFor(async () => expect(await stored(data)).toEqual([]))
   })
 })
+
+describe('onImageResult', () => {
+  it('tells once how sending ended, whoever asked for it', async () => {
+    const { store } = await openTab()
+    const heard = vi.fn()
+    const stop = store.onImageResult(heard)
+    server.fail('putImage')
+    await edit(store, choose())
+    // The status is up to date by then: a page can go by both.
+    heard.mockImplementationOnce(() => expect(store.imageStatus(R1)).toBeNull())
+    const again = store.sendImage(R1)
+    void store.sendImage(R1)
+    await again
+    await flushPromises()
+
+    expect(heard.mock.calls).toEqual([
+      [R1, { kind: 'waiting', code: ERROR_CODE_NETWORK, retryAfterSeconds: undefined }],
+      [R1, { kind: 'sent' }],
+    ])
+
+    stop()
+    await edit(store, choose(2))
+    await flushPromises()
+    expect(heard).toHaveBeenCalledTimes(2)
+  })
+
+  it('stays quiet once another user is there, and with nothing to send', async () => {
+    const { store } = await openTab()
+    const heard = vi.fn()
+    store.onImageResult(heard)
+    await store.sendImage(R1)
+    const { held, image } = await uploading(store)
+
+    store.reset()
+    held.resolve()
+    await image
+    await flushPromises()
+
+    expect(heard).not.toHaveBeenCalled()
+  })
+})

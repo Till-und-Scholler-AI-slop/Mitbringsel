@@ -1,0 +1,127 @@
+import { computed, nextTick, ref, watch } from 'vue'
+
+import type { ImageChangeKind } from '@/services/recipeImageChange'
+import type { ImageResult } from '@/stores/recipeImages'
+import { useRecipeImageNewsStore } from '@/stores/recipeImageNews'
+import { useRecipesStore } from '@/stores/recipes'
+
+/**
+ * What the card says: the change is being sent, waits, was refused by the
+ * server for good, or the image was changed on another device as well.
+ */
+export type WaitingState = 'sending' | 'waiting' | 'refused' | 'conflict'
+
+/**
+ * The image of an own recipe that is not on the server yet, for the page of
+ * the recipe (#285, design "rezepte-bild2-*"): what the mark on the picture
+ * and the card say, and what the user can do. The question between two
+ * images opens by itself only for the outcome of a sending the user asked
+ * for (saving, "Erneut versuchen"); otherwise the card leads to it.
+ */
+export function useWaitingImage(id: () => string) {
+  const recipes = useRecipesStore()
+  const news = useRecipeImageNewsStore()
+
+  const status = computed(() => recipes.imageStatus(id()))
+  const kind = computed<ImageChangeKind>(() => {
+    const { files, image } = recipes.shownImage(id())
+    if (files) return 'new'
+    return image ? 'crop' : 'removed'
+  })
+
+  /** Whether the question between two images is open. */
+  const asking = ref(false)
+  /** Whether the question before throwing it away is open. */
+  const discarding = ref(false)
+  /** Sent from the card: it stays while it is sent, so the page does not jump. */
+  const fromCard = ref(false)
+  /** The outcome of the last try on this page, or that it was thrown away. */
+  const outcome = ref<ImageResult['kind'] | 'discarded' | null>(null)
+  /** The error code of the last try, while the change waits because of it. */
+  const failure = ref<string | null>(null)
+
+  function clear() {
+    asking.value = false
+    discarding.value = false
+    fromCard.value = false
+    outcome.value = null
+    failure.value = null
+  }
+
+  /** null: no card. Straight after saving the mark is enough while it is sent. */
+  const state = computed<WaitingState | null>(() => {
+    const now = status.value
+    if (!now) return null
+    if (now.mark === 'sending') return fromCard.value ? 'sending' : null
+    if (now.mark === 'refused') return 'refused'
+    return now.conflict ? 'conflict' : 'waiting'
+  })
+
+  watch(id, clear)
+  watch(
+    [id, () => news.news],
+    () => {
+      const result = news.take(id())
+      if (!result) return
+      clear()
+      outcome.value = result.kind
+      if (result.kind === 'waiting') failure.value = result.code
+      asking.value = result.kind === 'conflict'
+    },
+    { immediate: true },
+  )
+
+  // The outcome comes back as news (useRecipeImageResults).
+  function send(start: (id: string) => unknown) {
+    clear()
+    fromCard.value = true
+    start(id())
+  }
+
+  return {
+    status,
+    kind,
+    state,
+    asking,
+    discarding,
+    outcome,
+    failure,
+    /** "Erneut versuchen". */
+    retry: () => send(recipes.sendImage),
+    /** Stops sending; the change waits as before. */
+    cancel: () => recipes.cancelImage(id()),
+    /** Throws the change away: the image of the server shows again. */
+    discard() {
+      clear()
+      recipes.discardImage(id())
+      outcome.value = 'discarded'
+    },
+    /** The answers to the question between two images. */
+    takeMine: () => send(recipes.takeMyImage),
+    takeTheirs() {
+      clear()
+      recipes.takeOtherImage(id())
+    },
+  }
+}
+
+/** The waiting image of the page of a recipe (useWaitingImage). */
+export type WaitingImage = ReturnType<typeof useWaitingImage>
+
+const isFocusSet = () => document.activeElement !== null && document.activeElement !== document.body
+
+/**
+ * Every step takes away the button that led to it (on the mark, on the card
+ * or in a sheet), and the focus with it: it then goes to `place`. Called by
+ * the page that shows all of them, so that this looks where the focus is
+ * before any of them is drawn again.
+ */
+export function useWaitingImageFocus(waiting: WaitingImage, place: () => HTMLElement | null) {
+  const { status, state, asking, discarding } = waiting
+  watch([state, () => status.value?.mark, asking, discarding], async () => {
+    if (!isFocusSet()) return
+    // After the page was drawn and a sheet has given its focus back.
+    await nextTick()
+    if (!isFocusSet()) place()?.focus({ preventScroll: true })
+  })
+}
