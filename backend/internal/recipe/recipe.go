@@ -410,7 +410,20 @@ type NewRecipe struct {
 	// the recipe is stored without one (no error, the contract of
 	// createRecipe).
 	CopiedFromID uuid.UUID
-	Content      Content
+	// CopyImage asks for a copy of the original's image; nil for none.
+	CopyImage *CopyImage
+	Content   Content
+}
+
+// CopyImage says which image a copy of a recipe takes along.
+type CopyImage struct {
+	// ID is the ID of the new image, picked by the client like
+	// NewImage.ID.
+	ID uuid.UUID
+	// OriginalID is the image the user saw. If the original has another one
+	// by now, nothing is copied.
+	OriginalID uuid.UUID
+	Crop       Crop
 }
 
 // Repository stores recipes. Like group.Repository it lives here, at the
@@ -452,6 +465,10 @@ type Repository interface {
 	// draws a new ServerSeq, but only if author wrote the recipe and its
 	// ServerSeq is still baseSeq. false means nothing changed.
 	UpdateIfCurrent(ctx context.Context, id, author uuid.UUID, baseSeq int64, c Content) (bool, error)
+	// InsertImageCopy gives a recipe that was just inserted its own copy of
+	// the image of original. false means nothing was stored: author may not
+	// read the original (any more), or its image has other files by now.
+	InsertImageCopy(ctx context.Context, id, author, original uuid.UUID, img CopyImage, files CopiedFiles) (bool, error)
 	// ReplaceIngredients replaces all ingredients of the recipe.
 	ReplaceIngredients(ctx context.Context, id uuid.UUID, ingredients []Ingredient) error
 	// Delete removes the recipe if author wrote it. false means no such

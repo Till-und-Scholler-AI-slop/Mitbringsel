@@ -15,6 +15,7 @@ defineProps<{
   title: string
   image: RecipeImage | null
   files: ShownImage['files']
+  source?: ShownImage['source']
 }>()
 
 const { t } = useI18n()
@@ -29,6 +30,7 @@ const { t } = useI18n()
           :title="title"
           :image="image"
           :files="files"
+          :source="source"
           size="tile"
         />
       </div>
@@ -41,6 +43,7 @@ const { t } = useI18n()
           :title="title"
           :image="image"
           :files="files"
+          :source="source"
           size="head"
         />
         <span class="tag" />

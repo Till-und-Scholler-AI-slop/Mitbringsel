@@ -80,7 +80,7 @@ func TestLockOrder_deletions(t *testing.T) {
 	defer cancel()
 	groups := group.NewService(d.groups, nil)
 	accounts := account.NewService(account.NewPostgresRepository(d.pool), nil)
-	recipes := recipe.NewService(recipe.NewPostgresRepository(d.pool))
+	recipes := recipe.NewService(recipe.NewPostgresRepository(d.pool), nil)
 	clock := func() HLC { return mustHLC(t, time.Now(), 0, "anna") }
 
 	type operation struct {
@@ -211,7 +211,7 @@ func TestLockOrder_move(t *testing.T) {
 	d := newBatchDB(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*batchTimeout)
 	defer cancel()
-	recipes := recipe.NewService(recipe.NewPostgresRepository(d.pool))
+	recipes := recipe.NewService(recipe.NewPostgresRepository(d.pool), nil)
 	h := d.sharedHome(t)
 	target, err := d.lists.Create(ctx, h.anna, h.groupID, "Drogerie", "")
 	if err != nil {
@@ -264,7 +264,7 @@ func TestLockOrder_tombstones(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*batchTimeout)
 	defer cancel()
 	accounts := account.NewService(account.NewPostgresRepository(d.pool), nil)
-	recipes := recipe.NewService(recipe.NewPostgresRepository(d.pool))
+	recipes := recipe.NewService(recipe.NewPostgresRepository(d.pool), nil)
 	cutoff := time.Now().Add(-time.Hour)
 	cleanup := func() error {
 		_, err := d.repo.DeleteTombstones(ctx, cutoff)
@@ -462,7 +462,7 @@ func TestLockOrder_recipeImage(t *testing.T) {
 	accounts := account.NewService(account.NewPostgresRepository(d.pool), nil)
 
 	for name, del := range map[string]func(h sharedHome) error{
-		"recipe":  func(h sharedHome) error { return recipe.NewService(repo).Delete(ctx, h.dora, h.recipeID) },
+		"recipe":  func(h sharedHome) error { return recipe.NewService(repo, nil).Delete(ctx, h.dora, h.recipeID) },
 		"account": func(h sharedHome) error { return accounts.Delete(ctx, h.dora, account.Request{}) },
 	} {
 		for _, removeFirst := range []bool{true, false} {

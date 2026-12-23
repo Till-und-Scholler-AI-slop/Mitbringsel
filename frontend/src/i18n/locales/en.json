@@ -1436,7 +1436,9 @@
         "offline": "No connection. Your draft stays on this device.",
         "noDraft": "This draft was discarded.",
         "overwritten": "Saved",
-        "overwrittenDetail": "Your version now applies on all devices."
+        "overwrittenDetail": "Your version now applies on all devices.",
+        "imageMissing": "The picture is missing",
+        "imageMissingDetail": "It could not be taken over from the original. You can add your own under “Edit”."
       },
       "conflict": {
         "title": "Changed elsewhere",
