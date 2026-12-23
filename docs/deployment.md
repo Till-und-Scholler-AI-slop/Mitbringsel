@@ -105,6 +105,7 @@ Secrets liegen ausschließlich in den GitHub Environments `staging` und `product
 
 `deploy.sh` auf dem Server:
 
+- bricht ab, bevor es etwas ändert, wenn auf der Platte des Ordners oder der von Docker weniger als 2 GiB frei sind: Läuft sie mittendrin voll, scheitert auch das Zurückrollen. Das gilt auch, wenn man von Hand auf eine ältere Version zurückgeht, deren `deploy.sh` die Prüfung schon enthält. Lässt sich der Platz nicht lesen, warnt es nur,
 - meldet sich mit einer temporären Docker-Konfiguration bei GHCR an, sodass kein Token liegen bleibt und Logins anderer Projekte desselben Users unberührt bleiben,
 - sichert die aktiven Compose-Dateien nach `previous/` und merkt sich das bisherige `IMAGE_TAG`,
 - installiert die neuen Dateien, setzt `IMAGE_TAG` in der `.env`, zieht nur `backend` und `web` (PostgreSQL wird bewusst nicht bei jedem Deployment aktualisiert, weil das die Datenbank neu startet),
