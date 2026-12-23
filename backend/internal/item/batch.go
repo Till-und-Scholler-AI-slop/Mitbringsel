@@ -84,11 +84,12 @@ type batchRun struct {
 	listID  uuid.UUID
 	actor   uuid.UUID
 	batch   Batch
-	// sent is the clock of the batch as the device sent it. It is the same
-	// every time the batch arrives, so it recognises a repeat.
+	// sent is the clock of the batch as the device sent it. Changes to
+	// existing items are merged with it (see Accept). It is the same every
+	// time the batch arrives, so it also recognises a repeat.
 	sent HLC
 	// clocks are the ones of a new item: every field has the clock of the
-	// batch, or the server time if that clock ran too far ahead (see Merge).
+	// batch, or the server time if that clock ran too far ahead (see Accept).
 	clocks Clocks
 	now    time.Time
 
@@ -267,9 +268,9 @@ func (r *batchRun) update(ctx context.Context, u BatchUpdate) error {
 	if !known {
 		return r.create(ctx, u.Fallback)
 	}
-	incoming := Clocks{FieldQuantity: r.clocks[FieldQuantity], FieldUnit: r.clocks[FieldUnit]}
+	incoming := Clocks{FieldQuantity: r.sent, FieldUnit: r.sent}
 	if u.Note != nil {
-		incoming[FieldNote] = r.clocks[FieldNote]
+		incoming[FieldNote] = r.sent
 	}
 	// false for deleted: the clocks alone have to say whether this change is
 	// outdated. A tombstone is handled below.

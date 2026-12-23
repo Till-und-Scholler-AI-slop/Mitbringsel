@@ -264,12 +264,14 @@ func TestMerge_clockInTheFuture(t *testing.T) {
 		}
 	})
 
-	t.Run("the replaced clock can still lose", func(t *testing.T) {
-		stored := Clocks{FieldName: mustHLC(t, at.Add(time.Minute), 0, "ben")}
+	t.Run("wins against a stored clock that is newer than now", func(t *testing.T) {
+		stored := Clocks{FieldName: mustHLC(t, at.Add(time.Minute), 0, "ben"), FieldNote: mustHLC(t, at.Add(-time.Minute), 0, "ben")}
 		wrongClock := mustHLC(t, at.AddDate(1, 0, 0), 0, "anna")
-		got, err := Merge(stored, Clocks{FieldName: wrongClock}, false, at)
-		if err != nil || len(got) != 0 {
-			t.Errorf("Merge() = %v, %v, want nothing to win: the stored change is newer than now", got, err)
+		got, err := Merge(stored, Clocks{FieldName: wrongClock, FieldNote: wrongClock}, false, at)
+		// Each field gets the clock it needs, so they can differ.
+		want := Clocks{FieldName: mustHLC(t, at.Add(time.Minute), 1, "anna"), FieldNote: mustHLC(t, at, 0, "anna")}
+		if err != nil || !maps.Equal(got, want) {
+			t.Errorf("Merge() = %v, %v, want %v", got, err, want)
 		}
 	})
 }

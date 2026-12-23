@@ -1166,7 +1166,7 @@ export function defineItemsStore(
         }
       } else if (answer.kind === 'setCategory' && change.kind === 'setCategory') {
         // The answer, not what we sent: someone else may have won, and the
-        // server sets a clock that is too far ahead to its own time.
+        // server stores a smaller clock for one that is too far ahead.
         suggestions?.takeCategory(change.groupId, answer.suggestion)
       }
     }

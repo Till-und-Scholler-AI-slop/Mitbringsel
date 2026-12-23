@@ -251,7 +251,7 @@ func (s *Service) Get(ctx context.Context, actor, itemID uuid.UUID) (Item, error
 
 // Update applies a change to an item and returns the item as it is stored
 // afterwards. The change is merged per field: a field only changes if the
-// clock is newer than the one stored for it (see Merge). A field that loses
+// clock is newer than the one stored for it (see Accept). A field that loses
 // keeps its value, the other fields of the same change still apply. If
 // nothing wins, or the item is deleted, the stored item comes back
 // unchanged; check Deleted.
@@ -324,7 +324,7 @@ func (s *Service) Update(ctx context.Context, actor, itemID uuid.UUID, change Ch
 			// the target list. Only now that the move has won: an outdated
 			// move must not reorder the item in its current list.
 			if !change.SortKey.Set {
-				if err := appendMoved(ctx, tx, current, &apply, won, now); err != nil {
+				if err := appendMoved(ctx, tx, current, &apply, won, clock, now); err != nil {
 					return err
 				}
 			}
@@ -599,11 +599,10 @@ func keyAfter(last string) (string, error) {
 
 // appendMoved gives an item that has just won a move without a sort key a key
 // at the end of the target list. The key merges like one the client sent,
-// with the clock of the move: it is only written if no newer reorder of the
-// item is stored. If it wins, it joins won and apply.
-func appendMoved(ctx context.Context, tx Repository, current Item, apply *Change, won Clocks, now time.Time) error {
-	clock := won[FieldList]
-	keyWon, err := Merge(current.Clocks, Clocks{FieldSortKey: clock}, false, now)
+// with the clock of the move as it was sent: it is only written if no newer
+// reorder of the item is stored. If it wins, it joins won and apply.
+func appendMoved(ctx context.Context, tx Repository, current Item, apply *Change, won Clocks, sent HLC, now time.Time) error {
+	keyWon, err := Merge(current.Clocks, Clocks{FieldSortKey: sent}, false, now)
 	if err != nil {
 		return err
 	}

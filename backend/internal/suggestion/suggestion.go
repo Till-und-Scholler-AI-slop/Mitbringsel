@@ -74,7 +74,7 @@ type CategoryUpdate struct {
 	GroupID  uuid.UUID
 	Name     string
 	Category *string
-	// Clock is a valid item.HLC.
+	// Clock is the valid item.HLC to store, already limited by item.Accept.
 	Clock string
 	// SetAt becomes LastUsedAt if the name has no entry yet.
 	SetAt time.Time

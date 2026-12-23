@@ -51,12 +51,11 @@ func (s *Service) Set(ctx context.Context, actor, groupID uuid.UUID, a Assignmen
 	if a.Category != nil && !a.Category.Valid() {
 		return suggestion.Suggestion{}, fmt.Errorf("%w: %q", ErrInvalidCategory, *a.Category)
 	}
-	now := s.now()
-	if a.Clock, err = item.LimitSkew(a.Clock, now); err != nil {
+	if a.Clock, err = item.ParseHLC(string(a.Clock)); err != nil {
 		return suggestion.Suggestion{}, err
 	}
 
-	stored, changed, err := s.repo.Set(ctx, groupID, a, now)
+	stored, changed, err := s.repo.Set(ctx, groupID, a, s.now())
 	if err != nil {
 		return suggestion.Suggestion{}, fmt.Errorf("set item category: %w", err)
 	}
