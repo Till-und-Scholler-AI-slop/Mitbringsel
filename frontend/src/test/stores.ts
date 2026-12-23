@@ -170,6 +170,8 @@ function createFakeLocalData(): MockedService<LocalData> {
     readRecipeDrafts: vi.fn<LocalData['readRecipeDrafts']>().mockResolvedValue(null),
     writeRecipeDraft: vi.fn<LocalData['writeRecipeDraft']>().mockResolvedValue(undefined),
     removeRecipeDraft: vi.fn<LocalData['removeRecipeDraft']>().mockResolvedValue(undefined),
+    readRecipeImages: vi.fn<LocalData['readRecipeImages']>().mockResolvedValue(null),
+    updateRecipeImage: vi.fn<LocalData['updateRecipeImage']>().mockResolvedValue(true),
     clear: vi.fn<LocalData['clear']>().mockResolvedValue(undefined),
     onOpenedLate: vi.fn<LocalData['onOpenedLate']>(() => () => {}),
   }
@@ -288,6 +290,9 @@ function createFakeServices(): FakeServices {
       remove: vi.fn<RecipesService['remove']>(),
       save: vi.fn<RecipesService['save']>(),
       unsave: vi.fn<RecipesService['unsave']>(),
+      putImage: vi.fn<RecipesService['putImage']>(),
+      setImageCrop: vi.fn<RecipesService['setImageCrop']>(),
+      removeImage: vi.fn<RecipesService['removeImage']>(),
     },
   }
 }

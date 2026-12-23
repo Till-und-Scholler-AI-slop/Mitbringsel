@@ -9,7 +9,7 @@ import type { OutboxEntry } from '@/services/sync/outbox'
 import type { UnsentReader } from '@/services/unsentData'
 import { useAuthStore } from '@/stores/auth'
 import { useToastsStore } from '@/stores/toasts'
-import { makeRecipe, makeUser } from '@/test/fixtures'
+import { makeNewImage, makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
 import { createFakeStores, type FakeServices } from '@/test/stores'
 
@@ -52,6 +52,7 @@ async function setup(signedIn = true) {
     readOutbox: vi.fn<UnsentReader['readOutbox']>().mockResolvedValue([]),
     readRecipes: vi.fn<UnsentReader['readRecipes']>().mockResolvedValue([SAVED]),
     readRecipeDrafts: vi.fn<UnsentReader['readRecipeDrafts']>().mockResolvedValue([]),
+    readRecipeImages: vi.fn<UnsentReader['readRecipeImages']>().mockResolvedValue([]),
   }
   const router = createTestRouter()
   await router.push('/')
@@ -151,6 +152,20 @@ describe('useLogout', () => {
     expect(confirmOpen.value).toBe(true)
     expect(pendingCount.value).toBe(0)
     expect(unsavedDrafts.value).toBe(1)
+    expect(authService.logout).not.toHaveBeenCalled()
+  })
+
+  it('asks for confirmation when only a recipe image would be lost', async () => {
+    const { storage, logout, confirmOpen, pendingCount, unsentImages } = await setup()
+    vi.mocked(storage.readRecipeImages).mockResolvedValue([
+      { id: SAVED.id, waiting: makeNewImage(), attempts: [] },
+    ])
+
+    await logout()
+
+    expect(confirmOpen.value).toBe(true)
+    expect(pendingCount.value).toBe(0)
+    expect(unsentImages.value).toBe(1)
     expect(authService.logout).not.toHaveBeenCalled()
   })
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { stubFetch, withSignal } from '@/test/helpers'
+import { stubFetch, stubXhr, withSignal } from '@/test/helpers'
 
 import {
   ApiError,
@@ -14,9 +14,12 @@ import {
   apiPostJson,
   apiPut,
   apiPutJson,
+  apiUpload,
+  ERROR_CODE_NETWORK,
   ERROR_CODE_UNKNOWN,
   REQUEST_TIMEOUT_MS,
   setUnauthenticatedHandler,
+  UPLOAD_TIMEOUT_MS,
 } from '../client'
 
 afterEach(() => {
@@ -416,6 +419,82 @@ describe('timeout', () => {
       }),
     )
     expect(call.error).toMatchObject({ code: 'NETWORK', status: undefined })
+  })
+})
+
+describe('apiUpload', () => {
+  it('sends the form with PUT and answers the parsed body', async () => {
+    const requests = stubXhr()
+    const form = new FormData()
+
+    const answer = apiUpload('/files', form)
+    const [xhr] = requests
+    expect(xhr).toMatchObject({ method: 'PUT', url: '/api/v1/files', body: form })
+    // The server itself gives up after 60 seconds and says so.
+    expect(xhr!.timeout).toBe(UPLOAD_TIMEOUT_MS)
+    expect(UPLOAD_TIMEOUT_MS).toBeGreaterThan(60_000)
+
+    xhr!.answer(200, { ok: true })
+    await expect(answer).resolves.toEqual({ ok: true })
+  })
+
+  it('tells how much was sent, in whole percent', async () => {
+    const requests = stubXhr()
+    const onProgress = vi.fn()
+    const answer = apiUpload('/files', new FormData(), { onProgress })
+    const { onprogress } = requests[0]!.upload
+
+    onprogress?.({ lengthComputable: true, loaded: 1, total: 3 })
+    onprogress?.({ lengthComputable: false, loaded: 2, total: 0 })
+    onprogress?.({ lengthComputable: true, loaded: 3, total: 3 })
+    requests[0]!.answer(200, {})
+    await answer
+
+    expect(onProgress.mock.calls).toEqual([[33], [100]])
+  })
+
+  it.each(['onerror', 'ontimeout'] as const)('fails as NETWORK on %s', async (event) => {
+    const requests = stubXhr()
+    const answer = apiUpload('/files', new FormData())
+    requests[0]![event]?.()
+    await expect(answer).rejects.toMatchObject({ code: ERROR_CODE_NETWORK, status: undefined })
+  })
+
+  it('fails as NETWORK when it is aborted, also before it starts', async () => {
+    const requests = stubXhr()
+    const controller = new AbortController()
+    const answer = apiUpload('/files', new FormData(), { signal: controller.signal })
+
+    controller.abort()
+    await expect(answer).rejects.toMatchObject({ code: ERROR_CODE_NETWORK })
+
+    const late = apiUpload('/files', new FormData(), { signal: controller.signal })
+    await expect(late).rejects.toMatchObject({ code: ERROR_CODE_NETWORK })
+    expect(requests[1]!.body).toBeUndefined()
+  })
+
+  it('maps errors like the other calls: code, Retry-After, proxy page, 401', async () => {
+    const requests = stubXhr()
+    const onUnauthenticated = vi.fn()
+    setUnauthenticatedHandler(onUnauthenticated)
+    const upload = (status: number, body: unknown, headers = {}) => {
+      const answer = apiUpload('/files', new FormData())
+      requests.at(-1)!.answer(status, body, headers)
+      return answer
+    }
+
+    await expect(
+      upload(429, { error: { code: 'RATE_LIMITED' } }, { 'Retry-After': '7' }),
+    ).rejects.toMatchObject({ code: 'RATE_LIMITED', status: 429, retryAfterSeconds: 7 })
+    await expect(upload(502, '<html>')).rejects.toMatchObject({
+      code: ERROR_CODE_UNKNOWN,
+      status: 502,
+    })
+    expect(onUnauthenticated).not.toHaveBeenCalled()
+    await expect(upload(401, { error: { code: 'UNAUTHENTICATED' } })).rejects.toMatchObject({
+      status: 401,
+    })
+    expect(onUnauthenticated).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -18,6 +18,7 @@ import {
 import { localData } from '@/services/storage/localData'
 import { readUnsentData, type UnsentReader } from '@/services/unsentData'
 import { useAuthStore } from '@/stores/auth'
+import { useRecipesStore } from '@/stores/recipes'
 import type { AccountDeletionPreview } from '@/types/api'
 
 /** The status code and error code the server answers when the groups changed. */
@@ -42,8 +43,9 @@ export type AccountDeletionPhase = 'loading' | 'loadError' | 'ready' | 'sending'
  *
  * What would be lost on this device is read from local data, so other tabs
  * count too: unsent changes (`pendingCount`), the recipes whose ingredients
- * are among them (`unsentRecipes`) and recipe drafts that change something
- * (`unsavedDrafts`).
+ * are among them (`unsentRecipes`), recipe drafts that change something
+ * (`unsavedDrafts`) and images of recipes not sent yet (`unsentImages`).
+ * Images the device could not store count as well, from this tab only.
  */
 export function useAccountDeletion(
   service: AccountDeletionService = accountDeletionService,
@@ -51,6 +53,7 @@ export function useAccountDeletion(
 ) {
   const { t } = useI18n()
   const auth = useAuthStore()
+  const recipeStore = useRecipesStore()
   const router = useRouter()
   const { online } = useOnlineStatus()
 
@@ -65,6 +68,7 @@ export function useAccountDeletion(
   const changedGroupIds = ref<ReadonlySet<string>>(new Set())
   const pendingCount = ref(0)
   const unsavedDrafts = ref(0)
+  const unsentImages = ref(0)
   const unsentRecipes = ref<string[]>([])
   const sendFailed = ref(false)
   const isOpen = ref(false)
@@ -96,7 +100,9 @@ export function useAccountDeletion(
       const userId = auth.user?.id
       const [fresh, unsent] = await Promise.all([
         service.getPreview(),
-        userId ? readUnsentData(storage, userId) : { pending: 0, drafts: 0, recipes: [] },
+        userId
+          ? readUnsentData(storage, userId, recipeStore.imagesOnlyInThisTab())
+          : { pending: 0, drafts: 0, images: 0, recipes: [] },
       ])
       if (run !== loadRun) return false
       if (stale) {
@@ -112,6 +118,7 @@ export function useAccountDeletion(
       preview.value = fresh
       pendingCount.value = unsent.pending
       unsavedDrafts.value = unsent.drafts
+      unsentImages.value = unsent.images
       unsentRecipes.value = unsent.recipes
       phase.value = 'ready'
       return true
@@ -134,6 +141,7 @@ export function useAccountDeletion(
     changedGroupIds.value = new Set()
     pendingCount.value = 0
     unsavedDrafts.value = 0
+    unsentImages.value = 0
     unsentRecipes.value = []
     sendFailed.value = false
     stale = null
@@ -204,6 +212,7 @@ export function useAccountDeletion(
     changedGroupIds,
     pendingCount,
     unsavedDrafts,
+    unsentImages,
     unsentRecipes,
     online,
     sendError,

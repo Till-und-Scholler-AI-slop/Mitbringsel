@@ -11,11 +11,20 @@ import {
 } from '@/services/recipeContent'
 import { draftChanges } from '@/services/recipeEditor'
 import { newerImage } from '@/services/recipeImage'
+import type { ImageCrop, ImageEntry } from '@/services/recipeImageChange'
+import type { ShrunkPhoto } from '@/services/shrinkPhoto'
 import { localData, type LocalData } from '@/services/storage/localData'
 import { createPersistQueue } from '@/services/storage/persistQueue'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
+import {
+  createRecipeImages,
+  type DraftImage,
+  type ImageResult,
+  type RecipeImagesLocal,
+  type ShownImage,
+} from '@/stores/recipeImages'
 import { newerByServerSeq, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
 import type {
   ApiErrorCode,
@@ -33,8 +42,12 @@ export type { RecipeDraft } from '@/services/recipeContent'
  * In every case but `saved` the draft stays.
  */
 export type SaveResult =
-  /** Stored on the server; the draft is gone (unless it changed meanwhile). */
-  | { kind: 'saved'; recipe: Recipe }
+  /**
+   * Stored on the server; the draft is gone (unless it changed meanwhile).
+   * `image` is there if an image waits: it is being sent now, the recipe
+   * does not wait for it.
+   */
+  | { kind: 'saved'; recipe: Recipe; image?: Promise<ImageResult> }
   /** No network or a timeout: nothing is sent later on its own. */
   | { kind: 'offline' }
   /** Saved elsewhere since the draft started; `current` is the newest version. */
@@ -69,6 +82,7 @@ export type RecipesLocal = Pick<
   LocalData,
   'readRecipes' | 'writeRecipes' | 'readRecipeDrafts' | 'writeRecipeDraft' | 'removeRecipeDraft'
 > &
+  RecipeImagesLocal &
   Partial<Pick<LocalData, 'onOpenedLate'>>
 
 /** How old the last successful sync may be before syncIfStale() syncs again (ADR 0016). */
@@ -147,6 +161,10 @@ function changedAt(entry: MineEntry): number {
  * live on the device. Membership and bookmarks decide what the collection
  * holds, so `groupChanged` and `groupRemoved` (from `events`) and setSaved()
  * sync again.
+ *
+ * What changes about the image of a recipe before the server has it lives in
+ * a part of its own (recipeImages.ts), which is told here when a draft or a
+ * recipe comes or goes.
  */
 export function defineRecipesStore(
   service: RecipesService,
@@ -209,8 +227,42 @@ export function defineRecipesStore(
     // Recipes whose stored copy has to be written or removed.
     const dirtyRecipes = new Set<string>()
 
+    const images = createRecipeImages(service, storage, {
+      currentUserId,
+      serverImage(id) {
+        const { image = null, imageSeq = 0 } = toRaw(recipes.value[id]) ?? {}
+        return { image: copyOf(image), imageSeq }
+      },
+      adoptImage,
+      async recipeGone(id) {
+        const started = generation
+        // A draft another tab writes keeps the photo as well, also if it
+        // cannot be read (null).
+        const stored = await readStoredDraft(id)
+        if (started !== generation) return
+        const draftStays = drafts.value[id] !== undefined || stored !== undefined
+        if (recipes.value[id]) dropRecipe(id, draftStays)
+        goneElsewhere.value.add(id)
+      },
+      // Another tab did it, or a change here (changeDraftImage then also
+      // stores the draft).
+      draftImageChanged(id) {
+        const held = drafts.value[id]
+        if (held) drafts.value[id] = withImageChange(toRaw(held))
+      },
+    })
+
+    // Which change of the image a draft has is only decided there, never by
+    // the draft: two tabs write drafts over each other, and what one of them
+    // says about the image may be old. So it is set whenever a draft comes
+    // in here, and not stored with it.
+    function withImageChange(draft: RecipeDraft): RecipeDraft {
+      return { ...draft, imageChange: images.draftChange(draft.id) }
+    }
+
     function reset() {
       generation++
+      images.reset()
       recipes.value = {}
       drafts.value = {}
       status.value = 'idle'
@@ -264,7 +316,7 @@ export function defineRecipesStore(
       persistQueue.schedule(draftKey(id), () => {
         const draft = drafts.value[id]
         return draft
-          ? storage.writeRecipeDraft(userId, toRaw(draft))
+          ? storage.writeRecipeDraft(userId, { ...toRaw(draft), imageChange: undefined })
           : storage.removeRecipeDraft(userId, id)
       })
     }
@@ -279,19 +331,26 @@ export function defineRecipesStore(
       touchedRecipes.add(recipe.id)
       changedAtClock.set(recipe.id, ++clock)
       persistRecipes([recipe.id])
+      images.noticeServer(recipe.id, recipe)
     }
 
     // Takes over the image an answer names for an own recipe, if it is newer
     // than the one held. A new image does not change the serverSeq, so
-    // nothing else would load it.
-    function adoptImage(id: string, server: RecipeImageState) {
+    // nothing else would load it. An older one counts only if it was asked
+    // for while this one was held (`heldSeq`): the server went back.
+    function adoptImage(id: string, server: RecipeImageState, heldSeq?: number) {
+      images.noticeServer(id, server)
       const held = toRaw(recipes.value[id])
-      if (!held || held.imageSeq >= server.imageSeq) return
-      recipes.value[id] = { ...held, ...newerImage(held, server) }
+      if (!held || held.imageSeq === server.imageSeq) return
+      if (held.imageSeq > server.imageSeq && held.imageSeq !== heldSeq) return
+      const { image, imageSeq } = server
+      recipes.value[id] = { ...held, image, imageSeq }
       persistRecipes([id])
     }
 
-    function dropRecipe(id: string) {
+    // The image that waited goes too; a photo stays with a draft that stays.
+    function dropRecipe(id: string, draftStays = drafts.value[id] !== undefined) {
+      changeDraftImage(id, () => images.dropRecipe(id, draftStays))
       delete recipes.value[id]
       touchedRecipes.add(id)
       changedAtClock.set(id, ++clock)
@@ -299,7 +358,7 @@ export function defineRecipesStore(
     }
 
     function setDraft(draft: RecipeDraft, persist: boolean) {
-      drafts.value[draft.id] = draft
+      drafts.value[draft.id] = withImageChange(draft)
       touchedDrafts.add(draft.id)
       newerOnDevice.delete(draft.id)
       draftRevisions.set(draft.id, (draftRevisions.get(draft.id) ?? 0) + 1)
@@ -308,7 +367,18 @@ export function defineRecipesStore(
       persistDraft(draft.id)
     }
 
+    // Runs a change of the images. If the draft of `id` has another image
+    // then, that is a change of the draft, stored like any other.
+    function changeDraftImage(id: string, change: () => void) {
+      const before = images.draftChange(id)
+      change()
+      const held = drafts.value[id]
+      if (!held || images.draftChange(id) === before) return
+      setDraft({ ...toRaw(held), updatedAt: new Date().toISOString() }, true)
+    }
+
     function dropDraft(id: string) {
+      images.dropDraft(id)
       delete drafts.value[id]
       changedDrafts.delete(id)
       newerOnDevice.delete(id)
@@ -317,15 +387,36 @@ export function defineRecipesStore(
       persistDraft(id)
     }
 
-    // The drafts as stored on this device, e.g. by another tab.
-    async function readStoredDrafts(): Promise<RecipeDraft[]> {
+    // The drafts as stored on this device, e.g. by another tab, and with
+    // them the images. These last: a tab stores an image before the draft.
+    // null if they cannot be read: that is not the same as none.
+    async function readStoredDrafts(): Promise<RecipeDraft[] | null> {
       const userId = currentUserId()
-      if (!userId) return []
-      return (await storage.readRecipeDrafts(userId)) ?? []
+      if (!userId) return null
+      const stored = await storage.readRecipeDrafts(userId)
+      await images.refresh()
+      return stored && stored.map(withImageChange)
     }
 
-    async function readStoredDraft(id: string): Promise<RecipeDraft | undefined> {
-      return (await readStoredDrafts()).find((d) => d.id === id)
+    // A draft of a saved recipe that changes nothing yet.
+    function draftFrom(recipe: Recipe): RecipeDraft {
+      const now = new Date().toISOString()
+      return {
+        id: recipe.id,
+        baseSeq: recipe.serverSeq,
+        // For keepAsNew(), which creates the recipe again.
+        copiedFromId: recipe.copiedFrom?.recipeId,
+        content: contentOf(recipe),
+        editor: null,
+        createdAt: now,
+        updatedAt: now,
+      }
+    }
+
+    // undefined if there is none, null if that cannot be read.
+    async function readStoredDraft(id: string): Promise<RecipeDraft | undefined | null> {
+      const stored = await readStoredDrafts()
+      return stored && stored.find((d) => d.id === id)
     }
 
     // The storage opened only now (#489): loadLocal() found nothing in it, and
@@ -337,9 +428,11 @@ export function defineRecipesStore(
     // Its first change replaces the one on the device, the last writer wins;
     // without one, that one is taken over when the editor goes away.
     // The recipes need nothing, the next sync() finds what is outdated.
+    // The images merge by themselves (images.refresh(), in
+    // readStoredDrafts()), before a draft here gets the key of one.
     async function mergeStoredDrafts() {
       const started = generation
-      const stored = await readStoredDrafts()
+      const stored = (await readStoredDrafts()) ?? []
       if (started !== generation) return
       const olderHere = new Set<string>()
       for (const draft of stored) {
@@ -374,23 +467,33 @@ export function defineRecipesStore(
     // it leads to the conflict sheet. A draft is never moved to the new
     // version: startEdit() builds a fresh one from it when needed.
     // `stored` is the draft as stored on the device: if another tab stored
-    // a newer one, that one is judged instead of the one here.
+    // a newer one, that one is judged instead of the one here. null: it
+    // cannot be read. Then there may be one, and a photo that waited stays
+    // for it.
     // Synchronous, so nothing changes between the check and the removal.
-    function replaceOwnRecipe(id: string, next: Recipe | null, stored: RecipeDraft | undefined) {
+    function replaceOwnRecipe(
+      id: string,
+      next: Recipe | null,
+      stored: RecipeDraft | undefined | null,
+    ) {
       const previous = recipes.value[id]
       const here = drafts.value[id]
+      let draftStays = here !== undefined || stored !== undefined
       const movesOn = !next || (previous !== undefined && next.serverSeq > previous.serverSeq)
       if (previous && here && movesOn && !heldOpen.has(id)) {
         const newer = stored && Date.parse(stored.updatedAt) > Date.parse(here.updatedAt)
         const judged = newer ? stored : here
         const onPrevious = judged.baseSeq === previous.serverSeq && !draftChanges(judged, previous)
         const saysNext = next !== null && judged.baseSeq !== null && !draftChanges(judged, next)
-        if (onPrevious || saysNext) dropDraft(id)
+        if (onPrevious || saysNext) {
+          dropDraft(id)
+          draftStays = false
+        }
       }
       if (next) {
         setRecipe(next)
       } else {
-        dropRecipe(id)
+        dropRecipe(id, draftStays)
         goneElsewhere.value.add(id)
       }
     }
@@ -409,13 +512,22 @@ export function defineRecipesStore(
         const [storedRecipes, storedDrafts] = await Promise.all([
           storage.readRecipes(userId),
           storage.readRecipeDrafts(userId),
+          images.refresh(),
         ])
         if (started !== generation) return
         for (const recipe of storedRecipes ?? []) {
           if (!touchedRecipes.has(recipe.id)) recipes.value[recipe.id] = recipe
         }
         for (const draft of storedDrafts ?? []) {
-          if (!touchedDrafts.has(draft.id)) drafts.value[draft.id] = draft
+          if (!touchedDrafts.has(draft.id)) drafts.value[draft.id] = withImageChange(draft)
+        }
+        // An image chosen for a draft that is not on the device: thrown away
+        // in a tab that did not know of the image, or the app was closed
+        // before the draft was stored. It must not lie there unseen.
+        for (const id of images.ids()) {
+          const recipe = recipes.value[id]
+          if (!images.draftChange(id) || drafts.value[id] || !recipe) continue
+          drafts.value[id] = withImageChange(draftFrom(toRaw(recipe)))
         }
       })()
       return restoring
@@ -481,6 +593,7 @@ export function defineRecipesStore(
     async function runSync() {
       const started = generation
       const startedAt = ++clock
+      const withImages = images.ids()
       const restored = loadLocal()
       if (status.value !== 'ready') status.value = 'loading'
       if (collectionStatus.value !== 'ready') collectionStatus.value = 'loading'
@@ -504,23 +617,43 @@ export function defineRecipesStore(
         const loaded = (await Promise.all(batches.map((ids) => service.getMany(ids)))).flat()
         if (started !== generation) return
         // Read last: another tab may have changed a draft since loadLocal().
-        const storedDrafts = new Map((await readStoredDrafts()).map((d) => [d.id, d]))
+        const readDrafts = await readStoredDrafts()
+        const storedDrafts = new Map((readDrafts ?? []).map((d) => [d.id, d]))
+        const storedDraft = (id: string) => readDrafts && storedDrafts.get(id)
+        // And the recipes after the drafts: a tab that saves a new recipe
+        // stores it before its draft goes, so one of both is found. Only
+        // needed for the images below.
+        const userId = currentUserId()
+        const readRecipes =
+          userId && withImages.length > 0 ? await storage.readRecipes(userId) : null
+        const storedRecipes = new Set(readRecipes?.map((r) => r.id))
         if (started !== generation) return
 
         for (const recipe of loaded) {
           // Not brought back if it was removed here while the sync ran.
           const removedMeanwhile =
             (changedAtClock.get(recipe.id) ?? 0) > startedAt && !recipes.value[recipe.id]
-          if (!removedMeanwhile) replaceOwnRecipe(recipe.id, recipe, storedDrafts.get(recipe.id))
+          if (!removedMeanwhile) replaceOwnRecipe(recipe.id, recipe, storedDraft(recipe.id))
         }
         // Requested but not answered: deleted since the collection was read.
         const answered = new Set(loaded.map((r) => r.id))
         for (const id of requested) if (!answered.has(id)) own.delete(id)
         for (const id of Object.keys(recipes.value)) {
           if (own.has(id) || (changedAtClock.get(id) ?? 0) >= startedAt) continue
-          replaceOwnRecipe(id, null, storedDrafts.get(id))
+          replaceOwnRecipe(id, null, storedDraft(id))
         }
         for (const s of summaries) if (own.has(s.id)) adoptImage(s.id, s)
+        // Images of recipes that are gone, e.g. deleted in another tab. Only
+        // those known before the collection was asked for: it cannot name a
+        // recipe another tab has saved since. And only if drafts and recipes
+        // could be read: the image may belong to one of them. A stored recipe
+        // this tab removed itself (touchedRecipes) does not count.
+        for (const id of readDrafts && readRecipes ? withImages : []) {
+          if (own.has(id) || recipes.value[id] || drafts.value[id] || storedDrafts.has(id)) continue
+          if (storedRecipes.has(id) && !touchedRecipes.has(id)) continue
+          images.dropRecipe(id, false)
+          images.dropDraft(id)
+        }
         // The draft of a saved recipe this device no longer holds (gone
         // before this sync, e.g. before a reload) is a deleted one too. One
         // saved while the sync ran is held here, so it is left out.
@@ -743,21 +876,8 @@ export function defineRecipesStore(
       if (held) return held
       const recipe = recipes.value[id]
       if (!recipe) return null
-      const now = new Date().toISOString()
       // Stored with its first change, like a new draft.
-      setDraft(
-        {
-          id,
-          baseSeq: recipe.serverSeq,
-          // For keepAsNew(), which creates the recipe again.
-          copiedFromId: recipe.copiedFrom?.recipeId,
-          content: contentOf(recipe),
-          editor: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        false,
-      )
+      setDraft(draftFrom(recipe), false)
       return drafts.value[id]!
     }
 
@@ -802,9 +922,12 @@ export function defineRecipesStore(
     ): Promise<boolean> {
       const started = generation
       const revision = draftRevisions.get(id)
+      const image = images.draftChange(id)
       const stored = await readStoredDraft(id)
       const here = drafts.value[id]
       if (started !== generation || !here || draftRevisions.get(id) !== revision) return false
+      // Another tab chose another image for this draft since.
+      if (here.imageChange && here.imageChange !== image) return false
       if (stored && Date.parse(stored.updatedAt) > Date.parse(here.updatedAt) && changes(stored)) {
         return false
       }
@@ -815,29 +938,33 @@ export function defineRecipesStore(
     /**
      * After `gone`: turns the draft into the draft of a new recipe, with a
      * new ID and no baseSeq, stored on this device. Saving it is then an
-     * ordinary create that can be repeated, also after a reload. The editor
+     * ordinary create that can be repeated, also after a reload. A new photo
+     * comes along, the image of the deleted recipe is gone. The editor
      * goes on with the returned draft (its new ID). null for an unknown draft.
      */
     function keepAsNew(id: string): RecipeDraft | null {
       const held = drafts.value[id]
       if (!held) return null
+      const newId = uuidv7()
+      images.moveDraft(id, newId)
       const renamed: RecipeDraft = {
         ...toRaw(held),
-        id: uuidv7(),
+        id: newId,
         baseSeq: null,
         updatedAt: new Date().toISOString(),
       }
       dropDraft(id)
       goneElsewhere.value.delete(id)
       setDraft(renamed, true)
-      return renamed
+      return drafts.value[newId]!
     }
 
     /**
      * Saves a draft. A new recipe is created with the draft's ID, a changed
      * one replaced with its baseSeq. Only one save per draft runs; a second
      * call while it runs gets the same result. See SaveResult for the
-     * outcomes; it never throws for a failed request.
+     * outcomes; it never throws for a failed request. An image that waits is
+     * sent after it.
      */
     function saveDraft(id: string, options: SaveOptions = {}): Promise<SaveResult> {
       const running = saving.get(id)
@@ -879,6 +1006,13 @@ export function defineRecipesStore(
             }
             recipe = await service.replace(sent.id, recipe.serverSeq, content)
           }
+        } else if (changesOnlyImage(sent, content)) {
+          // Replacing the text by itself would make it a new version, and a
+          // draft on another device would ask about a change that is none
+          // (ADR 0018, point 6). But another device may have changed the
+          // text: then it is a conflict, as with replace().
+          recipe = await service.get(sent.id)
+          if (!sameContent(recipe, content)) return conflict(started, recipe)
         } else {
           recipe = await service.replace(sent.id, sent.baseSeq, content)
         }
@@ -889,6 +1023,15 @@ export function defineRecipesStore(
         }
         return failed(started, sent.id, err)
       }
+    }
+
+    // Whether a draft changes the image and says word for word what the
+    // version it is based on says. In doubt (this device does not hold that
+    // version) it does not.
+    function changesOnlyImage(draft: RecipeDraft, content: RecipeContent): boolean {
+      const base = recipes.value[draft.id]
+      if (!draft.imageChange || base?.serverSeq !== draft.baseSeq) return false
+      return sameContent(base, content)
     }
 
     // RECIPE_OUTDATED: loads the newest version. If it says what the draft
@@ -937,25 +1080,42 @@ export function defineRecipesStore(
       revision: number | undefined,
       recipe: Recipe,
     ): Promise<SaveResult> {
-      const result: SaveResult = { kind: 'saved', recipe }
-      if (started !== generation) return result
-      setRecipe(recipe)
+      if (started === generation) {
+        setRecipe(recipe)
+        // Before the draft goes: its image waits from now on.
+        if (sent.imageChange) images.promote(sent.id, sent.imageChange)
+        await finishDraft(started, sent, revision, recipe)
+      }
+      // One refused before is not sent again.
+      if (started !== generation || !images.canSend(sent.id)) return { kind: 'saved', recipe }
+      return { kind: 'saved', recipe, image: images.send(sent.id) }
+    }
+
+    async function finishDraft(
+      started: number,
+      sent: RecipeDraft,
+      revision: number | undefined,
+      recipe: Recipe,
+    ) {
+      // A draft that stays: on the saved version.
+      const goOn = (draft: RecipeDraft) => {
+        setDraft({ ...draft, baseSeq: recipe.serverSeq }, true)
+      }
       if (draftRevisions.get(sent.id) === revision) {
         const stored = await readStoredDraft(sent.id)
-        if (started !== generation) return result
+        if (started !== generation) return
         if (draftRevisions.get(sent.id) === revision) {
-          if (stored && Date.parse(stored.updatedAt) > Date.parse(sent.updatedAt)) {
-            setDraft({ ...stored, baseSeq: recipe.serverSeq }, true)
-          } else if (drafts.value[sent.id]) {
-            dropDraft(sent.id)
-          }
-          return result
+          if (stored && Date.parse(stored.updatedAt) > Date.parse(sent.updatedAt)) goOn(stored)
+          // Another tab chose an image for this draft that was not shown
+          // here, so it was not saved with it.
+          else if (images.draftChange(sent.id)) goOn(sent)
+          else if (drafts.value[sent.id]) dropDraft(sent.id)
+          return
         }
       }
       // Changed here meanwhile (unless it was thrown away).
       const held = drafts.value[sent.id]
-      if (held) setDraft({ ...toRaw(held), baseSeq: recipe.serverSeq }, true)
-      return result
+      if (held) goOn(toRaw(held))
     }
 
     /**
@@ -985,6 +1145,49 @@ export function defineRecipesStore(
       if (drafts.value[id]) dropDraft(id)
     }
 
+    // ---- Images ----
+
+    // An image is only changed in the editor: false without a draft.
+    function inDraft(id: string, change: () => void): boolean {
+      if (!drafts.value[id]) return false
+      changeDraftImage(id, change)
+      return true
+    }
+
+    /**
+     * Takes a photo (shrinkPhoto) as the new image of the draft of `id`,
+     * shown as a whole or with `crop`. Saving the draft sends it. false, also
+     * for the next two, if there is no such draft. Whether the device could
+     * store it, draftImage() tells a moment later (`onlyInThisTab`).
+     */
+    function chooseImage(id: string, photo: ShrunkPhoto, crop?: ImageCrop): boolean {
+      return inDraft(id, () => images.choose(id, photo, crop))
+    }
+
+    /** Changes which part of the image is shown, in the draft of `id`. */
+    function cropImage(id: string, crop: ImageCrop): boolean {
+      return inDraft(id, () => images.crop(id, crop))
+    }
+
+    /** Removes the image, in the draft of `id`. */
+    function removeImage(id: string): boolean {
+      return inDraft(id, () => images.remove(id))
+    }
+
+    /** The image as the editor shows it: with the change of the draft. */
+    function draftImage(id: string): DraftImage {
+      return images.shownInDraft(id)
+    }
+
+    /**
+     * The image of an own recipe as this device shows it elsewhere: with the
+     * change that waits. Nobody else's recipe is held here, so for one it
+     * says "no image": take the recipe's own (`recipe.image`).
+     */
+    function shownImage(id: string): ShownImage {
+      return images.shown(id)
+    }
+
     return {
       recipes,
       drafts,
@@ -1011,6 +1214,19 @@ export function defineRecipesStore(
       keepAsNew,
       saveDraft,
       remove,
+      chooseImage,
+      cropImage,
+      removeImage,
+      draftImage,
+      shownImage,
+      imageStatus: images.status,
+      /** Image changes the device could not store; signing out counts them (readUnsentData). */
+      imagesOnlyInThisTab: (): ImageEntry[] => images.onlyInThisTab(),
+      sendImage: images.send,
+      cancelImage: images.cancel,
+      discardImage: images.discard,
+      takeMyImage: images.takeMine,
+      takeOtherImage: images.takeOther,
       reset,
     }
   })

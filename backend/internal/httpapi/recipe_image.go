@@ -241,9 +241,10 @@ func deleteRecipeImageHandler(images RecipeImageService) http.HandlerFunc {
 }
 
 // getRecipeImageHandler sends one file. "no-cache" lets the browser keep it
-// but makes it ask every time, so losing the right to read the recipe counts
-// at once. If the browser has the file already, the answer is 304 without
-// it.
+// but makes it ask again after each load of the page, so whoever lost the
+// right to read the recipe sees its image until then at most: within an open
+// page the browser may show it again without asking (ADR 0018). If it has
+// the file already, the answer is 304 without it.
 func getRecipeImageHandler(images RecipeImageService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, id, ok := actorAndRecipeFrom(w, r)

@@ -168,6 +168,7 @@
       "title": "Sign out?",
       "body": "{count} change has not reached the server yet. If you sign out now, it will be lost. | {count} changes have not reached the server yet. If you sign out now, they will be lost.",
       "drafts": "{count} recipe draft is not saved yet and will be lost when you sign out. To keep it, save it under “Recipes” first. | {count} recipe drafts are not saved yet and will be lost when you sign out. To keep them, save them under “Recipes” first.",
+      "images": "{count} recipe picture is not sent yet and will be lost when you sign out. To keep it, open the recipe first and tap “Try again”. | {count} recipe pictures are not sent yet and will be lost when you sign out. To keep them, open the recipes first and tap “Try again”.",
       "confirm": "Sign out anyway",
       "cancel": "Cancel"
     }
@@ -1428,7 +1429,8 @@
     "outbox": {
       "title": "{n} change has not been sent yet and will be lost. | {n} changes have not been sent yet and will be lost.",
       "hint": "If you want to keep them, wait until “All synced” is shown.",
-      "drafts": "{n} unsaved recipe draft on this device is deleted too. | {n} unsaved recipe drafts on this device are deleted too."
+      "drafts": "{n} unsaved recipe draft on this device is deleted too. | {n} unsaved recipe drafts on this device are deleted too.",
+      "images": "{n} recipe picture on this device that has not been sent yet is deleted too. | {n} recipe pictures on this device that have not been sent yet are deleted too."
     },
     "loading": {
       "title": "Loading your households …",

@@ -1,3 +1,4 @@
+import type { ImageChange } from '@/services/recipeImageChange'
 import type {
   ActivityEntry,
   Group,
@@ -188,6 +189,22 @@ export function makeRecipe(overrides: Partial<Recipe> = {}): Recipe {
     serverSeq: 1,
     image: null,
     imageSeq: 0,
+    ...overrides,
+  }
+}
+
+/** A photo chosen on this device that is not on the server yet. */
+export function makeNewImage(
+  overrides: Partial<Extract<ImageChange, { kind: 'new' }>> = {},
+): Extract<ImageChange, { kind: 'new' }> {
+  return {
+    kind: 'new',
+    key: 'change1',
+    changedAt: '2026-01-02T10:00:00Z',
+    base: { image: null, imageSeq: 0 },
+    image: makeRecipeImage({ id: 'local1' }),
+    large: new Uint8Array([1, 2, 3]).buffer,
+    preview: new Uint8Array([4]).buffer,
     ...overrides,
   }
 }

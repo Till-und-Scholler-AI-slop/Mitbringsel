@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { uuidv7 } from '../uuidv7'
+import { uuidv7, uuidv7Time } from '../uuidv7'
 
 const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
@@ -45,5 +45,17 @@ describe('uuidv7', () => {
     expect(() => uuidv7(() => -1)).toThrow(RangeError)
     expect(() => uuidv7(() => 2 ** 48)).toThrow(RangeError)
     expect(() => uuidv7(() => 1.5)).toThrow(RangeError)
+  })
+})
+
+describe('uuidv7Time', () => {
+  it('reads the time an ID was made', () => {
+    const at = Date.UTC(2026, 11, 23, 14, 5)
+    expect(uuidv7Time(uuidv7(() => at))?.getTime()).toBe(at)
+  })
+
+  it('knows no time for an ID of another version', () => {
+    expect(uuidv7Time('0190a8c4-0000-4000-8000-0000000000c9')).toBeNull()
+    expect(uuidv7Time('img1')).toBeNull()
   })
 })

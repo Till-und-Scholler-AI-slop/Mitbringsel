@@ -133,6 +133,11 @@ Die Leseregel deckt öffentliche und ausgeblendete Rezepte schon ab, und jedes B
 - **Aufräum-Job:** Er löscht auch dann nichts, wenn die Datenbank gar keinen Nutzer kennt. Ein Start mit leerer Datenbank neben gefülltem Volume (oben unter „Restore“) kostet also keine Bilder mehr. Die Reihenfolge der Anleitung gilt trotzdem. Löscht der letzte Nutzer sein Konto, bleiben seine Dateien deshalb liegen, bis es wieder einen Nutzer gibt, und der Job meldet stündlich einen Fehler.
 - **Ersetzte Bilder** belegen bis zu zwei Stunden weiter Platz, zusätzlich zu den 400 MiB oben ([#557](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/557)).
 
+**Nachtrag (Umsetzung von Schritt 6):**
+
+- **Nur das Bild geändert** (Punkt 6): Der Client ersetzt dann auch den Text nicht. Sonst bekäme das Rezept beim Speichern doch eine neue `serverSeq`, und ein Entwurf auf einem anderen Gerät fragte wegen eines Bildes. Statt zu ersetzen, lädt er das Rezept: Eine Änderung von anderswo fällt so weiter auf. Er lässt es nur aus, wenn der Entwurf wörtlich dasselbe sagt wie seine Ausgangsfassung und das Gerät diese noch hat, im Zweifel ersetzt er.
+- **Volles Gerät:** Kann das Gerät ein Foto nicht speichern, bleibt es im geöffneten Tab und lässt sich senden; nach dem Neuladen ist es weg. Die App weiß das (`onlyInThisTab`) und sagt es ab Schritt 7.
+
 ## Auf einem echten iPhone zu prüfen
 
 - **HEIC:** Safari wandelt Fotos nur um, wenn `accept` die Formate einschränkt [4]. Geplant ist `accept="image/jpeg,image/png,image/webp"`. Kann ein Browser eine Datei nicht lesen, sagt das der Editor.

@@ -150,10 +150,10 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
           :leaves="d.preview.value.leaves"
         />
 
-        <!-- Only the outbox has a hint: saving a draft would not keep it,
-             the recipes go with the account. -->
+        <!-- Only the outbox has a hint: saving a draft or sending an image
+             would not keep it, the recipes go with the account. -->
         <p
-          v-if="d.pendingCount.value > 0 || d.unsavedDrafts.value > 0"
+          v-if="d.pendingCount.value > 0 || d.unsavedDrafts.value > 0 || d.unsentImages.value > 0"
           class="outbox"
           role="status"
         >
@@ -168,6 +168,9 @@ const showsContent = () => d.preview.value !== null && d.phase.value !== 'loadin
             </template>
             <strong v-if="d.unsavedDrafts.value > 0" class="drafts">
               {{ t('accountDeletion.outbox.drafts', d.unsavedDrafts.value) }}
+            </strong>
+            <strong v-if="d.unsentImages.value > 0" class="drafts">
+              {{ t('accountDeletion.outbox.images', d.unsentImages.value) }}
             </strong>
           </span>
         </p>

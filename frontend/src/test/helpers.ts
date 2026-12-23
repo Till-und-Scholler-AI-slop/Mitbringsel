@@ -135,6 +135,55 @@ export function stubFetch(
   return fn
 }
 
+/** A request made with XMLHttpRequest, answered by hand (stubXhr). */
+export class FakeXhr {
+  status = 0
+  responseText = ''
+  timeout = 0
+  onload?: () => void
+  onerror?: () => void
+  ontimeout?: () => void
+  onabort?: () => void
+  upload: { onprogress?: (event: Partial<ProgressEvent>) => void } = {}
+  method = ''
+  url = ''
+  body: FormData | undefined
+  headers: Record<string, string> = {}
+
+  open(method: string, url: string) {
+    Object.assign(this, { method, url })
+  }
+  send(body: FormData) {
+    this.body = body
+  }
+  abort() {
+    this.onabort?.()
+  }
+  getResponseHeader(name: string) {
+    return this.headers[name] ?? null
+  }
+  answer(status: number, body: unknown, headers: Record<string, string> = {}) {
+    Object.assign(this, { status, headers })
+    this.responseText = typeof body === 'string' ? body : JSON.stringify(body)
+    this.onload?.()
+  }
+}
+
+/** Stub `XMLHttpRequest`; the requests made land in the returned array. */
+export function stubXhr(): FakeXhr[] {
+  const requests: FakeXhr[] = []
+  vi.stubGlobal(
+    'XMLHttpRequest',
+    class extends FakeXhr {
+      constructor() {
+        super()
+        requests.push(this)
+      }
+    },
+  )
+  return requests
+}
+
 /**
  * The `init` the API client passes to `fetch` for `init`: the same options
  * plus the abort signal of its request timeout.

@@ -1023,9 +1023,11 @@ export interface paths {
          *     that is not readable or does not exist, an image that was replaced or
          *     removed, a file that is missing. That answer is `no-store`.
          *
-         *     The browser asks again every time (`private, no-cache`). It sends the
-         *     `ETag` back in `If-None-Match`, and the server checks the session and
-         *     the read rule before it answers `304`.
+         *     After each load of the page the browser asks again before it shows an
+         *     image (`private, no-cache`). It sends the `ETag` back in
+         *     `If-None-Match`, and the server checks the session and the read rule
+         *     before it answers `304`. Within an open page it may show an image it
+         *     has loaded already without asking.
          */
         get: operations["getRecipeImage"];
         put?: never;
