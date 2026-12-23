@@ -105,6 +105,9 @@ type RecipesEvents = ServerEvents & Partial<Pick<LiveSocket, 'status' | 'onStatu
 /** How old the last successful sync may be before syncIfStale() syncs again (ADR 0016). */
 export const COLLECTION_MAX_AGE_MS = 60_000
 
+/** How far the clock of this device may be off, compared with times of the server (findTitles). */
+export const TITLE_CLOCK_SKEW_MS = 5 * 60_000
+
 const RECIPE_OUTDATED: ApiErrorCode = 'RECIPE_OUTDATED'
 const RECIPE_NOT_FOUND: ApiErrorCode = 'RECIPE_NOT_FOUND'
 // The persistQueue key of the own recipes; drafts have one key each.
@@ -253,9 +256,9 @@ export function defineRecipesStore(
     // that must not be on the device any more.
     let titlesAskedAt = 0
     let householdLeftAt = 0
-    // When a list first named a recipe (clock value), and the recipes nobody
-    // here knew and the server was asked for (findTitles).
-    const titleWantedAt = new Map<string, number>()
+    // The time of titlesAskedAt (Date.now()), to compare with items.
+    let titlesAskedTime = 0
+    // Recipes nobody here knew and the server was asked for (findTitles).
     const askedTitles = new Set<string>()
     // Until both say so, a missing name does not mean that the user cannot
     // read the recipe (originOf): the device was read, and it had names or
@@ -335,7 +338,7 @@ export function defineRecipesStore(
       storedTitles.value = null
       titlesAskedAt = 0
       householdLeftAt = 0
-      titleWantedAt.clear()
+      titlesAskedTime = 0
       askedTitles.clear()
       localRead.value = false
       awaitingTitles.value = events.status !== 'offline'
@@ -713,19 +716,19 @@ export function defineRecipesStore(
      * when someone put a recipe on a list right after writing it: recipes
      * have no live events (ADR 0016). One sync for all of them, and only one
      * ever per recipe: one that stays unknown is not for this user to read.
-     * Nor does it ask for one a list named before the last sync began: that
-     * answer would have it. Before the first sync it only takes note of them.
+     * `wanted` says when an item of each recipe was added (`createdAt`): if
+     * that was before the last sync, its answer would have the name. A device
+     * whose clock is far ahead may so miss a new name until the next sync.
+     * Before the first sync it does nothing, that one is about to come.
      */
-    async function findTitles(recipeIds: string[]) {
+    async function findTitles(wanted: ReadonlyMap<string, string>) {
       const started = generation
-      for (const id of recipeIds) if (!titleWantedAt.has(id)) titleWantedAt.set(id, ++clock)
+      const isNew = (addedAt: string) => Date.parse(addedAt) > titlesAskedTime - TITLE_CLOCK_SKEW_MS
       const unknown = () =>
-        recipeIds.filter(
-          (id) =>
-            !askedTitles.has(id) &&
-            titleWantedAt.get(id)! > titlesAskedAt &&
-            originOf(id)?.title === null,
-        )
+        [...wanted]
+          .filter(([id, addedAt]) => !askedTitles.has(id) && isNew(addedAt))
+          .map(([id]) => id)
+          .filter((id) => originOf(id)?.title === null)
       if (collectionStatus.value === 'idle' || unknown().length === 0) return
       // A running one may name them already.
       if (syncing) await syncing
@@ -764,6 +767,7 @@ export function defineRecipesStore(
     async function runSync() {
       const started = generation
       const startedAt = ++clock
+      const startedTime = Date.now()
       const withImages = images.ids()
       const restored = loadLocal()
       if (status.value !== 'ready') status.value = 'loading'
@@ -841,6 +845,7 @@ export function defineRecipesStore(
         collection.value = current
         storedTitles.value = null
         titlesAskedAt = startedAt
+        titlesAskedTime = startedTime
         awaitingTitles.value = false
         persistTitles()
         status.value = 'ready'

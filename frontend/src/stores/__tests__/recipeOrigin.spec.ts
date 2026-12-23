@@ -431,18 +431,21 @@ describe('names on the device', () => {
 })
 
 describe('findTitles', () => {
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+  // The recipes `ids`, each with an item added at `addedAt`.
+  const wanted = (ids: string[], addedAt = minutesAgo(0)) => new Map(ids.map((id) => [id, addedAt]))
   const ids = Array.from({ length: 200 }, (_, i) => `r-${i}`)
 
   it('asks once for all unknown recipes together, and never again for the same', async () => {
     const { recipes, synced } = setup([])
     await recipes.sync()
 
-    await recipes.findTitles(ids)
+    await recipes.findTitles(wanted(ids))
     await flushPromises()
     expect(synced()).toBe(2)
 
-    await recipes.findTitles(ids)
-    await recipes.findTitles(ids.slice(0, 3))
+    await recipes.findTitles(wanted(ids))
+    await recipes.findTitles(wanted(ids.slice(0, 3)))
     await flushPromises()
     expect(synced()).toBe(2)
   })
@@ -452,7 +455,7 @@ describe('findTitles', () => {
     await recipes.sync()
     services.recipes.collection.mockResolvedValue([lasagne])
 
-    await recipes.findTitles([LASAGNE])
+    await recipes.findTitles(wanted([LASAGNE]))
     await flushPromises()
 
     expect(recipes.originOf(LASAGNE)?.title).toBe('Lasagne')
@@ -462,57 +465,61 @@ describe('findTitles', () => {
     const { recipes, synced } = setup([lasagne])
     await recipes.sync()
 
-    await recipes.findTitles([LASAGNE])
+    await recipes.findTitles(wanted([LASAGNE]))
     await flushPromises()
 
     expect(synced()).toBe(1)
   })
 
-  it('does not ask again for one a list named before the last sync began', async () => {
+  it('does not ask for one whose item was there before the last sync', async () => {
     const { recipes, synced } = setup([])
-    // The list of the device is there before the first sync.
-    await recipes.findTitles([LASAGNE])
     await recipes.sync()
 
-    await recipes.findTitles([LASAGNE])
+    await recipes.findTitles(wanted([LASAGNE], minutesAgo(6)))
     await flushPromises()
     expect(synced()).toBe(1)
 
-    await recipes.findTitles([LASAGNE, QUICHE])
+    // Not sure for a newer one, as the clocks may differ a little.
+    await recipes.findTitles(wanted([LASAGNE], minutesAgo(4)))
     await flushPromises()
     expect(synced()).toBe(2)
   })
 
-  it('asks for one named while the last sync ran, or before one that failed', async () => {
+  it('asks for it if that sync failed', async () => {
     const { recipes, services, synced } = setup([])
     services.recipes.collection.mockRejectedValueOnce(offline())
-    await recipes.findTitles([LASAGNE])
     await recipes.sync()
-    await recipes.findTitles([LASAGNE])
-    await flushPromises()
-    expect(synced()).toBe(2)
 
+    await recipes.findTitles(wanted([LASAGNE], minutesAgo(60)))
+    await flushPromises()
+
+    expect(synced()).toBe(2)
+  })
+
+  it('asks for one that a running sync did not name', async () => {
+    const { recipes, services, synced } = setup([])
     const answer = deferred<RecipeSummary[]>()
     services.recipes.collection.mockReturnValueOnce(answer.promise)
     void recipes.sync()
-    void recipes.findTitles([QUICHE])
+    void recipes.findTitles(wanted([QUICHE]))
     answer.resolve([])
     await flushPromises()
-    expect(synced()).toBe(4)
+    expect(synced()).toBe(2)
   })
 
-  it('asks for the next user again', async () => {
+  it('asks for the next user again, also for older items until a sync has succeeded', async () => {
     const userId = ref<string | null>(ME)
-    const { recipes, synced } = setup([], () => userId.value)
+    const { recipes, services, synced } = setup([], () => userId.value)
     await recipes.sync()
-    await recipes.findTitles([LASAGNE])
+    await recipes.findTitles(wanted([LASAGNE]))
     await flushPromises()
     expect(synced()).toBe(2)
 
     userId.value = 'u2'
     await flushPromises()
+    services.recipes.collection.mockRejectedValueOnce(offline())
     await recipes.sync()
-    await recipes.findTitles([LASAGNE])
+    await recipes.findTitles(wanted([LASAGNE], minutesAgo(60)))
     await flushPromises()
 
     expect(synced()).toBe(4)
@@ -520,13 +527,13 @@ describe('findTitles', () => {
 
   it('leaves it to the first sync, before and while it runs', async () => {
     const { recipes, services, synced } = setup([lasagne])
-    await recipes.findTitles([LASAGNE])
+    await recipes.findTitles(wanted([LASAGNE]))
     expect(synced()).toBe(0)
 
     const answer = deferred<RecipeSummary[]>()
     services.recipes.collection.mockReturnValueOnce(answer.promise)
     void recipes.sync()
-    void recipes.findTitles([LASAGNE])
+    void recipes.findTitles(wanted([LASAGNE]))
     answer.resolve([lasagne])
     await flushPromises()
 

@@ -8,9 +8,8 @@ import type { Item } from '@/types/api'
 /**
  * Which recipe each of the open `items` of a list comes from (issue #527).
  * One look-up per recipe and list, not per row, and rows keep the same object
- * while its name stays the same. The store hears of all these recipes and
- * asks the server once for the unknown ones together (findTitles); never per
- * item.
+ * while its name stays the same. If a recipe is unknown here, the store asks
+ * the server once for all of them (findTitles); never per item.
  */
 export function useRecipeOrigins(items: () => readonly Item[]) {
   const recipes = useRecipesStore()
@@ -31,10 +30,20 @@ export function useRecipeOrigins(items: () => readonly Item[]) {
     return found
   })
 
+  // Per recipe, when the oldest item of it here was added.
+  const wanted = computed(() => {
+    const addedAt = new Map<string, string>()
+    for (const { recipeId, createdAt } of items()) {
+      if (!recipeId || origins.value.get(recipeId)?.title !== null) continue
+      const oldest = addedAt.get(recipeId)
+      if (oldest === undefined || createdAt < oldest) addedAt.set(recipeId, createdAt)
+    }
+    return addedAt
+  })
   watch(
-    [origins, online],
-    ([found, isOnline]) => {
-      if (isOnline && found.size > 0) void recipes.findTitles([...found.keys()])
+    [wanted, online],
+    ([recipesWanted, isOnline]) => {
+      if (isOnline && recipesWanted.size > 0) void recipes.findTitles(recipesWanted)
     },
     { immediate: true },
   )

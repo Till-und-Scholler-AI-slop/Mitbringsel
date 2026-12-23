@@ -15,7 +15,12 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const from = (recipeId: string | undefined, id = `i-${recipeId}`) => makeItem({ id, recipeId })
+// Added just now, unless said otherwise.
+const from = (
+  recipeId: string | undefined,
+  id = `i-${recipeId}`,
+  createdAt = new Date().toISOString(),
+) => makeItem({ id, recipeId, createdAt })
 
 function summary(id: string, title: string): RecipeSummary {
   return {
@@ -76,13 +81,16 @@ describe('useRecipeOrigins', () => {
   })
 
   it('makes only the one of the start for a recipe the user cannot read', async () => {
-    const { recipes, collection, items } = setup([from('r-private')])
-    await flushPromises()
-
-    // As the preload does once the app is connected.
+    const { recipes, collection, items } = setup([])
     await recipes.sync()
-    await flushPromises()
-    items.value = [...items.value, from(undefined)]
+
+    // The list comes after the sync has begun. One old item is enough.
+    const yesterday = new Date(Date.now() - 24 * 3_600_000).toISOString()
+    items.value = [
+      from('r-private', 'new'),
+      from('r-private', 'old', yesterday),
+      from('r-private', 'newer'),
+    ]
     await flushPromises()
 
     expect(collection).toHaveBeenCalledOnce()
