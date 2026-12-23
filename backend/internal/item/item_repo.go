@@ -147,6 +147,20 @@ func (r *PostgresRepository) LockList(ctx context.Context, actor, groupID, listI
 	return err
 }
 
+func (r *PostgresRepository) ListArchived(ctx context.Context, groupID, listID uuid.UUID) (bool, error) {
+	row, err := r.q.GetList(ctx, listID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrListNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	if row.GroupID != groupID {
+		return false, ErrListNotFound
+	}
+	return row.ArchivedAt != nil, nil
+}
+
 func (r *PostgresRepository) RecipeSource(ctx context.Context, viewer, groupID, recipeID uuid.UUID) (recipe.Source, error) {
 	return recipe.SourceIn(ctx, r.q, viewer, groupID, recipeID)
 }
