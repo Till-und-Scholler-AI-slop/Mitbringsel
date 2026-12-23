@@ -417,8 +417,12 @@ export function createRecipeImages(
     const current = top ? top.image : below
     if (!current) return
     const image = { ...current, focusX, focusY, zoom }
+    // A copy whose answer got lost may have arrived with another crop. Then
+    // the one of the original is a change like any other (copyCreated).
+    const attempts = host.copySource(id) ? (entries.value[id]?.attempts ?? []) : []
+    const isBack = sameImage(image, below) && attempts.every((sent) => sameImage(sent, image))
     setDraft(id, (key, changedAt, base) => {
-      if (sameImage(image, below)) return null
+      if (isBack) return null
       if (top?.kind !== 'new') return { key, changedAt, base, kind: 'crop', image }
       const { large, preview } = top
       return { key, changedAt, base, kind: 'new', image, large, preview }
@@ -522,11 +526,30 @@ export function createRecipeImages(
   }
 
   /**
-   * The copy of a recipe was created and has the image `now`. Its crop went
-   * with it, so the change of the draft (`key`) may be done; without an image
-   * there is nothing to crop. If the server has the image that was taken
-   * along (`copiedId`), any other change goes on from there: the recipe may
-   * be from an earlier try, before the user changed the image.
+   * A copy is about to be created with this image: remembered before, like
+   * any other try (run), as the answer may get lost. Reads the device first:
+   * another tab may have tried it too.
+   */
+  async function noteCopy(id: string, image: RecipeImage): Promise<void> {
+    await refresh()
+    await change(id, (e) =>
+      e.attempts.some((sent) => sameImage(sent, image))
+        ? e
+        : { ...e, attempts: [...e.attempts, image] },
+    )
+  }
+
+  /**
+   * The copy of a recipe was saved, and its image is `now`. If that is the
+   * one taken along (`copiedId`), its crop came with this try or an earlier
+   * one whose answer got lost (`attempts`), or from another device since.
+   * The change of the draft (`key`) is done if
+   * - the server has what it wants,
+   * - there is no image to crop, or
+   * - another device chose a newer crop, and nothing was changed here since
+   *   the first try (as in judge()).
+   * Any other one goes on from what is known to come from here: the image
+   * there now, or else the first try. Then sending it asks.
    */
   function copyCreated(
     id: string,
@@ -536,11 +559,20 @@ export function createRecipeImages(
   ) {
     if (!entries.value[id]) return
     const now = { image: image && { ...image }, imageSeq }
-    const isDone = (c: ImageChange) =>
-      c.key === key && (sameImage(c.image, image) || (c.kind === 'crop' && imageSeq === 0))
     void change(id, (e) => {
-      const rest = e.draft && isDone(e.draft) ? { ...e, draft: undefined } : e
-      return image?.id === copiedId ? rebased(rest, 0, now) : rest
+      const isCopied = image?.id === copiedId
+      const isOwn = e.attempts.some((sent) => sameImage(sent, image))
+      const first = e.attempts.find((sent) => sent?.id === copiedId)
+      const isDone = (c: ImageChange) =>
+        sameImage(c.image, image) ||
+        (c.kind === 'crop' && imageSeq === 0) ||
+        (isCopied && !isOwn && first !== undefined && sameImage(c.image, first))
+      const draft = e.draft?.key === key && e.draft && isDone(e.draft) ? undefined : e.draft
+      // The tries stay as long as something is to be sent: they tell then,
+      // here or in another tab, what came from this device.
+      if (!draft) return { ...e, draft, attempts: e.waiting ? e.attempts : [] }
+      const from = isOwn ? now : first && { image: first, imageSeq: 0 }
+      return isCopied && from ? rebased({ ...e, draft }, 0, from) : { ...e, draft }
     })
   }
 
@@ -839,6 +871,7 @@ export function createRecipeImages(
     dropRecipe,
     moveDraft,
     wantedByDraft,
+    noteCopy,
     copyCreated,
     noticeServer,
     send,

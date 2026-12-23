@@ -32,6 +32,7 @@ import type {
   CreateRecipeRequest,
   Recipe,
   RecipeContent,
+  RecipeImage,
   RecipeImageState,
   RecipeSummary,
 } from '@/types/api'
@@ -1073,9 +1074,14 @@ export function defineRecipesStore(
       const started = generation
       const revision = draftRevisions.get(sent.id)
       const content = copyOf(sent.content)
-      const copyImage = copyImageOf(sent)
+      const copied = imageToCopy(sent)
       const untouched = untouchedBase(sent, content, options.base)
       try {
+        if (copied) {
+          await images.noteCopy(sent.id, copied)
+          // Another user by now: nothing of this may be sent.
+          if (started !== generation) return { kind: 'noDraft' }
+        }
         let recipe: Recipe
         if (options.overwrite !== undefined) {
           // After a conflict: replace the version the user saw, and only it.
@@ -1086,7 +1092,7 @@ export function defineRecipesStore(
           recipe = await service.create({
             id: sent.id,
             copiedFromId: sent.copiedFromId,
-            copyImage,
+            copyImage: copied && copyRequest(copied, sent.copiedImage!),
             recipe: content,
           })
           if (!sameContent(recipe, content)) {
@@ -1099,9 +1105,6 @@ export function defineRecipesStore(
               return conflict(started, recipe)
             }
             recipe = await service.replace(sent.id, recipe.serverSeq, content)
-          }
-          if (sent.copiedImage && started === generation) {
-            images.copyCreated(sent.id, sent.imageChange, sent.copiedImage.image.id, recipe)
           }
         } else if (untouched) {
           // Replacing the text by itself would make it a new version, and a
@@ -1116,7 +1119,7 @@ export function defineRecipesStore(
         const result = await saved(started, sent, revision, recipe)
         // 0: it never had one. Any other number without an image says that it
         // was removed since, by the user on another device.
-        const imageMissing = copyImage !== undefined && !recipe.image && recipe.imageSeq === 0
+        const imageMissing = copied !== undefined && !recipe.image && recipe.imageSeq === 0
         return result.kind === 'saved' && imageMissing ? { ...result, imageMissing } : result
       } catch (err) {
         if (err instanceof ApiError && err.code === RECIPE_OUTDATED) {
@@ -1129,14 +1132,19 @@ export function defineRecipesStore(
     // The image the server is to copy when it creates the recipe: the one of
     // the original with the crop chosen here. undefined if the draft is no
     // such copy, or if the user removed the image or chose another one.
-    function copyImageOf(draft: RecipeDraft): CreateRecipeRequest['copyImage'] {
+    function imageToCopy(draft: RecipeDraft): RecipeImage | undefined {
       const taken = draft.baseSeq === null ? draft.copiedImage : undefined
       if (!taken) return undefined
       const wanted = images.wantedByDraft(draft.id)
       const image = wanted === undefined ? taken.image : wanted
-      if (image?.id !== taken.image.id) return undefined
-      const { id, focusX, focusY, zoom } = image
-      return { id, originalId: taken.original.imageId, focusX, focusY, zoom }
+      return image?.id === taken.image.id ? copyOf(image) : undefined
+    }
+
+    function copyRequest(
+      { id, focusX, focusY, zoom }: RecipeImage,
+      { original }: CopiedImage,
+    ): CreateRecipeRequest['copyImage'] {
+      return { id, originalId: original.imageId, focusX, focusY, zoom }
     }
 
     // The version a draft is based on, if the draft changes the image and
@@ -1205,6 +1213,9 @@ export function defineRecipesStore(
         setRecipe(recipe)
         // A sync may have brought an even newer text since it was asked for.
         if (untouched) recipe = toRaw(recipes.value[recipe.id]) ?? recipe
+        if (sent.baseSeq === null && sent.copiedImage) {
+          images.copyCreated(sent.id, sent.imageChange, sent.copiedImage.image.id, recipe)
+        }
         // Before the draft goes: its image waits from now on.
         if (sent.imageChange) images.promote(sent.id, sent.imageChange)
         await finishDraft(started, sent, revision, recipe, untouched)
