@@ -4,6 +4,7 @@ import { deferred } from '@/test/helpers'
 
 import {
   fitInto,
+  isTransparent,
   LARGE_TARGET_BYTES,
   MAX_FILE_BYTES,
   MAX_SOURCE_PIXELS,
@@ -81,6 +82,36 @@ describe('fitInto', () => {
         expect(diff, `${w}x${h}`).toBeLessThanOrEqual(Math.max(large.width, large.height))
       }
     }
+  })
+})
+
+describe('isTransparent', () => {
+  // A canvas of this size with one pixel drawn, or none.
+  function canvas(width: number, height: number, drawn?: { x: number; y: number }) {
+    const getImageData = vi.fn((_x: number, top: number, w: number, h: number) => {
+      const data = new Uint8ClampedArray(w * h * 4)
+      if (drawn && drawn.y >= top && drawn.y < top + h) {
+        data[((drawn.y - top) * w + drawn.x) * 4 + 3] = 1
+      }
+      return { data } as unknown as ImageData
+    })
+    return { getImageData, width, height }
+  }
+
+  it.each([
+    ['nothing', undefined, true],
+    ['the first pixel', { x: 0, y: 0 }, false],
+    ['a pixel in the middle', { x: 77, y: 150 }, false],
+    ['the last pixel', { x: 199, y: 200 }, false],
+  ])('with %s drawn', (_name, drawn, blank) => {
+    const { getImageData, width, height } = canvas(200, 201, drawn)
+    expect(isTransparent({ getImageData } as never, width, height)).toBe(blank)
+  })
+
+  it('reads no more of a photo than its first rows', () => {
+    const { getImageData } = canvas(1600, 1600, { x: 0, y: 0 })
+    isTransparent({ getImageData } as never, 1600, 1600)
+    expect(getImageData).toHaveBeenCalledTimes(1)
   })
 })
 

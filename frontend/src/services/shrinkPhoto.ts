@@ -37,7 +37,11 @@ export type ShrinkResult =
   | { kind: 'ok'; photo: ShrunkPhoto }
   /** The file is no picture at all, e.g. a PDF. */
   | { kind: 'notPicture' }
-  /** A picture, but this browser cannot open it: HEIC, damaged or far too large. */
+  /**
+   * A picture, but this browser cannot open it: HEIC, too damaged or far too
+   * large. A JPEG that only ends too early opens, without its lower part:
+   * the browser does not tell, but the user sees it before saving.
+   */
   | { kind: 'unreadable' }
 
 /** A photo the browser opened, turned upright. */
@@ -199,7 +203,7 @@ function drawOnCanvas(source: CanvasImageSource, width: number, height: number):
   context.imageSmoothingQuality = 'high'
   context.drawImage(source, 0, 0, width, height)
   // Asked before the white below fills what stayed empty.
-  const blank = isTransparent(canvas)
+  const blank = isTransparent(context, width, height)
   // A JPEG has no transparency, it would turn black.
   context.globalCompositeOperation = 'destination-over'
   context.fillStyle = 'white'
@@ -221,14 +225,22 @@ function drawOnCanvas(source: CanvasImageSource, width: number, height: number):
   }
 }
 
-// Looks at a tiny copy: reading all pixels would need their memory again.
-const SAMPLE_SIDE = 16
-function isTransparent(canvas: HTMLCanvasElement): boolean {
-  const sample = document.createElement('canvas')
-  sample.width = sample.height = SAMPLE_SIDE
-  const context = sample.getContext('2d', { willReadFrequently: true })
-  if (!context) throw new Error('no 2d context')
-  context.drawImage(canvas, 0, 0, SAMPLE_SIDE, SAMPLE_SIDE)
-  const { data } = context.getImageData(0, 0, SAMPLE_SIDE, SAMPLE_SIDE)
-  return data.every((value, i) => i % 4 !== 3 || value === 0)
+// The rows read at once: all pixels together would need their memory again.
+const BAND_HEIGHT = 64
+
+/**
+ * Whether nothing at all is drawn. Reads the pixels themselves and not a
+ * smaller copy, where the thin lines of a drawing on a transparent ground
+ * are gone. A photo ends it with its first pixel.
+ */
+export function isTransparent(
+  context: Pick<CanvasImageData, 'getImageData'>,
+  width: number,
+  height: number,
+): boolean {
+  for (let y = 0; y < height; y += BAND_HEIGHT) {
+    const { data } = context.getImageData(0, y, width, Math.min(BAND_HEIGHT, height - y))
+    for (let i = 3; i < data.length; i += 4) if (data[i] !== 0) return false
+  }
+  return true
 }
