@@ -244,7 +244,7 @@ function noteWithShare(
   } else {
     // For the same servings: the need is scaled already.
     const added = joinAmounts([scaledQuantityText(amount, 1, 1, text), need.rest])
-    to = isClearTitle(recipe.title, text)
+    to = isOneEntry(recipe.title)
       ? addToNote(item.note, added, (sum) => text.share(sum, recipe.title), text)
       : appendToNote(item.note, text.share(added, recipe.title))
   }
@@ -256,10 +256,11 @@ function restEntry(rest: string): string {
   return `${AMOUNT_SEPARATOR.trimStart()}${rest}`
 }
 
-// Whether the title has none of the signs a note is read by.
-function isClearTitle(title: string, text: MergeText): boolean {
-  const signs = [NOTE_SEPARATOR, AMOUNT_SEPARATOR, text.share('', '')]
-  return signs.every((sign) => !` ${title} `.includes(sign))
+// Whether a share with this title is one entry of the note, also next to
+// others. "für" and " + " in a title do no harm: an amount never contains
+// "für", so a share has only one place where the title can start.
+function isOneEntry(title: string): boolean {
+  return !` ${title} `.includes(NOTE_SEPARATOR)
 }
 
 // The note with `added` in it: added up with the entries that `write` wrote,
