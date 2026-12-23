@@ -98,7 +98,7 @@ Jede Phase endet mit einem lauffähigen, getesteten Stand. Offene Schritte haben
     - **A18** Suchen, Sortieren, Filter (Rechenfunktionen: Wertelisten bestätigen; Oberfläche: Entscheidung Bereich). Erledigt ([#384](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/384), [#387](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/387), [#417](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/417), [#427](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/427), [#428](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/428)); das Filter-Panel neben dem Raster ist [#381](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/381)
     - **A19** Bilder im Backend ([ADR 0018](adr/0018-bilder-fuer-rezepte.md), Plan und ADR vom Owner am 23.12.2026 freigegeben). A19 und A20 zusammen sind acht Schritte, je ein PR:
         - Schritt 1: ADR 0018 mit Nachträgen zu ADR 0006, 0010 und 0012. Erledigt ([#553](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/553))
-        - Schritt 2: Vertrag und Schema: OpenAPI, Migration `00017` mit `recipe_images`, Fehlertexte
+        - Schritt 2: Vertrag und Schema: OpenAPI, Migration `00017` mit `recipe_images`, Fehlertexte. Erledigt ([#555](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/555))
         - Schritt 3: Deployment: Volume für die Bilder, Sicherung mit eigenem Tag, Anleitung zum Wiederherstellen
         - Schritt 4: Backend: Ablage, Hochladen, Ausschnitt, Entfernen, Ausliefern, Rate Limit, Aufräum-Job
     - **A20** Bilder im Editor und in der Anzeige:
