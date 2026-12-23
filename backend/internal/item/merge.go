@@ -133,16 +133,13 @@ func Accept(stored, sent HLC, now time.Time) (clock HLC, wins bool, err error) {
 		// invalid input.
 		return "", false, fmt.Errorf("stored clock %q: %v", stored, err)
 	}
-	switch {
-	case s.wallMs == p.wallMs && s.counter == p.counter:
-		// Only the node is greater. One more would be above sent, and sent
-		// is no further in the future than what is stored already (the
-		// server time was wrong once).
-		return sent, true, nil
-	case s.counter == math.MaxUint16:
-		// The counter is full: take the next millisecond, like Clock.Next.
-		return formatHLC(s.wallMs+1, 0, p.node), true, nil
-	default:
-		return formatHLC(s.wallMs, s.counter+1, p.node), true, nil
+	// The smallest step above stored. If the counter is full, that is the
+	// next millisecond, like in Clock.Next.
+	raised := formatHLC(s.wallMs, s.counter+1, p.node)
+	if s.counter == math.MaxUint16 {
+		raised = formatHLC(s.wallMs+1, 0, p.node)
 	}
+	// But never more than the device sent: the two may differ only in the
+	// node, and then the step would be above sent.
+	return min(raised, sent), true, nil
 }
