@@ -236,7 +236,8 @@ export function defineRecipesStore(
       adoptImage,
       async recipeGone(id) {
         const started = generation
-        // A draft another tab writes keeps the photo as well.
+        // A draft another tab writes keeps the photo as well, also if it
+        // cannot be read (null).
         const stored = await readStoredDraft(id)
         if (started !== generation) return
         const draftStays = drafts.value[id] !== undefined || stored !== undefined
@@ -412,8 +413,10 @@ export function defineRecipesStore(
       }
     }
 
-    async function readStoredDraft(id: string): Promise<RecipeDraft | undefined> {
-      return (await readStoredDrafts())?.find((d) => d.id === id)
+    // undefined if there is none, null if that cannot be read.
+    async function readStoredDraft(id: string): Promise<RecipeDraft | undefined | null> {
+      const stored = await readStoredDrafts()
+      return stored && stored.find((d) => d.id === id)
     }
 
     // The storage opened only now (#489): loadLocal() found nothing in it, and
@@ -464,9 +467,15 @@ export function defineRecipesStore(
     // it leads to the conflict sheet. A draft is never moved to the new
     // version: startEdit() builds a fresh one from it when needed.
     // `stored` is the draft as stored on the device: if another tab stored
-    // a newer one, that one is judged instead of the one here.
+    // a newer one, that one is judged instead of the one here. null: it
+    // cannot be read. Then there may be one, and a photo that waited stays
+    // for it.
     // Synchronous, so nothing changes between the check and the removal.
-    function replaceOwnRecipe(id: string, next: Recipe | null, stored: RecipeDraft | undefined) {
+    function replaceOwnRecipe(
+      id: string,
+      next: Recipe | null,
+      stored: RecipeDraft | undefined | null,
+    ) {
       const previous = recipes.value[id]
       const here = drafts.value[id]
       let draftStays = here !== undefined || stored !== undefined
@@ -610,28 +619,38 @@ export function defineRecipesStore(
         // Read last: another tab may have changed a draft since loadLocal().
         const readDrafts = await readStoredDrafts()
         const storedDrafts = new Map((readDrafts ?? []).map((d) => [d.id, d]))
+        const storedDraft = (id: string) => readDrafts && storedDrafts.get(id)
+        // And the recipes after the drafts: a tab that saves a new recipe
+        // stores it before its draft goes, so one of both is found. Only
+        // needed for the images below.
+        const userId = currentUserId()
+        const readRecipes =
+          userId && withImages.length > 0 ? await storage.readRecipes(userId) : null
+        const storedRecipes = new Set(readRecipes?.map((r) => r.id))
         if (started !== generation) return
 
         for (const recipe of loaded) {
           // Not brought back if it was removed here while the sync ran.
           const removedMeanwhile =
             (changedAtClock.get(recipe.id) ?? 0) > startedAt && !recipes.value[recipe.id]
-          if (!removedMeanwhile) replaceOwnRecipe(recipe.id, recipe, storedDrafts.get(recipe.id))
+          if (!removedMeanwhile) replaceOwnRecipe(recipe.id, recipe, storedDraft(recipe.id))
         }
         // Requested but not answered: deleted since the collection was read.
         const answered = new Set(loaded.map((r) => r.id))
         for (const id of requested) if (!answered.has(id)) own.delete(id)
         for (const id of Object.keys(recipes.value)) {
           if (own.has(id) || (changedAtClock.get(id) ?? 0) >= startedAt) continue
-          replaceOwnRecipe(id, null, storedDrafts.get(id))
+          replaceOwnRecipe(id, null, storedDraft(id))
         }
         for (const s of summaries) if (own.has(s.id)) adoptImage(s.id, s)
         // Images of recipes that are gone, e.g. deleted in another tab. Only
         // those known before the collection was asked for: it cannot name a
-        // recipe another tab has saved since. And only if the drafts could be
-        // read: the image may belong to one of them.
-        for (const id of readDrafts ? withImages : []) {
+        // recipe another tab has saved since. And only if drafts and recipes
+        // could be read: the image may belong to one of them. A stored recipe
+        // this tab removed itself (touchedRecipes) does not count.
+        for (const id of readDrafts && readRecipes ? withImages : []) {
           if (own.has(id) || recipes.value[id] || drafts.value[id] || storedDrafts.has(id)) continue
+          if (storedRecipes.has(id) && !touchedRecipes.has(id)) continue
           images.dropRecipe(id, false)
           images.dropDraft(id)
         }
@@ -987,11 +1006,12 @@ export function defineRecipesStore(
             }
             recipe = await service.replace(sent.id, recipe.serverSeq, content)
           }
-        } else if (changesOnlyImage(sent, content)) {
-          // Replacing the text by itself would make it a new version, and a
-          // draft on another device would ask about a change that is none
-          // (ADR 0018, point 6). But another device may have changed the
-          // text: then it is a conflict, as with replace().
+        } else if (leavesText(sent, content)) {
+          // Only the image changed, or nothing. Replacing the text by itself
+          // would make it a new version, and a draft on another device would
+          // ask about a change that is none (ADR 0018, point 6). But another
+          // device may have changed the text: then it is a conflict, as with
+          // replace().
           recipe = await service.get(sent.id)
           if (!sameContent(recipe, content)) return conflict(started, recipe)
         } else {
@@ -1006,12 +1026,11 @@ export function defineRecipesStore(
       }
     }
 
-    // Whether a draft changes the image and says word for word what the
-    // version it is based on says. In doubt (this device does not hold that
-    // version) it does not.
-    function changesOnlyImage(draft: RecipeDraft, content: RecipeContent): boolean {
+    // Whether a draft says word for word what the version it is based on says.
+    // In doubt (this device does not hold that version) it does not.
+    function leavesText(draft: RecipeDraft, content: RecipeContent): boolean {
       const base = recipes.value[draft.id]
-      if (!draft.imageChange || base?.serverSeq !== draft.baseSeq) return false
+      if (base?.serverSeq !== draft.baseSeq) return false
       return sameContent(base, content)
     }
 

@@ -113,12 +113,13 @@ describe('rebased', () => {
 
   it('turns an upload that arrived into its crop, without the files', () => {
     const image = { ...makeNewImage().image, zoom: 2 }
-    const waiting = makeNewImage({ base, image })
+    const waiting = makeNewImage({ base, image, savedAt: '2026-12-23T10:00:00.000Z' })
     const arrived = now(makeNewImage().image)
 
     expect(rebased({ id: 'r1', waiting, attempts: [] }, 5, arrived).waiting).toEqual({
       key: waiting.key,
       changedAt: waiting.changedAt,
+      savedAt: waiting.savedAt,
       kind: 'crop',
       image,
       base: arrived,

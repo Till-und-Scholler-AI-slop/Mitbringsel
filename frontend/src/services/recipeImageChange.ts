@@ -78,9 +78,9 @@ export function pruned(entry: ImageEntry): ImageEntry | undefined {
 export function rebased(entry: ImageEntry, fromSeq: number, now: RecipeImageState): ImageEntry {
   const move = (change: ImageChange | undefined): ImageChange | undefined => {
     if (change?.base.imageSeq !== fromSeq) return change
-    const { key, changedAt, image } = change
+    const { key, changedAt, savedAt, image } = change
     if (change.kind === 'new' && image?.id === now.image?.id) {
-      return { key, changedAt, kind: 'crop', image: change.image, base: now }
+      return { key, changedAt, savedAt, kind: 'crop', image: change.image, base: now }
     }
     return { ...change, base: now, conflict: undefined }
   }

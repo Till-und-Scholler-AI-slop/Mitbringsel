@@ -134,16 +134,18 @@ function waiting(err: unknown): ImageResult {
   return { kind: 'waiting', code: apiErrorCode(err), retryAfterSeconds }
 }
 
-type EntryChange = (entry: ImageEntry) => ImageEntry
+// `late`: the device could not store it when it was made.
+type EntryChange = (entry: ImageEntry, late: boolean) => ImageEntry
 
 // `entry` after `changes`, one after the other.
-function applied(changes: EntryChange[], id: string, entry: ImageEntry | undefined) {
-  return changes.reduce((e, fn) => pruned(fn(e ?? { id, attempts: [] })), entry)
+function applied(changes: EntryChange[], id: string, entry: ImageEntry | undefined, late: boolean) {
+  return changes.reduce((e, fn) => pruned(fn(e ?? { id, attempts: [] }, late)), entry)
 }
 
 // Whether `found` is a change of another tab made after `at`. `replaced` is
-// the one that was in its place here. A change can reach the device late (it
-// was full, or did not open), and the last one the user made wins.
+// the one that was in its place here. Only for a change that reaches the
+// device late (it was full, or did not open): then the last one the user made
+// wins. Otherwise that is the one being written, whatever the clock says.
 function isNewer(
   found: ImageChange | undefined,
   replaced: ImageChange | undefined,
@@ -270,7 +272,7 @@ export function createRecipeImages(
   // Changes the entry of a recipe, here and on the device. Resolves when the
   // device has it (or could not store it).
   async function change(id: string, fn: EntryChange): Promise<void> {
-    put(id, applied([fn], id, entries.value[id]))
+    put(id, applied([fn], id, entries.value[id], false))
     if (!host.currentUserId()) return
     unwritten.set(id, [...(unwritten.get(id) ?? []), fn])
     await inTurn((userId) => write(userId, id))
@@ -285,7 +287,7 @@ export function createRecipeImages(
     let device: { draft?: string; waiting?: string } = {}
     const stored = await storage.updateRecipeImage(userId, id, (entry) => {
       device = { draft: entry?.draft?.key, waiting: entry?.waiting?.key }
-      return applied(changes, id, entry)
+      return applied(changes, id, entry, id in unstored.value)
     })
     if (started !== generation) return
     const others = { ...unstored.value }
@@ -306,7 +308,8 @@ export function createRecipeImages(
       const byId = new Map(stored.map((entry) => [entry.id, entry]))
       const ids = [...Object.keys(entries.value), ...byId.keys(), ...unwritten.keys()]
       for (const id of new Set(ids)) {
-        put(id, applied(unwritten.get(id) ?? [], id, byId.get(id)))
+        const late = id in unstored.value
+        put(id, applied(unwritten.get(id) ?? [], id, byId.get(id), late))
       }
       // It could not store these before; by now there may be space.
       for (const id of Object.keys(unstored.value)) await write(userId, id)
@@ -350,8 +353,8 @@ export function createRecipeImages(
     const changedAt = new Date().toISOString()
     const draft = next(uuidv7(), changedAt, base)
     if (!draft) return dropDraft(id)
-    void change(id, (e) =>
-      isNewer(e.draft, replaced, e.draft?.changedAt, changedAt) ? e : { ...e, draft },
+    void change(id, (e, late) =>
+      late && isNewer(e.draft, replaced, e.draft?.changedAt, changedAt) ? e : { ...e, draft },
     )
   }
 
@@ -420,9 +423,10 @@ export function createRecipeImages(
     if (replaced?.image?.id !== saved.image?.id) stop(id)
     const savedAt = new Date().toISOString()
     const waits: ImageChange = { ...saved, savedAt }
-    void change(id, (e) => ({
+    void change(id, (e, late) => ({
       ...e,
-      waiting: isNewer(e.waiting, replaced, e.waiting?.savedAt, savedAt) ? e.waiting : waits,
+      waiting:
+        late && isNewer(e.waiting, replaced, e.waiting?.savedAt, savedAt) ? e.waiting : waits,
       // Another tab may have chosen another image for the draft since.
       draft: e.draft?.key === key ? undefined : e.draft,
     }))
@@ -607,9 +611,10 @@ export function createRecipeImages(
       if (started !== generation) return { kind: 'nothing' }
       host.adoptImage(id, now, heldSeq)
       // An answer to an upload can be the one to an earlier try of it, with
-      // the crop of that try or a newer one. Any other success is the change.
-      const repeated = sent.kind === 'new' && earlier.some((i) => i?.id === sent.image.id)
-      const verdict = outdated || repeated ? judge(sent, now, earlier) : 'done'
+      // the crop of that try or a newer one. The try can be one of another
+      // tab, which leaves no trace here once it arrived. Any other success is
+      // the change.
+      const verdict = outdated || sent.kind === 'new' ? judge(sent, now, earlier) : 'done'
       if (verdict === 'done') {
         await settle(id, sent, now)
         // Replaced meanwhile: that change is sent on its own.
