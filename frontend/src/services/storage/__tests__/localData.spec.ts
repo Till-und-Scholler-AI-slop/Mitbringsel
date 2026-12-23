@@ -1156,6 +1156,65 @@ describe('localData', () => {
     })
   })
 
+  // A tab that the browser froze in the middle of a transaction: the database
+  // opens, but nothing in it gets through (#559).
+  describe.each<IDBTransactionMode>(['readwrite', 'readonly'])(
+    'while a frozen tab holds a %s transaction',
+    (mode) => {
+      let release: () => void
+
+      // Holds every store until release(), in the version the database has.
+      async function holdTransaction() {
+        const req = indexedDB.open(LOCAL_DATA_DB_NAME)
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          req.onsuccess = () => resolve(req.result)
+          req.onerror = () => reject(req.error)
+        })
+        const meta = db.transaction([...db.objectStoreNames], mode).objectStore('meta')
+        let held = true
+        // One request after the other keeps the transaction open.
+        const next = () => {
+          if (held) meta.get('me').onsuccess = next
+          else db.close()
+        }
+        next()
+        release = () => (held = false)
+      }
+
+      beforeEach(async () => {
+        await fillForAnna()
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        data = createLocalData(LOCAL_DATA_DB_NAME, LOCAL_DATA_DB_VERSION, 10)
+      })
+
+      afterEach(() => release())
+
+      it('goes on without the stored data, and has it once the transaction ended', async () => {
+        await holdTransaction()
+        const late = new Promise<void>((resolve) => data.onOpenedLate(resolve))
+
+        expect(await data.readMe()).toBeNull()
+        await data.claim(me(ANNA))
+        expect(await data.addOutbox(ANNA, removal('b'), 2000)).toBeNull()
+        release()
+        await late
+
+        expect(await data.readMe()).toEqual(me(ANNA))
+        expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a')])
+      })
+
+      it('goes on as well if a newer app version has upgraded the database', async () => {
+        const newer = createLocalData(LOCAL_DATA_DB_NAME, LOCAL_DATA_DB_VERSION + 1)
+        await newer.readMe()
+        await holdTransaction()
+
+        expect(await data.readMe({ anyVersion: true })).toBeNull()
+        await data.claim(me(ANNA))
+        release()
+      })
+    },
+  )
+
   describe('after a user signed out and the database could not be opened', () => {
     it('removes their data in the next tab before anyone reads it', async () => {
       await fillForAnna()
