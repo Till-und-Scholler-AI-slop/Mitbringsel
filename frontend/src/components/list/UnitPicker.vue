@@ -7,6 +7,9 @@ import type { Unit } from '@/types/api'
 
 // The unit as six toggle buttons in three columns (design "markt2-sheet").
 // At most one is pressed; pressing it again picks no unit.
+// With a large font a unit that is a whole word gets a line of its own.
+const WORDS: Unit[] = ['piece', 'pack']
+
 defineProps<{ label: string }>()
 const model = defineModel<Unit | null>({ required: true })
 
@@ -25,7 +28,11 @@ function pick(unit: Unit) {
         v-for="unit in UNITS"
         :key="unit"
         type="button"
-        :class="['unit', model === unit ? 'unit--on press-sticker' : 'press-inset']"
+        :class="[
+          'unit',
+          { 'unit--word': WORDS.includes(unit) },
+          model === unit ? 'unit--on press-sticker' : 'press-inset',
+        ]"
         :aria-pressed="model === unit"
         @click="pick(unit)"
       >
@@ -82,5 +89,21 @@ function pick(unit: Unit) {
   background: var(--color-primary);
   color: var(--color-primary-contrast);
   font-weight: var(--font-weight-black);
+}
+
+/* With a large font on the phone "Stück" and "Packung" need the whole width,
+   "g" and "kg" fit side by side. Picking one never moves the others. */
+@media (width < 18rem) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .unit--word {
+    grid-column: 1 / -1;
+  }
+
+  .unit svg {
+    flex: none;
+  }
 }
 </style>

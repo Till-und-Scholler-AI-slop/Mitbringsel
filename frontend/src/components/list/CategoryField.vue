@@ -247,8 +247,13 @@ function onEscape(event: KeyboardEvent) {
   }
 }
 
-/* A 320 px phone at 200 %: only without its icon "Automatisch:" fits. */
+/* A 320 px phone at 200 %: "Automatisch" fits the button only with less room at
+   its sides, and "Automatisch:" in the choices only without its icon. */
 @container (width < 9rem) {
+  .current {
+    padding-inline: var(--space-2);
+  }
+
   .choices .automatic {
     padding-inline: var(--space-2);
   }

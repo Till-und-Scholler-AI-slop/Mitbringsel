@@ -261,4 +261,28 @@ defineExpose({ focusName, editChanges, changedCategory })
 .remove + .submit {
   flex: 1;
 }
+
+/* With a large font on the phone one below the other, in full width. The
+   window, as the form stands in a dialog and in a card. No flex-wrap: on a
+   320px phone "Abbrechen" and "Hinzufügen" would wrap at 100 % already, as
+   they are 2px wider than the form there (nobody sees it). */
+@media (width < 20rem) {
+  .actions {
+    display: grid;
+  }
+
+  /* Less room at the sides, so "Hinzufügen" fits a 320px phone at 200 %. */
+  .actions .cancel,
+  .actions .remove,
+  .actions .submit {
+    padding-inline: var(--space-3);
+  }
+}
+
+/* The placeholder of the note takes three lines there. */
+@media (width < 12rem) {
+  .form :deep(textarea) {
+    min-height: 5.875rem;
+  }
+}
 </style>

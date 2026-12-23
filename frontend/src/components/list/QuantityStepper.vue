@@ -124,6 +124,20 @@ function step(direction: -1 | 1) {
   background: var(--color-danger-surface);
 }
 
+/* With a large font on the phone the number gets a line of its own above the
+   buttons, as in the amount of a recipe's ingredient (NeedAmountEditor). */
+@media (width < 18rem) {
+  .stepper {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .input {
+    order: -1;
+    width: 100%;
+  }
+}
+
 .message {
   display: flex;
   align-items: flex-start;
