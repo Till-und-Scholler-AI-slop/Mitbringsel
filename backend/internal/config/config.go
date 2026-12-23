@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -16,6 +17,8 @@ const (
 	envLogLevel    = "LOG_LEVEL"
 	envDatabaseURL = "DATABASE_URL"
 	envImageDir    = "IMAGE_DIR"
+
+	envImageMinFreeGiB = "IMAGE_MIN_FREE_GIB"
 
 	envPublicBaseURL      = "PUBLIC_BASE_URL"
 	envGoogleClientID     = "GOOGLE_CLIENT_ID"
@@ -28,6 +31,13 @@ const (
 	// Relative to the working directory, which is backend/ for `make dev`
 	// and `make seed`. Ignored by Git and by the Docker build.
 	defaultDevImageDir = "data/images"
+
+	// Enough for the database to go on for a while: it shares the disk with
+	// the images and stops when the disk is full.
+	defaultImageMinFreeGiB = 5
+	// A nearly full laptop is no reason to refuse images; 0 turns it off.
+	defaultDevImageMinFreeGiB = 0
+	bytesPerGiB               = 1 << 30
 )
 
 // Env is the environment the server runs in. It only switches behaviour that
@@ -55,6 +65,9 @@ type Config struct {
 	Google        Google
 	// ImageDir is the folder with the images of recipes (ADR 0018).
 	ImageDir string
+	// ImageMinFreeBytes is how much space must be free on the disk of
+	// ImageDir for new images to be accepted; 0 means no limit.
+	ImageMinFreeBytes uint64
 }
 
 // Google is the OAuth client registered in the Google Cloud Console. Both
@@ -102,6 +115,11 @@ func load(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 
+	cfg.ImageMinFreeBytes, err = parseImageMinFree(getenv(envImageMinFreeGiB), env)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg.PublicBaseURL, err = parsePublicBaseURL(getenv(envPublicBaseURL), env)
 	if err != nil {
 		return Config{}, err
@@ -140,6 +158,22 @@ func parseImageDir(value string, env Env) (string, error) {
 		return "", errors.New(envImageDir + " is required")
 	}
 	return valueOrDefault(value, defaultDevImageDir), nil
+}
+
+// parseImageMinFree reads whole GiB and returns bytes.
+func parseImageMinFree(value string, env Env) (uint64, error) {
+	if value == "" {
+		if env == EnvDevelopment {
+			return defaultDevImageMinFreeGiB * bytesPerGiB, nil
+		}
+		return defaultImageMinFreeGiB * bytesPerGiB, nil
+	}
+	// 32 bits, so that the number of bytes always fits into 64.
+	gib, err := strconv.ParseUint(value, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("parse %s, want whole GiB such as 5: %w", envImageMinFreeGiB, err)
+	}
+	return gib * bytesPerGiB, nil
 }
 
 // parsePublicBaseURL accepts an origin such as "https://example.com" and

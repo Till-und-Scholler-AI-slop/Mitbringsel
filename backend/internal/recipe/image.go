@@ -48,6 +48,9 @@ var (
 	// gone or not readable, the image was replaced or removed, or its file
 	// is missing. They all look the same on purpose.
 	ErrImageNotFound = errors.New("recipe image not found")
+	// ErrImageNoSpace means the disk is nearly full, so no new image is
+	// stored for now. Everything else about images still works.
+	ErrImageNoSpace = errors.New("no space for recipe images")
 )
 
 // Crop is the part of an image to show, see Image.
@@ -125,6 +128,7 @@ type ImageRepository interface {
 type ImageService struct {
 	repo  ImageRepository
 	files *ImageDir
+	space *spaceGuard
 	// checks limits how many images are decoded at once. A channel with a
 	// buffer works as a counter: sending takes a place and waits while all
 	// are taken, receiving gives it back.
@@ -132,15 +136,22 @@ type ImageService struct {
 }
 
 // NewImageService returns a service that keeps the files in the given
-// folder.
-func NewImageService(repo ImageRepository, files *ImageDir) *ImageService {
-	return &ImageService{repo: repo, files: files, checks: make(chan struct{}, maxParallelChecks)}
+// folder. It refuses new images while fewer than minFreeBytes are free on
+// the disk of the folder; 0 means it never does.
+func NewImageService(repo ImageRepository, files *ImageDir, minFreeBytes uint64) *ImageService {
+	return &ImageService{
+		repo:   repo,
+		files:  files,
+		space:  &spaceGuard{minFree: minFreeBytes, free: files.freeBytes},
+		checks: make(chan struct{}, maxParallelChecks),
+	}
 }
 
 // Put sets or replaces the image of the actor's recipe. If the image already
 // has this ID, it is a repeated upload: nothing changes, not even the crop,
 // and the answer is the current state. If the image changed since
-// in.BaseSeq, the error is ErrImageOutdated.
+// in.BaseSeq, the error is ErrImageOutdated. If the disk is nearly full, it
+// is ErrImageNoSpace.
 func (s *ImageService) Put(ctx context.Context, actor, recipeID uuid.UUID, in NewImage) (ImageState, error) {
 	if err := requireAuthor(ctx, s.repo, actor, recipeID); err != nil {
 		return ImageState{}, err
@@ -161,6 +172,11 @@ func (s *ImageService) Put(ctx context.Context, actor, recipeID uuid.UUID, in Ne
 
 	if !in.Crop.valid() {
 		return ImageState{}, fmt.Errorf("%w: crop %+v", ErrImageInvalid, in.Crop)
+	}
+	// Before the check of the files, which costs much more. A repeated
+	// upload never gets here: it needs no space and is a success as always.
+	if !s.space.hasRoom() {
+		return ImageState{}, ErrImageNoSpace
 	}
 	width, height, err := s.check(ctx, in)
 	if err != nil {

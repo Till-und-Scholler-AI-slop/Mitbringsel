@@ -1603,6 +1603,11 @@ paths:
         `REQUEST_TIMEOUT`: nothing is wrong with the image, sending it again
         on a faster connection can work.
 
+        While the disk of the server is nearly full, the answer to a new
+        image is `507` `RECIPE_IMAGE_NO_SPACE` and nothing changes. Nothing
+        is wrong with the image: keep it and send it again later. Changing
+        the crop and removing the image still work.
+
         `baseSeq` is the `imageSeq` the change started from. If the image
         changed since (for example from another device), the answer is `409`
         `RECIPE_IMAGE_OUTDATED` and nothing changes. Repeating an upload is
@@ -1650,6 +1655,8 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
+          $ref: "#/components/responses/Error"
+        "507":
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteRecipeImage
@@ -4019,6 +4026,7 @@ components:
         - RECIPE_IMAGE_OUTDATED
         - RECIPE_IMAGE_NOT_FOUND
         - REQUEST_TIMEOUT
+        - RECIPE_IMAGE_NO_SPACE
       # Go constant names; without them oapi-codegen would turn NOT_FOUND
       # into NOTFOUND.
       x-enum-varnames:
@@ -4072,6 +4080,7 @@ components:
         - RecipeImageOutdated
         - RecipeImageNotFound
         - RequestTimeout
+        - RecipeImageNoSpace
 
     # WebSocket messages (see GET /ws). Every message has a `type` with a
     # single allowed value, so the TypeScript types narrow on it and the

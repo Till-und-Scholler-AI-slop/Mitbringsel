@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -42,7 +43,7 @@ func newImageFixture(t *testing.T) imageFixture {
 	}
 	return imageFixture{
 		pool: pool, path: path,
-		svc:     recipe.NewImageService(recipe.NewPostgresRepository(pool), dir),
+		svc:     recipe.NewImageService(recipe.NewPostgresRepository(pool), dir, 0),
 		large:   recipe.SampleJPEG(t, 120, 80),
 		preview: recipe.SampleJPEG(t, 64, 43),
 	}
@@ -394,6 +395,69 @@ func TestImageService_life(t *testing.T) {
 	})
 }
 
+// TestImageService_noSpace: with too little space on the disk only new images
+// are refused. No disk has the space this service asks for, so none has to
+// be filled for the test.
+func TestImageService_noSpace(t *testing.T) {
+	f := newImageFixture(t)
+	ctx := context.Background()
+	author := newUser(t, f.pool, "author")
+	id := newRecipe(t, f.pool, author, "private", false)
+	empty := newRecipe(t, f.pool, author, "private", false)
+	in := f.upload(0)
+	stored := f.put(t, author, id, in)
+
+	dir, err := recipe.OpenImageDir(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := recipe.NewImageService(recipe.NewPostgresRepository(f.pool), dir, math.MaxUint64)
+
+	for name, upload := range map[string]struct {
+		recipe uuid.UUID
+		in     recipe.NewImage
+	}{
+		"first image": {empty, f.upload(0)},
+		"replacement": {id, f.upload(stored.Seq)},
+	} {
+		before := f.state(t, upload.recipe)
+		if _, err := full.Put(ctx, author, upload.recipe, upload.in); !errors.Is(err, recipe.ErrImageNoSpace) {
+			t.Errorf("%s: error = %v, want %v", name, err, recipe.ErrImageNoSpace)
+		}
+		requireState(t, name, f.state(t, upload.recipe), before)
+	}
+	if n := f.files(t); n != 2 {
+		t.Errorf("%d files, want still 2", n)
+	}
+
+	// The answer of the upload got lost: it needs no more space.
+	again, err := full.Put(ctx, author, id, in)
+	if err != nil {
+		t.Errorf("repeated Put() error = %v, want none", err)
+	}
+	requireState(t, "repeated Put()", again, stored)
+	// Trying again later cannot help here, so the app has to learn it now.
+	if _, err := full.Put(ctx, author, id, f.upload(0)); !errors.Is(err, recipe.ErrImageOutdated) {
+		t.Errorf("Put() from an old base: error = %v, want %v", err, recipe.ErrImageOutdated)
+	}
+
+	content, err := full.Open(ctx, author, id, in.ID, recipe.ImageLarge)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	_ = content.Close()
+	cropped, err := full.SetCrop(ctx, author, id, in.ID, stored.Seq, recipe.Crop{Zoom: 2})
+	if err != nil {
+		t.Fatalf("SetCrop() error = %v", err)
+	}
+	if _, err := full.Remove(ctx, author, id, cropped.Seq); err != nil {
+		t.Errorf("Remove() error = %v", err)
+	}
+
+	// Enough space again: the same upload goes through.
+	f.put(t, author, empty, f.upload(0))
+}
+
 // TestImageService_twoDevices: of several uploads from the same base exactly
 // one wins, as the first image and as a replacement. The same upload sent
 // twice at once succeeds twice.
@@ -576,7 +640,7 @@ func TestImageService_DeleteOrphans(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		empty := recipe.NewImageService(recipe.NewPostgresRepository(dbtest.NewPool(t)), dir)
+		empty := recipe.NewImageService(recipe.NewPostgresRepository(dbtest.NewPool(t)), dir, 0)
 		requireNothingDeleted(t, empty, ctx)
 	})
 

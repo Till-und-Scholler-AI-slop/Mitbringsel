@@ -251,6 +251,18 @@ describe('RecipeReadView, image not sent yet', () => {
     expect(useToastsStore(fake.pinia).toasts).toEqual([])
   })
 
+  it('without space on the server it waits and can be tried again', async () => {
+    const w = await mountPage(newImage())
+    await press(w, 'Erneut versuchen')
+    await answerWith(new ApiError('RECIPE_IMAGE_NO_SPACE', 507))
+
+    expect(mark(w)).toBe('Bild wartet')
+    expect(card(w).get('.failure').text()).toBe(
+      'Der Server hat gerade keinen Platz für neue Bilder. Versuche es später noch einmal.',
+    )
+    expect(labels(w)).toEqual(['Erneut versuchen', 'Verwerfen'])
+  })
+
   it('refused by the server, it cannot be tried again', async () => {
     const w = await mountPage(newImage())
     await press(w, 'Erneut versuchen')

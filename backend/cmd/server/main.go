@@ -121,7 +121,7 @@ func run() error {
 	// Recipes send no live events, so their service needs no broadcaster.
 	recipeRepo := recipe.NewPostgresRepository(pool)
 	recipes := recipe.NewService(recipeRepo)
-	recipeImages := recipe.NewImageService(recipeRepo, imageDir)
+	recipeImages := recipe.NewImageService(recipeRepo, imageDir, cfg.ImageMinFreeBytes)
 	itemClock, err := newItemClock()
 	if err != nil {
 		return err
