@@ -49,12 +49,19 @@ export type SaveResult =
   /**
    * Stored on the server; the draft is gone (unless it changed meanwhile).
    * `image` is there if an image waits: it is being sent now, the recipe
-   * does not wait for it. `recipe` can have another text than the draft, if
-   * that only changed the image and the text was changed elsewhere.
+   * does not wait for it. `textFromElsewhere`: the draft only changed the
+   * image, and `recipe` has another text than the version it was based on,
+   * saved elsewhere at `recipe.updatedAt`.
    * `imageMissing`: a copy that was to take the image of the original along
    * was created without it.
    */
-  | { kind: 'saved'; recipe: Recipe; image?: Promise<ImageResult>; imageMissing?: true }
+  | {
+      kind: 'saved'
+      recipe: Recipe
+      image?: Promise<ImageResult>
+      imageMissing?: true
+      textFromElsewhere?: true
+    }
   /** No network or a timeout: nothing is sent later on its own. */
   | { kind: 'offline' }
   /** Saved elsewhere since the draft started; `current` is the newest version. */
@@ -1375,44 +1382,49 @@ export function defineRecipesStore(
       recipe: Recipe,
       untouched: Recipe | null = null,
     ): Promise<SaveResult> {
+      const result: SaveResult & { kind: 'saved' } = { kind: 'saved', recipe }
       if (started === generation) {
         setRecipe(recipe)
         // A sync may have brought an even newer text since it was asked for.
         if (untouched) recipe = toRaw(recipes.value[recipe.id]) ?? recipe
+        result.recipe = recipe
+        const replaced = untouched && !sameContent(recipe, contentOf(untouched)) ? untouched : null
+        if (replaced) result.textFromElsewhere = true
         if (sent.baseSeq === null && sent.copiedImage) {
           images.copyCreated(sent.id, sent.imageChange, sent.copiedImage.image.id, recipe)
         }
         // Before the draft goes: its image waits from now on.
         if (sent.imageChange) images.promote(sent.id, sent.imageChange)
-        await finishDraft(started, sent, revision, recipe, untouched)
+        await finishDraft(started, sent, revision, recipe, replaced)
       }
       // One refused before is not sent again.
-      if (started !== generation || !images.canSend(sent.id)) return { kind: 'saved', recipe }
-      return { kind: 'saved', recipe, image: images.send(sent.id) }
+      if (started !== generation || !images.canSend(sent.id)) return result
+      return { ...result, image: images.send(sent.id) }
     }
 
+    // `replaced`: the version the draft is based on, if `recipe` has a text
+    // from elsewhere instead of its text.
     async function finishDraft(
       started: number,
       sent: RecipeDraft,
       revision: number | undefined,
       recipe: Recipe,
-      untouched: Recipe | null,
+      replaced: Recipe | null,
     ) {
       // A draft that stays: on the saved version. If that has a text from
       // elsewhere, the draft takes it over as well, unless it changes a word
       // by now: then it keeps its base, and saving it asks. An editor that
       // shows the draft still has the old text: on the new base, that would
       // replace the text from elsewhere without a question.
-      const textFromElsewhere = untouched !== null && !sameContent(recipe, contentOf(untouched))
       const goOn = (draft: RecipeDraft) => {
-        if (!textFromElsewhere) {
+        if (!replaced) {
           setDraft({ ...draft, baseSeq: recipe.serverSeq }, true)
           return
         }
         const follows =
           !heldOpen.has(sent.id) &&
-          draft.baseSeq === untouched.serverSeq &&
-          !draftChangesText(draft, untouched)
+          draft.baseSeq === replaced.serverSeq &&
+          !draftChangesText(draft, replaced)
         setDraft(follows ? onVersion(draft, recipe) : draft, true)
       }
       if (draftRevisions.get(sent.id) === revision) {
