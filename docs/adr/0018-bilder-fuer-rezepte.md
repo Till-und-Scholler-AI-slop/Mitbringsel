@@ -1,8 +1,8 @@
 # 0018: Bilder für Rezepte
 
-Status: vorgeschlagen
+Status: akzeptiert
 
-Noch nichts davon ist gebaut. Die Schritte stehen in der [Roadmap](../roadmap.md) (Phase 9, A19 und A20).
+Was davon schon gebaut ist, steht in der [Roadmap](../roadmap.md) (Phase 9, A19 und A20).
 
 ## Kontext
 
@@ -18,8 +18,10 @@ Vom Owner entschieden:
 | Bild offline auswählen | ja, es liegt beim Entwurf auf dem Gerät und geht beim Speichern mit hoch | 2026-12-23 |
 | „Kopieren und anpassen“ | Die Kopie bekommt eine eigene Kopie des Bildes; für öffentliche Rezepte in Phase B neu entscheiden | 2026-12-23 |
 | Browser-Cache | bei jedem Bild nachfragen, beim Abmelden leeren | 2026-12-23 |
+| Metadaten im Foto | Die App entfernt sie vor dem Senden, das Backend bleibt streng und lehnt ab, was noch welche hat (Punkte 3 und 4) | 2026-12-23 |
+| Zwei Geräte ändern dasselbe Bild | Der Server lehnt die zweite Änderung ab, und die App fragt nach (Punkt 8) | 2026-12-23 |
 
-Alles Weitere ist ein Vorschlag dieses ADR.
+Alles Weitere hat dieser ADR vorgeschlagen; der Owner hat ihn am 2026-12-23 angenommen.
 
 ## Entscheidung
 
@@ -56,7 +58,7 @@ Alles Weitere ist ein Vorschlag dieses ADR.
 
 ### Tabelle
 
-`recipe_images`, höchstens eine Zeile pro Rezept (Migration `00017`, nur hinzufügend; Spalten im [Datenmodell](../data-model.md#geplant-bilder-für-rezepte)). Entfernen löscht die Zeile nicht, sondern leert sie: Ohne die Nummer wüsste ein Client nicht, ob „kein Bild“ neuer ist als sein Bild. Geschrieben wird mit einer Anweisung (`INSERT … ON CONFLICT DO UPDATE … WHERE seq = baseSeq`). Von zwei gleichzeitigen Uploads gewinnt so genau einer, Speichern des Textes und Upload warten nicht aufeinander, und ein Upload in ein gerade gelöschtes Rezept scheitert am Fremdschlüssel (`404`).
+`recipe_images`, höchstens eine Zeile pro Rezept (Migration `00017`, nur hinzufügend; Spalten im [Datenmodell](../data-model.md#bilder-für-rezepte)). Entfernen löscht die Zeile nicht, sondern leert sie: Ohne die Nummer wüsste ein Client nicht, ob „kein Bild“ neuer ist als sein Bild. Geschrieben wird mit einer Anweisung (`INSERT … ON CONFLICT DO UPDATE … WHERE seq = baseSeq`). Von zwei gleichzeitigen Uploads gewinnt so genau einer, Speichern des Textes und Upload warten nicht aufeinander, und ein Upload in ein gerade gelöschtes Rezept scheitert am Fremdschlüssel (`404`).
 
 In der Antwort ist `image` `null` oder `{ id, width, height, focusX, focusY, zoom }`, in `Recipe` und in der Sammlung gleich. Die Adresse baut der Client aus den IDs. `RecipeContent` bekommt kein Feld für das Bild.
 
