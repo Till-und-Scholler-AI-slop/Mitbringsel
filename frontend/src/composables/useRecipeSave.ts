@@ -116,6 +116,15 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
       : t('recipes.editor.save.savedHouseholds')
   }
 
+  // Under "… gespeichert": first that the text is another one than the editor
+  // showed, saved elsewhere while only the image was changed here (#285).
+  function savedDetail({ recipe, textFromElsewhere }: SaveResult & { kind: 'saved' }): string {
+    const seen = seenBy(recipe.visibility)
+    if (!textFromElsewhere) return seen
+    const when = savedAt(new Date(recipe.updatedAt), new Date(), locale.value)
+    return `${t('recipes.editor.save.textFromElsewhere', { when })} ${seen}`
+  }
+
   function answer(result: SaveResult, overwrote: boolean) {
     switch (result.kind) {
       case 'saved':
@@ -130,7 +139,7 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
           toasts.show({
             kind: 'success',
             text: t('recipes.editor.save.saved', { title: result.recipe.title }),
-            detail: seenBy(result.recipe.visibility),
+            detail: savedDetail(result),
           })
         }
         if (result.imageMissing) {

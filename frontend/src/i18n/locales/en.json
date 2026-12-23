@@ -1433,6 +1433,7 @@
         "saved": "{title} saved",
         "savedPrivate": "Only you see it.",
         "savedHouseholds": "Visible to your households.",
+        "textFromElsewhere": "With the text from {when}.",
         "offline": "No connection. Your draft stays on this device.",
         "noDraft": "This draft was discarded.",
         "overwritten": "Saved",

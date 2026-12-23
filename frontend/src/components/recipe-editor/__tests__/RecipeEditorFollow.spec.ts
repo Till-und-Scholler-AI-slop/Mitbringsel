@@ -8,7 +8,7 @@ import { ApiError } from '@/services/api/client'
 import { contentOf, type RecipeDraft } from '@/services/recipeContent'
 import { DRAFT_SAVE_DELAY_MS } from '@/composables/useRecipeDraft'
 import { useToastsStore } from '@/stores/toasts'
-import { makeRecipe, makeRecipeImage, makeUser } from '@/test/fixtures'
+import { makeGroup, makeRecipe, makeRecipeImage, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred, stubMatchMedia } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { Recipe, RecipeSummary } from '@/types/api'
@@ -164,12 +164,13 @@ async function click(el: HTMLElement) {
 }
 
 /** The editor of the saved recipe, opened with "Bearbeiten" on its read page. */
-async function editing(history?: RouterHistory, recipe = curry()) {
+async function editing(history?: RouterHistory, recipe = curry(), locale: 'de' | 'en' = 'de') {
   fake.storage.readRecipes.mockResolvedValue([recipe])
   fake.storage.readRecipeDrafts.mockResolvedValue([])
   fake.services.recipes.get.mockResolvedValue(recipe)
   const routes = [
     { path: '/', name: 'home', component: STUB },
+    { path: '/groups/:groupId', name: 'group', component: STUB },
     { path: '/recipes', name: 'recipes', component: STUB },
     { path: '/recipes/:id', name: 'recipe', component: STUB },
     { path: '/recipes/:id/edit', name: 'recipe-edit', component: RecipeEditorView, props: true },
@@ -179,7 +180,7 @@ async function editing(history?: RouterHistory, recipe = curry()) {
   await router.push('/recipes/r1')
   await router.push('/recipes/r1/edit')
   const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), {
-    global: { plugins: [createAppI18n(['de'], null), router, fake.pinia] },
+    global: { plugins: [createAppI18n([locale], null), router, fake.pinia] },
     attachTo: document.body,
   })
   await flushPromises()
@@ -513,6 +514,8 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
       expect(fake.services.recipes.putImage).toHaveBeenCalledOnce()
       expect(fake.stores.recipes.get('r1')?.title).toBe('Linsencurry vom Laptop')
       expect(stored()).toBeNull()
+      // The editor showed that text before it was saved.
+      expect(toasts().map((t) => t.detail)).toEqual(['Nur du siehst es.'])
     })
 
     it('still asks before the photo is lost when leaving', async () => {
@@ -537,7 +540,38 @@ describe('RecipeEditor, saved on another device while it is open (#401)', () => 
       expect(dialog()).toBeNull()
       expect(fake.services.recipes.replace).not.toHaveBeenCalled()
       expect(fake.stores.recipes.get('r1')?.title).toBe('Linsencurry vom Laptop')
-      expect(toasts().map((t) => t.text)).toEqual(['Linsencurry vom Laptop gespeichert'])
+      expect(toasts()).toMatchObject([
+        {
+          text: 'Linsencurry vom Laptop gespeichert',
+          detail: 'Mit dem Text von 18:42. Nur du siehst es.',
+        },
+      ])
+    })
+
+    it.each([
+      ['de', 'Mit dem Text von gestern, 18:42. Sichtbar für deine Haushalte.'],
+      ['en', 'With the text from yesterday, 06:42 PM. Visible to your households.'],
+    ] as const)('says the day of a text that is not from today (%s)', async (locale, detail) => {
+      fake.services.groups.list.mockResolvedValue([makeGroup()])
+      const { router } = await editing(undefined, curry(), locale)
+      choosePhoto()
+      const updatedAt = new Date(2026, 11, 8, 18, 42).toISOString()
+      fake.services.recipes.get.mockResolvedValue({ ...fromLaptop, updatedAt })
+
+      await click(saveButton())
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipe'))
+
+      expect(toasts().map((t) => t.detail)).toEqual([detail])
+    })
+
+    it('says nothing of the text if nobody changed it', async () => {
+      const { router } = await editing()
+      choosePhoto()
+
+      await click(saveButton())
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('recipe'))
+
+      expect(toasts().map((t) => t.detail)).toEqual(['Nur du siehst es.'])
     })
 
     it('stays with a changed word, and asks on saving', async () => {
