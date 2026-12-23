@@ -36,6 +36,7 @@ Die Hierarchie ist: Nutzer gehören zu Gruppen, Gruppen haben mehrere Listen, Li
 - Mehrere Listen pro Gruppe (z.B. "Supermarkt", "Drogerie", "Baumarkt")
 - Listen erstellen, umbenennen, archivieren, löschen
 - Alle Mitglieder erstellen, benennen um und archivieren Listen; löschen (samt aller Artikel) dürfen nur Owner und Admins
+- Eine Liste lässt sich nach Kategorien gruppieren, in der Reihenfolge durch den Laden. Das ist nur eine Ansicht auf dem eigenen Gerät; welche Kategorie ein Name hat, erkennt die App, und der Haushalt kann es für alle ändern ([ADR 0020](adr/0020-kategorien-aus-dem-namen.md)).
 - Listennamen haben höchstens 50 Zeichen; doppelte Namen innerhalb einer Gruppe sind erlaubt
 
 **Artikel**

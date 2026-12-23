@@ -3,6 +3,7 @@ import { disposePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 
+import { useGroupedList } from '@/composables/useGroupedList'
 import { provideItemFormControl } from '@/composables/useItemFormControl'
 import { SORT_DROP_MS } from '@/composables/useSortDrag'
 import { createAppI18n } from '@/i18n'
@@ -73,7 +74,15 @@ async function setup({ items = ITEMS, columnMode = false, locale = 'de' }: Optio
         () => list.value,
         () => false,
       )
-      return () => h(ListItems, { list: list.value, members: [] })
+      // As ListView does it.
+      const grouped = useGroupedList(() => list.value.id)
+      return () =>
+        h(ListItems, {
+          list: list.value,
+          members: [],
+          grouped: grouped.value,
+          'onUpdate:grouped': (on: boolean) => (grouped.value = on),
+        })
     },
   })
   const wrapper = mount(View, {

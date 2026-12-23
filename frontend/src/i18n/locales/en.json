@@ -400,6 +400,12 @@
       }
     },
     "groups": {
+      "switch": {
+        "label": "By category",
+        "new": "New",
+        "hint": "Only for you, on this device. Your shared order stays and now applies within each group.",
+        "closeHint": "Close hint"
+      },
       "onlyOther": "Everything here is “Other”, so there are no headings.",
       "assign": {
         "open": "Assign",

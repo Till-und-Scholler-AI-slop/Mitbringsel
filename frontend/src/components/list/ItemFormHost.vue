@@ -12,7 +12,6 @@ import {
   type ItemFormCardHandle,
   type OverviewCardHandle,
 } from '@/composables/useItemFormControl'
-import { isGrouped } from '@/services/groupedLists'
 import { useListsStore } from '@/stores/lists'
 import type { GroupMember, Item, List } from '@/types/api'
 
@@ -22,7 +21,8 @@ import type { GroupMember, Item, List } from '@/types/api'
 // it offers an empty one for a new item. Above it sits the overview card
 // (activity feed and, with a second active list, the pinned list); one of the
 // two cards is collapsed to a bar.
-const props = defineProps<{ list: List; members: GroupMember[] }>()
+// grouped: the list is shown by category, so the form offers one.
+const props = defineProps<{ list: List; members: GroupMember[]; grouped: boolean }>()
 // added: a new item from the form is in the list, with its ID.
 const emit = defineEmits<{ added: [itemId: string] }>()
 
@@ -53,9 +53,6 @@ const lists = useListsStore()
 const moveTargets = computed(() =>
   lists.activeLists(props.list.groupId).filter((other) => other.id !== props.list.id),
 )
-
-// Read once per list, as nothing in the app switches it yet (#139).
-const grouped = computed(() => isGrouped(props.list.id))
 
 // Who added the item; null if unknown (left the household).
 function creatorOf(item: Item) {

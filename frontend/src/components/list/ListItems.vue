@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type ComponentPublicInstance, computed, nextTick, ref, watch } from 'vue'
+import { type ComponentPublicInstance, computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseEmptyState from '@/components/base/BaseEmptyState.vue'
@@ -8,6 +8,7 @@ import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import AssignCategoriesDialog from '@/components/list/AssignCategoriesDialog.vue'
 import DoneSection from '@/components/list/DoneSection.vue'
+import GroupSwitch from '@/components/list/GroupSwitch.vue'
 import ItemGroup from '@/components/list/ItemGroup.vue'
 import ItemRow from '@/components/list/ItemRow.vue'
 import QuickAddBar from '@/components/list/QuickAddBar.vue'
@@ -19,7 +20,6 @@ import { useItemFormControl } from '@/composables/useItemFormControl'
 import { useRemoveItems } from '@/composables/useRemoveItems'
 import { useSortDrag } from '@/composables/useSortDrag'
 import { type SortEdge, useSortKeyboard } from '@/composables/useSortKeyboard'
-import { isGrouped } from '@/services/groupedLists'
 import { groupItems, unknownNames } from '@/services/itemCategory/grouping'
 import { rowControlNow } from '@/services/rowControl'
 import { useItemsStore } from '@/stores/items'
@@ -31,6 +31,8 @@ import type { GroupMember, Item, List, Unit } from '@/types/api'
 // control (useItemFormControl). Switching lists keeps typed quick-add text
 // and the folded state.
 const props = defineProps<{ list: List; members: GroupMember[] }>()
+// The view holds it, as the item form depends on it too (useGroupedList).
+const grouped = defineModel<boolean>('grouped', { required: true })
 
 const { t } = useI18n()
 const items = useItemsStore()
@@ -73,10 +75,9 @@ function toggle(item: Item) {
   void items.setChecked(item.id, !item.checked)
 }
 
-// The grouped view (ADR 0020), remembered per list on this device. null: the
-// list is flat, and nothing asks for a category.
+// The grouped view (ADR 0020). null: the list is flat, and nothing asks for a
+// category.
 const { categoryOf } = useItemCategories(() => props.list.groupId)
-const grouped = computed(() => isGrouped(props.list.id))
 const groups = computed(() =>
   grouped.value ? groupItems(open.value, (name) => categoryOf(name).category) : null,
 )
@@ -135,7 +136,9 @@ watch(groups, async () => {
 // view an item only moves within its group.
 const openList = ref<HTMLElement | null>(null)
 const groupList = ref<HTMLElement | null>(null)
-const groupedRows = ref<InstanceType<typeof ItemRow>[]>([])
+// Shallow: Vue takes each row out one by one when the groups go, and searching
+// a deeply reactive array for it takes seconds in a long list.
+const groupedRows = shallowRef<InstanceType<typeof ItemRow>[]>([])
 const sortArea = () => openList.value ?? groupList.value
 const openIds = () => open.value.map((i) => i.id)
 const groupOf = (itemId: string) =>
@@ -295,6 +298,9 @@ const liftedCategory = computed(() =>
     </BaseEmptyState>
 
     <template v-else>
+      <!-- Without open items there is nothing to group. -->
+      <GroupSwitch v-if="open.length > 0" :key="list.id" v-model="grouped" />
+
       <div
         v-if="displayedGroups && displayedGroups.length > 0"
         ref="groupList"
