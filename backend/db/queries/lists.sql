@@ -9,10 +9,18 @@ WHERE id = $1;
 
 -- name: LockList :one
 -- Keeps a list from being deleted until the transaction ends; no row if it
--- is gone. FOR KEY SHARE as in KeepGroup, which has to come first.
+-- is gone or in another group. FOR KEY SHARE as in KeepGroup, which has to
+-- come first.
+SELECT id FROM lists
+WHERE id = $1 AND group_id = $2
+FOR KEY SHARE;
+
+-- name: LockListForDeletion :one
+-- Locks the list before its items, so no other transaction can add one while
+-- they are being locked; no row if it is gone. KeepGroup has to come first.
 SELECT id FROM lists
 WHERE id = $1
-FOR KEY SHARE;
+FOR UPDATE;
 
 -- name: CountListsForGroup :one
 -- All of the group's lists, archived ones included.

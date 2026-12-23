@@ -146,6 +146,23 @@ WHERE id = sqlc.arg(id)
   AND author_id = sqlc.arg(author_id)
   AND server_seq = sqlc.arg(base_seq);
 
+-- name: ListRecipeIDsByAuthor :many
+-- Uses recipes_author_id_idx.
+SELECT id FROM recipes
+WHERE author_id = $1;
+
+-- name: LockRecipesWithCopies :exec
+-- Locks recipes that are about to be deleted, before their items. Copies
+-- made by others are included: the deletion takes their link away (ON DELETE
+-- SET NULL), and that must not be their first lock, because it comes after
+-- the items. A copy stored while this waits is missed; then only its row is
+-- locked late. Uses the primary key and recipes_copied_from_id_idx.
+SELECT id FROM recipes
+WHERE id = ANY(sqlc.arg(ids)::uuid[])
+   OR copied_from_id = ANY(sqlc.arg(ids)::uuid[])
+ORDER BY id
+FOR UPDATE;
+
 -- name: DeleteRecipe :execrows
 -- Ingredients and saves go with it (ON DELETE CASCADE); copies keep their
 -- content and lose the link (ON DELETE SET NULL).
@@ -154,8 +171,7 @@ WHERE id = $1 AND author_id = $2;
 
 -- name: DeleteRecipesByAuthor :exec
 -- All recipes of an account that is about to be deleted. Items that came
--- from them lose the reference here, before DeleteUser changes their authors
--- (see account.Service.Delete). No row is fine: most users have no recipe.
+-- from them have lost the reference already (DetachItemsFromAccount). No row is fine: most users have no recipe.
 DELETE FROM recipes
 WHERE author_id = $1;
 
@@ -164,6 +180,17 @@ WHERE author_id = $1;
 INSERT INTO recipe_saves (user_id, recipe_id)
 VALUES ($1, $2)
 ON CONFLICT DO NOTHING;
+
+-- name: LockSavesOfAccount :exec
+-- The saves that go with an account: the user's own, and those of the user's
+-- recipes. Two people who saved each other's recipes and delete their
+-- accounts at once both need the same two rows. Uses the primary key and
+-- recipe_saves_recipe_id_idx.
+SELECT recipe_id FROM recipe_saves
+WHERE user_id = sqlc.arg(user_id)::uuid
+   OR recipe_id = ANY(sqlc.arg(recipe_ids)::uuid[])
+ORDER BY recipe_id, user_id
+FOR UPDATE;
 
 -- name: CountReadableRecipeSaves :one
 -- How many saved recipes the user may read now. A saved recipe that is no

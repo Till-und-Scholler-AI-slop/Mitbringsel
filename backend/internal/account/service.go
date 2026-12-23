@@ -67,6 +67,18 @@ func (s *Service) Delete(ctx context.Context, userID uuid.UUID, req Request) err
 			return err
 		}
 
+		// The last locks, in the order everybody keeps ("Sperrreihenfolge"
+		// in docs/data-model.md). Everything below only touches rows that
+		// are locked by now, except for the user's entries in the activity,
+		// their invites and their sessions (#570).
+		var deleteGroupIDs []uuid.UUID
+		for _, g := range plan.Deletions {
+			deleteGroupIDs = append(deleteGroupIDs, g.Group.ID)
+		}
+		if err := tx.LockContent(ctx, userID, deleteGroupIDs); err != nil {
+			return err
+		}
+
 		for _, t := range plan.Transfers {
 			// Remove first, then promote: the partial unique index
 			// group_members_one_owner_idx allows one owner per group and
@@ -86,13 +98,17 @@ func (s *Service) Delete(ctx context.Context, userID uuid.UUID, req Request) err
 				return fmt.Errorf("delete group: %w", err)
 			}
 		}
-		// The recipes (with other people's saves of them) go in a statement
-		// of their own, although they would also go with the user: deleting
-		// the user sets created_by, updated_by and checked_by of an item to
-		// NULL one after the other, and PostgreSQL checks all foreign keys
-		// of a row that changes a second time in one transaction. If the
-		// recipe went in the same statement, it would be gone by then while
-		// the item still pointed to it, and the deletion would fail.
+		// The items forget the user and their recipes in one statement of
+		// their own, although the foreign keys would do it below: those
+		// change created_by, updated_by, checked_by and recipe_id of an
+		// item one after the other, and PostgreSQL checks all foreign keys
+		// of a row that changes a second time in one transaction. Such a
+		// check locks the item's list and other users, who may be waiting
+		// for us, and it fails if the recipe is gone already.
+		if err := tx.DetachItems(ctx, userID); err != nil {
+			return fmt.Errorf("detach items: %w", err)
+		}
+		// The recipes, with other people's saves of them.
 		if err := tx.DeleteRecipes(ctx, userID); err != nil {
 			return fmt.Errorf("delete recipes: %w", err)
 		}

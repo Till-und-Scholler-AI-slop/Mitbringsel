@@ -14,6 +14,41 @@ import (
 	"tuolino/internal/group"
 )
 
+// What the third transaction of a lock order test holds.
+const (
+	lockUser  = `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`
+	lockList  = `SELECT 1 FROM lists WHERE id = $1 FOR UPDATE`
+	lockItem  = `SELECT 1 FROM items WHERE id = $1 FOR UPDATE`
+	lockSave  = `SELECT 1 FROM recipe_saves WHERE recipe_id = $1 FOR UPDATE`
+	lockImage = `SELECT 1 FROM recipe_images WHERE recipe_id = $1 FOR UPDATE`
+)
+
+// overlap runs the functions while a third transaction holds the row that
+// lockSQL locks: each starts once the one before it waits. The row is free
+// again when all of them wait. It returns their errors in the same order.
+func (d batchDB) overlap(ctx context.Context, t *testing.T, lockSQL string, id uuid.UUID, fns ...func() error) []error {
+	t.Helper()
+	tx, err := d.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, lockSQL, id); err != nil {
+		t.Fatal(err)
+	}
+	errs := make([]error, len(fns))
+	var wg sync.WaitGroup
+	for i, fn := range fns {
+		wg.Go(func() { errs[i] = fn() })
+		d.waitForLocks(t, i+1)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	return errs
+}
+
 // TestLockOrder lets every write of items meet every deletion that takes
 // something away from it. Both need the same rows; if they lock them in
 // a different order, they wait for each other, and PostgreSQL ends one of
@@ -39,11 +74,6 @@ func TestLockOrder(t *testing.T) {
 		// item is the one in the middle: both ends are locked before it.
 		item Item
 	}
-	const (
-		lockList = `SELECT 1 FROM lists WHERE id = $1 FOR UPDATE`
-		lockItem = `SELECT 1 FROM items WHERE id = $1 FOR UPDATE`
-		lockUser = `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`
-	)
 
 	writes := []struct {
 		name string
@@ -103,29 +133,6 @@ func TestLockOrder(t *testing.T) {
 		}
 		return h
 	}
-	// overlap runs both while the row is held, first before second.
-	overlap := func(t *testing.T, lockSQL string, id uuid.UUID, first, second func() error) (errFirst, errSecond error) {
-		t.Helper()
-		tx, err := d.pool.Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = tx.Rollback(ctx) }()
-		if _, err := tx.Exec(ctx, lockSQL, id); err != nil {
-			t.Fatal(err)
-		}
-		var wg sync.WaitGroup
-		wg.Go(func() { errFirst = first() })
-		d.waitForLocks(t, 1)
-		wg.Go(func() { errSecond = second() })
-		d.waitForLocks(t, 2)
-		if err := tx.Commit(ctx); err != nil {
-			t.Fatal(err)
-		}
-		wg.Wait()
-		return errFirst, errSecond
-	}
-
 	for _, w := range writes {
 		for _, del := range deletions {
 			t.Run(w.name+" before "+del.name+" is deleted", func(t *testing.T) {
@@ -134,8 +141,9 @@ func TestLockOrder(t *testing.T) {
 				if w.newItem {
 					lockSQL, id = lockList, h.listID
 				}
-				errWrite, errDelete := overlap(t, lockSQL, id,
+				errs := d.overlap(ctx, t, lockSQL, id,
 					func() error { return w.run(h) }, func() error { return del.run(h) })
+				errWrite, errDelete := errs[0], errs[1]
 				if errWrite != nil || errDelete != nil {
 					t.Errorf("write error = %v, delete error = %v, want none", errWrite, errDelete)
 				}
@@ -143,8 +151,9 @@ func TestLockOrder(t *testing.T) {
 
 			t.Run(w.name+" after "+del.name+" is deleted", func(t *testing.T) {
 				h := newHome(t)
-				errDelete, errWrite := overlap(t, lockItem, h.item.ID,
+				errs := d.overlap(ctx, t, lockItem, h.item.ID,
 					func() error { return del.run(h) }, func() error { return w.run(h) })
+				errDelete, errWrite := errs[0], errs[1]
 				if errDelete != nil {
 					t.Errorf("delete error = %v, want none", errDelete)
 				}
@@ -159,8 +168,9 @@ func TestLockOrder(t *testing.T) {
 		// deleting the account needs that one next.
 		t.Run(w.name+" waits for the account before it locks the household", func(t *testing.T) {
 			h := newHome(t)
-			errDelete, errWrite := overlap(t, lockUser, h.ben,
+			errs := d.overlap(ctx, t, lockUser, h.ben,
 				func() error { return deleteAccount(h) }, func() error { return w.run(h) })
+			errDelete, errWrite := errs[0], errs[1]
 			if errDelete != nil {
 				t.Errorf("delete error = %v, want none", errDelete)
 			}

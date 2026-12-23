@@ -3,12 +3,14 @@ package list
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"tuolino/internal/activity"
+	"tuolino/internal/group"
 	"tuolino/internal/platform/db/sqlcgen"
 )
 
@@ -43,6 +45,14 @@ func (r *PostgresRepository) InTx(ctx context.Context, fn func(tx Repository) er
 	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
 		return fn(&PostgresRepository{q: r.q.WithTx(tx)})
 	})
+}
+
+func (r *PostgresRepository) KeepGroup(ctx context.Context, actor, groupID uuid.UUID) error {
+	err := group.KeepIn(ctx, r.q, actor, groupID)
+	if errors.Is(err, group.ErrNotFound) {
+		return ErrNotFound
+	}
+	return err
 }
 
 func (r *PostgresRepository) Create(ctx context.Context, groupID uuid.UUID, name string, icon Icon) (List, error) {
@@ -104,13 +114,18 @@ func (r *PostgresRepository) SetArchived(ctx context.Context, listID uuid.UUID, 
 }
 
 func (r *PostgresRepository) Delete(ctx context.Context, listID uuid.UUID) (string, error) {
-	// Delete the list first: if a concurrent delete already removed it,
+	// Lock the list first: if a concurrent delete already removed it,
 	// return ErrNotFound without touching the listDeleted activity entry
-	// that the first delete wrote. Deleting the list first also waits for
-	// concurrent item transactions (cascade/FK locks), so the following
-	// DELETE sees their committed activity entries. Items cascade via FK;
-	// existing activity entries of the list are removed explicitly below
-	// because list_id has no FK to lists.
+	// that the first delete wrote. The locks also wait for concurrent item
+	// transactions, so the deletion of the activity entries below sees what
+	// those committed. Items cascade via FK; existing activity entries of
+	// the list are removed explicitly because list_id has no FK to lists.
+	if _, err := r.q.LockListForDeletion(ctx, listID); err != nil {
+		return "", notFoundIfNoRows(err)
+	}
+	if err := r.q.LockItemsOfList(ctx, listID); err != nil {
+		return "", fmt.Errorf("lock items: %w", err)
+	}
 	name, err := r.q.DeleteList(ctx, listID)
 	if err != nil {
 		return "", notFoundIfNoRows(err)

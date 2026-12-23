@@ -218,8 +218,22 @@ func (r *PostgresRepository) ReplaceIngredients(ctx context.Context, id uuid.UUI
 }
 
 func (r *PostgresRepository) Delete(ctx context.Context, id, author uuid.UUID) (bool, error) {
-	n, err := r.q.DeleteRecipe(ctx, sqlcgen.DeleteRecipeParams{ID: id, AuthorID: author})
-	return n > 0, err
+	var deleted bool
+	err := r.inTx(ctx, pgx.TxOptions{}, func(tx *PostgresRepository) error {
+		// Recipes, then items, each by ID: the order everybody keeps
+		// ("Sperrreihenfolge" in docs/data-model.md). The DELETE alone
+		// would lock the items in any order.
+		if err := tx.q.LockRecipesWithCopies(ctx, []uuid.UUID{id}); err != nil {
+			return fmt.Errorf("lock recipe: %w", err)
+		}
+		if err := tx.q.LockItemsOfRecipe(ctx, id); err != nil {
+			return fmt.Errorf("lock items: %w", err)
+		}
+		n, err := tx.q.DeleteRecipe(ctx, sqlcgen.DeleteRecipeParams{ID: id, AuthorID: author})
+		deleted = n > 0
+		return err
+	})
+	return deleted && err == nil, err
 }
 
 func (r *PostgresRepository) Collection(ctx context.Context, viewer uuid.UUID) ([]Summary, error) {

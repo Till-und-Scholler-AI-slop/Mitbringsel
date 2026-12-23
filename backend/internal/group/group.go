@@ -110,6 +110,8 @@ type Repository interface {
 	Create(ctx context.Context, name string, createdBy uuid.UUID) (Group, error)
 	Get(ctx context.Context, groupID uuid.UUID) (Group, error)
 	Rename(ctx context.Context, groupID uuid.UUID, name string) (Group, error)
+	// Delete removes the group with everything in it. Call it inside InTx,
+	// after Lock: it locks the items next.
 	Delete(ctx context.Context, groupID uuid.UUID) error
 
 	// ListForUser returns the groups the user is a member of.

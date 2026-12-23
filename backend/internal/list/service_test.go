@@ -66,6 +66,14 @@ func (r *fakeRepo) InTx(_ context.Context, fn func(tx Repository) error) error {
 	return nil
 }
 
+// KeepGroup is only about concurrent transactions, which the fake has none of.
+func (r *fakeRepo) KeepGroup(context.Context, uuid.UUID, uuid.UUID) error {
+	if r.fail {
+		return errRepo
+	}
+	return nil
+}
+
 func (r *fakeRepo) Create(_ context.Context, groupID uuid.UUID, name string, icon Icon) (List, error) {
 	if r.fail {
 		return List{}, errRepo

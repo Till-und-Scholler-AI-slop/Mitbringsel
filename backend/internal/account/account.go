@@ -87,12 +87,20 @@ type Repository interface {
 	// ListCounts returns how many lists each group has, archived ones
 	// included. Groups without lists are missing from the map.
 	ListCounts(ctx context.Context, groupIDs []uuid.UUID) (map[uuid.UUID]int, error)
+	// LockContent locks the recipes, items and saves the deletion changes:
+	// the user's recipes, then all items the user or one of these recipes
+	// appears in, together with those of the groups in deleteGroupIDs, and
+	// last the saves. It needs the locks of LockUser and Memberships.
+	LockContent(ctx context.Context, userID uuid.UUID, deleteGroupIDs []uuid.UUID) error
 	RemoveMember(ctx context.Context, groupID, userID uuid.UUID) error
 	SetRole(ctx context.Context, groupID, userID uuid.UUID, role group.Role) error
 	DeleteGroup(ctx context.Context, groupID uuid.UUID) error
+	// DetachItems removes the user and their recipes from all items. The
+	// items stay. It needs the locks of LockContent.
+	DetachItems(ctx context.Context, userID uuid.UUID) error
 	// DeleteRecipes deletes all recipes the user wrote. Having none is no
 	// error.
 	DeleteRecipes(ctx context.Context, userID uuid.UUID) error
-	// DeleteUser needs the user's recipes to be gone, see DeleteRecipes.
+	// DeleteUser comes last, after DetachItems and DeleteRecipes.
 	DeleteUser(ctx context.Context, userID uuid.UUID) error
 }

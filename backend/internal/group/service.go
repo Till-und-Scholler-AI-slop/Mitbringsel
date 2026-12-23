@@ -192,8 +192,17 @@ func (s *Service) Delete(ctx context.Context, actor, groupID uuid.UUID) error {
 	if err := requireOwner(ctx, s.repo, groupID, actor); err != nil {
 		return err
 	}
-	if err := s.repo.Delete(ctx, groupID); err != nil {
-		return fmt.Errorf("delete group: %w", err)
+	err := s.repo.InTx(ctx, func(tx Repository) error {
+		if err := tx.Lock(ctx, groupID); err != nil {
+			return fmt.Errorf("lock group: %w", err)
+		}
+		if err := tx.Delete(ctx, groupID); err != nil {
+			return fmt.Errorf("delete group: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	// The lists and items go with the group without events of their own:
 	// clients drop them together with the group.

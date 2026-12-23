@@ -41,6 +41,8 @@ Steht der Rezeptname im Verlauf des Haushalts, bleibt er dort wie andere Einträ
 
 **Nachtrag #285 (Bilder für Rezepte, [ADR 0018](0018-bilder-fuer-rezepte.md)):** Mit den Rezepten gehen die Angaben zu ihren Bildern (`recipe_images.recipe_id` ist `ON DELETE CASCADE`); ab dann kann niemand die Bilder mehr abrufen. Die Dateien löscht nicht `DELETE /me`, sondern der Aufräum-Job, spätestens zwei Stunden später: Eine Datei lässt sich nicht in derselben Transaktion löschen, und der Job muss Reste nach einem Absturz ohnehin finden. In der Sicherung bleiben sie wie die Dumps bis zu 14 Tage. Hat jemand ein Rezept kopiert, behält er seine eigene Kopie des Bildes, wie den Text. Die Antwort auf `DELETE /me` leert außerdem den Cache des Browsers, wie beim Abmelden.
 
+**Nachtrag #536 (Sperren):** Nach Nutzer und Haushalten sperrt die Transaktion jetzt auch die Rezepte des Nutzers, alle betroffenen Artikel (auch in Haushalten, die er verlassen hat) und die Merk-Einträge, jeweils nach ID. Danach nimmt eine einzige Anweisung Nutzer und Rezepte aus den Artikeln, statt es den Fremdschlüsseln Spalte für Spalte zu überlassen. Damit entfällt auch der Grund aus dem Nachtrag #455, die Rezepte vor dem Nutzer zu löschen; die Reihenfolge bleibt trotzdem so. Warum: [Sperrreihenfolge](../data-model.md#sperrreihenfolge).
+
 ## Konsequenzen
 
 - **Backups:** Dumps sind bis zu 14 Tage alt ([ADR 0010](0010-offsite-backups-und-alerting.md)). Das Konto ist danach in der Produktivdatenbank sofort weg, in älteren Dumps noch bis zu 14 Tage vorhanden; ein Restore aus einem Dump bringt gelöschte Konten zurück ([Deployment](../deployment.md)). Der Hinweis für die Datenschutzerklärung folgt in #97.

@@ -25,7 +25,27 @@ Alle Primärschlüssel sind UUIDs, alle Zeitstempel `timestamptz` in UTC. Das Sc
 - **Listen-Icons:** Ebenso ein festes Set (`list.Icons` in Go, `ListIcon` im API-Vertrag), das Frontend zeichnet die Sticker nach dem Design (`icons3-sticker`). Eine eigene Listenfarbe gibt es nicht, die Sticker bringen ihre Farben mit. Ein neues Icon braucht eine Migration.
 - **Indizes:** Mindestens auf `items(list_id, server_seq)`, `items(recipe_id)` (nur Zeilen mit Rezept), `lists(group_id, server_seq)`, `group_members(user_id)`, `activity_entries(group_id, created_at DESC, id DESC)`, `activity_entries(list_id)`, `activity_entries(created_at)` sowie `item_history(group_id, normalized_name)` (unique) und `item_history(group_id, last_used_at DESC)`.
 - **Änderungen an Mitgliedschaften** (austreten, entfernen, Rolle ändern) sperren zuerst die Zeile der Gruppe (`SELECT … FOR UPDATE`) und laufen in einer Transaktion. So können zwei gleichzeitige Änderungen nicht beide "es gibt noch einen anderen Owner" sehen und die Gruppe ohne Owner zurücklassen.
-- **Löschen von Gruppen und Listen:** Kaskadierend auf abhängige Daten, Account-Löschung entfernt Mitgliedschaften, Rezepte und Merk-Einträge des Nutzers und anonymisiert `created_by`/`checked_by`/`updated_by`/`actor_id`. Dabei übergibt dieselbe Transaktion vorher die Gruppen, die der Nutzer mit anderen teilt, an einen Nachfolger (alter Owner raus, dann Nachfolger zum Owner, wegen des Unique-Index) und löscht die, die ihm allein gehören. Die Rezepte löscht sie in einer eigenen Anweisung vor dem Nutzer, sonst scheitert der Fremdschlüssel `items.recipe_id`. Die Gruppen des Nutzers werden dafür mit `FOR UPDATE ... ORDER BY g.id` gesperrt, damit zwei Transaktionen gemeinsame Gruppen in derselben Reihenfolge sperren ([ADR 0012](adr/0012-kontoloeschung.md)).
+- **Löschen von Gruppen und Listen:** Kaskadierend auf abhängige Daten, Account-Löschung entfernt Mitgliedschaften, Rezepte und Merk-Einträge des Nutzers und anonymisiert `created_by`/`checked_by`/`updated_by`/`actor_id`. Dabei übergibt dieselbe Transaktion vorher die Gruppen, die der Nutzer mit anderen teilt, an einen Nachfolger (alter Owner raus, dann Nachfolger zum Owner, wegen des Unique-Index) und löscht die, die ihm allein gehören. Vor dem Nutzer löscht sie seine Rezepte und nimmt beide in einer eigenen Anweisung aus den Artikeln ([ADR 0012](adr/0012-kontoloeschung.md)). Vor dem Löschen wird gesperrt, siehe [Sperrreihenfolge](#sperrreihenfolge).
+
+## Sperrreihenfolge
+
+PostgreSQL sperrt jede Zeile, die eine Transaktion ändert, bis zu deren Ende. Hält A eine Zeile, die B braucht, und umgekehrt, warten beide ewig (Deadlock); PostgreSQL bricht dann nach etwa einer Sekunde eine Seite mit einem Fehler ab. Das kann nicht passieren, wenn alle in derselben Reihenfolge sperren: Wer die erste gemeinsame Zeile hat, bekommt auch die übrigen. Diese Reihenfolge gilt für jede Transaktion, die mehrere der Zeilen braucht ([#480](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/480), [#536](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/536)):
+
+1. **Nutzer**, der schreibt oder gelöscht wird
+2. **Haushalt**, mehrere nach ID
+3. **Liste**
+4. **Rezepte** nach ID, beim Löschen mitsamt den Kopien, die ihren Verweis verlieren
+5. **Artikel** nach ID
+6. **Merk-Einträge**, dann Verlauf und Artikel-Historie (nach Schlüssel)
+
+Was eine Transaktion nicht braucht, lässt sie aus. Von außen nach innen, weil das Löschen gar nicht anders kann: Ein Haushalt nimmt seine Listen mit, eine Liste ihre Artikel. Der Nutzer steht vorn, weil sich erst dann nicht mehr ändert, in welchen Haushalten er ist und was in seinem Namen geschrieben wird.
+
+- **Schreiben** sperrt Nutzer und Haushalt zuerst, mit `group.KeepIn` (`FOR KEY SHARE`, die schwächste Sperre: Nur Löschen und Änderungen an Mitgliedern warten, andere Schreibende nicht). Das gilt für Artikel, für Listen (anlegen, umbenennen, archivieren, löschen) und für neue Einladungen. Ohne das kämen Haushalt und Nutzer erst am Ende dran, über die Fremdschlüssel des Verlaufs.
+- **Löschen** sperrt alles, was mitgeht oder einen Verweis verliert, selbst und vorher (`FOR UPDATE`, die Abfragen `LockItemsOf…`). Überließe man es `ON DELETE CASCADE` und `SET NULL`, nähme PostgreSQL die Artikel in beliebiger Reihenfolge.
+- **Jede Zeile höchstens einmal ändern:** Ändert eine Transaktion dieselbe Zeile ein zweites Mal, prüft PostgreSQL alle ihre Fremdschlüssel neu und sperrt dabei auch Liste und fremde Nutzer, also rückwärts. Deshalb nimmt das Löschen eines Kontos Nutzer und Rezepte in **einer** Anweisung aus den Artikeln (`DetachItemsFromAccount`).
+- **Einzelne Zeilen** (Icon einer Liste, Bild eines Rezepts, Vorschlag vergessen) brauchen nichts davon: Wer nur eine Zeile sperrt, hält nichts, während er wartet. Eine Einladung annehmen sperrt zwar erst den Haushalt und dann den Nutzer, stört aber nicht: Solange jemand nicht Mitglied ist, sperrt das Löschen seines Kontos diesen Haushalt nicht.
+
+Noch nicht eingereiht sind Zeilen, die das Löschen eines Kontos und die Aufräum-Jobs in Verlauf, Einladungen und Sessions in großer Zahl ändern ([#570](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/570)). Tests: `backend/internal/item/lock_order_test.go` und `lock_order_delete_test.go`.
 
 ## Geplant: Rezepte (#285)
 

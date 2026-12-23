@@ -103,8 +103,7 @@ WHERE author_id = $1
 `
 
 // All recipes of an account that is about to be deleted. Items that came
-// from them lose the reference here, before DeleteUser changes their authors
-// (see account.Service.Delete). No row is fine: most users have no recipe.
+// from them have lost the reference already (DetachItemsFromAccount). No row is fine: most users have no recipe.
 func (q *Queries) DeleteRecipesByAuthor(ctx context.Context, authorID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteRecipesByAuthor, authorID)
 	return err
@@ -611,6 +610,32 @@ func (q *Queries) ListRecipeCollection(ctx context.Context, viewer uuid.UUID) ([
 	return items, nil
 }
 
+const listRecipeIDsByAuthor = `-- name: ListRecipeIDsByAuthor :many
+SELECT id FROM recipes
+WHERE author_id = $1
+`
+
+// Uses recipes_author_id_idx.
+func (q *Queries) ListRecipeIDsByAuthor(ctx context.Context, authorID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRecipeIDsByAuthor, authorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecipeImageFiles = `-- name: ListRecipeImageFiles :many
 SELECT file_id::uuid AS file_id FROM recipe_images
 WHERE file_id IS NOT NULL
@@ -673,6 +698,46 @@ func (q *Queries) ListRecipeIngredients(ctx context.Context, recipeIds []uuid.UU
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockRecipesWithCopies = `-- name: LockRecipesWithCopies :exec
+SELECT id FROM recipes
+WHERE id = ANY($1::uuid[])
+   OR copied_from_id = ANY($1::uuid[])
+ORDER BY id
+FOR UPDATE
+`
+
+// Locks recipes that are about to be deleted, before their items. Copies
+// made by others are included: the deletion takes their link away (ON DELETE
+// SET NULL), and that must not be their first lock, because it comes after
+// the items. A copy stored while this waits is missed; then only its row is
+// locked late. Uses the primary key and recipes_copied_from_id_idx.
+func (q *Queries) LockRecipesWithCopies(ctx context.Context, ids []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockRecipesWithCopies, ids)
+	return err
+}
+
+const lockSavesOfAccount = `-- name: LockSavesOfAccount :exec
+SELECT recipe_id FROM recipe_saves
+WHERE user_id = $1::uuid
+   OR recipe_id = ANY($2::uuid[])
+ORDER BY recipe_id, user_id
+FOR UPDATE
+`
+
+type LockSavesOfAccountParams struct {
+	UserID    uuid.UUID
+	RecipeIds []uuid.UUID
+}
+
+// The saves that go with an account: the user's own, and those of the user's
+// recipes. Two people who saved each other's recipes and delete their
+// accounts at once both need the same two rows. Uses the primary key and
+// recipe_saves_recipe_id_idx.
+func (q *Queries) LockSavesOfAccount(ctx context.Context, arg LockSavesOfAccountParams) error {
+	_, err := q.db.Exec(ctx, lockSavesOfAccount, arg.UserID, arg.RecipeIds)
+	return err
 }
 
 const putRecipeImage = `-- name: PutRecipeImage :execrows

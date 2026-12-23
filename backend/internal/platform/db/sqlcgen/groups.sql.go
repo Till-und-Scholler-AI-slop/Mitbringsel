@@ -158,7 +158,8 @@ FOR KEY SHARE
 // takes, too: a DELETE and LockGroup wait for it, but a rename and other
 // transactions that only keep the group do not. Whoever also locks lists or
 // items takes this lock first, because deleting a group locks them in that
-// order. Only KeepUser comes before it.
+// order. Only KeepUser comes before it. The whole order is written down in
+// docs/data-model.md, "Sperrreihenfolge".
 func (q *Queries) KeepGroup(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, keepGroup, id)
 	var id_2 uuid.UUID
