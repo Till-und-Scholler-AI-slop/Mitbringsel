@@ -25,6 +25,9 @@ export BACKUP_USER=1000:1000
 export RESTIC_REPOSITORY=/restic-repo
 export RESTIC_PASSWORD=check-only
 export BACKUP_HEARTBEAT_URL=http://heartbeat:8080/ping
+export DISK_HEARTBEAT_URL=http://heartbeat:8080/disk
+# The computer running this may have less free space than a server needs.
+export DISK_MIN_FREE_GIB=1
 
 dc() {
   docker compose --progress quiet --env-file .env.example -f docker-compose.yml \
@@ -38,6 +41,8 @@ in_volume() {
 }
 snapshots() { restic snapshots --tag "$1" --json | grep -o '"short_id"' | wc -l; }
 last_ping() { dc exec -T heartbeat tail -n 1 /tmp/pings; }
+# The last two on one line: the disk check comes before the backup.
+last_run() { dc exec -T heartbeat tail -n 2 /tmp/pings | paste -sd ' '; }
 
 step() { printf '\n[check] %s\n' "$*"; }
 fail() { printf '[check] FAILED: %s\n' "$*" >&2; exit 1; }
@@ -65,6 +70,9 @@ offsite now
 expect "heartbeat" "$(last_ping)" /ping
 expect "dumps" "$(snapshots db-dump)" 1
 expect "image snapshots" "$(snapshots recipe-images)" 1
+free='[0-9]+ GiB free'
+[[ $(last_run) =~ ^/disk\ /backups:\ $free,\ /data/images:\ $free\ .*\ /ping$ ]] \
+  || fail "disk heartbeat: $(last_run)"
 
 step "images are saved, .tmp files are not, snapshots older than 14 days go"
 in_volume recipe-images "$BACKEND_USER" 'umask 022; echo picture >/volume/a-large.jpg; echo half >/volume/b-large.jpg.tmp'
@@ -106,6 +114,19 @@ expect "heartbeat" "$(last_ping)" /ping/fail
 [[ $(restic snapshots --tag db-dump --latest 1 --json | grep -o '"short_id":"[^"]*"') != "$before" ]] \
   || fail "the dump was not saved"
 in_volume recipe-images "$BACKEND_USER" 'rm /volume/c-large.jpg'
+
+# disk_alarm <name> <docker compose run options>: the disk heartbeat reports a
+# failure, but the backup runs and its own heartbeat reports success.
+disk_alarm() {
+  step "$1: the disk heartbeat reports a failure, the backup still succeeds"
+  dc run --rm -T "${@:2}" backup-offsite now
+  [[ $(last_run) == "/disk/fail "*" /ping" ]] || fail "heartbeats: $(last_run)"
+}
+disk_alarm "too little space" -e DISK_MIN_FREE_GIB=1000000
+disk_alarm "invalid limit" -e DISK_MIN_FREE_GIB=10GB
+# A df that always fails, found first in PATH.
+in_volume dumps "$BACKUP_USER" 'printf "#!/bin/sh\nexit 1\n" >/volume/df; chmod +x /volume/df'
+disk_alarm "unreadable disk" -e PATH=/backups:/usr/bin:/bin
 
 step "no dump: the images are saved, the heartbeat reports a failure"
 in_volume dumps "$BACKUP_USER" 'find /volume -name "*.dump" -delete'

@@ -33,6 +33,14 @@ Verworfene Alternativen:
 - **Nicht derselbe Moment:** Der Dump ist von 03:00 UTC, die Bilder sind von 03:30 UTC. Was dazwischen ersetzt wurde, fehlt nach einem Restore und zeigt die Farbfläche.
 - **Wiederherstellen:** `restore latest` braucht immer `--tag`, sonst käme der Stand der Bilder statt des Dumps (Anleitung: [Deployment](../deployment.md#backups)). Das Backend bleibt dabei gestoppt, bis Datenbank **und** Bilder da sind: Sonst hält sein Aufräum-Job alle Bilder für verwaist und löscht sie.
 
+**Nachtrag #551 (Warnung vor voller Platte):** Die Datenbank, die Bilder und die Dumps liegen auf derselben Platte, und bisher fiel erst auf, dass sie voll ist, wenn PostgreSQL stillstand.
+
+- **Was:** `backup-offsite` prüft täglich vor der Sicherung den freien Platz der Platten mit den Dumps und den Docker-Volumes und meldet ihn. Unter 10 GiB (`DISK_MIN_FREE_GIB`) kommt eine E-Mail. Ein nicht lesbarer Wert zählt als Fehler.
+- **Eigener Check** (`DISK_HEARTBEAT_URL`, Pflichtwert): Der Dienst schreibt nur, wenn sich ein Zustand ändert. In einem gemeinsamen Check stünde bei knapper Platte dauerhaft „Fehler“, und ein kaputtes Backup fiele nicht mehr auf.
+- **Unabhängig von der Sicherung:** Die Prüfung läuft in einer eigenen Subshell mit eigenen Zeitlimits. Kein Fehler darin verhindert die Sicherung oder ändert deren Meldung, er verzögert sie höchstens um wenige Minuten.
+- **Warum hier:** Der Container hat schon beide Ordner, Internetzugang und einen Zeitplan, und Prüfen wie Melden brauchen keinen Platz auf der Platte. Verworfen: eine Prüfung im Backend (es hat keinen Weg, jemanden zu benachrichtigen, und startet bei voller Platte nicht mehr) und ein eigener Job auf dem Server (von Hand gepflegt, nicht im Repo, von der CI nicht geprüft).
+- **Grenze:** Einmal am Tag. Was die Platte innerhalb von Stunden füllt, bemerkt sie zu spät.
+
 ## Konsequenzen
 
 - Staging bleibt unverändert (`backup-offsite` existiert nur in `docker-compose.production.yml`).

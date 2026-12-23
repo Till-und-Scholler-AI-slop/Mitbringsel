@@ -116,8 +116,8 @@ jobs:
   # Catches a broken compose file or a variable missing from .env.example
   # in the PR, not only when deploying. Needs no secrets: the example values
   # are enough for Compose to resolve and validate the files. Then tries the
-  # volume for recipe images and the off-site backup for real, with a local
-  # restic repository (check-backup.sh).
+  # volume for recipe images, the off-site backup and the disk warning for
+  # real, with a local restic repository (check-backup.sh).
   deploy-config:
     name: Deploy config
     runs-on: ubuntu-latest

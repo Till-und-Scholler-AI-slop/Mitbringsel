@@ -116,7 +116,7 @@ Die Leseregel deckt öffentliche und ausgeblendete Rezepte schon ab, und jedes B
 - **Alter Client:** Er zeigt die Farbfläche. Speichert er ein Rezept, bleibt das Bild, weil `RecipeContent` es nicht enthält.
 - **Sicherung:** Dump und Bilder entstehen nicht im selben Moment, nach einem Restore können Bilder fehlen. Die Zeile bleibt dann, gezeigt wird die Farbfläche. Einzelheiten im Nachtrag zu [ADR 0010](0010-offsite-backups-und-alerting.md).
 - **Restore nur mit gestopptem Backend:** Startet es mit leerer Datenbank neben gefülltem Volume, löscht der Aufräum-Job alle Bilder.
-- **Plattenplatz:** Ein Nutzer belegt im schlimmsten Fall 400 MiB (200 Rezepte zu 2 MiB), üblich ist unter 100 MB. Die Datenbank liegt auf derselben Platte und stünde mit still, wenn sie voll ist ([#551](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/551)).
+- **Plattenplatz:** Ein Nutzer belegt im schlimmsten Fall 400 MiB (200 Rezepte zu 2 MiB), üblich ist unter 100 MB. Die Datenbank liegt auf derselben Platte und stünde mit still, wenn sie voll ist. Davor warnt `backup-offsite` in Production (Nachtrag #551 in [ADR 0010](0010-offsite-backups-und-alerting.md)).
 - **Viele kleine Anfragen:** Eine Sammlung mit 200 Kacheln fragt für jedes sichtbare Bild nach. Die Kacheln laden Bilder deshalb erst, wenn sie in die Nähe kommen (`loading="lazy"`).
 - **Vertrag:** Für die Dateien im Multipart-Body braucht `api/openapi.yaml` `x-go-type: "[]byte"`, sonst verlangt der erzeugte Code das Modul `github.com/oapi-codegen/runtime`.
 - **Nach dem Hochladen** zeigt auch das eigene Gerät das Bild offline nicht mehr ([#552](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/552)).
