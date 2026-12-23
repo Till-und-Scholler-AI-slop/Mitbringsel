@@ -49,9 +49,9 @@ function moveTo(x: number, y: number) {
 
 // ---- Pointer ----
 
-// While dragging: how far the pointer was from the point when it took it,
-// so the point does not jump under it.
-const grip = ref<{ x: number; y: number } | null>(null)
+// While dragging: which pointer (a second finger may come down), and how far
+// it was from the point when it took it, so the point does not jump under it.
+const grip = ref<{ pointerId: number; x: number; y: number } | null>(null)
 // The click after a press that was handled as a drag already.
 let handled = false
 
@@ -62,26 +62,36 @@ function placeOf(event: MouseEvent) {
 }
 
 function onPointerDown(event: PointerEvent) {
-  handled = false
   if (event.button !== 0 || !event.isPrimary) return
+  handled = false
   const at = placeOf(event)
   if (!at) return
   const onPoint = event.target instanceof Node && point.value?.contains(event.target)
   if (!onPoint && event.pointerType !== 'mouse') return
   handled = true
+  const { pointerId } = event
   const { focusX, focusY } = crop.value
-  grip.value = onPoint ? { x: at.x - focusX, y: at.y - focusY } : { x: 0, y: 0 }
+  grip.value = onPoint
+    ? { pointerId, x: at.x - focusX, y: at.y - focusY }
+    : { pointerId, x: 0, y: 0 }
   if (!onPoint) moveTo(at.x, at.y)
-  photo.value?.setPointerCapture?.(event.pointerId)
+  photo.value?.setPointerCapture?.(pointerId)
+}
+
+// The browser would take the focus off the point, and the arrow keys with it.
+function onMouseDown(event: MouseEvent) {
+  event.preventDefault()
+  sliderX.value?.focus()
 }
 
 function onPointerMove(event: PointerEvent) {
-  const at = grip.value && placeOf(event)
-  if (at && grip.value) moveTo(at.x - grip.value.x, at.y - grip.value.y)
+  if (event.pointerId !== grip.value?.pointerId) return
+  const at = placeOf(event)
+  if (at) moveTo(at.x - grip.value.x, at.y - grip.value.y)
 }
 
-function onPointerEnd() {
-  grip.value = null
+function onPointerEnd(event: PointerEvent) {
+  if (event.pointerId === grip.value?.pointerId) grip.value = null
 }
 
 function onClick(event: MouseEvent) {
@@ -129,6 +139,7 @@ defineExpose({ focus: () => sliderX.value?.focus() })
       @pointermove="onPointerMove"
       @pointerup="onPointerEnd"
       @pointercancel="onPointerEnd"
+      @mousedown="onMouseDown"
       @click="onClick"
     >
       <div class="clip">

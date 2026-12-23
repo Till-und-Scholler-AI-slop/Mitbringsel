@@ -109,11 +109,14 @@ async function goOffline(offline: boolean) {
 }
 
 /** The overview of a new recipe, or of a saved one with `image`. */
-async function editor({ image }: { image?: RecipeImage | null } = {}) {
+async function editor({
+  image,
+  withToasts = false,
+}: { image?: RecipeImage | null; withToasts?: boolean } = {}) {
   const { recipes } = fake.stores
   if (image === undefined) {
     const draft = storedDraft(fake, CURRY, AT_END)
-    return { id: draft.id, saved: null, ...(await mountEditor(fake, draft)) }
+    return { id: draft.id, saved: null, ...(await mountEditor(fake, draft, 'de', { withToasts })) }
   }
   const author = { id: ME, displayName: 'Lena', avatarUrl: null }
   const saved = makeRecipe({ ...CURRY, id: 'r1', author, image, imageSeq: 5 } as never)
@@ -121,7 +124,7 @@ async function editor({ image }: { image?: RecipeImage | null } = {}) {
   fake.services.recipes.get.mockResolvedValue(saved)
   await recipes.loadLocal()
   const draft = (await recipes.startEdit('r1'))!
-  return { id: 'r1', saved, ...(await mountEditor(fake, draft)) }
+  return { id: 'r1', saved, ...(await mountEditor(fake, draft, 'de', { withToasts })) }
 }
 
 const open = (name = 'Bild hinzufügen') => click(button(name))
@@ -369,11 +372,11 @@ describe('RecipeEditor, cropping the picture', () => {
     async function pointer(
       type: string,
       [x, y]: [number, number],
-      { on = area() as Element, pointerType = 'mouse' } = {},
+      { on = area() as Element, pointerType = 'mouse', pointerId = 1 } = {},
     ) {
       const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 })
-      Object.assign(event, { pointerType, pointerId: 1 })
-      Object.defineProperty(event, 'isPrimary', { value: true })
+      Object.assign(event, { pointerType, pointerId })
+      Object.defineProperty(event, 'isPrimary', { value: pointerId === 1 })
       on.dispatchEvent(event)
       await flushPromises()
     }
@@ -404,6 +407,41 @@ describe('RecipeEditor, cropping the picture', () => {
 
       await pointer('pointermove', [300, 170], onPoint)
       expect(said()[0]).toBe('45 % von links')
+    })
+
+    it('stays with the finger that took it when a second one touches the photo', async () => {
+      await onPhoto()
+      const first = { on: dialog()!.querySelector('.point')!, pointerType: 'touch' }
+      const second = { pointerType: 'touch', pointerId: 2 }
+
+      await pointer('pointerdown', [90, 140], first)
+      await pointer('pointerdown', [390, 300], second)
+      await pointer('pointermove', [380, 290], second)
+      expect(said().slice(0, 2)).toEqual(['20 % von links', '40 % von oben'])
+
+      await pointer('pointerup', [380, 290], second)
+      await pointer('pointermove', [210, 170], first)
+      expect(said().slice(0, 2)).toEqual(['50 % von links', '50 % von oben'])
+
+      // The click after the drag: still not a tap.
+      await pointer('pointerup', [210, 170], first)
+      await pointer('click', [230, 170], first)
+      expect(said()[0]).toBe('50 % von links')
+    })
+
+    it('gives the arrow keys to the point after a click on the photo', async () => {
+      await onPhoto()
+      button('Zurücksetzen').focus()
+
+      await pointer('pointerdown', [210, 170])
+      const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      area().dispatchEvent(down)
+
+      // The browser would take the focus away again.
+      expect(down.defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(slider(LEFT_RIGHT))
+      await press('ArrowRight')
+      expect(said()[0]).toBe('52 % von links')
     })
 
     it('follows a pressed mouse from anywhere on the photo, not beyond it', async () => {
@@ -439,15 +477,25 @@ describe('RecipeEditor, cropping the picture', () => {
     expect(draftImage(id).files).not.toBeNull()
   })
 
-  it('goes back when the picture is removed elsewhere meanwhile', async () => {
+  it.each([
+    ['removed', null],
+    ['replaced', makeRecipeImage({ id: 'i2' })],
+  ])('goes back when the picture is %s elsewhere, and stays there', async (_, image) => {
     const { saved } = await cropping()
-    fake.services.recipes.get.mockResolvedValue({ ...saved!, image: null, imageSeq: 9 })
+    const elsewhere = async (now: RecipeImage | null, imageSeq: number) => {
+      fake.services.recipes.get.mockResolvedValue({ ...saved!, image: now, imageSeq })
+      await fake.stores.recipes.fetch('r1')
+      await flushPromises()
+    }
 
-    await fake.stores.recipes.fetch('r1')
-    await flushPromises()
+    await elsewhere(image, 9)
 
     expect(heading()).toBe('Bild zum Rezept')
-    expect(button('Ausschnitt anpassen')).toBeUndefined()
+    expect(button('Ausschnitt anpassen') === undefined).toBe(image === null)
+    expect(document.activeElement).toBe(dialog()!.querySelector('.menu'))
+
+    await elsewhere(makeRecipeImage({ id: 'i3' }), 10)
+    expect(heading()).toBe('Bild zum Rezept')
   })
 
   it('says so if the picture cannot be loaded', async () => {
@@ -460,7 +508,21 @@ describe('RecipeEditor, cropping the picture', () => {
       'Das Bild lässt sich gerade nicht laden.',
     )
     expect(button('Übernehmen')).toBeUndefined()
-    expect(button('Anderes Bild')).toBeDefined()
+    // The point had the focus and is gone.
+    expect(document.activeElement).toBe(button('Anderes Bild'))
+  })
+
+  it('tries a picture again that could not be loaded, once the connection is back', async () => {
+    await cropping()
+    await goOffline(true)
+    dialog()!.querySelector('.whole')!.dispatchEvent(new Event('error'))
+    await flushPromises()
+
+    await goOffline(false)
+
+    expect(dialog()!.querySelector('[role=alert]')).toBeNull()
+    expect(dialog()!.querySelector('.whole')).not.toBeNull()
+    expect(button('Übernehmen')).toBeDefined()
   })
 
   it('is off offline for a picture on the server, not for one on this device', async () => {
@@ -513,6 +575,56 @@ describe('RecipeEditor, removing the picture', () => {
     expect(draftImage(id)).toEqual(before)
     // As it was on the server: no change is left.
     expect(fake.stores.recipes.draft(id)?.imageChange !== undefined).toBe(chosen)
+  })
+
+  it.each([
+    ['the keyboard', 0],
+    ['a click', 1],
+  ])('moves the focus to "Rückgängig" only after %s: detail %i', async (_, detail) => {
+    await editor({ image: SERVER_IMAGE, withToasts: true })
+    await open('Bild ändern')
+
+    await click(button('Bild entfernen'), detail)
+
+    const undo = button('Rückgängig')
+    expect(undo.closest('.toasts')).not.toBeNull()
+    expect(document.activeElement === undo).toBe(detail === 0)
+  })
+
+  it('has one way back at a time, and none once there is another photo', async () => {
+    await editor({ image: SERVER_IMAGE })
+    const removeIt = async () => {
+      await open('Bild ändern')
+      await click(button('Bild entfernen'))
+    }
+    await removeIt()
+    expect(toasts()).toHaveLength(1)
+
+    await open()
+    await pick()
+    expect(toasts()).toEqual([])
+    await click(button('Übernehmen'))
+    await removeIt()
+    expect(toasts()).toHaveLength(1)
+  })
+
+  it('has one way back too if the next picture came from elsewhere', async () => {
+    const { saved } = await editor({ image: null })
+    await open()
+    await pick()
+    await click(button('Übernehmen'))
+    await open('Bild ändern')
+    await click(button('Bild entfernen'))
+    const [first] = toasts()
+    fake.services.recipes.get.mockResolvedValue({ ...saved!, image: SERVER_IMAGE, imageSeq: 9 })
+    await fake.stores.recipes.fetch('r1')
+    await flushPromises()
+
+    await open('Bild ändern')
+    await click(button('Bild entfernen'))
+
+    expect(toasts()).toHaveLength(1)
+    expect(toasts()[0]!.id).not.toBe(first!.id)
   })
 
   it('takes the way back away once the recipe is being saved', async () => {

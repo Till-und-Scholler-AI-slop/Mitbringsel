@@ -3,6 +3,8 @@ import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 
+import AppToasts from '@/components/layout/AppToasts.vue'
+import { provideModalStack } from '@/composables/useModalStack'
 import { createAppI18n } from '@/i18n'
 import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 import type { FakeStoresContext } from '@/test/stores'
@@ -50,11 +52,15 @@ export function storedDraft(
   return fake.stores.recipes.draft(started.id)!
 }
 
-/** The editor at /recipes/:id/edit, opened from the list. */
+/**
+ * The editor at /recipes/:id/edit, opened from the list. `withToasts`: next to
+ * the toasts, which know the open dialogs, as in App.vue.
+ */
 export async function mountEditor(
   fake: FakeStoresContext,
   start: RecipeDraft,
   locale: 'de' | 'en' = 'de',
+  { withToasts = false } = {},
 ): Promise<{ wrapper: ReturnType<typeof mount>; router: Router }> {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -71,7 +77,14 @@ export async function mountEditor(
   })
   await router.push('/recipes')
   await router.push({ name: 'recipe-edit', params: { id: start.id } })
-  const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), {
+  const app = defineComponent({
+    setup() {
+      if (!withToasts) return () => h(RouterView)
+      const { topDialog } = provideModalStack()
+      return () => h('div', [h(RouterView), h(AppToasts, { teleportTo: topDialog.value })])
+    },
+  })
+  const wrapper = mount(app, {
     global: { plugins: [createAppI18n([locale], null), router, fake.pinia] },
     attachTo: document.body,
   })

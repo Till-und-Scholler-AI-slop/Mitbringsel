@@ -42,8 +42,15 @@ const menu = useTemplateRef<InstanceType<typeof ImageMenu>>('menu')
 const gallery = useTemplateRef<HTMLInputElement>('gallery')
 const camera = useTemplateRef<HTMLInputElement>('camera')
 
-// Removed elsewhere while its crop is open: there is nothing to crop.
 const cropView = computed(() => cropping.value && shown.value.image !== null)
+
+// Removed or replaced elsewhere while its crop is open: that crop is for
+// nothing. sync: a photo chosen here opens its own crop right after.
+watch(
+  () => shown.value.image?.id,
+  () => cropping.value && void toMenu(),
+  { flush: 'sync' },
+)
 
 // Counts what the user started; the photo of an earlier one is dropped.
 let attempt = 0
@@ -76,6 +83,7 @@ async function onFile(event: Event) {
   }
   // No draft any more (thrown away in another tab): nothing to choose for.
   if (!recipes.chooseImage(draft.id, result.photo)) return void (open.value = false)
+  closeUndo()
   await toCrop()
 }
 
@@ -108,11 +116,14 @@ function apply(crop: ImageCrop) {
 let undoToast: number | null = null
 
 // `event.detail` is 0 for Enter or Space: then the focus moves to
-// "Rückgängig", as for a deleted step (StepEditor).
-function remove(event: MouseEvent) {
+// "Rückgängig", as for a deleted step (StepEditor). Toasts take the focus
+// only without an open dialog (AppToasts), so the sheet closes first.
+async function remove(event: MouseEvent) {
+  closeUndo()
   const undo = recipes.removeImageWithUndo(draft.id)
   open.value = false
   if (!undo) return
+  await nextTick()
   undoToast = toasts.show({
     kind: 'success',
     icon: 'trash',
@@ -126,8 +137,8 @@ function remove(event: MouseEvent) {
   })
 }
 
-// Not while the draft is being sent, nor once the editor is gone: it would
-// change a draft nobody sees.
+// Not once there is another photo, while the draft is being sent, nor once
+// the editor is gone: it would do nothing or change a draft nobody sees.
 function closeUndo() {
   if (undoToast !== null) toasts.close(undoToast)
 }

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseInlineError from '@/components/base/BaseInlineError.vue'
 import { useObjectUrl } from '@/composables/useObjectUrl'
+import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { recipeImageUrl } from '@/services/api/recipes'
 import { sameCrop, zoomTo } from '@/services/imageCrop'
 import { CENTERED, type ImageCrop } from '@/services/recipeImageChange'
@@ -28,6 +29,7 @@ const props = defineProps<{
 const emit = defineEmits<{ apply: [crop: ImageCrop]; other: [] }>()
 
 const { t } = useI18n()
+const { online } = useOnlineStatus()
 const stage = useTemplateRef<InstanceType<typeof CropStage>>('stage')
 
 // Only the three numbers: a whole image is a crop too.
@@ -47,6 +49,19 @@ const src = computed(() =>
   props.files ? localUrl.value : recipeImageUrl(props.recipeId, props.image.id, 'large'),
 )
 const failed = ref(false)
+const other = useTemplateRef<InstanceType<typeof BaseButton>>('other')
+
+// The point goes away, and the focus with it if it was there.
+async function onFailed() {
+  failed.value = true
+  await nextTick()
+  if (document.activeElement === document.body) other.value?.$el.focus()
+}
+
+// Perhaps for want of a connection: again once it is back (RecipePicture).
+watch(online, (now) => {
+  if (now) failed.value = false
+})
 
 function reset() {
   if (!untouched.value) crop.value = { ...CENTERED }
@@ -65,7 +80,7 @@ defineExpose({ focus: () => stage.value?.focus() })
       v-model:by-keys="byKeys"
       :src="src"
       :ratio="image.width / image.height"
-      @failed="failed = true"
+      @failed="onFailed"
     />
     <div class="help">
       <p class="hint">
@@ -82,7 +97,7 @@ defineExpose({ focus: () => stage.value?.focus() })
     <ImagePreviews :recipe-id="recipeId" :title="title" :image="cropped" :files="files" />
   </template>
   <div class="buttons">
-    <BaseButton class="button" variant="secondary" size="lg" @click="emit('other')">
+    <BaseButton ref="other" class="button" variant="secondary" size="lg" @click="emit('other')">
       {{ t('recipes.editor.image.crop.other') }}
     </BaseButton>
     <BaseButton v-if="!failed" class="button" size="lg" @click="emit('apply', crop)">
