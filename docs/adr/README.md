@@ -37,4 +37,5 @@ Status: vorgeschlagen | akzeptiert | ersetzt durch NNNN
 - [0015](0015-eigener-anzeigename.md): Eigener Anzeigename, an das Konto gebunden
 - [0016](0016-rezepte-neben-den-haushalten.md): Rezepte neben den Haushalten (vorgeschlagen)
 - [0017](0017-auf-die-liste.md): „Auf die Liste“: Zutaten eines Rezepts in einem Stapel
-- [0020](0020-kategorien-aus-dem-namen.md): Kategorien aus dem Namen, Zuordnungen in der Historie (0018 und 0019 sind für Rezepte vorgemerkt)
+- [0018](0018-bilder-fuer-rezepte.md): Bilder für Rezepte (vorgeschlagen)
+- [0020](0020-kategorien-aus-dem-namen.md): Kategorien aus dem Namen, Zuordnungen in der Historie (0019 ist für den öffentlichen Rezept-Katalog vorgemerkt)

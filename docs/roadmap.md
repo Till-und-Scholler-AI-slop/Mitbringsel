@@ -96,8 +96,16 @@ Jede Phase endet mit einem lauffähigen, getesteten Stand. Offene Schritte haben
     - **A16** „Aus Rezept“, geteilt: in der Aktivität erledigt ([#515](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/515)); am Artikel offen, braucht zuerst ein Design ([#527](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/527))
     - **A17** Prüfung auf Staging, Release des Kerns (Test und OK des Owners). Erledigt: Der Owner hat am 21.12.2026 entschieden, Rezepte mit v0.7.0 freizugeben, noch vor A5 (Konto löschen, [#434](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/434)) und „Auf die Liste“ (A12 bis A16); das Backend bedient sie auf allen Umgebungen ([#435](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/435))
     - **A18** Suchen, Sortieren, Filter (Rechenfunktionen: Wertelisten bestätigen; Oberfläche: Entscheidung Bereich). Erledigt ([#384](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/384), [#387](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/387), [#417](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/417), [#427](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/427), [#428](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/pull/428)); das Filter-Panel neben dem Raster ist [#381](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/381)
-    - **A19** Bilder im Backend (ADR 0018 freigeben: Speicherort, Größe, Vorschaubild)
-    - **A20** Bilder im Editor und in der Anzeige (Erstellung und Ansicht; Bild offline wählen? Ausschnitt genug?)
+    - **A19** Bilder im Backend ([ADR 0018](adr/0018-bilder-fuer-rezepte.md), Status „vorgeschlagen“; Plan vom Owner am 23.12.2026 freigegeben). A19 und A20 zusammen sind acht Schritte, je ein PR:
+        - Schritt 1: ADR 0018 mit Nachträgen zu ADR 0006, 0010 und 0012
+        - Schritt 2: Vertrag und Schema: OpenAPI, Migration `00017` mit `recipe_images`, Fehlertexte
+        - Schritt 3: Deployment: Volume für die Bilder, Sicherung mit eigenem Tag, Anleitung zum Wiederherstellen
+        - Schritt 4: Backend: Ablage, Hochladen, Ausschnitt, Entfernen, Ausliefern, Rate Limit, Aufräum-Job
+    - **A20** Bilder im Editor und in der Anzeige:
+        - Schritt 5: Anzeige in Kachel, Ansicht und Editor, mit Farbfläche beim Laden, bei Fehlern und offline (nach Schritt 2)
+        - Schritt 6: Client-Logik: verkleinern, beim Entwurf auf dem Gerät halten, senden, wiederholen (nach Schritt 2)
+        - Schritt 7: Fenster „Bild zum Rezept“ im Editor; erst damit wird alles sichtbar
+        - Schritt 8: „Kopieren und anpassen“ übernimmt das Bild (Backend und Client)
     - **A21** Prüfung auf Staging, Release mit Filter und Bildern (Test und OK des Owners)
 
     Ohne Entscheidung zur Oberfläche baubar: A0 bis A6 und die reinen Rechenfunktionen aus A8, A9, A15 und A18. A2 und A3 laufen parallel, ebenso A8 und A9; A12 und A13 parallel zu A7 bis A11. Zwei Releases (nach A17 und A21) sind eine Annahme. Danach Phase B (öffentlicher Katalog mit Melden und Ausblenden, braucht [#97](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/97) und Nutzungsbedingungen, ADR 0019) und Phase C (Bewertung, Import, Kochmodus); beide werden erst geplant, wenn Phase A steht.

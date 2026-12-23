@@ -39,6 +39,8 @@ Dafür löscht `DELETE /me` die Rezepte in einer eigenen Anweisung **vor** dem N
 
 Steht der Rezeptname im Verlauf des Haushalts, bleibt er dort wie andere Einträge höchstens 30 Tage. Steht er in der Notiz eines Artikels („200 g für Lasagne“), bleibt er dort ohne Frist: Eine Notiz ist freier Text des Haushalts.
 
+**Nachtrag #285 (Bilder für Rezepte, geplant, [ADR 0018](0018-bilder-fuer-rezepte.md)):** Mit den Rezepten gehen die Angaben zu ihren Bildern (`recipe_images.recipe_id` ist `ON DELETE CASCADE`); ab dann kann niemand die Bilder mehr abrufen. Die Dateien löscht nicht `DELETE /me`, sondern der Aufräum-Job, spätestens zwei Stunden später: Eine Datei lässt sich nicht in derselben Transaktion löschen, und der Job muss Reste nach einem Absturz ohnehin finden. In der Sicherung bleiben sie wie die Dumps bis zu 14 Tage. Hat jemand ein Rezept kopiert, behält er seine eigene Kopie des Bildes, wie den Text. Die Antwort auf `DELETE /me` leert außerdem den Cache des Browsers, wie beim Abmelden.
+
 ## Konsequenzen
 
 - **Backups:** Dumps sind bis zu 14 Tage alt ([ADR 0010](0010-offsite-backups-und-alerting.md)). Das Konto ist danach in der Produktivdatenbank sofort weg, in älteren Dumps noch bis zu 14 Tage vorhanden; ein Restore aus einem Dump bringt gelöschte Konten zurück ([Deployment](../deployment.md)). Der Hinweis für die Datenschutzerklärung folgt in #97.

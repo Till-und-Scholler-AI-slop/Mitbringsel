@@ -24,6 +24,14 @@ Verworfene Alternativen:
 - **Blockierender Docker-`HEALTHCHECK` auf Dump-Alter:** `deploy.sh` nutzt `docker compose up --wait`; ein `unhealthy`-Status beim Erststart oder während eines manuellen Backup-Fixes würde automatische Rollbacks der gesamten App auslösen.
 - **Längere Aufbewahrung (z. B. weekly/monthly):** Widerspricht der bestehenden 14-Tage-Frist für personenbezogene Daten.
 
+**Nachtrag #285 (Bilder für Rezepte, geplant, [ADR 0018](0018-bilder-fuer-rezepte.md)):**
+
+- **Was:** `backup-offsite` sichert nach dem Dump auch das Volume mit den Bildern, ohne `.tmp`-Dateien. Es bindet das Volume nur lesend ein und bleibt ohne Zugang zu Datenbank und Traefik. Anders als bei den Dumps liegt keine zweite Kopie auf dem Server; `docker compose down -v` löscht auch die Bilder. Der optionale PC-Pull holt sie nicht.
+- **Frist:** eigener Tag `recipe-images` und eigenes `restic forget --tag recipe-images --group-by host --keep-within-daily 14d --prune`. Jeder Stand enthält nur die Dateien, die es gerade gibt; ein gelöschtes Bild ist also nach spätestens 14 Tagen auch aus der Sicherung verschwunden (dazu kommt die Zeit im Bucket, siehe Konsequenzen).
+- **Heartbeat:** Erfolg meldet der Lauf nur, wenn beides gelungen ist. Scheitern die Bilder, ist der Dump trotzdem gesichert. Ein leeres Volume ist kein Fehler.
+- **Nicht derselbe Moment:** Der Dump ist von 03:00 UTC, die Bilder sind von 03:30 UTC. Was dazwischen ersetzt wurde, fehlt nach einem Restore und zeigt die Farbfläche.
+- **Wiederherstellen:** Die heutige Anleitung ([Deployment](../deployment.md)) nimmt `restore latest` ohne Tag. Sobald Bilder gesichert werden, wäre das der Stand der Bilder und nicht der Dump (ausprobiert). Schritt 3 von A19 ergänzt deshalb `--tag db-dump` und beschreibt das Zurückspielen der Bilder. Das Backend bleibt dabei gestoppt, bis Datenbank **und** Bilder da sind: Sonst hält sein Aufräum-Job alle Bilder für verwaist und löscht sie.
+
 ## Konsequenzen
 
 - Staging bleibt unverändert (`backup-offsite` existiert nur in `docker-compose.production.yml`).

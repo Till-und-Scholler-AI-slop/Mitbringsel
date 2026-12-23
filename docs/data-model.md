@@ -59,4 +59,12 @@ Nur geplant, nicht umgesetzt ([#285](https://github.com/Till-und-Scholler-AI-slo
 - Nicht lesbar sieht aus wie nicht vorhanden (`404 RECIPE_NOT_FOUND`).
 - Haushalt verlassen, entfernt werden oder Haushalt gelöscht ändert keine Zeile, nur das Ergebnis der Funktion. Merk-Einträge bleiben unsichtbar liegen.
 
-**Später, nicht in A1:** `items.recipe_id` für „Auf die Liste“ (Schritt A12, [ADR 0017](adr/0017-auf-die-liste.md); seit Migration `00015` da, siehe `items` oben), eine Tabelle `recipe_images` (A19, ADR 0018) und die Spalten für den öffentlichen Katalog (Phase B). Alles nur hinzufügend.
+**Später, nicht in A1:** `items.recipe_id` für „Auf die Liste“ (Schritt A12, [ADR 0017](adr/0017-auf-die-liste.md); seit Migration `00015` da, siehe `items` oben), eine Tabelle `recipe_images` (A19, [unten](#geplant-bilder-für-rezepte)) und die Spalten für den öffentlichen Katalog (Phase B). Alles nur hinzufügend.
+
+## Geplant: Bilder für Rezepte
+
+Nur geplant, nicht umgesetzt ([ADR 0018](adr/0018-bilder-fuer-rezepte.md), Status „vorgeschlagen“). Kommt mit Schritt 2 von A19 als Migration `00017`, nur hinzufügend. Die Bilder selbst liegen als Dateien in einem Docker-Volume, nicht in der Datenbank.
+
+| Tabelle | Wichtige Spalten | Hinweise |
+| --- | --- | --- |
+| `recipe_images` | `recipe_id`, `seq`, `image_id` (nullable), `file_id` (nullable, unique), `width`, `height`, `focus_x`, `focus_y`, `zoom` (alle nullable) | Höchstens eine Zeile pro Rezept: `recipe_id` ist Primärschlüssel und fällt mit dem Rezept weg (`ON DELETE CASCADE`). Ohne Zeile hatte das Rezept nie ein Bild. `seq` (in der API `imageSeq`) kommt aus `change_seq` und ist neu bei jeder Änderung am Bild; `recipes.server_seq` und `recipes.updated_at` bleiben dabei, wie sie sind. `image_id` vergibt der Client, eindeutig nur innerhalb des Rezepts; `file_id` vergibt der Server, es ist der Name der beiden Dateien und geht nie an Clients. `width` und `height` sind die Maße des großen Bildes (1 bis 1600). `focus_x` und `focus_y` (0 bis 1) und `zoom` (1 bis 4) sind `double precision` und beschreiben den Ausschnitt. Entfernen setzt alles außer `recipe_id` und `seq` auf `NULL`; ein `CHECK` erlaubt nur alles oder nichts |
