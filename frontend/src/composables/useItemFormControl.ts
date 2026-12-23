@@ -6,7 +6,7 @@ import { useCategoryChange } from '@/composables/useCategoryChange'
 import type { NamedCategory } from '@/composables/useItemForm'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useRemoveItems } from '@/composables/useRemoveItems'
-import { rowControlNow } from '@/services/rowControl'
+import { controlAt, rowControlNow, rowPlaceOf, type RowPlace } from '@/services/rowControl'
 import { useGroupsStore } from '@/stores/groups'
 import { useItemsStore, type ItemChange } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
@@ -28,8 +28,9 @@ export interface OverviewCardHandle {
  * form for a new item (with the name typed into the quick-add bar) or for
  * editing an item. Below CONTEXT_COLUMN_QUERY the form is a dialog, from it on
  * a card in the context column next to the list. The card is always there:
- * "closed" means it shows an empty form for a new item. It is no dialog, so
- * the control gives the focus back itself when the form closes.
+ * "closed" means it shows an empty form for a new item. When the form closes
+ * the control gives the focus back, also after a dialog where the browser
+ * cannot.
  *
  * ListView creates it with provideItemFormControl; the parts of the view
  * that open the form (ListItems) or show it (ItemFormHost) take it with
@@ -60,9 +61,10 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   const expanded = ref<'overview' | 'form'>('overview')
   // Without an overview the form card is the only one and always open.
   const formExpanded = computed(() => !hasOverview() || expanded.value === 'form')
-  // Where the focus goes back to when the card's form closes. A dialog does
-  // that itself.
+  // Where the focus goes back to when the form closes: what opened it, and
+  // for a dialog its place in the list, as the row may be gone by then.
   let opener: HTMLElement | null = null
+  let openerPlace: RowPlace | null = null
 
   // The form for a new item. The key changes with every opening and closing,
   // so the card starts afresh even if it showed a new item already.
@@ -81,7 +83,10 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   // something else just switches it.
   function rememberOpener() {
     const active = document.activeElement
-    if (active instanceof HTMLElement && active !== document.body) opener = active
+    const element = active instanceof HTMLElement && active !== document.body ? active : null
+    if (element) opener = element
+    // Safari does not focus a button on click: nothing to give back then.
+    openerPlace = element && rowPlaceOf(element)
   }
 
   // Opens the form card and moves the focus into it. Its content is inert
@@ -139,6 +144,20 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     void showForm()
   }
 
+  // The browser gives the focus back to what opened a dialog, but not if the
+  // open dialog is taken out of the document (every end of editing except × and
+  // Escape), nor if that button is gone. It goes to the row then, or to its
+  // neighbour, never to the quick-add bar: a phone would open its keyboard.
+  // The page does not scroll, as when the browser does it.
+  async function focusAfterDialog() {
+    const place = openerPlace
+    openerPlace = null
+    await nextTick()
+    // Back already, or "Undo" in the toast has it.
+    if (!place || document.activeElement !== document.body) return
+    controlAt(place)?.focus({ preventScroll: true })
+  }
+
   // In the card the focus goes back to where the form was opened from, if
   // that is still there (a deleted item takes its row along).
   async function close() {
@@ -149,7 +168,7 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     newItemUnit.value = undefined
     newItemKey.value++
     expanded.value = 'overview'
-    if (!columnMode.value) return
+    if (!columnMode.value) return focusAfterDialog()
     const target = opener
     opener = null
     await nextTick()
@@ -183,9 +202,8 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   // Moving closes the form first, so the item leaving the list (at once,
   // with the pending change) is not taken for a deletion by someone else.
   // One update carries the move and the edited fields (ADR 0008). In card
-  // mode the focus goes to the overview, as the row is gone. A dialog is
-  // unmounted and leaves the focus to the document on purpose: focusing the
-  // quick-add bar would open the phone keyboard; the toast is announced.
+  // mode the focus goes to the overview, as the row is gone; after a dialog to
+  // the neighbour of the row.
   // A category picked in the form belongs to the name, so it is a change of
   // its own, with its own toast and undo; the target list need not be grouped.
   function moveEditing(target: List, change: ItemChange, category?: NamedCategory) {
@@ -206,6 +224,7 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   watch(
     () => list()?.id,
     () => {
+      openerPlace = null
       newItemOpen.value = false
       editingId.value = null
       newItemName.value = ''
@@ -234,6 +253,7 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     }
     if (now && now.listId === current.id) return
     editingId.value = null
+    if (!columnMode.value) void focusAfterDialog()
     const moved = now !== undefined || !items.isDeleted(id)
     toasts.show({
       kind: 'info',

@@ -1,0 +1,315 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import { RouterView } from 'vue-router'
+
+import AppToasts from '@/components/layout/AppToasts.vue'
+import { provideAppFrameLayout } from '@/composables/useAppFrameLayout'
+import { createAppI18n } from '@/i18n'
+import { rememberGrouped } from '@/services/groupedLists'
+import { formatHLC } from '@/services/sync/hlc'
+import { makeGroup, makeItem, makeList, makeMember, makeSuggestion } from '@/test/fixtures'
+import { createTestRouter } from '@/test/helpers'
+import { createFakeStores, type FakeStoresContext } from '@/test/stores'
+import type { Item } from '@/types/api'
+
+import ListView from '../ListView.vue'
+
+// Where the keyboard focus is after the item form closed as a dialog, and after
+// the switch "Nach Kategorien" went away (#532). jsdom does not give the focus
+// back when a dialog closes, so what the browser does by itself (× and Escape
+// while the button is still there) is not seen here.
+
+let fake: FakeStoresContext
+let focus: ReturnType<typeof vi.spyOn>
+
+const item = (id: string, name: string, sortKey: string, checked = false): Item =>
+  makeItem({ id, name, sortKey, checked, checkedBy: checked ? 'ben' : null })
+
+// By category: bread | milk, eggs | x.
+const ITEMS = [
+  item('milk', 'Milch', 'a0'),
+  item('bread', 'Vollkornbrot', 'a1'),
+  item('eggs', 'Eier', 'a2'),
+  item('x', 'Xyzzy', 'a3'),
+]
+const ONE = [item('milk', 'Milch', 'a0')]
+const ONE_AND_DONE = [...ONE, item('soap', 'Seife', 'a1', true)]
+
+beforeEach(() => {
+  localStorage.clear()
+  // Below the width of the context column: the form is a dialog.
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+  focus = vi.spyOn(HTMLElement.prototype, 'focus')
+  fake = createFakeStores({ userId: 'u1' })
+  fake.services.groups.list.mockResolvedValue([
+    makeGroup({ members: [makeMember({ userId: 'u1' })] }),
+  ])
+  fake.services.lists.list.mockResolvedValue([
+    makeList({ id: 'l1', name: 'Supermarkt' }),
+    makeList({ id: 'l2', name: 'Drogerie' }),
+  ])
+  fake.services.suggestions.list.mockResolvedValue([])
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  document.body.innerHTML = ''
+  localStorage.clear()
+})
+
+async function setup({ grouped = false, items = ITEMS } = {}) {
+  if (grouped) rememberGrouped('l1', true)
+  fake.services.items.list.mockResolvedValue(items)
+  const router = createTestRouter([
+    { path: '/', name: 'home', component: { template: '<p />' } },
+    { path: '/groups/:groupId', name: 'group', component: ListView, props: true },
+    { path: '/settings', name: 'group-settings', component: { template: '<p />' } },
+    { path: '/groups/:groupId/lists/:listId', name: 'list', component: ListView, props: true },
+  ])
+  await router.push('/groups/g1/lists/l1')
+  const wrapper = mount(
+    {
+      setup() {
+        provideAppFrameLayout()
+        return () => h('div', [h(RouterView), h(AppToasts)])
+      },
+    },
+    { global: { plugins: [createAppI18n(['de'], null), router] }, attachTo: document.body },
+  )
+  await flushPromises()
+
+  const editButton = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-sort-id="${id}"] .edit`)
+  const form = () => wrapper.get('dialog[open]')
+  // With the focus in the name, as the browser puts it there.
+  const openForm = async (id: string) => {
+    editButton(id)!.focus()
+    editButton(id)!.click()
+    await flushPromises()
+    form().get<HTMLInputElement>('input').element.focus()
+  }
+  const save = async () => {
+    await form().get('form').trigger('submit')
+    await flushPromises()
+  }
+  const escape = async () => {
+    ;(form().element as HTMLDialogElement).close()
+    await flushPromises()
+  }
+  const move = async () => {
+    await form().get('.move .chip').trigger('click')
+    await flushPromises()
+  }
+  return { wrapper, editButton, form, openForm, save, escape, move }
+}
+
+// What someone else does meanwhile.
+async function othersChange(id: string, over: Partial<Item>) {
+  fake.events.emit({
+    type: 'itemChanged',
+    payload: {
+      groupId: 'g1',
+      actorId: 'ben',
+      item: { ...fake.stores.items.byId(id)!, ...over, serverSeq: 99 },
+    },
+  })
+  await flushPromises()
+}
+async function othersDelete(id: string) {
+  fake.events.emit({
+    type: 'itemDeleted',
+    payload: { groupId: 'g1', listId: 'l1', itemId: id, serverSeq: 99, actorId: 'ben' },
+  })
+  await flushPromises()
+}
+async function othersAssign(name: string, category: 'pantry' | 'bakery') {
+  fake.events.emit({
+    type: 'itemCategoryChanged',
+    payload: {
+      groupId: 'g1',
+      actorId: 'ben',
+      suggestion: makeSuggestion({
+        id: `s-${name}`,
+        name,
+        category,
+        categoryClock: formatHLC(Date.now(), 0, 'ben'),
+      }),
+    },
+  })
+  await flushPromises()
+}
+
+const CHECKED: Partial<Item> = { checked: true, checkedBy: 'ben' }
+
+describe.each([
+  ['flat', false],
+  ['grouped', true],
+])('the focus after the item form closed as a dialog, %s list', (_, grouped) => {
+  it('is on the button of the item after saving, and the page does not scroll', async () => {
+    const { editButton, openForm, save } = await setup({ grouped })
+    await openForm('eggs')
+
+    await save()
+
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    expect(document.activeElement).toBe(editButton('eggs'))
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
+  })
+
+  it.each([
+    ['moved to another list', (view: Awaited<ReturnType<typeof setup>>) => view.move()],
+    ['deleted by someone else', () => othersDelete('eggs')],
+    ['moved by someone else', () => othersChange('eggs', { listId: 'l2' })],
+    [
+      'checked off by someone else, then saved',
+      async (view: Awaited<ReturnType<typeof setup>>) => {
+        await othersChange('eggs', CHECKED)
+        await view.save()
+      },
+    ],
+    [
+      'deleted in the form with the mouse',
+      async (view: Awaited<ReturnType<typeof setup>>) => {
+        const press = new MouseEvent('click', { detail: 1, bubbles: true })
+        view.form().get('.remove').element.dispatchEvent(press)
+        await flushPromises()
+      },
+    ],
+  ])('goes to the next row if the item was %s', async (_, end) => {
+    const view = await setup({ grouped })
+    await view.openForm('eggs')
+
+    await end(view)
+
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    expect(view.editButton('eggs')).toBeNull()
+    expect(document.activeElement).toBe(view.editButton('x'))
+  })
+
+  it('goes to the row before if the item was the last', async () => {
+    const { editButton, openForm, move } = await setup({ grouped })
+    await openForm('x')
+
+    await move()
+
+    expect(document.activeElement).toBe(editButton('eggs'))
+  })
+
+  it('goes to "Erledigt" without an open item', async () => {
+    const { wrapper, openForm, move } = await setup({ grouped, items: ONE_AND_DONE })
+    await openForm('milk')
+
+    await move()
+
+    expect(document.activeElement).toBe(wrapper.get('.done-toggle').element)
+  })
+
+  it('goes to the note of the empty list without any item', async () => {
+    const { wrapper, openForm, move } = await setup({ grouped, items: ONE })
+    await openForm('milk')
+
+    await move()
+
+    expect(document.activeElement).toBe(wrapper.get('.empty-state').element)
+  })
+
+  // Enter and Space make a click with detail 0, like click().
+  it('stays on "Rückgängig" after deleting with the keyboard', async () => {
+    const { wrapper, form, openForm } = await setup({ grouped })
+    await openForm('eggs')
+
+    form().get<HTMLElement>('.remove').element.click()
+    await flushPromises()
+
+    expect(document.activeElement).toBe(wrapper.get('.toast .action').element)
+  })
+
+  // Safari does not focus a button on click.
+  it('goes nowhere if nothing had it before', async () => {
+    const { editButton, openForm, save, escape } = await setup({ grouped })
+    await openForm('milk')
+    await escape()
+    ;(document.activeElement as HTMLElement).blur()
+
+    editButton('eggs')!.click()
+    await flushPromises()
+    await save()
+
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('does not open the form again while Enter is held', async () => {
+    const { editButton, openForm, save } = await setup({ grouped })
+    await openForm('eggs')
+    await save()
+
+    const held = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      repeat: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    editButton('eggs')!.dispatchEvent(held)
+
+    // The browser clicks the button only if nobody prevents the key.
+    expect(held.defaultPrevented).toBe(true)
+  })
+})
+
+describe('the focus after the item form closed as a dialog, item in another group', () => {
+  it('is on the button of the new row after saving another name', async () => {
+    const { editButton, form, openForm, save } = await setup({ grouped: true })
+    await openForm('eggs')
+    const before = editButton('eggs')
+
+    await form().get('input').setValue('Brötchen')
+    await save()
+
+    expect(editButton('eggs')).not.toBe(before)
+    expect(document.activeElement).toBe(editButton('eggs'))
+  })
+
+  it('is there after Escape too, if someone else assigned the name meanwhile', async () => {
+    const { editButton, openForm, escape } = await setup({ grouped: true })
+    await openForm('eggs')
+    const before = editButton('eggs')
+
+    await othersAssign('Eier', 'pantry')
+    expect(editButton('eggs')).not.toBe(before)
+    await escape()
+
+    expect(document.activeElement).toBe(editButton('eggs'))
+  })
+})
+
+describe('the focus on the switch "Nach Kategorien" when the last open item goes', () => {
+  it.each([
+    ['checks it off', ONE, () => othersChange('milk', CHECKED), '.done-toggle'],
+    ['deletes it, with done items', ONE_AND_DONE, () => othersDelete('milk'), '.done-toggle'],
+    ['deletes it, the only one', ONE, () => othersDelete('milk'), '.empty-state'],
+  ])('goes to what is left of the list if someone %s', async (_, items, change, target) => {
+    const { wrapper } = await setup({ items })
+    wrapper.get<HTMLElement>('[role="switch"]').element.focus()
+
+    await change()
+
+    expect(wrapper.find('[role="switch"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get(target).element)
+  })
+
+  it('is left alone somewhere else', async () => {
+    const { wrapper } = await setup({ items: ONE })
+    const input = wrapper.get<HTMLElement>('.add-bar input').element
+    input.focus()
+
+    await othersChange('milk', CHECKED)
+
+    expect(document.activeElement).toBe(input)
+  })
+})

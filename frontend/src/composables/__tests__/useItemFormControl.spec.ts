@@ -199,7 +199,7 @@ describe('useItemFormControl', () => {
     expect(document.activeElement).toBe(opener)
   })
 
-  it('leaves the focus to the dialog when a dialog closes', async () => {
+  it('leaves the focus to the browser when a dialog closes that no row opened', async () => {
     const { form, opener } = setup()
     await loadItems(item('i1', 'Milch'))
 

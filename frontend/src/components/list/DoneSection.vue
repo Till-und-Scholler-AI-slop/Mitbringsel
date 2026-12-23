@@ -14,6 +14,7 @@ type Person = { name: string; avatarUrl: string | null }
 // heading: the head is a heading, as those of the groups above it in the
 // grouped view. Otherwise a screen reader would count the section to the last
 // group.
+// data-list-rest: takes the focus when the last open item is gone (rowControl).
 defineProps<{
   items: Item[]
   personOf: (item: Item) => Person | null
@@ -45,6 +46,7 @@ function onRemove(event: MouseEvent) {
           class="done-toggle"
           :aria-expanded="open"
           aria-controls="done-items"
+          data-list-rest
           @click="open = !open"
         >
           <BaseIcon :name="open ? 'chevronUp' : 'chevronDown'" :size="20" />
