@@ -1,8 +1,16 @@
-import type { ServerEvents, ServerMessageHandler } from '@/services/sync/socket'
+import type {
+  LiveSocket,
+  ServerEvents,
+  ServerMessageHandler,
+  SyncStatus,
+} from '@/services/sync/socket'
 import type { ServerMessage, ServerMessageType } from '@/types/api'
 
 /** A ServerEvents the test feeds by hand, instead of a WebSocket. */
-export interface FakeServerEvents extends ServerEvents {
+export interface FakeServerEvents
+  extends ServerEvents, Pick<LiveSocket, 'status' | 'onStatusChange'> {
+  /** Changes the status of the connection ('idle' at first) and reports it. */
+  setStatus(status: SyncStatus): void
   /** Delivers the message to every handler registered for its type. */
   emit(message: ServerMessage): void
   /** How many handlers are registered for this type. */
@@ -15,6 +23,8 @@ type AnyHandler = (message: ServerMessage) => void
 
 export function createFakeServerEvents(): FakeServerEvents {
   const handlers = new Map<ServerMessageType, Set<AnyHandler>>()
+  const statusListeners = new Set<(status: SyncStatus) => void>()
+  let status: SyncStatus = 'idle'
 
   return {
     on<T extends ServerMessageType>(type: T, handler: ServerMessageHandler<T>) {
@@ -31,6 +41,22 @@ export function createFakeServerEvents(): FakeServerEvents {
       }
     },
 
+    get status() {
+      return status
+    },
+
+    onStatusChange(listener) {
+      statusListeners.add(listener)
+      return () => {
+        statusListeners.delete(listener)
+      }
+    },
+
+    setStatus(next) {
+      status = next
+      for (const listener of [...statusListeners]) listener(next)
+    },
+
     emit(message) {
       for (const handler of [...(handlers.get(message.type) ?? [])]) {
         handler(message)
@@ -41,6 +67,8 @@ export function createFakeServerEvents(): FakeServerEvents {
 
     clear() {
       handlers.clear()
+      statusListeners.clear()
+      status = 'idle'
     },
   }
 }

@@ -810,6 +810,7 @@ describe('localData', () => {
     beforeEach(async () => {
       await fillForAnna()
       await data.updateRecipeImage(ANNA, RECIPE, () => imageEntry(RECIPE))
+      await data.writeRecipeTitles(ANNA, [{ id: OTHER_RECIPE, title: 'Soup' }])
       const req = indexedDB.open(LOCAL_DATA_DB_NAME, NEWER_VERSION)
       req.onupgradeneeded = () => {
         req.result.createObjectStore('future').put('secret', 'key')

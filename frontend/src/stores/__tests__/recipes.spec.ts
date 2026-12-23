@@ -2824,7 +2824,7 @@ describe('recipes store: after a reload', () => {
     expect(second.store.get(R1)).toEqual(recipe({ image, imageSeq: 8 }))
   })
 
-  it('keeps the collection in memory only: nothing of it reaches IndexedDB', async () => {
+  it('keeps the collection in memory only: just the names of it reach IndexedDB', async () => {
     const server = fakeServer()
     const own = recipe({ id: R1, title: 'Linsensuppe' })
     server.held.set(R1, own)
@@ -2844,8 +2844,10 @@ describe('recipes store: after a reload', () => {
     expect(first.store.collection).toEqual([summary(own), household])
 
     // Every store of the database, not only the one for recipes: the own
-    // recipe is there, the household one nowhere.
-    const everything = JSON.stringify(await readAllStores())
+    // recipe is there, of the household one its ID and name (#527).
+    const { recipeTitles, ...others } = await readAllStores()
+    expect(recipeTitles).toEqual([[{ id: R2, title: 'Kürbiscurry' }]])
+    const everything = JSON.stringify(others)
     expect(everything).toContain(R1)
     expect(everything).not.toContain(R2)
     expect(everything).not.toContain('Kürbiscurry')
