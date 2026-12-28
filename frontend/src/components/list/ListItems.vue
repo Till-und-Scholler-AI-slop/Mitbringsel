@@ -48,17 +48,15 @@ const itemsError = useErrorMessage(() => items.errorCodeOf(props.list.id))
 
 const open = computed(() => items.openItems(props.list.id))
 const done = computed(() => items.checkedItems(props.list.id))
-const itemsLoading = computed(
-  () =>
-    ['idle', 'loading'].includes(items.statusOf(props.list.id)) &&
-    items.itemsOf(props.list.id).length === 0,
-)
-const itemsFailed = computed(
-  () => items.statusOf(props.list.id) === 'error' && items.itemsOf(props.list.id).length === 0,
-)
-const isEmpty = computed(
-  () => items.statusOf(props.list.id) === 'ready' && items.itemsOf(props.list.id).length === 0,
-)
+const status = computed(() => items.statusOf(props.list.id))
+const hasItems = computed(() => items.itemsOf(props.list.id).length > 0)
+// Of a list the store does not know, it may still have some items: own new ones
+// or those an event brought. They show below the spinner or the error, so nobody
+// takes them for the whole list (#509).
+const incomplete = computed(() => !hasItems.value || !items.knows(props.list.id))
+const itemsLoading = computed(() => ['idle', 'loading'].includes(status.value) && incomplete.value)
+const itemsFailed = computed(() => status.value === 'error' && incomplete.value)
+const isEmpty = computed(() => status.value === 'ready' && !hasItems.value)
 
 // Who added an open item, who checked a done one; null if unknown.
 function personOf(item: Item) {
@@ -366,7 +364,7 @@ const slotCategory = computed(
       <template #icon><BaseIcon name="cart" :size="24" /></template>
     </BaseEmptyState>
 
-    <template v-else>
+    <template v-if="hasItems">
       <!-- Without open items there is nothing to group. -->
       <GroupSwitch v-if="open.length > 0" :key="list.id" v-model="grouped" data-group-switch />
 

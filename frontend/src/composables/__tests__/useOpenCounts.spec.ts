@@ -6,7 +6,12 @@ import type { LocalData } from '@/services/storage/localData'
 import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { makeItem, makeList } from '@/test/fixtures'
-import { createFakeStores, type FakeServices, type MockedService } from '@/test/stores'
+import {
+  createFakeStores,
+  type FakeServices,
+  type FakeStoresContext,
+  type MockedService,
+} from '@/test/stores'
 import type { Item, List } from '@/types/api'
 
 import { useOpenCounts } from '../useOpenCounts'
@@ -14,6 +19,7 @@ import { useOpenCounts } from '../useOpenCounts'
 let listsService: FakeServices['lists']
 let itemsService: FakeServices['items']
 let itemsStorage: MockedService<LocalData>
+let events: FakeStoresContext['events']
 
 function list(id: string, groupId: string, archivedAt: string | null = null): List {
   return makeList({ id, groupId, name: id, archivedAt })
@@ -36,6 +42,7 @@ beforeEach(() => {
   listsService = fake.services.lists
   itemsService = fake.services.items
   itemsStorage = fake.storage
+  events = fake.events
 })
 
 afterEach(() => {
@@ -96,6 +103,50 @@ describe('useOpenCounts', () => {
 
     expect(items.statusOf('l1')).toBe('error')
     expect(openInList('l1')).toBe(1)
+  })
+
+  // Only a part of such a list is there, so its number would be wrong (#509).
+  it('gives no number for a list that could not be loaded but has some items', async () => {
+    const lists = useListsStore()
+    const items = useItemsStore()
+    const { openInList, openInGroup } = useOpenCounts()
+    listsService.list.mockResolvedValue([list('l1', 'g1'), list('l2', 'g1')])
+    itemsService.list.mockImplementation(async (listId) => {
+      if (listId === 'l1') throw new ApiError('NETWORK')
+      return [item('i2', 'l2')]
+    })
+    await Promise.all([lists.load('g1'), items.load('l1'), items.load('l2')])
+
+    events.emit({
+      type: 'itemChanged',
+      payload: { groupId: 'g1', actorId: 'u2', item: item('i1', 'l1') },
+    })
+    await items.create('l1', { name: 'Milch' })
+    expect(items.openItems('l1')).toHaveLength(2)
+
+    expect(openInList('l1')).toBeNull()
+    expect(openInList('l2')).toBe(1)
+    expect(openInGroup('g1')).toBeNull()
+
+    // The next load brings the rest.
+    itemsService.list.mockResolvedValue([item('i1', 'l1'), item('i3', 'l1')])
+    await items.load('l1')
+    expect(openInList('l1')).toBe(3)
+    expect(openInGroup('g1')).toBe(4)
+  })
+
+  it('gives no number for a list stored as empty until it is loaded', async () => {
+    const items = useItemsStore()
+    const { openInList } = useOpenCounts()
+    itemsStorage.readItems.mockResolvedValueOnce([])
+    itemsService.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+    await items.load('l1')
+    expect(items.knows('l1')).toBe(true)
+    expect(openInList('l1')).toBeNull()
+
+    itemsService.list.mockResolvedValueOnce([])
+    await items.load('l1')
+    expect(openInList('l1')).toBe(0)
   })
 
   it('counts open items per list and sums active lists per household', async () => {

@@ -235,6 +235,17 @@ describe('useRecipeDraft, a change to a saved recipe (#401)', () => {
     expect(control.unchanged.value).toBe(false)
   })
 
+  it('has the language of the recipe, a new one that of the user', async () => {
+    fake.stores.preferences.setLocale('de')
+    await holds({ ...v1, locale: 'en' })
+
+    expect((await mountEdit()).locale.value).toBe('en')
+    const { control } = mountDraft()
+    expect(control.locale.value).toBe('de')
+    fake.stores.preferences.setLocale('en')
+    expect(control.locale.value).toBe('en')
+  })
+
   it('is a change if only the image is another one', async () => {
     await holds({ ...v1, image: makeRecipeImage(), imageSeq: 1 })
     const control = await mountEdit()

@@ -17,8 +17,9 @@
 
 import type { Recipe, RecipeContent, RecipeIngredientInput } from '@/types/api'
 
-import type { IngredientLineFields } from './ingredientLine'
+import { type IngredientLineFields, noteRange } from './ingredientLine'
 import { QUANTITY_DECIMALS } from './itemForm'
+import { decimalSeparatorFor } from './quickAdd'
 import { contentOf, normalizeRecipeContent, trimSpace, type RecipeDraft } from './recipeContent'
 import { exactQuantity, roundAboveZero } from './recipeScale'
 
@@ -223,8 +224,12 @@ export function removeIngredient(content: RecipeContent, index: number): RecipeC
 /** One line of the slip: an ingredient, added up over the steps that need it. */
 export interface SlipRow {
   name: string
+  /** The amount, or the start of a range. */
   quantity: number | null
+  /** The end of a range such as "2–3", or null for a single amount. */
+  rangeEnd: number | null
   unit: RecipeIngredientInput['unit'] | null
+  /** Without the range, which the amount says. */
   note: string | null
   optional: boolean
   /** Later steps that need it too ("auch Schritt 3"), 1-based. */
@@ -243,21 +248,30 @@ export interface SlipGroup {
  * unit and the same note (also without case and outer space) is added up
  * and names the later steps; without a quantity on both it is listed once.
  * Thirds add up as they were typed, as on the shopping list (needsOf).
+ * Of ranges both ends add up: "2–3" twice is "4–6", "2–3" and "1" are "3–4".
+ * A range is part of the amount and not of the note, as in the recipe view
+ * (scaledAmount), and read in the language of the recipe (`recipeLocale`).
  * A different note keeps it a row of its own ("2 Zwiebeln, rot" next to
  * "1 Zwiebel"), so no note gets lost. A row is optional only if every
  * ingredient in it is. A step whose ingredients all add up into earlier
  * rows gets no group.
  */
-export function slipOf(content: RecipeContent): SlipGroup[] {
+export function slipOf(content: RecipeContent, recipeLocale: Recipe['locale']): SlipGroup[] {
+  const separator = decimalSeparatorFor(recipeLocale)
   const groups: SlipGroup[] = []
-  // `sum` is the quantity before rounding, so three times ⅔ is 2.
-  const seen = new Map<string, { row: SlipRow; step: number | null; sum: number }>()
+  // `least` and `most` are the amount before rounding, so three times ⅔ is 2.
+  const seen = new Map<string, { row: SlipRow; step: number | null; least: number; most: number }>()
 
   for (const ingredient of content.ingredients) {
     const step = ingredient.step ?? null
     const quantity = ingredient.quantity ?? null
     const unit = ingredient.unit ?? null
-    const note = trimSpace(ingredient.note ?? '')
+    const range = quantity === null ? null : noteRange(ingredient.note, quantity, separator)
+    const note = trimSpace((range ? range.rest : ingredient.note) ?? '')
+    const ends = [quantity ?? 0, range?.end ?? quantity ?? 0].map(exactQuantity)
+    // Also of a range written the wrong way round, "3–2".
+    const least = Math.min(...ends)
+    const most = Math.max(...ends)
     const optional = ingredient.optional ?? false
     // JSON, so no name or note can make two keys equal by containing the separator.
     const key = JSON.stringify([
@@ -269,8 +283,12 @@ export function slipOf(content: RecipeContent): SlipGroup[] {
     const first = seen.get(key)
     if (first) {
       if (quantity !== null) {
-        first.sum += exactQuantity(quantity)
-        first.row.quantity = roundAboveZero(first.sum, QUANTITY_DECIMALS)
+        first.least += least
+        first.most += most
+        first.row.quantity = roundAboveZero(first.least, QUANTITY_DECIMALS)
+        if (range || first.row.rangeEnd !== null) {
+          first.row.rangeEnd = roundAboveZero(first.most, QUANTITY_DECIMALS)
+        }
       }
       first.row.optional = first.row.optional && optional
       if (step !== null && step !== first.step && !first.row.alsoSteps.includes(step)) {
@@ -281,12 +299,13 @@ export function slipOf(content: RecipeContent): SlipGroup[] {
     const row: SlipRow = {
       name: trimSpace(ingredient.name),
       quantity,
+      rangeEnd: range?.end ?? null,
       unit,
       note: note === '' ? null : note,
       optional,
       alsoSteps: [],
     }
-    seen.set(key, { row, step, sum: exactQuantity(quantity ?? 0) })
+    seen.set(key, { row, step, least, most })
     let group = groups.find((g) => g.step === step)
     if (!group) {
       group = { step, rows: [] }

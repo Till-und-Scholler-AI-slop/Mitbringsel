@@ -1433,6 +1433,7 @@
         "saved": "{title} gespeichert",
         "savedPrivate": "Nur du siehst es.",
         "savedHouseholds": "Sichtbar für deine Haushalte.",
+        "textFromElsewhere": "Mit dem Text von {when}.",
         "offline": "Keine Verbindung. Dein Entwurf bleibt auf diesem Gerät.",
         "noDraft": "Dieser Entwurf wurde verworfen.",
         "overwritten": "Gespeichert",
