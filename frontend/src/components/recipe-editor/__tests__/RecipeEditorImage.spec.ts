@@ -5,7 +5,7 @@ import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
 import type { ShrinkResult, ShrunkPhoto } from '@/services/shrinkPhoto'
 import { useToastsStore } from '@/stores/toasts'
 import { makeRecipe, makeRecipeImage } from '@/test/fixtures'
-import { deferred, stubMatchMedia } from '@/test/helpers'
+import { deferred, stopReadingClock, stubMatchMedia } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { RecipeContent, RecipeImage } from '@/types/api'
 
@@ -77,7 +77,7 @@ const said = () =>
 const cropOf = (image: RecipeImage | null) =>
   image && { focusX: image.focusX, focusY: image.focusY, zoom: image.zoom }
 
-async function click(el: HTMLElement, detail = 1) {
+async function click(el: HTMLElement, detail = 0) {
   el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
   await flushPromises()
 }
@@ -580,8 +580,10 @@ describe('RecipeEditor, removing the picture', () => {
     ['the keyboard', 0],
     ['a click', 1],
   ])('moves the focus to "Rückgängig" only after %s: detail %i', async (_, detail) => {
+    const clock = stopReadingClock()
     await editor({ image: SERVER_IMAGE, withToasts: true })
     await open('Bild ändern')
+    clock.pass()
 
     await click(button('Bild entfernen'), detail)
 

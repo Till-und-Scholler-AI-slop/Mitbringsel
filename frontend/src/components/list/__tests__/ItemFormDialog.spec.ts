@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 
 import { makeItem, makeList } from '@/test/fixtures'
-import { mountDialog as mountWithDialog } from '@/test/helpers'
+import { mountDialog as mountWithDialog, stopReadingClock } from '@/test/helpers'
 import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { Item, List } from '@/types/api'
 
@@ -232,7 +232,10 @@ describe('ItemFormDialog: editing', () => {
     [1, false],
     [0, true],
   ])('asks to delete (click detail %s: from the keyboard %s)', (detail, fromKeyboard) => {
+    const clock = stopReadingClock()
+    onTestFinished(() => void vi.restoreAllMocks())
     wrapper = mountEdit()
+    clock.pass()
 
     wrapper.get('.remove').element.dispatchEvent(new MouseEvent('click', { detail }))
 

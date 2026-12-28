@@ -1,6 +1,11 @@
 import { expect, vi } from 'vitest'
 import type { ComponentPublicInstance } from 'vue'
-import { mount, type ComponentMountingOptions, type VueWrapper } from '@vue/test-utils'
+import {
+  flushPromises,
+  mount,
+  type ComponentMountingOptions,
+  type VueWrapper,
+} from '@vue/test-utils'
 import {
   createMemoryHistory,
   createRouter,
@@ -9,6 +14,7 @@ import {
   type RouterHistory,
 } from 'vue-router'
 
+import { UNREAD_MS } from '@/composables/useUnreadPause'
 import { createAppI18n, type Locale } from '@/i18n'
 import { HOUSEHOLD_BEHIND, START_BEHIND } from '@/router/overlayReturn'
 
@@ -107,6 +113,31 @@ export async function openDialog<T>(
   })
   await wrapper.setProps({ open: true })
   return wrapper
+}
+
+/**
+ * A tap or a click with the mouse. `trigger('click')` and `element.click()`
+ * have the `detail` of a key, and a new window takes that at once: only specs
+ * about a tap right after something came up need this (useUnreadPause).
+ */
+export async function tap(element: Element, detail = 1) {
+  element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }))
+  await flushPromises()
+}
+
+/**
+ * Stops the clock of useUnreadPause; what is new is on the screen at once.
+ * `pass` lets the user look at it for a while, by default just long enough
+ * for a tap to count. Ends with vi.restoreAllMocks().
+ */
+export function stopReadingClock() {
+  let now = 10_000
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((draw) => {
+    draw(now)
+    return 0
+  })
+  return { pass: (ms = UNREAD_MS) => void (now += ms) }
 }
 
 /** A promise settled manually by a test to inspect intermediate async states. */

@@ -11,13 +11,6 @@ import { useRecipesStore } from '@/stores/recipes'
  */
 export type WaitingState = 'sending' | 'waiting' | 'refused' | 'conflict'
 
-/**
- * How long a window takes no answer after it opened. Longer than a double
- * tap, whose second tap may land on a button of the window, and than a tap
- * that was on its way to the page when the question opened by itself.
- */
-const UNREAD_MS = 500
-
 /** The two windows: the question between two images, and before throwing one away. */
 type WindowName = 'question' | 'discard'
 
@@ -49,17 +42,6 @@ export function useWaitingImage(id: () => string) {
     if (opened.value && !isSameChange(opened.value.about, now)) opened.value = null
   })
 
-  // Counted from when the window is on the page (post), which can take a
-  // moment on a slow phone. Closing it is not held up.
-  let openedAt = 0
-  watch(
-    opened,
-    (now) => {
-      if (now) openedAt = performance.now()
-    },
-    { flush: 'post' },
-  )
-
   function openWindow(name: WindowName) {
     if (status.value) opened.value = { name, about: status.value }
   }
@@ -78,7 +60,7 @@ export function useWaitingImage(id: () => string) {
 
   // An answer in the open window, with what the user saw there.
   function answer(act: (about: ImageStatus) => void) {
-    if (!opened.value || performance.now() - openedAt < UNREAD_MS) return
+    if (!opened.value) return
     const { about } = opened.value
     clear()
     act(about)

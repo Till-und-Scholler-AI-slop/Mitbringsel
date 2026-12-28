@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseDialog from '@/components/base/BaseDialog.vue'
@@ -24,9 +24,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 
-/** Long enough for the second tap of a double tap, too short to read a name. */
-const UNREAD_MS = 350
-
 const { t } = useI18n()
 const toasts = useToastsStore()
 const { assignCategory } = useCategoryChange()
@@ -45,14 +42,6 @@ const nameElement = ref<HTMLElement | null>(null)
 const queue = [...props.names]
 const index = ref(0)
 const name = computed(() => queue[index.value] ?? '')
-
-// The second tap of a double tap, also the one on "Zuordnen", would answer for
-// a name nobody has read yet, so a new name takes no answer at first. By time
-// and not by `event.detail`: touch screens may count every tap as the first,
-// and a mouse counts on while someone answers quickly.
-let shownAt = 0
-const isUnread = () => performance.now() - shownAt < UNREAD_MS
-onMounted(() => (shownAt = performance.now()))
 
 const changes: Promise<CategoryChange | null>[] = []
 
@@ -75,12 +64,10 @@ async function next() {
   }
   index.value = following
   await nextTick()
-  shownAt = performance.now()
   nameElement.value?.focus()
 }
 
 function pick(category: ItemCategory) {
-  if (isUnread()) return
   assign(category)
   void next()
 }
@@ -88,7 +75,6 @@ function pick(category: ItemCategory) {
 // "Stays" keeps what is there: if someone else has assigned the name
 // meanwhile, that stays.
 function keep() {
-  if (isUnread()) return
   if (categoryOf(name.value).source === 'none') assign('other')
   void next()
 }
@@ -114,7 +100,14 @@ onBeforeUnmount(() => void report())
 </script>
 
 <template>
-  <BaseDialog :open="true" :title="t('list.groups.assign.title')" @update:open="emit('close')">
+  <!-- step: the second tap of a double tap must not answer for the next name,
+       which nobody has read yet. -->
+  <BaseDialog
+    :open="true"
+    :title="t('list.groups.assign.title')"
+    :step="index"
+    @update:open="emit('close')"
+  >
     <div class="content">
       <!-- The key makes a new element for every name: Safari leaves the focus
          on the old one, and focusing it again would say nothing.

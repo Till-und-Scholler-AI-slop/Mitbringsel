@@ -61,8 +61,9 @@ async function run(action: MemberAction) {
 </script>
 
 <template>
-  <!-- Named after the person, with their role below (design "verwalten-aktionen"). -->
-  <BaseDialog v-model:open="open" :title="member.displayName">
+  <!-- Named after the person, with their role below (design "verwalten-aktionen").
+       step: "Remove" of the question may lie where the action was. -->
+  <BaseDialog v-model:open="open" :title="member.displayName" :step="confirmingRemove">
     <template #subtitle><MemberRoleChip :role="member.role" /></template>
     <div class="body">
       <div v-if="!confirmingRemove" class="who">

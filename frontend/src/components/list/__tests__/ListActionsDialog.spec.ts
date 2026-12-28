@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 
 import { ApiError } from '@/services/api/client'
 import { makeList } from '@/test/fixtures'
-import { mountDialog as mountWithDialog } from '@/test/helpers'
+import { mountDialog as mountWithDialog, stopReadingClock, tap } from '@/test/helpers'
 import { createFakeStores, type FakeServices } from '@/test/stores'
 import type { List } from '@/types/api'
 
@@ -106,6 +106,21 @@ describe('ListActionsDialog', () => {
     expect(wrapper.findAll('.action')).toHaveLength(0)
     // The final "yes" is the filled red button, as in the household settings.
     expect(wrapper.get('.delete').classes()).toContain('base-button--danger-solid')
+  })
+
+  // On a phone the second "Delete" lies where the first one was.
+  it('does not delete for a double tap on "Delete"', async () => {
+    const clock = stopReadingClock()
+    const wrapper = mountDialog(list())
+    clock.pass()
+
+    await tap(wrapper.findAll('.action')[2]!.element)
+    await tap(wrapper.get('.delete').element)
+    expect(service.remove).not.toHaveBeenCalled()
+
+    clock.pass()
+    await tap(wrapper.get('.delete').element)
+    expect(service.remove).toHaveBeenCalledWith('l1')
   })
 
   it('goes back from the question without deleting', async () => {

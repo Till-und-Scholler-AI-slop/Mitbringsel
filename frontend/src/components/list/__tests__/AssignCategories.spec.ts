@@ -5,6 +5,7 @@ import { defineComponent, h, ref } from 'vue'
 
 import { useGroupedList } from '@/composables/useGroupedList'
 import { provideItemFormControl } from '@/composables/useItemFormControl'
+import { UNREAD_MS } from '@/composables/useUnreadPause'
 import { createAppI18n } from '@/i18n'
 import { rememberGrouped } from '@/services/groupedLists'
 import type { ItemCategory } from '@/services/itemCategory/categories'
@@ -12,6 +13,7 @@ import { formatHLC } from '@/services/sync/hlc'
 import type { OutboxChange } from '@/services/sync/outbox'
 import { useToastsStore } from '@/stores/toasts'
 import { makeItem, makeList, makeSuggestion } from '@/test/fixtures'
+import { stopReadingClock, tap as tapOn } from '@/test/helpers'
 import { createFakeStores } from '@/test/stores'
 import type { Item, List } from '@/types/api'
 
@@ -26,9 +28,8 @@ const item = (id: string, name: string, sortKey: string): Item =>
 const MILK = item('milk', 'Milch', 'a0')
 const ITEMS = [MILK, item('x', 'Xyzzy', 'a1'), item('p', 'Plugh', 'a2'), item('q', 'Quux', 'a3')]
 
-// A new name takes no answer for this long (AssignCategoriesDialog).
-const UNREAD_MS = 350
-let now = 0
+// A new name takes no answer at first (useUnreadPause).
+let clock: ReturnType<typeof stopReadingClock>
 
 async function setup({
   items = ITEMS,
@@ -84,16 +85,16 @@ async function setup({
     await flushPromises()
   }
   // A click right now. detail: 1 for a tap, counted up by a mouse, 0 for a key.
-  const tap = async (label: string, detail = 1) => {
-    dialog()
-      .findAll('.choice')
-      .find((choice) => choice.text() === label)!
-      .element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
-    await flushPromises()
-  }
+  const tap = (label: string, detail = 1) =>
+    tapOn(
+      dialog()
+        .findAll('.choice')
+        .find((choice) => choice.text() === label)!.element,
+      detail,
+    )
   // An answer to a name that has been read.
   const choose = async (label: string, detail?: number) => {
-    now += UNREAD_MS
+    clock.pass()
     await tap(label, detail)
   }
   // What the sheet asks right now.
@@ -168,8 +169,7 @@ const focused = () => document.activeElement?.textContent?.trim()
 beforeEach(() => {
   localStorage.clear()
   rememberGrouped('l1', true)
-  now = 10_000
-  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  clock = stopReadingClock()
 })
 
 afterEach(() => {
@@ -324,7 +324,7 @@ describe('the sheet "Zuordnen"', () => {
     await open()
     await tap('Vorrat')
     expect(asked()).toEqual(['Xyzzy', '1 von 3'])
-    now += UNREAD_MS
+    clock.pass()
     await tap('Vorrat')
     expect(asked()).toEqual(['Plugh', '2 von 3'])
 
@@ -338,10 +338,10 @@ describe('the sheet "Zuordnen"', () => {
     const { open, tap, asked } = await setup()
     await open()
 
-    now += UNREAD_MS - 1
+    clock.pass(UNREAD_MS - 1)
     await tap('Vorrat')
     expect(asked()).toEqual(['Xyzzy', '1 von 3'])
-    now += 1
+    clock.pass(1)
     await tap('Vorrat')
     expect(asked()).toEqual(['Plugh', '2 von 3'])
   })

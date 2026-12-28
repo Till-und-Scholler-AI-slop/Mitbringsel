@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import { useDialogBackdrop } from '@/composables/useDialogBackdrop'
 import { useModalStack } from '@/composables/useModalStack'
+import { isKeyClick, useUnreadPause } from '@/composables/useUnreadPause'
 
 import BaseIconButton from './BaseIconButton.vue'
 
@@ -23,6 +24,8 @@ import BaseIconButton from './BaseIconButton.vue'
 // autofocusClose: the × takes the first focus, as it does in every dialog
 // where it is the first control; for a dialog whose `actions` come before
 // it (the filter sheet), so an Enter right after opening changes nothing.
+// step: for a dialog that asks something new in place ("Delete" → "Really
+// delete?", one name after the other): a new value starts the pause again.
 const props = withDefaults(
   defineProps<{
     title: string
@@ -30,8 +33,15 @@ const props = withDefaults(
     innerScroll?: boolean
     closeLabel?: string
     autofocusClose?: boolean
+    step?: string | number | boolean
   }>(),
-  { locked: false, innerScroll: false, closeLabel: undefined, autofocusClose: false },
+  {
+    locked: false,
+    innerScroll: false,
+    closeLabel: undefined,
+    autofocusClose: false,
+    step: undefined,
+  },
 )
 
 // The parent decides when it is open; every way of closing (close button,
@@ -41,11 +51,29 @@ const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 const panel = useTemplateRef<HTMLElement>('panel')
+const closeButton = useTemplateRef<InstanceType<typeof BaseIconButton>>('closeButton')
 const titleId = useId()
 const { register, unregister } = useModalStack()
 const { onPointerDown, onClick, onPointerCancel } = useDialogBackdrop(dialog, () => {
   if (!props.locked) dialog.value?.close()
 })
+
+// The second tap of a double tap lands in the window the first one opened,
+// and on a phone often right on the button that answers it. So the content
+// takes no tap at first (useUnreadPause). Closing works at once: the ×, and
+// Escape and the dimmed area, which are not in the panel.
+// Keys work at once, too: the focus starts on the × or on something that
+// answers nothing, so whoever presses Enter on an answer has moved there.
+const pause = useUnreadPause(
+  panel,
+  (event) => isKeyClick(event) || closeButton.value?.$el.contains(event.target),
+)
+// post: the new question is in the page.
+watch(
+  () => props.step,
+  () => open.value && pause.start(),
+  { flush: 'post' },
+)
 
 // Makes the native element match `open`. Register only after showModal() so
 // the browser sets initial dialog focus before toasts teleport inside.
@@ -55,6 +83,7 @@ function sync() {
   if (open.value && !element.open) {
     element.showModal()
     register(element)
+    pause.start()
   } else if (!open.value && element.open) {
     unregister(element)
     element.close()
@@ -115,6 +144,7 @@ defineExpose({
         <!-- e.g. "Zurücksetzen" of the filter sheet, next to the × -->
         <slot name="actions" />
         <BaseIconButton
+          ref="closeButton"
           class="close"
           icon="close"
           :label="closeLabel ?? t('common.close')"
