@@ -181,4 +181,32 @@ describe('SecondListPanel', () => {
     expect(wrapper.findAll('li')).toHaveLength(1)
     expect(useItemsStore().statusOf('l2')).toBe('ready')
   })
+
+  // Only a part of the list is there (#509).
+  it('keeps the error above own new items and shows no count', async () => {
+    itemsService.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+    itemsService.create.mockImplementation(async (listId, req) =>
+      item(req.id ?? 'i9', req.name, { listId }),
+    )
+    const wrapper = await mountPanel()
+
+    await wrapper.get('input').setValue('Croissant')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'Die Artikel konnten nicht geladen werden.',
+    )
+    expect(wrapper.findAll('ul.items li .name').map((n) => n.text())).toEqual(['Croissant'])
+    expect(wrapper.find('.count').exists()).toBe(false)
+
+    const own = useItemsStore().openItems('l2')
+    itemsService.list.mockResolvedValue([item('i1', 'Brötchen'), ...own])
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.findAll('ul.items li')).toHaveLength(2)
+    expect(wrapper.get('.count').text()).toBe('2 offen')
+  })
 })

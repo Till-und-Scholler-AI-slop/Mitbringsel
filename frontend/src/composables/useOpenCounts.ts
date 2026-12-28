@@ -8,11 +8,14 @@ import { useListsStore } from '@/stores/lists'
  *
  * Unknown counts return `null` instead of `0` so the UI shows nothing rather
  * than a flashing "0" before data arrives:
- * - A list's count is known once its items finished loading (`status === 'ready'`)
- *   or the store already holds items for it (e.g. restored from local storage
- *   while offline or reloading, where status is `'loading'` or `'error'`).
- * - A household's count is known once its lists are known (same rule on
- *   `lists.statusOf` and `lists.listsOf`) and every active list in it has a
+ * - A list's count is known once the store knows the list (`items.knows`): the
+ *   server or the device said what is on it. Items alone do not tell: if loading
+ *   failed and nothing was stored, an event or an own new item may have brought
+ *   just this one (#509).
+ * - A list the device stored as empty has no count until it is loaded: the list
+ *   view shows no "empty" for it either, as the stored state may be old.
+ * - A household's count is known once its lists are known (loaded, or
+ *   the store holds some of them) and every active list in it has a
  *   known item count. Archived lists do not count and never block the sum.
  */
 export function useOpenCounts() {
@@ -21,9 +24,8 @@ export function useOpenCounts() {
 
   /** Open items in a list (pending removals are already excluded), or null while unknown. */
   function openInList(listId: string): number | null {
-    if (items.statusOf(listId) !== 'ready' && items.itemsOf(listId).length === 0) {
-      return null
-    }
+    if (!items.knows(listId)) return null
+    if (items.statusOf(listId) !== 'ready' && items.itemsOf(listId).length === 0) return null
     return items.openItems(listId).length
   }
 

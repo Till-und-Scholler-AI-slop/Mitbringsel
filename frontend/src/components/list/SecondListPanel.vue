@@ -30,6 +30,8 @@ const listId = computed(() => pinnedList.value?.id ?? '')
 const openItems = computed(() => items.openItems(listId.value))
 const { originOf } = useRecipeOrigins(() => openItems.value)
 const openCount = computed(() => openInList(listId.value))
+// Without a count the list is not known. Own new items and those an event brought
+// still show, below the spinner or the error (#509).
 const loading = computed(() => openCount.value === null && items.statusOf(listId.value) !== 'error')
 const failed = computed(() => openCount.value === null && !loading.value)
 
@@ -66,7 +68,7 @@ defineExpose({ focusAdd })
       </BaseButton>
     </div>
     <p v-else-if="openItems.length === 0" class="notice">{{ t('list.context.second.empty') }}</p>
-    <ul v-else class="items" :aria-label="pinnedList.name">
+    <ul v-if="openItems.length > 0" class="items" :aria-label="pinnedList.name">
       <CompactItemRow
         v-for="item in openItems"
         :key="item.id"
