@@ -22,10 +22,14 @@ function ing(name: string, step: number | null, more: Partial<RecipeIngredientIn
 
 function mountSlip(
   content: Partial<RecipeContent>,
-  opts: { heading?: boolean; locale?: 'de' | 'en' } = {},
+  opts: { heading?: boolean; locale?: 'de' | 'en'; recipeLocale?: 'de' | 'en' } = {},
 ) {
   return mount(IngredientSlip, {
-    props: { content: { ...emptyRecipeContent(), ...content }, heading: opts.heading },
+    props: {
+      content: { ...emptyRecipeContent(), ...content },
+      recipeLocale: opts.recipeLocale ?? opts.locale ?? 'de',
+      heading: opts.heading,
+    },
     global: { plugins: [createAppI18n([opts.locale ?? 'de'], null)] },
   })
 }
@@ -114,6 +118,69 @@ describe('IngredientSlip', () => {
     )
 
     expect(rows(wrapper).map(([quantity]) => quantity)).toEqual(want)
+  })
+
+  // The text of a row is all a screen reader gets, so the range is not in it twice.
+  it.each<{
+    name: string
+    locale?: 'de' | 'en'
+    recipeLocale?: 'de' | 'en'
+    lines: Partial<RecipeIngredientInput>[]
+    want: [quantity: string, name: string]
+  }>([
+    {
+      name: 'the same range twice',
+      lines: [
+        { quantity: 2, unit: 'piece', note: '2–3' },
+        { quantity: 2, unit: 'piece', note: '2–3' },
+      ],
+      want: ['4–6', 'Zutat · auch Schritt 2'],
+    },
+    {
+      name: 'one range with a note',
+      lines: [{ quantity: 2, unit: 'tbsp', note: '2-3, mild', optional: true }],
+      want: ['2–3 EL', 'Zutat mild, optional'],
+    },
+    {
+      name: 'the word of the unit by the end',
+      lines: [
+        { quantity: 0.5, unit: 'can', note: '½–1' },
+        { quantity: 0.25, unit: 'can' },
+      ],
+      want: ['¾–1¼ Dosen', 'Zutat · auch Schritt 2'],
+    },
+    {
+      name: 'thirds as in the recipe view',
+      lines: [{ quantity: 0.333, unit: 'l', note: '1/3–2/3' }],
+      want: ['⅓–⅔ l', 'Zutat'],
+    },
+    {
+      name: 'a German recipe in the English app',
+      locale: 'en',
+      recipeLocale: 'de',
+      lines: [
+        { quantity: 1, unit: 'kg', note: '1–1,2' },
+        { quantity: 1, unit: 'kg', note: '1–1,250' },
+      ],
+      want: ['2–2.45 kg', 'Zutat · also step 2'],
+    },
+    {
+      name: 'an English recipe in the German app',
+      locale: 'de',
+      recipeLocale: 'en',
+      lines: [{ quantity: 500, unit: 'g', note: '500–1,250' }],
+      want: ['500–1250 g', 'Zutat'],
+    },
+  ])('shows a range as the amount: $name (#576)', ({ locale, recipeLocale, lines, want }) => {
+    const wrapper = mountSlip(
+      {
+        steps: lines.map(() => 'A'),
+        ingredients: lines.map((more, i) => ing('Zutat', i + 1, more)),
+      },
+      { locale, recipeLocale },
+    )
+
+    expect(rows(wrapper)).toEqual([want])
   })
 
   it('asks for a step by its index when "ändern" is tapped', async () => {
