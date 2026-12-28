@@ -9,7 +9,7 @@ import { createAppI18n } from '@/i18n'
 import { rememberGrouped } from '@/services/groupedLists'
 import { formatHLC } from '@/services/sync/hlc'
 import { makeGroup, makeItem, makeList, makeMember, makeSuggestion } from '@/test/fixtures'
-import { createTestRouter } from '@/test/helpers'
+import { createTestRouter, stopReadingClock, tap } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
 import type { Item } from '@/types/api'
 
@@ -22,6 +22,8 @@ import ListView from '../ListView.vue'
 
 let fake: FakeStoresContext
 let focus: ReturnType<typeof vi.spyOn>
+// The form takes no click with the mouse at first (useUnreadPause).
+let clock: ReturnType<typeof stopReadingClock>
 
 const item = (id: string, name: string, sortKey: string, checked = false): Item =>
   makeItem({ id, name, sortKey, checked, checkedBy: checked ? 'ben' : null })
@@ -38,6 +40,7 @@ const ONE_AND_DONE = [...ONE, item('soap', 'Seife', 'a1', true)]
 
 beforeEach(() => {
   localStorage.clear()
+  clock = stopReadingClock()
   // Below the width of the context column: the form is a dialog.
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
@@ -176,9 +179,8 @@ describe.each([
     [
       'deleted in the form with the mouse',
       async (view: Awaited<ReturnType<typeof setup>>) => {
-        const press = new MouseEvent('click', { detail: 1, bubbles: true })
-        view.form().get('.remove').element.dispatchEvent(press)
-        await flushPromises()
+        clock.pass()
+        await tap(view.form().get('.remove').element)
       },
     ],
   ])('goes to the next row if the item was %s', async (_, end) => {

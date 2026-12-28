@@ -107,6 +107,8 @@ async function mountPage(waiting?: ImageChange) {
     attachTo: document.body,
   })
   await flushPromises()
+  // The user has looked at the page for a moment.
+  clock.pass()
   return wrapper
 }
 
@@ -311,6 +313,23 @@ describe('RecipeReadView, image not sent yet', () => {
 
     expect(mark(w)).toBe('Bild wartet')
     expect(focus()).toBe('Erneut versuchen')
+  })
+
+  it.each([
+    ['tap', 1],
+    ['Enter', 0],
+  ])('a double %s on the mark does not answer on the card that comes up', async (_, detail) => {
+    const w = await mountPage(newImage())
+    void fake.stores.recipes.sendImage('r1')
+    await flushPromises()
+    await tapOn(w.get('.image-mark button').element, detail)
+    clock.pass(UNREAD_MS - 1)
+    await tapOn(buttons(w)[0]!.element, detail)
+    expect(labels(w)).toEqual(['Erneut versuchen', 'Verwerfen'])
+
+    clock.pass(1)
+    await tapOn(buttons(w)[0]!.element, detail)
+    expect(labels(w)).toEqual(['Abbrechen'])
   })
 
   it("shows someone else's recipe with the image it was loaded with", async () => {

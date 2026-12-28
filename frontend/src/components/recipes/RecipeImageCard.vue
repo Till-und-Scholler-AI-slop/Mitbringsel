@@ -39,8 +39,10 @@ const text = (key: string) => t(`recipes.waitingImage.${key}`)
 // tap on "Erneut versuchen" would stop the sending again, and one meant for
 // "Abbrechen" would start it again if it has just failed. Keys as well: the
 // focus moves to the new button by itself (useWaitingImageFocus).
+// immediate: the card itself comes up under a finger, too, e.g. when the
+// sending is stopped on the image.
 const pause = useUnreadPause(useTemplateRef<HTMLElement>('actions'))
-watch(() => props.state, pause.start, { flush: 'post' })
+watch(() => props.state, pause.start, { flush: 'post', immediate: true })
 
 const isNew = computed(() => props.kind === 'new')
 const locked = computed(() => !props.online)
