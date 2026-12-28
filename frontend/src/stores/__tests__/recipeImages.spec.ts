@@ -695,7 +695,11 @@ describe('the text changed elsewhere while only the image changed here', () => {
 
     const result = await store.saveDraft(R1)
 
-    expect(result).toMatchObject({ kind: 'saved', recipe: { title: 'Anderswo' } })
+    expect(result).toMatchObject({
+      kind: 'saved',
+      recipe: { title: 'Anderswo' },
+      textFromElsewhere: true,
+    })
     expect(result.kind === 'saved' && (await result.image)).toEqual({ kind: 'sent' })
     expect(server.log).toEqual([expect.stringMatching(request)])
     expect(server.service.replace).not.toHaveBeenCalled()
@@ -705,6 +709,26 @@ describe('the text changed elsewhere while only the image changed here', () => {
     expect(store.draft(R1)).toBeNull()
     await flushPromises()
     expect(await data.readRecipeDrafts(ME)).toEqual([])
+  })
+
+  it.each<[string, () => void]>([
+    ['nothing', () => {}],
+    [
+      'a text and then the old one again',
+      () => {
+        const { title } = server.recipes.get(R1)!
+        textElsewhere('Anderswo')
+        textElsewhere(title)
+      },
+    ],
+  ])('says nothing of a text from elsewhere if that saved %s', async (_, elsewhere) => {
+    const { store } = await withPhoto()
+    elsewhere()
+
+    const result = await store.saveDraft(R1)
+
+    expect(result.kind).toBe('saved')
+    expect(result).not.toHaveProperty('textFromElsewhere')
   })
 
   it('takes the new text into the draft when a sync brings it, also on the device', async () => {
@@ -725,7 +749,10 @@ describe('the text changed elsewhere while only the image changed here', () => {
       baseSeq: theirs.serverSeq,
       content: { title: 'Anderswo' },
     })
-    expect(await imageOf(reloaded.saveDraft(R1))).toEqual({ kind: 'sent' })
+    // The draft shows that text already.
+    const saving = reloaded.saveDraft(R1)
+    expect(await saving).not.toHaveProperty('textFromElsewhere')
+    expect(await imageOf(saving)).toEqual({ kind: 'sent' })
     expect(server.service.replace).not.toHaveBeenCalled()
     expect(server.recipes.get(R1)?.title).toBe('Anderswo')
   })
@@ -759,6 +786,7 @@ describe('the text changed elsewhere while only the image changed here', () => {
     // "Diese Fassung speichern" sends the text, and the photo with it.
     const saving = store.saveDraft(R1, { overwrite: theirs.serverSeq })
     expect(await imageOf(saving)).toEqual({ kind: 'sent' })
+    expect(await saving).not.toHaveProperty('textFromElsewhere')
     expect(server.recipes.get(R1)?.title).toBe('Neu')
   })
 

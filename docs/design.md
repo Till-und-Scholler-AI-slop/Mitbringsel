@@ -195,7 +195,7 @@ Ein Bild im Editor wählen, zuschneiden und entfernen ([#285](https://github.com
   - **Nicht ladbar:** Meldung und „Anderes Bild“; mit der Verbindung versucht die App es noch einmal.
 - **Offline** geht alles, nur „Ausschnitt anpassen“ ist gesperrt, wenn das Bild nur auf dem Server liegt.
 - **Nach einem Konflikt beim Text** sagt „Verwerfen und neu laden“, dass auch das neue Foto verloren geht, wenn der Entwurf eines hat.
-- **Nach dem Speichern** öffnet sich das Rezept sofort, es wartet nicht auf das Bild.
+- **Nach dem Speichern** öffnet sich das Rezept sofort, es wartet nicht auf das Bild. War hier nur das Bild geändert und kam erst beim Speichern ein Text von einem anderen Gerät dazu, steht im Toast unter „Linsencurry gespeichert“ „Mit dem Text von 18:42. Sichtbar für deine Haushalte.“ (von einem anderen Tag „von gestern, 18:42“). Hat der Editor diesen Text schon vorher gezeigt, fehlt der erste Satz.
 
 ## Fenster „Auf die Liste“
 
