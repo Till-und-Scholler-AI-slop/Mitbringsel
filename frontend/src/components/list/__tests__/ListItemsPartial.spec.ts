@@ -18,6 +18,7 @@ import ListItems from '../ListItems.vue'
 
 const LIST = makeList({ id: 'l1' })
 const OFFLINE = new ApiError('NETWORK')
+const GONE = new ApiError('LIST_NOT_FOUND', 404)
 const LOAD_FAILED = 'Die Artikel konnten nicht geladen werden.'
 const LOADING = 'Artikel werden geladen …'
 const EMPTY = 'Noch nichts auf der Liste'
@@ -188,5 +189,64 @@ describe('ListItems: a list the store knows', () => {
 
     expect(wrapper.text()).toContain(EMPTY)
     expect(alertOf(wrapper).exists()).toBe(false)
+  })
+
+  it('says it is loading while a list stored as empty loads', async () => {
+    fake.storage.readItems.mockResolvedValue([])
+    fake.services.items.list.mockReturnValue(new Promise(() => undefined))
+    const store = useItemsStore()
+    void store.load('l1')
+    await flushPromises()
+    const wrapper = mountList()
+
+    expect(store.knows('l1')).toBe(true)
+    expect(wrapper.text()).toContain(LOADING)
+    expect(wrapper.text()).not.toContain(EMPTY)
+  })
+
+  it('says that a list stored as empty is empty when loading fails (#596)', async () => {
+    fake.storage.readItems.mockResolvedValue([])
+    fake.services.items.list.mockRejectedValueOnce(OFFLINE)
+    const store = useItemsStore()
+    await store.load('l1')
+    const wrapper = mountList()
+
+    expect(wrapper.text()).toContain(EMPTY)
+    expect(alertOf(wrapper).exists()).toBe(false)
+
+    // Back online: somebody added an item meanwhile.
+    fake.services.items.list.mockResolvedValueOnce([item('i1', 'Mehl')])
+    store.reloadLoaded()
+    await flushPromises()
+    expect(names(wrapper)).toEqual(['Mehl'])
+    expect(wrapper.text()).not.toContain(EMPTY)
+  })
+
+  it('says that the list is empty when its last item is deleted offline (#596)', async () => {
+    fake.storage.readItems.mockResolvedValue([item('i1', 'Mehl')])
+    fake.services.items.list.mockRejectedValue(OFFLINE)
+    const store = useItemsStore()
+    await store.load('l1')
+    const wrapper = mountList()
+
+    const removal = store.startRemovingItem('i1')
+    await flushPromises()
+    expect(wrapper.text()).toContain(EMPTY)
+    expect(alertOf(wrapper).exists()).toBe(false)
+
+    removal!.undo()
+    await flushPromises()
+    expect(names(wrapper)).toEqual(['Mehl'])
+    expect(wrapper.text()).not.toContain(EMPTY)
+  })
+
+  it('keeps the error for an empty list that is gone', async () => {
+    fake.storage.readItems.mockResolvedValue([])
+    fake.services.items.list.mockRejectedValue(GONE)
+    await useItemsStore().load('l1')
+    const wrapper = mountList()
+
+    expect(alertOf(wrapper).text()).toContain(LOAD_FAILED)
+    expect(wrapper.text()).not.toContain(EMPTY)
   })
 })

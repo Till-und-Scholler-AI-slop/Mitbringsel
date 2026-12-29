@@ -10,13 +10,14 @@ import { useListsStore } from '@/stores/lists'
 import { useRecipesStore } from '@/stores/recipes'
 import { provideContextOverview } from '@/composables/useContextOverview'
 import { makeItem, makeList, makeRecipe } from '@/test/fixtures'
-import { createFakeStores, type FakeServices } from '@/test/stores'
+import { createFakeStores, type FakeServices, type FakeStoresContext } from '@/test/stores'
 import type { Item, List } from '@/types/api'
 
 import SecondListPanel from '../SecondListPanel.vue'
 
 let listsService: FakeServices['lists']
 let itemsService: FakeServices['items']
+let storage: FakeStoresContext['storage']
 
 function list(id: string, name: string): List {
   return makeList({ id, name, icon: 'bakery' })
@@ -52,7 +53,8 @@ beforeEach(async () => {
     'matchMedia',
     vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })),
   )
-  const { services } = createFakeStores({ autoOutbox: true })
+  const { services, storage: fakeStorage } = createFakeStores({ autoOutbox: true })
+  storage = fakeStorage
   listsService = services.lists
   itemsService = services.items
   localStorage.clear()
@@ -208,5 +210,32 @@ describe('SecondListPanel', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.findAll('ul.items li')).toHaveLength(2)
     expect(wrapper.get('.count').text()).toBe('2 offen')
+  })
+
+  it('says that nothing is open on a list stored as empty when loading fails (#596)', async () => {
+    storage.readItems.mockResolvedValue([])
+    itemsService.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('.notice').text()).toBe('Hier ist nichts offen.')
+    expect(wrapper.get('.count').text()).toBe('nichts offen')
+
+    // Back online: somebody added an item meanwhile.
+    itemsService.list.mockResolvedValue([item('i1', 'Brötchen')])
+    useItemsStore().reloadLoaded()
+    await flushPromises()
+    expect(wrapper.get('.count').text()).toBe('1 offen')
+  })
+
+  it('keeps the error for an empty list that is gone', async () => {
+    storage.readItems.mockResolvedValue([])
+    itemsService.list.mockRejectedValueOnce(new ApiError('LIST_NOT_FOUND', 404))
+    const wrapper = await mountPanel()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'Die Artikel konnten nicht geladen werden.',
+    )
+    expect(wrapper.find('.count').exists()).toBe(false)
   })
 })
