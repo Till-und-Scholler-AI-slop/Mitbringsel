@@ -1,12 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 
 import { ApiError } from '@/services/api/client'
 import type { ListsService } from '@/services/api/lists'
+import {
+  createLocalData,
+  LOCAL_DATA_DB_NAME,
+  LOCAL_DATA_DB_VERSION,
+} from '@/services/storage/localData'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
-import { makeList } from '@/test/fixtures'
+import { makeItem, makeList, makeUser } from '@/test/fixtures'
 import { deferred } from '@/test/helpers'
 import type { List, ListIcon, ServerMessage } from '@/types/api'
 
@@ -889,5 +896,252 @@ describe('lists store: storage on the device', () => {
     await flushPromises()
 
     expect(storage.writeLists).not.toHaveBeenCalled()
+  })
+})
+
+// Whether listsOf() is all the household has, or only what arrived by an
+// event or as the answer to an own write (#595).
+describe('lists store: knows', () => {
+  const offline = () => new ApiError('NETWORK')
+
+  it('knows a group once the server answered, also without lists', async () => {
+    const service = fakeService([list('l1', 'Eins')])
+    const request = deferred<List[]>()
+    service.list.mockReturnValueOnce(request.promise)
+    const { store } = setup(service)
+    expect(store.knows('g1')).toBe(false)
+
+    const loading = store.load('g1')
+    await flushPromises()
+    expect(store.knows('g1')).toBe(false)
+    request.resolve([])
+    await loading
+
+    expect(store.knows('g1')).toBe(true)
+    expect(store.knows('g2')).toBe(false)
+  })
+
+  it.each([
+    ['with lists', [list('l1', 'Eins')]],
+    ['without lists', []],
+  ])('knows a group stored %s when the server cannot be reached', async (_, stored) => {
+    const service = fakeService()
+    service.list.mockRejectedValue(offline())
+    const { store } = setup(service, ANNA, fakeStorage({ g1: stored }))
+
+    await store.load('g1')
+
+    expect(store.statusOf('g1')).toBe('error')
+    expect(store.knows('g1')).toBe(true)
+  })
+
+  it('does not know a group of which it has only new lists', async () => {
+    const service = fakeService()
+    service.list.mockRejectedValue(offline())
+    const { store, events } = setup(service)
+    await store.load('g1')
+
+    events.emit(changed(list('l1', 'Neu')))
+    await store.create('g1', 'Drogerie', 'drugstore')
+
+    expect(names(store.listsOf('g1'))).toEqual(['Neu', 'Drogerie'])
+    expect(store.knows('g1')).toBe(false)
+  })
+
+  it('still knows a group when loading it again fails', async () => {
+    const service = fakeService([list('l1', 'Eins')])
+    const { store } = setup(service)
+    await store.load('g1')
+
+    service.list.mockRejectedValueOnce(offline())
+    await store.load('g1')
+
+    expect(store.knows('g1')).toBe(true)
+  })
+
+  it('no longer knows a group the user left, also when an answer comes late', async () => {
+    const service = fakeService([list('l1', 'Eins')])
+    const { store, events } = setup(service)
+    await store.load('g1')
+    const late = deferred<List[]>()
+    service.list.mockReturnValueOnce(late.promise)
+    const loading = store.load('g1')
+
+    events.emit(removedFrom('g1'))
+    expect(store.knows('g1')).toBe(false)
+    late.resolve([list('l1', 'Eins')])
+    await loading
+
+    expect(store.knows('g1')).toBe(false)
+  })
+
+  it('no longer knows a group after the user changed', async () => {
+    const { store, user } = setup(fakeService([list('l1', 'Eins')]))
+    await store.load('g1')
+
+    user.value = BEN
+    await flushPromises()
+
+    expect(store.knows('g1')).toBe(false)
+  })
+})
+
+// What the device holds counts as all lists of the household after the next
+// start, so a part must never be stored (#595).
+describe('lists store: a partly known group on the device', () => {
+  const offline = () => new ApiError('NETWORK')
+
+  // Loading failed and the device had nothing stored.
+  async function setupUnknown() {
+    const service = fakeService([list('l1', 'Eins'), list('l2', 'Zwei')])
+    service.list.mockRejectedValueOnce(offline())
+    const storage = fakeStorage()
+    const context = setup(service, ANNA, storage)
+    await context.store.load('g1')
+    return { ...context, service, storage }
+  }
+
+  it('shows a list from an event but does not store it', async () => {
+    const { store, events, storage } = await setupUnknown()
+
+    events.emit(changed(list('l3', 'Neu')))
+    await flushPromises()
+
+    expect(names(store.listsOf('g1'))).toEqual(['Neu'])
+    expect(storage.lists).toEqual({})
+  })
+
+  it('shows its own new list but does not store it', async () => {
+    const { store, storage } = await setupUnknown()
+
+    await store.create('g1', 'Drogerie', 'drugstore')
+    await flushPromises()
+
+    expect(names(store.listsOf('g1'))).toEqual(['Drogerie'])
+    expect(storage.lists).toEqual({})
+  })
+
+  it('does not store the group as empty when its only known list is deleted', async () => {
+    const { store, events, storage } = await setupUnknown()
+    events.emit(changed(list('l3', 'Neu')))
+    await flushPromises()
+
+    events.emit(deleted('l3'))
+    await flushPromises()
+
+    expect(store.listsOf('g1')).toEqual([])
+    expect(storage.lists).toEqual({})
+  })
+
+  it('leaves alone what another tab stored meanwhile', async () => {
+    const { events, storage } = await setupUnknown()
+    storage.lists.g1 = [list('l1', 'Eins'), list('l2', 'Zwei')]
+
+    events.emit(changed(list('l3', 'Neu')))
+    await flushPromises()
+
+    expect(names(storage.lists.g1)).toEqual(['Eins', 'Zwei'])
+  })
+
+  it('stores all lists once loading works', async () => {
+    const { store, events, storage } = await setupUnknown()
+    events.emit(changed(list('l2', 'Zwei')))
+
+    await store.load('g1')
+    await flushPromises()
+
+    expect(names(storage.lists.g1 ?? [])).toEqual(['Eins', 'Zwei'])
+  })
+
+  it('goes on storing a group that was stored without lists', async () => {
+    const service = fakeService()
+    service.list.mockRejectedValueOnce(offline())
+    const storage = fakeStorage({ g1: [] })
+    const { store, events } = setup(service, ANNA, storage)
+    await store.load('g1')
+
+    events.emit(changed(list('l1', 'Neu')))
+    await flushPromises()
+
+    expect(names(storage.lists.g1 ?? [])).toEqual(['Neu'])
+  })
+
+  it('does not take a late answer from before leaving for the state after a new invitation', async () => {
+    const service = fakeService()
+    const late = deferred<List[]>()
+    service.list.mockReturnValueOnce(late.promise)
+    const storage = fakeStorage()
+    const { store, events } = setup(service, ANNA, storage)
+    const loading = store.load('g1')
+    events.emit(removedFrom('g1'))
+    late.resolve([list('l1', 'Eins')])
+    await loading
+
+    // Invited again, but the lists cannot be loaded.
+    service.list.mockRejectedValueOnce(offline())
+    await store.load('g1')
+    events.emit(changed(list('l3', 'Neu')))
+    await flushPromises()
+
+    expect(names(store.listsOf('g1'))).toEqual(['Neu'])
+    expect(storage.lists).toEqual({})
+  })
+
+  // On the real localData: writeLists also deletes the items of the lists
+  // that are missing, which the fake above does not do.
+  describe('with a real database that another tab blocks', () => {
+    let blockingTab: IDBDatabase
+
+    beforeEach(async () => {
+      indexedDB = new IDBFactory()
+      const older = LOCAL_DATA_DB_VERSION - 1
+      const old = createLocalData(LOCAL_DATA_DB_NAME, older)
+      await old.claim(makeUser({ id: ANNA }))
+      await old.writeLists(ANNA, 'g1', [list('l1', 'Eins'), list('l2', 'Zwei', 'g1', ARCHIVED_AT)])
+      await old.writeItems(ANNA, 'l1', [makeItem({ id: 'i1', listId: 'l1' })])
+      await old.writeItems(ANNA, 'l2', [makeItem({ id: 'i2', listId: 'l2' })])
+      blockingTab = await new Promise((resolve, reject) => {
+        const req = indexedDB.open(LOCAL_DATA_DB_NAME, older)
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error as Error)
+      })
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+    })
+    afterEach(() => {
+      blockingTab.close()
+      vi.restoreAllMocks()
+    })
+
+    it('keeps the stored lists and items when an event comes before the answer', async () => {
+      const data = createLocalData(LOCAL_DATA_DB_NAME, LOCAL_DATA_DB_VERSION, 10)
+      const service = fakeService()
+      const request = deferred<List[]>()
+      service.list.mockReturnValueOnce(request.promise)
+      const readLists = vi.spyOn(data, 'readLists')
+      const { store, events } = setup(service, ANNA, data)
+      const loading = store.load('g1')
+      expect(await readLists.mock.results[0]?.value).toBeNull()
+
+      const opened = new Promise<void>((resolve) => data.onOpenedLate(resolve))
+      blockingTab.close()
+      await opened
+      events.emit(changed(list('l3', 'Neu')))
+      await flushPromises()
+
+      // The read waits for a write that is on its way.
+      expect(names((await data.readLists(ANNA, 'g1')) ?? [])).toEqual(['Eins', 'Zwei'])
+
+      request.resolve([
+        list('l1', 'Eins'),
+        list('l2', 'Zwei', 'g1', ARCHIVED_AT),
+        list('l3', 'Neu'),
+      ])
+      await loading
+      await flushPromises()
+
+      expect(names((await data.readLists(ANNA, 'g1')) ?? [])).toEqual(['Eins', 'Zwei', 'Neu'])
+      expect(await data.readItems(ANNA, 'l1')).toHaveLength(1)
+      expect(await data.readItems(ANNA, 'l2')).toHaveLength(1)
+    })
   })
 })
