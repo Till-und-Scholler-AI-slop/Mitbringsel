@@ -107,6 +107,88 @@ describe('suggestions store', () => {
     })
   })
 
+  // What the device holds counts as all suggestions of the household after the
+  // next start, so a part must never be stored (#604).
+  describe('a partly known household on the device', () => {
+    const assigned = makeSuggestion({
+      id: 's1',
+      name: 'Tofu',
+      category: 'chilled',
+      categoryClock: '1780000000000-0000-u1',
+    })
+
+    // Loading fails. The storage keeps what is written, as IndexedDB does.
+    async function setupOffline(stored: ItemSuggestion[] | null) {
+      const context = setup()
+      const device = { suggestions: stored }
+      context.storage.readSuggestions.mockImplementation(() => Promise.resolve(device.suggestions))
+      context.storage.writeSuggestions.mockImplementation((_userId, _groupId, suggestions) => {
+        device.suggestions = structuredClone(suggestions)
+        return Promise.resolve()
+      })
+      context.services.suggestions.list.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
+      await context.stores.suggestions.load(GROUP)
+      return { ...context, device }
+    }
+
+    it('shows what was recorded here but does not store it', async () => {
+      const { stores, device } = await setupOffline(null)
+
+      stores.suggestions.recordLocal(GROUP, { name: 'Milch', quantity: 1, unit: 'l' })
+      stores.suggestions.recordQuantityUpdate(GROUP, { name: 'Milch', quantity: 2, unit: 'l' })
+      await flushPromises()
+
+      expect(stores.suggestions.suggestionsOf(GROUP)).toMatchObject([
+        { name: 'Milch', quantity: 2 },
+      ])
+      expect(device.suggestions).toBeNull()
+    })
+
+    it('shows a category from an event but does not store it', async () => {
+      const { stores, events, device } = await setupOffline(null)
+
+      events.emit({
+        type: 'itemCategoryChanged',
+        payload: { groupId: GROUP, actorId: 'u2', suggestion: assigned },
+      })
+      await flushPromises()
+
+      expect(stores.suggestions.assignmentOf(GROUP, 'Tofu')?.category).toBe('chilled')
+      expect(device.suggestions).toBeNull()
+    })
+
+    it('leaves alone what another tab stored meanwhile, with its categories', async () => {
+      const { stores, device } = await setupOffline(null)
+      device.suggestions = [assigned]
+
+      stores.suggestions.recordLocal(GROUP, { name: 'Milch' })
+      await flushPromises()
+
+      expect(device.suggestions).toEqual([assigned])
+    })
+
+    it('stores everything once loading works', async () => {
+      const { stores, services, device } = await setupOffline(null)
+      stores.suggestions.recordLocal(GROUP, { name: 'Milch' })
+      const milk = makeSuggestion({ id: 's2', name: 'Milch' })
+      services.suggestions.list.mockResolvedValueOnce([assigned, milk])
+
+      await stores.suggestions.load(GROUP)
+      await flushPromises()
+
+      expect(device.suggestions).toEqual([assigned, milk])
+    })
+
+    it('goes on storing a household that was stored without suggestions', async () => {
+      const { stores, device } = await setupOffline([])
+
+      stores.suggestions.recordLocal(GROUP, { name: 'Milch' })
+      await flushPromises()
+
+      expect(device.suggestions).toMatchObject([{ name: 'Milch' }])
+    })
+  })
+
   describe('optimistic recordLocal and recordQuantityUpdate', () => {
     it('adds a new suggestion and clears unit when quantity is null', async () => {
       const { stores, services, storage } = setup()
