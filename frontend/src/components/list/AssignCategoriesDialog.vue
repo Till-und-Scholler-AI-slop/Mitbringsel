@@ -11,6 +11,7 @@ import {
   ITEM_CATEGORY_ICONS,
   type ItemCategory,
 } from '@/services/itemCategory/categories'
+import { groupHead } from '@/services/rowControl'
 import { suggestionHistoryKey } from '@/services/suggestions'
 import { useToastsStore } from '@/stores/toasts'
 
@@ -91,6 +92,7 @@ async function report() {
     text: t('list.groups.assign.assigned', { count }),
     detail: t('list.category.changedDetail'),
     actionLabel: t('list.category.undo'),
+    focusAfterAction: groupHead,
     onEnd: (reason) => {
       if (reason === 'action') for (const change of done) void change.undo()
     },

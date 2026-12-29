@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { useCategoryChange } from '@/composables/useCategoryChange'
+import { type CategoryUndo, useCategoryChange } from '@/composables/useCategoryChange'
 import { useErrorText } from '@/composables/useErrorMessage'
 import type { ItemCategory } from '@/services/itemCategory/categories'
 import {
@@ -213,13 +213,14 @@ export function useItemForm(options: UseItemFormOptions) {
     return change
   }
 
-  async function saveItem(quantityValue: number | null) {
+  // Returns the ID of the item; null if a new one could not be stored.
+  async function saveItem(quantityValue: number | null): Promise<string | null> {
     const current = options.item?.()
     if (current) {
       const change = changes(quantityValue)
       // Nothing changed: no request.
       if (Object.keys(change).length > 0) await items.update(current.id, change)
-      return
+      return current.id
     }
     const id = await items.create(options.listId(), {
       name: name.value.trim(),
@@ -228,12 +229,13 @@ export function useItemForm(options: UseItemFormOptions) {
       note: note.value.trim() || null,
     })
     if (id) options.onAdded?.(id)
+    return id
   }
 
-  async function saveCategory() {
+  async function saveCategory(undo: CategoryUndo) {
     const group = options.groupId?.()
     const change = changedCategory.value
-    if (group && change) await changeCategory(group, change.name, change.category)
+    if (group && change) await changeCategory(group, change.name, change.category, undo)
   }
 
   // Shows the errors of the form, as saving does. Returns the parsed
@@ -269,7 +271,11 @@ export function useItemForm(options: UseItemFormOptions) {
     try {
       // Both start before the first await, so the item and its category show
       // in the same moment and no row jumps through another group.
-      await Promise.all([saveItem(valid.quantity), saveCategory()])
+      // Side by side: a new item has its ID only later, long before anyone
+      // presses "Undo", which reads it.
+      const undo: CategoryUndo = {}
+      const saved = saveItem(valid.quantity).then((id) => (undo.itemId = id ?? undefined))
+      await Promise.all([saved, saveCategory(undo)])
       return true
     } finally {
       submitting.value = false

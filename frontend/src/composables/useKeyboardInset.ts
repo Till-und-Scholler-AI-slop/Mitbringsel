@@ -120,7 +120,7 @@ const NO_KEYBOARD_TYPES = new Set([
 ])
 
 /** Whether focus on `target` brings up the on-screen keyboard. */
-function isTextField(target: EventTarget | null): boolean {
+export function isTextField(target: EventTarget | null): boolean {
   if (target instanceof HTMLTextAreaElement) return !target.readOnly
   if (target instanceof HTMLInputElement) {
     return !target.readOnly && !NO_KEYBOARD_TYPES.has(target.type)

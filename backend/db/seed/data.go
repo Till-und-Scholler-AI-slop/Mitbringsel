@@ -177,8 +177,7 @@ var recipeShakshuka = uuid.MustParse("0194a3c0-0000-7000-8000-00000000c001")
 var recipeKartoffelsalat = uuid.MustParse("0194a3c0-0000-7000-8000-00000000b001")
 
 // recipeSpec describes one recipe. The ID is fixed, so Run can find the
-// recipe of an earlier run and replace it; the collection that could list a
-// user's recipes only comes with a later step of #285.
+// recipe of an earlier run and replace it.
 type recipeSpec struct {
 	ID      uuid.UUID
 	Author  string

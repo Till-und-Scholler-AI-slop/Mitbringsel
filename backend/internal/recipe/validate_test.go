@@ -34,7 +34,7 @@ type recipeCases struct {
 }
 
 // errorCodes maps the error codes of the shared cases to the errors of this
-// package. The handler maps them the same way once it exists (step A4).
+// package. The handler maps them the same way.
 var errorCodes = map[string]error{
 	string(apigen.ErrorCodeRecipeTitleInvalid):       ErrInvalidTitle,
 	string(apigen.ErrorCodeRecipeServingsInvalid):    ErrInvalidServings,

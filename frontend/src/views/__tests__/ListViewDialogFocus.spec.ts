@@ -16,7 +16,8 @@ import type { Item } from '@/types/api'
 import ListView from '../ListView.vue'
 
 // Where the keyboard focus is after the item form closed as a dialog, and after
-// the switch "Nach Kategorien" went away (#532). jsdom does not give the focus
+// the switch "Nach Kategorien" went away (#532), and after "Rückgängig" in a
+// toast (#583). jsdom does not give the focus
 // back when a dialog closes, so what the browser does by itself (× and Escape
 // while the button is still there) is not seen here.
 
@@ -286,6 +287,79 @@ describe('the focus after the item form closed as a dialog, item in another grou
     expect(editButton('eggs')).not.toBe(before)
     await escape()
 
+    expect(document.activeElement).toBe(editButton('eggs'))
+  })
+})
+
+/** Presses "Rückgängig" with a key: the button has the focus, the click detail 0. */
+async function undo() {
+  const action = document.querySelector<HTMLElement>('.toast .action')!
+  action.focus()
+  action.click()
+  await flushPromises()
+}
+
+describe.each([
+  ['flat', false],
+  ['grouped', true],
+])('the focus after "Rückgängig" with a key, %s list', (_, grouped) => {
+  async function removeEggs() {
+    const view = await setup({ grouped })
+    await view.openForm('eggs')
+    view.form().get<HTMLElement>('.remove').element.click()
+    await flushPromises()
+    expect(view.editButton('eggs')).toBeNull()
+    return view
+  }
+
+  it('is on the item that came back', async () => {
+    const { editButton } = await removeEggs()
+
+    await undo()
+
+    expect(editButton('eggs')).not.toBeNull()
+    expect(document.activeElement).toBe(editButton('eggs'))
+  })
+
+  it('is on the next row if someone else deleted the item meanwhile', async () => {
+    const { editButton } = await removeEggs()
+    await othersDelete('eggs')
+
+    await undo()
+
+    expect(editButton('eggs')).toBeNull()
+    expect(document.activeElement).toBe(editButton('x'))
+  })
+
+  it('is on "Erledigt" for the checked items, not on the button that removes them', async () => {
+    const { wrapper } = await setup({ grouped, items: ONE_AND_DONE })
+    wrapper.get<HTMLElement>('.done .remove').element.click()
+    await flushPromises()
+    expect(wrapper.find('.done').exists()).toBe(false)
+
+    await undo()
+
+    expect(document.activeElement).toBe(wrapper.get('.done-toggle').element)
+  })
+})
+
+describe('the focus after "Rückgängig" for a category', () => {
+  it('is on the item, in the group it went back to', async () => {
+    const { editButton, form, openForm, save } = await setup({ grouped: true })
+    const groupOf = () => editButton('eggs')!.closest('.group')!.querySelector('h2')!.textContent
+    const before = groupOf()
+    await openForm('eggs')
+    await form().get('.field .current').trigger('click')
+    const pantry = form()
+      .findAll('.choices button')
+      .find((choice) => choice.text().includes('Vorrat'))!
+    await pantry.trigger('click')
+    await save()
+    expect(groupOf()).not.toBe(before)
+
+    await undo()
+
+    expect(groupOf()).toBe(before)
     expect(document.activeElement).toBe(editButton('eggs'))
   })
 })

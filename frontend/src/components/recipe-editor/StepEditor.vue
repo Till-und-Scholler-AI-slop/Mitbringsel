@@ -89,6 +89,7 @@ let undoToast: number | null = null
 // as a keyboard user would have to search for it.
 async function remove(event: MouseEvent) {
   const removed = stepToRemove(draft.content.value, props.index)
+  let back: number | null = null
   draft.change(removeStep(draft.content.value, props.index))
   draft.setEditor({ active: Math.max(0, props.index - 1), line: '' })
   undoToast = toasts.show({
@@ -97,8 +98,9 @@ async function remove(event: MouseEvent) {
     text: t('recipes.editor.step.removed', { n: removed.index + 1 }),
     actionLabel: t('recipes.editor.step.undo'),
     focusAction: event.detail === 0,
+    focusAfterAction: () => rowOf(back),
     onEnd: (reason) => {
-      if (reason === 'action') undoRemove(removed)
+      if (reason === 'action') back = undoRemove(removed)
     },
   })
   await nextTick()
@@ -106,12 +108,20 @@ async function remove(event: MouseEvent) {
 }
 
 // The open step stays open; it moves down if the step comes back before it.
-function undoRemove(removed: RemovedStep) {
+// Returns where the step is now; null if there is no room for it any more.
+function undoRemove(removed: RemovedStep): number | null {
   const next = restoreStep(draft.content.value, removed)
-  if (next === draft.content.value) return
+  if (next === draft.content.value) return null
   const back = Math.min(removed.index, steps.value.length)
   draft.change(next)
   if (back <= props.index) draft.setEditor({ active: props.index + 1 })
+  return back
+}
+
+// The folded row of a step (StepList); the open one if there is none.
+function rowOf(index: number | null): HTMLElement | null {
+  const entry = index === null ? null : section.value?.closest('ol')?.children[index]
+  return entry?.querySelector('button') ?? textarea.value
 }
 
 // Once the steps view is gone (the end, or the editor left), undo would

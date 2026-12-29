@@ -1,6 +1,6 @@
 // Integration tests of migration 00014 against a real PostgreSQL: the read
-// rule recipe_readable, the constraints and the cascades. They use plain SQL
-// because the recipe queries and the service follow in later steps.
+// rule recipe_readable, the constraints and the cascades. They use plain SQL,
+// so they check the schema alone, without the queries and the service.
 package recipe_test
 
 import (

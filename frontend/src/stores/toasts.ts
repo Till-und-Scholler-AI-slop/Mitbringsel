@@ -37,6 +37,12 @@ export interface ToastOptions {
    * started from the keyboard: the focus pauses the time.
    */
   focusAction?: boolean
+  /**
+   * For an action that brings something back: where the focus goes when it was
+   * pressed with a key, as its button goes away with the toast. Called once the
+   * page shows what the action did; null if there is nothing to focus.
+   */
+  focusAfterAction?: () => HTMLElement | null
   /** Called once when the toast goes away, with the reason. */
   onEnd?: (reason: ToastEnd) => void
 }
@@ -51,6 +57,7 @@ export interface Toast {
   actionLabel: string | null
   actionIcon: IconName | null
   focusAction: boolean
+  focusAfterAction: (() => HTMLElement | null) | null
   /** False for errors: they stay until closed. */
   timed: boolean
 }
@@ -114,6 +121,7 @@ export const useToastsStore = defineStore('toasts', () => {
       actionLabel: options.actionLabel ?? null,
       actionIcon: options.actionIcon ?? null,
       focusAction: options.focusAction ?? false,
+      focusAfterAction: options.focusAfterAction ?? null,
       timed,
     })
     if (options.onEnd) {
