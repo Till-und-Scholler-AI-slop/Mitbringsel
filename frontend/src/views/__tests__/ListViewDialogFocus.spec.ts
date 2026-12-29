@@ -291,15 +291,18 @@ describe('the focus after the item form closed as a dialog, item in another grou
   })
 })
 
+/** Presses "Rückgängig" with a key: the button has the focus, the click detail 0. */
+async function undo() {
+  const action = document.querySelector<HTMLElement>('.toast .action')!
+  action.focus()
+  action.click()
+  await flushPromises()
+}
+
 describe.each([
   ['flat', false],
   ['grouped', true],
 ])('the focus after "Rückgängig" with a key, %s list', (_, grouped) => {
-  const undo = async () => {
-    document.querySelector<HTMLElement>('.toast .action')!.click()
-    await flushPromises()
-  }
-
   async function removeEggs() {
     const view = await setup({ grouped })
     await view.openForm('eggs')
@@ -354,8 +357,7 @@ describe('the focus after "Rückgängig" for a category', () => {
     await save()
     expect(groupOf()).not.toBe(before)
 
-    document.querySelector<HTMLElement>('.toast .action')!.click()
-    await flushPromises()
+    await undo()
 
     expect(groupOf()).toBe(before)
     expect(document.activeElement).toBe(editButton('eggs'))
