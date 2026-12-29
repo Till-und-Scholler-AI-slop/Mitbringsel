@@ -99,6 +99,10 @@ export function defineGroupsStore(
     // read, if the database opened too late for that, or if another tab
     // stored them since.
     let holdsState = false
+    // The reading of the stored groups by the first load. Every load that
+    // fails waits for it, not only the first: a failure counts as the newest
+    // load, and restore() would drop the stored groups after it (#623).
+    let restoring: Promise<void> | null = null
 
     // A logical clock (a counter, not a time): touchedAt says when a group
     // last got a state from an answer to a write, removedAt when the user
@@ -123,6 +127,7 @@ export function defineGroupsStore(
       departures.clear()
       appliedLoadStart.clear()
       holdsState = false
+      restoring = null
       persistQueue.clear()
     }
 
@@ -235,7 +240,9 @@ export function defineGroupsStore(
     async function load() {
       const started = generation
       const startedAt = ++clock
-      const restoring = status.value === 'idle' ? restore(started) : null
+      if (status.value === 'idle') {
+        restoring = restore(started)
+      }
       if (status.value !== 'ready') {
         status.value = 'loading'
       }

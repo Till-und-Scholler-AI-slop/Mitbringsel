@@ -85,6 +85,27 @@ describe('suggestions store', () => {
       expect(storage.writeSuggestions).toHaveBeenCalledWith('u1', GROUP, expected)
     })
 
+    // Offline each request fails at once, long before a slow device answers.
+    it('shows the cached suggestions when a second load fails before they were read', async () => {
+      const { stores, services, storage } = setup()
+      services.suggestions.list.mockRejectedValue(new ApiError(ERROR_CODE_NETWORK))
+      const read = deferred<ItemSuggestion[] | null>()
+      storage.readSuggestions.mockReturnValueOnce(read.promise)
+
+      void stores.suggestions.load(GROUP)
+      void stores.suggestions.load(GROUP)
+      await flushPromises()
+      // No error yet: the cached suggestions may still come.
+      expect(stores.suggestions.statusOf(GROUP)).toBe('loading')
+      const cached = [makeSuggestion({ id: 's1', name: 'Brot' })]
+      read.resolve(cached)
+      await flushPromises()
+
+      expect(stores.suggestions.suggestionsOf(GROUP)).toEqual(cached)
+      expect(stores.suggestions.statusOf(GROUP)).toBe('error')
+      expect(stores.suggestions.errorCodeOf(GROUP)).toBe(ERROR_CODE_NETWORK)
+    })
+
     it('ignores an older load answer that resolves after a newer load', async () => {
       const { stores, services } = setup()
       const first = deferred<ItemSuggestion[]>()

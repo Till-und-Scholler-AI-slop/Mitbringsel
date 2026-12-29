@@ -3620,6 +3620,31 @@ describe('items store: storage on the device', () => {
     expect(names(store.itemsOf('l1'))).toEqual(['Hafermilch', 'Brot'])
   })
 
+  // Offline each request fails at once, long before a slow device answers.
+  it('shows the stored items when a second load fails before they were read', async () => {
+    const service = fakeService()
+    service.list.mockRejectedValue(new ApiError('NETWORK'))
+    const storage = fakeStorage()
+    const read = deferred<Item[] | null>()
+    storage.readItems.mockReturnValueOnce(read.promise)
+    const { store, events } = setup(service, ANNA, storage)
+
+    void store.load('l1')
+    void store.load('l1')
+    await flushPromises()
+    // No error yet: the stored items may still come.
+    expect(store.statusOf('l1')).toBe('loading')
+    events.emit(deleted('l1', 'i2', 5))
+    read.resolve([item('i1', 'Milch'), item('i2', 'Brot')])
+    await flushPromises()
+
+    // The one deleted meanwhile stays gone.
+    expect(store.itemsOf('l1').map((i) => i.name)).toEqual(['Milch'])
+    expect(store.knows('l1')).toBe(true)
+    expect(store.statusOf('l1')).toBe('error')
+    expect(store.errorCodeOf('l1')).toBe('NETWORK')
+  })
+
   it('does not bring back an item deleted before the stored items were read', async () => {
     const service = fakeService()
     service.list.mockReturnValueOnce(deferred<Item[]>().promise)

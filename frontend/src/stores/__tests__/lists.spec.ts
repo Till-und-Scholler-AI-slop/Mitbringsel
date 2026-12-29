@@ -791,6 +791,31 @@ describe('lists store: storage on the device', () => {
     expect(names(store.listsOf('g1'))).toEqual(['Großeinkauf'])
   })
 
+  // Offline each request fails at once, long before a slow device answers.
+  it('shows the stored lists when a second load fails before they were read', async () => {
+    const service = fakeService()
+    service.list.mockRejectedValue(new ApiError('NETWORK'))
+    const storage = fakeStorage()
+    const read = deferred<List[] | null>()
+    storage.readLists.mockReturnValueOnce(read.promise)
+    const { store, events } = setup(service, ANNA, storage)
+
+    void store.load('g1')
+    void store.load('g1')
+    await flushPromises()
+    // No error yet: the stored lists may still come.
+    expect(store.statusOf('g1')).toBe('loading')
+    events.emit(deleted('l2'))
+    read.resolve([list('l1', 'Wocheneinkauf'), list('l2', 'Drogerie')])
+    await flushPromises()
+
+    // The one deleted meanwhile stays gone.
+    expect(names(store.listsOf('g1'))).toEqual(['Wocheneinkauf'])
+    expect(store.knows('g1')).toBe(true)
+    expect(store.statusOf('g1')).toBe('error')
+    expect(store.errorCodeOf('g1')).toBe('NETWORK')
+  })
+
   it('keeps a newer list from an event over the stored one', async () => {
     const service = fakeService()
     service.list.mockReturnValueOnce(deferred<List[]>().promise)

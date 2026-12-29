@@ -700,6 +700,30 @@ describe('groups store: storage on the device', () => {
     expect(store.groups.map((g) => g.name)).toEqual(['WG Kaiserstraße'])
   })
 
+  // Offline each request fails at once, long before a slow device answers.
+  it('shows the stored groups when a second load fails before they were read', async () => {
+    const service = fakeService()
+    service.list.mockRejectedValue(new ApiError('NETWORK'))
+    const storage = fakeStorage()
+    const read = deferred<Group[] | null>()
+    storage.readGroups.mockReturnValueOnce(read.promise)
+    const { store, events } = setup(service, ANNA, storage)
+
+    void store.load()
+    void store.load()
+    await flushPromises()
+    // No error yet: the stored groups may still come.
+    expect(store.status).toBe('loading')
+    events.emit(removedFrom('g2'))
+    read.resolve([group('g1', 'WG'), group('g2', 'Familie')])
+    await flushPromises()
+
+    // The one the user left meanwhile stays gone.
+    expect(store.groups.map((g) => g.name)).toEqual(['WG'])
+    expect(store.status).toBe('error')
+    expect(store.errorCode).toBe('NETWORK')
+  })
+
   it('keeps a newer group from an answer over the stored one', async () => {
     const service = fakeService()
     service.list.mockReturnValueOnce(deferred<Group[]>().promise)

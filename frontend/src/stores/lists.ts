@@ -100,6 +100,10 @@ export function defineListsStore(
     const touchedAt = new Map<string, number>()
     // The start of the newest load whose answer was applied, per group.
     const appliedLoadStart = new Map<string, number>()
+    // The reading of the stored lists of a group by its first load. Every
+    // load that fails waits for it, not only the first: a failure counts as
+    // the newest load, and restore() would drop the stored state after it (#623).
+    const restoring = new Map<string, Promise<void>>()
     // Why each list disappeared, read once by the view that was showing it.
     const deletions = new Map<string, ListDeletion>()
     // Lists currently being deleted by this tab's remove() call, so an early
@@ -123,6 +127,7 @@ export function defineListsStore(
       tombstones.clear()
       touchedAt.clear()
       appliedLoadStart.clear()
+      restoring.clear()
       deletions.clear()
       selfDeleting.clear()
       knownGroups.clear()
@@ -392,7 +397,9 @@ export function defineListsStore(
       const started = generation
       const startedAt = ++clock
       const entry = ensure(groupId)
-      const restoring = entry.status === 'idle' ? restore(groupId, started) : null
+      if (entry.status === 'idle') {
+        restoring.set(groupId, restore(groupId, started))
+      }
       if (entry.status !== 'ready') {
         entry.status = 'loading'
       }
@@ -414,7 +421,7 @@ export function defineListsStore(
       } catch (err) {
         // Offline the request fails at once: wait for the stored lists, so
         // the screen does not show the error before they are there.
-        await restoring
+        await restoring.get(groupId)
         if (!isCurrentLoad(started, groupId, startedAt)) {
           return
         }

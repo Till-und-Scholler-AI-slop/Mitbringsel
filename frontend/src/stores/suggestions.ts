@@ -175,6 +175,10 @@ export function defineSuggestionsStore(
     let generation = 0
     let clock = 0
     const appliedLoadStart = new Map<string, number>()
+    // The reading of the stored suggestions of a group by its first load. Every
+    // load that fails waits for it, not only the first: a failure counts as
+    // the newest load, and restore() would drop the stored state after it (#623).
+    const restoring = new Map<string, Promise<void>>()
     // When a suggestion was removed via remove(), so an older in-flight load
     // does not bring it back.
     const removedAt = new Map<string, number>()
@@ -202,6 +206,7 @@ export function defineSuggestionsStore(
       generation++
       byGroup.value = {}
       appliedLoadStart.clear()
+      restoring.clear()
       removedAt.clear()
       seenItemIds.clear()
       localOnlyIds.value.clear()
@@ -436,7 +441,9 @@ export function defineSuggestionsStore(
       const started = generation
       const startedAt = ++clock
       const entry = ensure(groupId)
-      const restoring = entry.status === 'idle' ? restore(groupId, started) : null
+      if (entry.status === 'idle') {
+        restoring.set(groupId, restore(groupId, started))
+      }
       if (entry.status !== 'ready') {
         entry.status = 'loading'
       }
@@ -464,7 +471,7 @@ export function defineSuggestionsStore(
         persist(groupId)
         entry.status = 'ready'
       } catch (err) {
-        await restoring
+        await restoring.get(groupId)
         if (!isCurrentLoad(started, groupId, startedAt)) {
           return
         }
