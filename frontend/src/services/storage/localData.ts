@@ -35,10 +35,10 @@ import type {
  *
  * It saves whole states, one per household (lists) or list (items), the
  * same way the stores merge whole responses. Only the lists can also change
- * one by one (updateLists), as another tab may know more of them. Next to them it keeps the
- * outbox: the item changes not sent yet, in the order they were made. The
- * user's own recipes and their drafts are kept one entry per recipe instead,
- * so saving one recipe does not write all of them again.
+ * one by one (updateLists), as another tab may know more of them. Next to
+ * them it keeps the outbox: the item changes not sent yet, in the order they
+ * were made. The user's own recipes and their drafts are kept one entry per
+ * recipe instead, so saving one recipe does not write all of them again.
  *
  * Like the signed-in marker, it never throws: without IndexedDB (blocked
  * site data, some private windows) the app keeps working online, it just
@@ -528,9 +528,10 @@ export function createLocalData(
     })
   }
 
-  // Replaces the lists of a household (or removes them for undefined). The items of every list that was stored before
-  // and is not in the new state go too, in the same transaction: nothing
-  // else would ever remove them, as the app no longer knows the list.
+  // Replaces the lists of a household (or removes them for undefined). The
+  // items of every list that was stored before and is not in the new state
+  // go too, in the same transaction: nothing else would ever remove them, as
+  // the app no longer knows the list.
   function writeListsOf(userId: string, groupId: string, lists: List[] | undefined): Promise<void> {
     const copy = lists === undefined ? undefined : plain(lists)
     return onLists('write lists', userId, async (target, items) => {
