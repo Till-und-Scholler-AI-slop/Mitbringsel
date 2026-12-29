@@ -118,7 +118,13 @@ set_tag "$tag"
 # Only our own images: postgres is updated deliberately, not on every deploy,
 # because a new image would restart the database.
 docker compose pull --quiet backend web || rollback
-up || { docker compose ps; docker compose logs --tail 50 backend web; rollback; }
+# The output only helps to find the cause; if it fails, set -e must not end the
+# script before the rollback.
+up || {
+  docker compose ps || true
+  docker compose logs --tail 50 backend web || true
+  rollback
+}
 
 log "all containers healthy"
 docker compose ps

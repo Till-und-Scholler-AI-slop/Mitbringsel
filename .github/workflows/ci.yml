@@ -115,9 +115,10 @@ jobs:
 
   # Catches a broken compose file or a variable missing from .env.example
   # in the PR, not only when deploying. Needs no secrets: the example values
-  # are enough for Compose to resolve and validate the files. Then tries the
-  # volume for recipe images, the off-site backup and the disk warning for
-  # real, with a local restic repository (check-backup.sh).
+  # are enough for Compose to resolve and validate the files. Then tries
+  # deploy.sh with a stub for docker (check-deploy.sh), and the volume for
+  # recipe images, the off-site backup and the disk warning for real, with a
+  # local restic repository (check-backup.sh).
   deploy-config:
     name: Deploy config
     runs-on: ubuntu-latest
@@ -133,6 +134,9 @@ jobs:
         run: |
           docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.staging.yml config --quiet
           docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.production.yml config --quiet
+
+      - name: Check deploy script
+        run: bash check-deploy.sh
 
       - uses: docker/setup-buildx-action@v4.4.1
 
