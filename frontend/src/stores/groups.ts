@@ -111,6 +111,11 @@ export function defineGroupsStore(
     let clock = 0
     const touchedAt = new Map<string, number>()
     const removedAt = new Map<string, number>()
+    // When the last groupChanged came. It does not say what changed, so a load
+    // that started before may miss it.
+    let changedAt = 0
+    // The start of the newest load that is still on its way, 0 without one.
+    let loadingSince = 0
     // Which load counts when several overlap.
     const loadOrder = createLoadOrder()
     // Why each group went, read once by the screen that was showing it.
@@ -126,6 +131,8 @@ export function defineGroupsStore(
       removedAt.clear()
       departures.clear()
       loadOrder.clear()
+      changedAt = 0
+      loadingSince = 0
       holdsState = false
       restoring = null
       persistQueue.clear()
@@ -229,10 +236,15 @@ export function defineGroupsStore(
      *
      * The first load also reads the groups stored on the device, at the
      * same time as the request.
+     *
+     * An answer from before the last groupChanged counts only if the reload
+     * for that event failed. Then the store loads once more: either it gets
+     * the change, or its error shows that something may be missing.
      */
     async function load() {
       const started = generation
       const startedAt = ++clock
+      loadingSince = startedAt
       if (status.value === 'idle') {
         restoring = restore(started)
       }
@@ -251,6 +263,11 @@ export function defineGroupsStore(
         status.value = 'ready'
         // A load that started later may have failed already.
         errorCode.value = null
+        // No loop: this one starts after the change. Not needed if a load that
+        // started after the change is on its way.
+        if (startedAt < changedAt && loadingSince < changedAt) {
+          void reload()
+        }
       } catch (err) {
         // Offline the request fails at once: wait for the stored groups, so
         // the screen does not show the error before they are there.
@@ -261,6 +278,10 @@ export function defineGroupsStore(
         }
         status.value = 'error'
         errorCode.value = code
+      } finally {
+        if (loadingSince === startedAt) {
+          loadingSince = 0
+        }
       }
     }
 
@@ -332,12 +353,14 @@ export function defineGroupsStore(
     }
 
     // The two member actions answer without the group. They change the
-    // local copy; the groupChanged that follows reloads the real state.
+    // local copy, which a load that started before must not undo; the
+    // groupChanged that follows reloads the real state.
     async function removeMember(groupId: string, userId: string) {
       await service.removeMember(groupId, userId)
       const group = byId(groupId)
       if (group) {
         group.members = group.members.filter((member) => member.userId !== userId)
+        touchedAt.set(groupId, ++clock)
         persist()
       }
     }
@@ -347,6 +370,7 @@ export function defineGroupsStore(
       const member = byId(groupId)?.members.find((m) => m.userId === userId)
       if (member) {
         member.role = role
+        touchedAt.set(groupId, ++clock)
         persist()
       }
     }
@@ -359,6 +383,7 @@ export function defineGroupsStore(
     // them itself and then gets the current state anyway.
     function reloadIfLoaded() {
       if (status.value !== 'idle') {
+        changedAt = ++clock
         void reload()
       }
     }
