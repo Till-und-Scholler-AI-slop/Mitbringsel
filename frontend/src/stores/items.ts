@@ -284,10 +284,10 @@ export function defineItemsStore(
     let generation = 0
 
     // IDs of items known to be deleted (not those of a refused create, see
-    // refusedIds). Deleting wins over every edit, so a late state of such an
-    // item is dropped whatever its serverSeq or list. Reactive: an item that
-    // only a pending create shows disappears when its ID gets a tombstone,
-    // without any change to byList.
+    // refusedIds, or of another refused change, see notFoundAt). Deleting wins
+    // over every edit, so a late state of such an item is dropped whatever its
+    // serverSeq or list. Reactive: an item that only a pending create shows
+    // disappears when its ID gets a tombstone, without any change to byList.
     const tombstones = reactive(new Set<string>())
 
     // Items last seen by takeServerItem() in a list that is not loaded. Keeps
@@ -312,6 +312,14 @@ export function defineItemsStore(
     // the server.
     const refusedIds = reactive(new Set<string>())
 
+    // Items whose change the server refused with ITEM_NOT_FOUND, and when (on
+    // the clock below). That means deleted or that we are not in the household
+    // (any more); the server does not tell which. No tombstone, as we may be
+    // invited again (#561): the item is hidden until a load that started later
+    // lists it. Reactive like tombstones. Mutually exclusive with byList,
+    // seenElsewhere, missingFrom and tombstones.
+    const notFoundAt = reactive(new Map<string, number>())
+
     // A logical clock instead of timestamps: it only counts, so it cannot go
     // backwards or tie. touchedAt says when an item last got a state from the
     // server; a load remembers the clock at its start. An item that was
@@ -332,6 +340,9 @@ export function defineItemsStore(
     // in byList yet. A load or loadGroup that started before may hold an
     // older snapshot, so it triggers one follow-up load(listId).
     const missedAt = new Map<string, number>()
+    // The start of the newest load() of a list that is on its way and may still
+    // be applied.
+    const loadingSince = new Map<string, number>()
 
     // Writes to the local storage, coalesced (see persistQueue).
     const persistQueue = createPersistQueue()
@@ -384,11 +395,13 @@ export function defineItemsStore(
       seenElsewhere.clear()
       missingFrom.clear()
       refusedIds.clear()
+      notFoundAt.clear()
       touchedAt.clear()
       loadOrder.clear()
       restoring.clear()
       forgottenAt.clear()
       missedAt.clear()
+      loadingSince.clear()
       holdsState.clear()
       knownLists.clear()
       persistQueue.clear()
@@ -467,7 +480,7 @@ export function defineItemsStore(
     function mergeStored(entry: ListItems, saved: Item[]) {
       saved.forEach(observeItem)
       const missing = saved.filter((item) => {
-        if (locate(item.id) || tombstones.has(item.id) || missingFrom.has(item.id)) return false
+        if (locate(item.id) || isHidden(item.id)) return false
         // Stored in the list it was last seen in: it belongs here, and the load
         // answer brings the newer state. A copy in another list is outdated.
         const seen = seenElsewhere.get(item.id)
@@ -528,10 +541,15 @@ export function defineItemsStore(
       local.value.filter((queued) => !stored.value.some((entry) => matchesEntry(queued, entry))),
     )
 
+    // Whether the server deleted the item, as far as the store can tell.
+    function isHidden(itemId: string): boolean {
+      return tombstones.has(itemId) || missingFrom.has(itemId) || notFoundAt.has(itemId)
+    }
+
     // A pending create of this ID shows nothing (any more), unless the store
     // holds the item from the server.
     function isGone(itemId: string): boolean {
-      return tombstones.has(itemId) || missingFrom.has(itemId) || refusedIds.has(itemId)
+      return isHidden(itemId) || refusedIds.has(itemId)
     }
 
     // The items of the server by ID, for foldPending. Only a pending batch
@@ -697,14 +715,15 @@ export function defineItemsStore(
     /**
      * Whether the item is deleted or on its way to be: the server deleted
      * it (tombstone), a load answer no longer listed it (missingFrom, until a
-     * newer state proves a move), its create was refused and no state from the
-     * server says otherwise, or a removal of this or another tab hides it (an
+     * newer state proves a move), it was not there for a change of ours
+     * (notFoundAt), its create was refused and no state from the server says
+     * otherwise, or a removal of this or another tab hides it (an
      * undo toast, a pending remove, or a pending removeChecked while it is
      * checked). False for an item that only left the loaded lists, e.g.
      * moved to a list that is not loaded (seenElsewhere).
      */
     function isDeleted(itemId: string): boolean {
-      if (tombstones.has(itemId) || missingFrom.has(itemId)) return true
+      if (isHidden(itemId)) return true
       if (refusedIds.has(itemId) && !wasStored(itemId)) return true
       const change = pending.value.get(itemId)
       if (!change) return false
@@ -735,12 +754,7 @@ export function defineItemsStore(
     // Whether the server ever told us about the item, also if it is deleted or
     // in a list that is not loaded.
     function wasStored(itemId: string): boolean {
-      return (
-        tombstones.has(itemId) ||
-        missingFrom.has(itemId) ||
-        seenElsewhere.has(itemId) ||
-        locate(itemId) !== undefined
-      )
+      return isHidden(itemId) || seenElsewhere.has(itemId) || locate(itemId) !== undefined
     }
 
     // Takes the item out of the list that holds it and writes that list back.
@@ -765,6 +779,16 @@ export function defineItemsStore(
       observeItem(item)
       if (tombstones.has(item.id)) {
         return
+      }
+      if (notFoundAt.has(item.id)) {
+        // An event may be from before the item was deleted: a load tells.
+        if (mode === 'event') {
+          loadMissed(item.listId)
+          return
+        }
+        // The outbox sends one change after the other, so an answer is newer
+        // than the refusal: the item is there.
+        notFoundAt.delete(item.id)
       }
       const missing = missingFrom.get(item.id)
       if (missing) {
@@ -813,10 +837,35 @@ export function defineItemsStore(
       persist(item.listId)
     }
 
+    // Loads a list again, if it is open, because the store dropped an event of
+    // it. A load on its way may be older than the event and is followed by one
+    // more (missedAt), so many events at once cost at most two loads.
+    function loadMissed(listId: string) {
+      missedAt.set(listId, ++clock)
+      if (byList.value[listId] && !loadingSince.has(listId)) {
+        void load(listId)
+      }
+    }
+
     // Forgets an item for good, until reset(), and takes it out of the list
     // that holds it.
     function forget(itemId: string) {
       tombstones.add(itemId)
+      notFoundAt.delete(itemId)
+      drop(itemId)
+    }
+
+    // The server knows no such item, or none that we may see; see notFoundAt.
+    function hideNotFound(itemId: string) {
+      if (tombstones.has(itemId)) {
+        return
+      }
+      notFoundAt.set(itemId, ++clock)
+      drop(itemId)
+    }
+
+    // Drops what the store has of an item, except why it is gone.
+    function drop(itemId: string) {
       seenElsewhere.delete(itemId)
       missingFrom.delete(itemId)
       const found = locate(itemId)
@@ -870,6 +919,12 @@ export function defineItemsStore(
         if (tombstones.has(server.id)) {
           continue
         }
+        // This answer may be older than the refusal. A later one proves that
+        // the item exists: we are in the household again.
+        if ((notFoundAt.get(server.id) ?? 0) > startedAt) {
+          continue
+        }
+        notFoundAt.delete(server.id)
         const seen = seenElsewhere.get(server.id)
         if (seen) {
           if (
@@ -946,6 +1001,7 @@ export function defineItemsStore(
     async function load(listId: string) {
       const started = generation
       const startedAt = ++clock
+      loadingSince.set(listId, startedAt)
       const entry = ensure(listId)
       if (entry.status === 'idle') {
         restoring.set(listId, restore(listId, started))
@@ -988,6 +1044,10 @@ export function defineItemsStore(
         }
         entry.status = 'error'
         entry.errorCode = code
+      } finally {
+        if (loadingSince.get(listId) === startedAt) {
+          loadingSince.delete(listId)
+        }
       }
     }
 
@@ -1025,6 +1085,10 @@ export function defineItemsStore(
           !loadOrder.claimAnswer(listId, startedAt)
         ) {
           continue
+        }
+        // The answer of a load() that started before is outdated now.
+        if ((loadingSince.get(listId) ?? 0) < startedAt) {
+          loadingSince.delete(listId)
         }
         const entry = ensure(listId)
         mergeLoaded(listId, entry, items, startedAt, answered)
@@ -1254,11 +1318,16 @@ export function defineItemsStore(
       const server = locate(itemId)?.item
       settle(entry.seq)
 
-      // Someone else deleted the item meanwhile: it goes anyway, so there is
-      // nothing to report (ADR 0006, addendum #132).
+      // Someone else deleted the item meanwhile, or we are not in the household
+      // any more: it goes anyway, so there is nothing to report (ADR 0006,
+      // addendum #132).
       const isCreate = change.kind === 'create'
-      if (error.code === (isCreate ? ITEM_ID_TAKEN : ITEM_NOT_FOUND)) {
+      if (isCreate && error.code === ITEM_ID_TAKEN) {
         forget(itemId)
+        return
+      }
+      if (!isCreate && error.code === ITEM_NOT_FOUND) {
+        hideNotFound(itemId)
         return
       }
       // For a create, ITEM_NOT_FOUND means that the list is gone. That is not
@@ -1642,6 +1711,7 @@ export function defineItemsStore(
       delete byList.value[listId]
       loadOrder.forget(listId)
       missedAt.delete(listId)
+      loadingSince.delete(listId)
       forgottenAt.set(listId, ++clock)
     }
 
