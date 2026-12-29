@@ -1,3 +1,5 @@
+import { localData, type LocalData } from '@/services/storage/localData'
+
 import type { ServerEvents, Unsubscribe } from './socket'
 
 /**
@@ -7,6 +9,8 @@ import type { ServerEvents, Unsubscribe } from './socket'
 export interface PreloadTarget {
   /** The ID of the signed-in user, or null. */
   userId(): string | null
+  /** Whether the socket is connected, so loading has a chance. */
+  connected(): boolean
   /** Loads the households of the user (never throws). */
   loadGroups(): Promise<void>
   /** The IDs of the households the store holds now. */
@@ -40,11 +44,22 @@ export interface PreloadTarget {
  * (elsewhere their routes answer 404); households and recipes do not wait
  * for each other.
  *
- * Only on `ready`, not at the start: with a network, `ready` follows the
- * sign-in at once, and without one there is nothing to load. Returns a
- * function that stops listening.
+ * Not at the start: with a network, `ready` follows the sign-in at once, and
+ * without one there is nothing to load.
+ *
+ * It also runs when the database of the device opened late (`storage`, #568):
+ * everything the stores loaded before that was not stored. Only while
+ * connected: offline every load would fail and show an error, and the next
+ * `ready` loads anyway. That may come twice, the first time before the database
+ * belongs to the user (onOpenedLate); then only the second run stores something.
+ *
+ * Returns a function that stops listening.
  */
-export function installPreload(events: ServerEvents, target: PreloadTarget): Unsubscribe {
+export function installPreload(
+  events: ServerEvents,
+  target: PreloadTarget,
+  storage: Pick<LocalData, 'onOpenedLate'> = localData,
+): Unsubscribe {
   async function preload() {
     const userId = target.userId()
     if (!userId) {
@@ -75,7 +90,13 @@ export function installPreload(events: ServerEvents, target: PreloadTarget): Uns
     target.reloadItems(new Set(covered.flat()))
   }
 
-  return events.on('ready', () => {
-    void preload()
-  })
+  const unsubscribes = [
+    events.on('ready', () => void preload()),
+    storage.onOpenedLate(() => {
+      if (target.connected()) void preload()
+    }),
+  ]
+  return () => {
+    for (const unsubscribe of unsubscribes) unsubscribe()
+  }
 }
