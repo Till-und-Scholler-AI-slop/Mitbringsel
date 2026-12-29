@@ -131,6 +131,24 @@ describe('groups store: load', () => {
 
     expect(store.errorCode).toBe('UNKNOWN')
   })
+
+  it('shows the answer of a load after one that started later failed', async () => {
+    const service = fakeService()
+    const first = deferred<Group[]>()
+    service.list.mockReturnValueOnce(first.promise)
+    service.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+    const { store } = setup(service)
+
+    const firstLoad = store.load()
+    await store.load()
+    expect(store.errorCode).toBe('NETWORK')
+    first.resolve([group('g1', 'WG')])
+    await firstLoad
+
+    expect(store.byId('g1')?.name).toBe('WG')
+    expect(store.status).toBe('ready')
+    expect(store.errorCode).toBeNull()
+  })
 })
 
 describe('groups store: reset', () => {

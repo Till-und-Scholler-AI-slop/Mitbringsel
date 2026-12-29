@@ -126,6 +126,41 @@ describe('suggestions store', () => {
 
       expect(stores.suggestions.suggestionsOf(GROUP)).toEqual(newer)
     })
+
+    it('takes an older load answer after a newer load failed', async () => {
+      const { stores, services } = setup()
+      const first = deferred<ItemSuggestion[]>()
+      services.suggestions.list
+        .mockReturnValueOnce(first.promise)
+        .mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
+
+      const p1 = stores.suggestions.load(GROUP)
+      await stores.suggestions.load(GROUP)
+      expect(stores.suggestions.errorCodeOf(GROUP)).toBe(ERROR_CODE_NETWORK)
+      const older = [makeSuggestion({ id: 's1', name: 'Brot' })]
+      first.resolve(older)
+      await p1
+
+      expect(stores.suggestions.suggestionsOf(GROUP)).toEqual(older)
+      expect(stores.suggestions.statusOf(GROUP)).toBe('ready')
+      expect(stores.suggestions.errorCodeOf(GROUP)).toBeNull()
+    })
+
+    it('ignores an older load answer after a newer load found the household gone', async () => {
+      const { stores, services } = setup()
+      const first = deferred<ItemSuggestion[]>()
+      services.suggestions.list
+        .mockReturnValueOnce(first.promise)
+        .mockRejectedValueOnce(new ApiError('GROUP_NOT_FOUND', 404))
+
+      const p1 = stores.suggestions.load(GROUP)
+      await stores.suggestions.load(GROUP)
+      first.resolve([makeSuggestion({ id: 's1', name: 'Brot' })])
+      await p1
+
+      expect(stores.suggestions.suggestionsOf(GROUP)).toEqual([])
+      expect(stores.suggestions.errorCodeOf(GROUP)).toBe('GROUP_NOT_FOUND')
+    })
   })
 
   // What the device holds counts as all suggestions of the household after the

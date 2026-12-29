@@ -10,7 +10,7 @@ import { suggestionHistoryKey } from '@/services/suggestions'
 import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { uuidv7 } from '@/services/sync/uuidv7'
 import { useAuthStore } from '@/stores/auth'
-import { claimNewestLoad, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
+import { createLoadOrder, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
 import type { Item, ItemSuggestion, Unit } from '@/types/api'
 
 /** The suggestions of one group and how loading them went. */
@@ -174,10 +174,11 @@ export function defineSuggestionsStore(
     // Bumped on reset (logout / user switch). Outdated loads/writes are ignored.
     let generation = 0
     let clock = 0
-    const appliedLoadStart = new Map<string, number>()
+    // Which load of a group counts when several overlap.
+    const loadOrder = createLoadOrder()
     // The reading of the stored suggestions of a group by its first load. Every
-    // load that fails waits for it, not only the first: a failure counts as
-    // the newest load, and restore() would drop the stored state after it (#623).
+    // load that fails waits for it, not only the first: the error must not
+    // show while the stored state may still come (#623).
     const restoring = new Map<string, Promise<void>>()
     // When a suggestion was removed via remove(), so an older in-flight load
     // does not bring it back.
@@ -205,7 +206,7 @@ export function defineSuggestionsStore(
     function reset() {
       generation++
       byGroup.value = {}
-      appliedLoadStart.clear()
+      loadOrder.clear()
       restoring.clear()
       removedAt.clear()
       seenItemIds.clear()
@@ -242,7 +243,7 @@ export function defineSuggestionsStore(
       }
       const stored = await storage.readSuggestions(userId, groupId)
       const entry = byGroup.value[groupId]
-      if (started !== generation || !entry || appliedLoadStart.has(groupId)) {
+      if (started !== generation || !entry || loadOrder.hasAnswer(groupId)) {
         return
       }
       // null: nothing stored, or the database is not open yet.
@@ -327,10 +328,6 @@ export function defineSuggestionsStore(
       // What is left is missing in the answer: assigned to a name that had no
       // suggestion before.
       return [...arrived.values(), ...merged]
-    }
-
-    function isCurrentLoad(started: number, groupId: string, startedAt: number): boolean {
-      return started === generation && claimNewestLoad(appliedLoadStart, groupId, startedAt)
     }
 
     /** All remembered suggestions of a household (unsorted; matching ranks them). */
@@ -450,7 +447,7 @@ export function defineSuggestionsStore(
       entry.errorCode = null
       try {
         const loaded = await service.list(groupId)
-        if (!isCurrentLoad(started, groupId, startedAt)) {
+        if (started !== generation || !loadOrder.claimAnswer(groupId, startedAt)) {
           return
         }
         // Group may have been forgotten while the request was in flight.
@@ -470,13 +467,16 @@ export function defineSuggestionsStore(
         holdsState.add(groupId)
         persist(groupId)
         entry.status = 'ready'
+        // A load that started later may have failed already.
+        entry.errorCode = null
       } catch (err) {
         await restoring.get(groupId)
-        if (!isCurrentLoad(started, groupId, startedAt)) {
+        const code = apiErrorCode(err)
+        if (started !== generation || !loadOrder.claimError(groupId, startedAt, code)) {
           return
         }
         entry.status = 'error'
-        entry.errorCode = apiErrorCode(err)
+        entry.errorCode = code
       }
     }
 
@@ -607,7 +607,7 @@ export function defineSuggestionsStore(
         persistQueue.schedule(groupId, () => storage.removeSuggestions(userId, groupId))
       }
       delete byGroup.value[groupId]
-      appliedLoadStart.delete(groupId)
+      loadOrder.forget(groupId)
       categoryTakenAt.delete(groupId)
     }
 
