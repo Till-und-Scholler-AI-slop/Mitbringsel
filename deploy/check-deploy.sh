@@ -76,9 +76,9 @@ write_directories() {
   write_version /expected/deployed/previous old
 }
 
-# run_case <exit code> <state> <calls> <message>
+# run_case <exit code> <state> <calls> <message>...
 run_case() {
-  local code=0
+  local code=0 message
   write_stub
   write_directories
   mkdir -p ~/.docker
@@ -91,7 +91,9 @@ run_case() {
   expect "exit code" "$code" "$1"
   diff -r "/expected/$2" /deploy || fail "the directory is not '$2'"
   expect "calls of docker" "$(paste -sd ' ' /calls)" "$3"
-  grep -qF -- "$4" /output || fail "no message '$4'"
+  for message in "${@:4}"; do
+    grep -qF -- "$message" /output || fail "no message '$message'"
+  done
   if grep -rqF "$TOKEN" /output /deploy /tmp ~; then fail "the token was left behind"; fi
 }
 
@@ -143,6 +145,10 @@ start "Docker does not name its directory" $ENOUGH $ENOUGH "info:old" \
   0 deployed "login:old pull:new up:new image:new" "WARNING: cannot read the free disk space of the Docker directory"
 start "free space of Docker's directory unreadable" $ENOUGH "" "" \
   0 deployed "login:old pull:new up:new image:new" "WARNING: cannot read the free disk space of /docker"
+start "ps fails after a healthy start" $ENOUGH $ENOUGH "ps:new" \
+  0 deployed "login:old pull:new up:new image:new" "WARNING: cannot list the containers" "deployed new"
+start "the cleanup fails after a healthy start" $ENOUGH $ENOUGH "image:new" \
+  0 deployed "login:old pull:new up:new image:new" "WARNING: cannot remove the old images" "deployed new"
 start "pull fails" $ENOUGH $ENOUGH "pull:new" \
   1 rolled-back "login:old pull:new up:old" "rolled back to old"
 start "up fails" $ENOUGH $ENOUGH "up:new" \
