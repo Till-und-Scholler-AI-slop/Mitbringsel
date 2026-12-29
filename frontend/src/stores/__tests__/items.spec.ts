@@ -2474,6 +2474,114 @@ describe('items store: rejections', () => {
       expect(names(store.itemsOf('l1'))).toEqual(['Sojamilch'])
     })
 
+    it('shows it when someone moves it back into the list that is open again', async () => {
+      const { store, outbox, events, service } = await waiting()
+      outbox.reject(notFound)
+      store.forgetList('l1')
+      // Moved to a list that is not open here, before the new invitation.
+      service.list.mockResolvedValueOnce([item('i2', 'Brot')])
+      await store.load('l1')
+      const back = later(milk, 6)
+      service.list.mockResolvedValue([back, item('i2', 'Brot')])
+
+      events.emit(changed(back))
+      await flushPromises()
+
+      expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Brot'])
+      expect(store.isDeleted('i1')).toBe(false)
+    })
+
+    it('shows it when someone changes it after a refusal that came late', async () => {
+      const { store, outbox, events, service } = await waiting()
+      store.forgetList('l1')
+      await store.load('l1')
+      outbox.reject(notFound)
+      const newer = later(milk, 5, { name: 'Sojamilch' })
+      service.list.mockResolvedValue([newer, item('i2', 'Brot')])
+
+      events.emit(changed(newer))
+      await flushPromises()
+
+      expect(names(store.itemsOf('l1'))).toEqual(['Sojamilch', 'Brot'])
+    })
+
+    it('tries again with the next event after such a load failed', async () => {
+      const { store, outbox, events, service } = await waiting()
+      outbox.reject(notFound)
+      service.list.mockClear()
+      service.list.mockRejectedValueOnce(new ApiError(ERROR_CODE_NETWORK))
+
+      events.emit(changed(later(milk, 5)))
+      await flushPromises()
+      expect(service.list).toHaveBeenCalledOnce()
+      expect(store.statusOf('l1')).toBe('error')
+      events.emit(changed(later(milk, 6)))
+      await flushPromises()
+
+      expect(service.list).toHaveBeenCalledTimes(2)
+      expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Brot'])
+    })
+
+    it('loads once for late events of a deleted item, and it stays gone', async () => {
+      const { store, outbox, events, service } = await waiting()
+      outbox.reject(notFound)
+      service.list.mockClear()
+      service.list.mockResolvedValue([item('i2', 'Brot')])
+
+      events.emit(changed(later(milk, 5)))
+      await flushPromises()
+
+      expect(service.list).toHaveBeenCalledOnce()
+      expect(names(store.itemsOf('l1'))).toEqual(['Brot'])
+      expect(store.isDeleted('i1')).toBe(true)
+    })
+
+    it('shares the loads of many events', async () => {
+      const { outbox, events, service } = await waiting()
+      outbox.reject(notFound)
+      service.list.mockClear()
+
+      for (let seq = 5; seq < 15; seq++) {
+        events.emit(changed(later(milk, seq)))
+      }
+      await flushPromises()
+
+      // One more after the first, which may have asked too early.
+      expect(service.list).toHaveBeenCalledTimes(2)
+    })
+
+    it.each(['a newer loadGroup was answered', 'the list was forgotten'])(
+      'does not wait for a load that no longer counts (%s)',
+      async (why) => {
+        const { store, outbox, events, service } = await waiting()
+        outbox.reject(notFound)
+        service.list.mockReturnValueOnce(deferred<Item[]>().promise)
+        void store.load('l1')
+        if (why === 'the list was forgotten') store.forgetList('l1')
+        service.listGroup.mockResolvedValueOnce({ listIds: ['l1'], items: [item('i2', 'Brot')] })
+        await store.loadGroup('g1')
+        expect(names(store.itemsOf('l1'))).toEqual(['Brot'])
+
+        events.emit(changed(later(milk, 5)))
+        await flushPromises()
+
+        expect(names(store.itemsOf('l1'))).toEqual(['Milch', 'Brot'])
+      },
+    )
+
+    it('loads nothing for an event of a list that is not open', async () => {
+      const { store, outbox, events, service } = await waiting()
+      outbox.reject(notFound)
+      store.forgetList('l1')
+      service.list.mockClear()
+
+      events.emit(changed(later(milk, 5)))
+      events.emit(changed(later(milk, 6, { listId: 'l2' })))
+      await flushPromises()
+
+      expect(service.list).not.toHaveBeenCalled()
+    })
+
     it('shows it when a later change of it, e.g. from another tab, is answered', async () => {
       const { store, outbox } = await waiting()
       outbox.reject(notFound)

@@ -284,10 +284,10 @@ export function defineItemsStore(
     let generation = 0
 
     // IDs of items known to be deleted (not those of a refused create, see
-    // refusedIds, or of another refused change, see notFoundAt). Deleting wins over every edit, so a late state of such an
-    // item is dropped whatever its serverSeq or list. Reactive: an item that
-    // only a pending create shows disappears when its ID gets a tombstone,
-    // without any change to byList.
+    // refusedIds, or of another refused change, see notFoundAt). Deleting wins
+    // over every edit, so a late state of such an item is dropped whatever its
+    // serverSeq or list. Reactive: an item that only a pending create shows
+    // disappears when its ID gets a tombstone, without any change to byList.
     const tombstones = reactive(new Set<string>())
 
     // Items last seen by takeServerItem() in a list that is not loaded. Keeps
@@ -341,6 +341,9 @@ export function defineItemsStore(
     // in byList yet. A load or loadGroup that started before may hold an
     // older snapshot, so it triggers one follow-up load(listId).
     const missedAt = new Map<string, number>()
+    // The start of the newest load() of a list that is on its way and may still
+    // be applied.
+    const loadingSince = new Map<string, number>()
 
     // Writes to the local storage, coalesced (see persistQueue).
     const persistQueue = createPersistQueue()
@@ -399,6 +402,7 @@ export function defineItemsStore(
       restoring.clear()
       forgottenAt.clear()
       missedAt.clear()
+      loadingSince.clear()
       holdsState.clear()
       knownLists.clear()
       persistQueue.clear()
@@ -778,10 +782,9 @@ export function defineItemsStore(
         return
       }
       if (notFoundAt.has(item.id)) {
-        // An event may be from before the item was deleted. If it is not, a
-        // load on its way may be older than the event: it loads once more.
+        // An event may be from before the item was deleted: a load tells.
         if (mode === 'event') {
-          missedAt.set(item.listId, ++clock)
+          loadMissed(item.listId)
           return
         }
         // The outbox sends one change after the other, so an answer is newer
@@ -833,6 +836,16 @@ export function defineItemsStore(
         insertSorted(entry.items, item, compareOrder)
       }
       persist(item.listId)
+    }
+
+    // Loads a list again, if it is open, because the store dropped an event of
+    // it. A load on its way may be older than the event and is followed by one
+    // more (missedAt), so many events at once cost at most two loads.
+    function loadMissed(listId: string) {
+      missedAt.set(listId, ++clock)
+      if (byList.value[listId] && !loadingSince.has(listId)) {
+        void load(listId)
+      }
     }
 
     // Forgets an item for good, until reset(), and takes it out of the list
@@ -996,6 +1009,7 @@ export function defineItemsStore(
     async function load(listId: string) {
       const started = generation
       const startedAt = ++clock
+      loadingSince.set(listId, startedAt)
       const entry = ensure(listId)
       if (entry.status === 'idle') {
         restoring.set(listId, restore(listId, started))
@@ -1035,6 +1049,10 @@ export function defineItemsStore(
         }
         entry.status = 'error'
         entry.errorCode = apiErrorCode(err)
+      } finally {
+        if (loadingSince.get(listId) === startedAt) {
+          loadingSince.delete(listId)
+        }
       }
     }
 
@@ -1072,6 +1090,10 @@ export function defineItemsStore(
           !isCurrentLoad(started, listId, startedAt)
         ) {
           continue
+        }
+        // The answer of a load() that started before is outdated now.
+        if ((loadingSince.get(listId) ?? 0) < startedAt) {
+          loadingSince.delete(listId)
         }
         const entry = ensure(listId)
         mergeLoaded(listId, entry, items, startedAt, answered)
@@ -1694,6 +1716,7 @@ export function defineItemsStore(
       delete byList.value[listId]
       appliedLoadStart.delete(listId)
       missedAt.delete(listId)
+      loadingSince.delete(listId)
       forgottenAt.set(listId, ++clock)
     }
 
