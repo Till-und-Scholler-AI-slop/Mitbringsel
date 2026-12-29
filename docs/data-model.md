@@ -32,8 +32,8 @@ Alle Primärschlüssel sind UUIDs, alle Zeitstempel `timestamptz` in UTC. Das Sc
 PostgreSQL sperrt jede Zeile, die eine Transaktion ändert, bis zu deren Ende. Hält A eine Zeile, die B braucht, und umgekehrt, warten beide ewig (Deadlock); PostgreSQL bricht dann nach etwa einer Sekunde eine Seite mit einem Fehler ab. Das kann nicht passieren, wenn alle in derselben Reihenfolge sperren: Wer die erste gemeinsame Zeile hat, bekommt auch die übrigen. Diese Reihenfolge gilt für jede Transaktion, die mehrere der Zeilen braucht ([#480](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/480), [#536](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/536)):
 
 1. **Nutzer**, der schreibt oder gelöscht wird
-2. **Haushalt**, mehrere nach ID
-3. **Liste**
+2. **Haushalt**, mehrere nach ID; beim Löschen eines Kontos auch frühere Haushalte, in denen Verlauf, Einladungen oder `created_by` den Nutzer noch nennen, alle in **einer** Anweisung (`LockGroupsOfAccount`)
+3. **Liste**, mehrere nach ID; beim Löschen eines Kontos die Listen, deren Verlauf den Nutzer nennt (`LockListsOfAccount`, nur `FOR KEY SHARE`)
 4. **Rezepte** nach ID, beim Löschen mitsamt den Kopien, die ihren Verweis verlieren
 5. **Artikel** nach ID
 6. **Merk-Einträge**, dann Verlauf und Artikel-Historie (nach Schlüssel)
@@ -42,11 +42,12 @@ Was eine Transaktion nicht braucht, lässt sie aus. Von außen nach innen, weil 
 
 - **Schreiben** sperrt Nutzer und Haushalt zuerst, mit `group.KeepIn` (`FOR KEY SHARE`, die schwächste Sperre: Nur Löschen und Änderungen an Mitgliedern warten, andere Schreibende nicht). Das gilt für Artikel, für Listen (anlegen, umbenennen, archivieren, löschen) und für Einladungen (anlegen, annehmen). Ohne das kämen beide erst über die Fremdschlüssel dran: bei Artikeln und Listen ganz am Ende, bei Einladungen der Haushalt vor dem Nutzer.
 - **Löschen** sperrt alles, was mitgeht oder einen Verweis verliert, selbst und vorher (`FOR UPDATE`, die Abfragen `LockItemsOf…`). Überließe man es `ON DELETE CASCADE` und `SET NULL`, nähme PostgreSQL die Artikel in beliebiger Reihenfolge.
+- **Verlauf und Einladungen** sperrt niemand einzeln. Das Löschen von Konto, Haushalt und Liste ändert viele davon auf einmal, in beliebiger Reihenfolge, sperrt aber vorher den Haushalt. Deshalb ändern zwei solche Löschungen nie gleichzeitig dieselben Zeilen. Wer eine neue Massenänderung schreibt, sperrt ebenfalls zuerst den Haushalt. Mitglieder eines früheren Haushalts warten dabei kurz, während jemand das Konto löscht ([#570](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/570), [ADR 0012](adr/0012-kontoloeschung.md)).
 - **Jede Zeile höchstens einmal ändern:** Ändert eine Transaktion dieselbe Zeile ein zweites Mal, prüft PostgreSQL alle ihre Fremdschlüssel neu und sperrt dabei auch Liste und fremde Nutzer, also rückwärts. Deshalb nimmt das Löschen eines Kontos Nutzer und Rezepte in **einer** Anweisung aus den Artikeln (`DetachItemsFromAccount`).
 - **Einzelne Zeilen** (Icon einer Liste, Bild eines Rezepts, Vorschlag vergessen) brauchen nichts davon: Wer nur eine Zeile sperrt, hält nichts, während er wartet.
 - **Aufräum-Jobs** für Verlauf, Einladungen und Sessions überspringen Zeilen, die gerade jemand anderes ändert (`FOR UPDATE SKIP LOCKED`); der nächste Lauf eine Stunde später nimmt sie mit. Wer nie auf eine Zeile wartet, kann an keinem Deadlock beteiligt sein, also brauchen sie keinen Platz in der Reihenfolge ([#570](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/570)).
 
-Noch nicht eingereiht sind die Einträge im Verlauf und die Einladungen, die das Löschen eines Kontos in früheren Haushalten ändert ([#570](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/570)). Tests: `backend/internal/item/lock_order_test.go`, `lock_order_delete_test.go` und `lock_order_traces_test.go`.
+Tests: `backend/internal/item/lock_order_test.go`, `lock_order_delete_test.go` und `lock_order_traces_test.go`.
 
 ## Geplant: Rezepte (#285)
 
