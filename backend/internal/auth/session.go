@@ -40,8 +40,9 @@ type SessionRepository interface {
 	Get(ctx context.Context, idHash []byte) (Session, error)
 	Touch(ctx context.Context, idHash []byte, lastSeenAt, expiresAt time.Time) error
 	Delete(ctx context.Context, idHash []byte) error
-	// DeleteExpired removes every session that expired at or before now and
-	// returns how many there were.
+	// DeleteExpired removes the sessions that expired at or before now and
+	// returns how many it removed. One that is in use right now may stay
+	// until the next call.
 	DeleteExpired(ctx context.Context, now time.Time) (int64, error)
 }
 

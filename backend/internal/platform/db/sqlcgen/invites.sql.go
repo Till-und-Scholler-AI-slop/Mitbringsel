@@ -115,14 +115,21 @@ func (q *Queries) CreateGroupInvite(ctx context.Context, arg CreateGroupInvitePa
 }
 
 const deleteStaleGroupInvites = `-- name: DeleteStaleGroupInvites :execrows
+WITH target AS (
+    SELECT i.id FROM group_invites i
+    WHERE i.expires_at < $1
+       OR i.revoked_at < $1
+    FOR UPDATE SKIP LOCKED
+)
 DELETE FROM group_invites
-WHERE expires_at < $1
-   OR revoked_at < $1
+USING target
+WHERE group_invites.id = target.id
 `
 
 // The cleanup job. Deletes invites that expired or were revoked before the
 // cutoff. Until then an old link still says "expired" instead of "not
 // found". Active invites are never older than the cutoff by either date.
+// SKIP LOCKED as in DeleteOldActivityEntries.
 func (q *Queries) DeleteStaleGroupInvites(ctx context.Context, cutoff time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteStaleGroupInvites, cutoff)
 	if err != nil {

@@ -37,12 +37,19 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 }
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
+WITH target AS (
+    SELECT s.id_hash FROM sessions s
+    WHERE s.expires_at <= $1
+    FOR UPDATE SKIP LOCKED
+)
 DELETE FROM sessions
-WHERE expires_at <= $1
+USING target
+WHERE sessions.id_hash = target.id_hash
 `
 
 // The cleanup job. A session counts as expired from expires_at on, like in
 // the service, so this never deletes one that would still be accepted.
+// SKIP LOCKED as in DeleteOldActivityEntries.
 func (q *Queries) DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredSessions, now)
 	if err != nil {

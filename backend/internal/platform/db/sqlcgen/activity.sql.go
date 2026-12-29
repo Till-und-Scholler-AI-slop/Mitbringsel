@@ -102,11 +102,23 @@ func (q *Queries) DeleteActivityForList(ctx context.Context, listID uuid.UUID) e
 }
 
 const deleteOldActivityEntries = `-- name: DeleteOldActivityEntries :execrows
+WITH target AS (
+    SELECT a.id FROM activity_entries a
+    WHERE a.created_at < $1::timestamptz
+    FOR UPDATE SKIP LOCKED
+)
 DELETE FROM activity_entries
-WHERE created_at < $1::timestamptz
+USING target
+WHERE activity_entries.id = target.id
 `
 
 // The cleanup job. Deletes entries older than cutoff (30 days).
+//
+// SKIP LOCKED leaves out the rows another transaction is changing right now,
+// for example because it deletes the household; the next run takes them. The
+// deletions of accounts, households and lists change many of these rows, each
+// in the order PostgreSQL finds them. A job that waited for one row while it
+// holds others could deadlock with them; one that never waits cannot (#570).
 func (q *Queries) DeleteOldActivityEntries(ctx context.Context, cutoff time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteOldActivityEntries, cutoff)
 	if err != nil {

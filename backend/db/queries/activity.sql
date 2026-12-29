@@ -68,5 +68,17 @@ WHERE list_id = sqlc.arg(list_id);
 
 -- name: DeleteOldActivityEntries :execrows
 -- The cleanup job. Deletes entries older than cutoff (30 days).
+--
+-- SKIP LOCKED leaves out the rows another transaction is changing right now,
+-- for example because it deletes the household; the next run takes them. The
+-- deletions of accounts, households and lists change many of these rows, each
+-- in the order PostgreSQL finds them. A job that waited for one row while it
+-- holds others could deadlock with them; one that never waits cannot (#570).
+WITH target AS (
+    SELECT a.id FROM activity_entries a
+    WHERE a.created_at < sqlc.arg(cutoff)::timestamptz
+    FOR UPDATE SKIP LOCKED
+)
 DELETE FROM activity_entries
-WHERE created_at < sqlc.arg(cutoff)::timestamptz;
+USING target
+WHERE activity_entries.id = target.id;

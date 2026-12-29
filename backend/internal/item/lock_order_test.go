@@ -25,37 +25,54 @@ const (
 	lockImage = `SELECT 1 FROM recipe_images WHERE recipe_id = $1 FOR UPDATE`
 )
 
-// overlap runs the functions while a third transaction holds the row that
-// lockSQL locks: each starts once the one before it waits. The row is free
-// again when all of them wait. It returns their errors in the same order.
+// hold locks a row with lockSQL in a transaction of its own until release is
+// called, or until the test ends.
 //
-// The third transaction has a connection of its own: the pool has only as
-// many as the machine has CPUs, but at least 4, and all functions and
-// waitForLocks need one, too.
-func (d batchDB) overlap(ctx context.Context, t *testing.T, lockSQL string, id uuid.UUID, fns ...func() error) []error {
+// The transaction does not take its connection from the pool: that has only as
+// many as the machine has CPUs, but at least 4, and whoever waits for the row
+// and waitForLocks need one each.
+func (d batchDB) hold(ctx context.Context, t *testing.T, lockSQL string, id any) (release func()) {
 	t.Helper()
 	conn, err := pgx.ConnectConfig(ctx, d.pool.Config().ConnConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	// Closing the connection ends its transaction. t.Cleanup is like defer
+	// for the whole test, so the row gets free even if the test fails before
+	// it calls release.
+	t.Cleanup(func() { _ = conn.Close(context.WithoutCancel(ctx)) })
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, lockSQL, id); err != nil {
+	tag, err := tx.Exec(ctx, lockSQL, id)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if tag.RowsAffected() != 1 {
+		t.Fatalf("%s: locked %d rows, want 1", lockSQL, tag.RowsAffected())
+	}
+	return func() {
+		t.Helper()
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// overlap runs the functions while a third transaction holds the row that
+// lockSQL locks: each starts once the one before it waits. The row is free
+// again when all of them wait. It returns their errors in the same order.
+func (d batchDB) overlap(ctx context.Context, t *testing.T, lockSQL string, id uuid.UUID, fns ...func() error) []error {
+	t.Helper()
+	release := d.hold(ctx, t, lockSQL, id)
 	errs := make([]error, len(fns))
 	var wg sync.WaitGroup
 	for i, fn := range fns {
 		wg.Go(func() { errs[i] = fn() })
 		d.waitForLocks(t, i+1)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
+	release()
 	wg.Wait()
 	return errs
 }
