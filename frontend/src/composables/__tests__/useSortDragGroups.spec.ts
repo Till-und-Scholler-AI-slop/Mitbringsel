@@ -25,7 +25,11 @@ const GROUPS: Groups = { bakery: ['b1'], chilled: ['m1', 'm2', 'm3'], pantry: ['
 
 let stopScope: (() => void) | null = null
 
-function setup({ reducedMotion = false } = {}) {
+// margins: above and below a row, as of one someone else just changed.
+function setup({
+  reducedMotion = false,
+  margins = {},
+}: { reducedMotion?: boolean; margins?: Record<string, number> } = {}) {
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
@@ -98,9 +102,12 @@ function setup({ reducedMotion = false } = {}) {
       list.replaceChildren(
         ...ids.map((id) => {
           const row = list.querySelector<HTMLElement>(`[data-sort-id="${id}"]`) ?? newRow(id)
-          Object.defineProperty(row, 'offsetTop', { value: top, configurable: true })
+          const margin = margins[id] ?? 0
+          row.style.marginTop = `${margin}px`
+          row.style.marginBottom = `${margin}px`
+          Object.defineProperty(row, 'offsetTop', { value: top + margin, configurable: true })
           Object.defineProperty(row, 'offsetHeight', { value: ROW, configurable: true })
-          top += ROW + GAP
+          top += margin + ROW + margin + GAP
           return row
         }),
       )
@@ -443,6 +450,23 @@ describe('useSortDrag: into another group', () => {
     // The end of the list (3000) shows at the bottom edge (800) at 2200.
     expect(window.scrollY).toBeGreaterThanOrEqual(2200)
     expect(window.scrollY).toBeLessThan(2200 + 14)
+  })
+})
+
+// Someone else just changed p1: it has a margin of 6px, 340–398 (issue #533).
+describe('useSortDrag: into a group with a changed row', () => {
+  it.each([
+    { name: 'above it', y: 300, top: 270 },
+    { name: 'below it', y: 400, top: 346 },
+  ])('shows the place where the row lands $name', ({ y, top }) => {
+    const { drag, grip } = setup({ margins: { p1: 6 } })
+
+    pointer(grip('m1'), 'pointerdown', 147)
+    pointer(grip('m1'), 'pointermove', y)
+
+    expect(drag.slot.value).toEqual({ top, height: ROW })
+    // Around the heading and both rows with the margin, as they stand then.
+    expect(drag.target.value).toEqual({ group: 'pantry', top: 240, height: 164 })
   })
 })
 

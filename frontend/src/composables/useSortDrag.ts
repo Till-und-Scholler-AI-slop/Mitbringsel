@@ -99,7 +99,9 @@ interface Layout {
   from: number
   /** The gap between two rows; it grows with the font size. */
   gap: number
-  /** The top of the lifted row's old place on the page. */
+  /** The lifted row as it is seen, inside its box: without its margins. */
+  row: { inset: number; height: number }
+  /** The top of the lifted row on the page, without the transform. */
   pageTop: number
   /** The height of the whole list, with all groups. */
   listHeight: number
@@ -110,6 +112,12 @@ const FLAT = ''
 /** The key of a heading among the rows, whose keys are the IDs of the items. */
 const headingKey = (group: string) => `heading ${group}`
 const keyOf = (box: RowBox) => (box.rowsTop === undefined ? box.id : headingKey(box.id))
+
+/** The margins of a row, which it takes along to its new place. */
+function marginsOf(row: HTMLElement): { above: number; below: number } {
+  const { marginTop, marginBottom } = getComputedStyle(row)
+  return { above: Number.parseFloat(marginTop) || 0, below: Number.parseFloat(marginBottom) || 0 }
+}
 
 interface Pending {
   pointerId: number
@@ -192,10 +200,8 @@ export function useSortDrag(options: SortDragOptions): {
   const slot = computed(() => {
     // The refs first: a computed only updates on what it read.
     if (!dragging.value || phase.value === 'lift' || !layout.value) return null
-    const { boxes, from, gap } = layout.value
-    const row = boxes[from]
-    if (!row) return null
-    return { top: slotTop(boxes, from, to.value, gap), height: row.height }
+    const { boxes, from, gap, row } = layout.value
+    return { top: slotTop(boxes, from, to.value, gap) + row.inset, height: row.height }
   })
 
   /** The heading of another group the row would land in. */
@@ -223,19 +229,21 @@ export function useSortDrag(options: SortDragOptions): {
     return element ? Array.from(element.querySelectorAll<HTMLElement>('li[data-sort-id]')) : []
   }
 
-  /** The <ul> the row of an item stands in now. */
-  function groupElementOf(itemId: string): HTMLElement | null {
-    return openRows().find((row) => row.dataset.sortId === itemId)?.parentElement ?? null
+  /** The row of an item, whose parent is the <ul> it stands in now. */
+  function rowElementOf(itemId: string): HTMLElement | undefined {
+    return openRows().find((row) => row.dataset.sortId === itemId)
   }
 
   // offsetTop and offsetHeight leave out transforms, so this also works in the
-  // middle of a drag. The gap comes from the style of the <ul>, not from the
-  // distance of two rows: a row someone else just changed has a margin. Rows
-  // that came to a group after the lift stand last in it (displayedIds); they
-  // and new groups only make room (late).
+  // middle of a drag. A row someone else just changed has a margin (ItemRow):
+  // it belongs to the box, so the others make room for it, too. The gap
+  // therefore comes from the style of the <ul>, not from the distance of two
+  // rows. Rows that came to a group after the lift stand last in it
+  // (displayedIds); they and new groups only make room (late).
   function measure(liftedId: string): Layout | null {
-    const group = groupElementOf(liftedId)
-    if (!element || !group) return null
+    const row = rowElementOf(liftedId)
+    const group = row?.parentElement
+    if (!element || !row || !group) return null
     const known = frozen.value
     let current = FLAT
     const boxes = Array.from(
@@ -244,7 +252,13 @@ export function useSortDrag(options: SortDragOptions): {
       const box = { top: el.offsetTop, height: el.offsetHeight }
       const id = el.dataset.sortId
       if (id !== undefined) {
-        return { id, ...box, late: known !== null && known.get(id) !== current }
+        const { above, below } = marginsOf(el)
+        return {
+          id,
+          top: box.top - above,
+          height: above + box.height + below,
+          late: known !== null && known.get(id) !== current,
+        }
       }
       current = el.dataset.sortHead ?? FLAT
       const rows = el.nextElementSibling
@@ -258,13 +272,15 @@ export function useSortDrag(options: SortDragOptions): {
     const from = boxes.findIndex((box) => keyOf(box) === liftedId)
     const lifted = boxes[from]
     if (!lifted) return null
+    const inset = marginsOf(row).above
     const list = element.getBoundingClientRect()
     return {
       group,
       boxes,
       from,
       gap: Number.parseFloat(getComputedStyle(group).rowGap) || 0,
-      pageTop: list.top + window.scrollY + lifted.top,
+      row: { inset, height: row.offsetHeight },
+      pageTop: list.top + window.scrollY + lifted.top + inset,
       listHeight: list.height,
     }
   }
@@ -666,7 +682,7 @@ export function useSortDrag(options: SortDragOptions): {
   // another <ul>, and the places it was dragged over are not its own any more.
   function rowsChanged() {
     if (!drag || !layout.value) return
-    if (groupElementOf(drag.id) !== layout.value.group) cancel()
+    if (rowElementOf(drag.id)?.parentElement !== layout.value.group) cancel()
     else remeasureSameSize()
   }
 

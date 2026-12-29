@@ -11,7 +11,8 @@ import {
 
 // Rows of different heights, 6px apart: a 0–58, b 64–140, c 146–204,
 // d 210–308 (middles 29, 102, 175, 259). The list is 390px wide.
-const GEOMETRY: Record<string, { top: number; height: number }> = {
+// margin: above and below the row, as of one someone else just changed.
+const GEOMETRY: Record<string, { top: number; height: number; margin?: number }> = {
   a: { top: 0, height: 58 },
   b: { top: 64, height: 76 },
   c: { top: 146, height: 58 },
@@ -21,7 +22,9 @@ const GEOMETRY: Record<string, { top: number; height: number }> = {
 type Geometry = typeof GEOMETRY
 
 /** Lays a row out at a place of `geometry`; jsdom has no layout. */
-function place(row: HTMLElement, { top, height }: { top: number; height: number }) {
+function place(row: HTMLElement, { top, height, margin = 0 }: Geometry[string]) {
+  row.style.marginTop = `${margin}px`
+  row.style.marginBottom = `${margin}px`
   Object.defineProperty(row, 'offsetTop', { value: top, configurable: true })
   Object.defineProperty(row, 'offsetHeight', { value: height, configurable: true })
 }
@@ -77,6 +80,33 @@ function setup({ reducedMotion = false, geometry = GEOMETRY, gap = 6 } = {}) {
   const row = (id: string) => list.querySelector<HTMLElement>(`[data-sort-id="${id}"]`)!
   const part = (id: string, selector: string) => row(id).querySelector<HTMLElement>(selector)!
   return { ids, list, toggled, onDrop, onAnnounce, drag, row, part }
+}
+
+// jsdom has no ResizeObserver: resize() plays the change of the list's size.
+function setupResizable(options: Parameters<typeof setup>[0] = {}) {
+  const observed = new Set<Element>()
+  let notify = () => {}
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        notify = callback
+      }
+      observe(element: Element) {
+        observed.add(element)
+      }
+      disconnect() {
+        observed.clear()
+      }
+    },
+  )
+  const ctx = setup(options)
+  function resize(geometry: Geometry, gap: number) {
+    ctx.list.style.rowGap = `${gap}px`
+    for (const [id, box] of Object.entries(geometry)) place(ctx.row(id), box)
+    if (observed.has(ctx.list)) notify()
+  }
+  return { ...ctx, observed, resize }
 }
 
 function pointer(
@@ -455,33 +485,6 @@ describe('useSortDrag: the measured layout', () => {
     d: { top: 420, height: 196 },
   }
 
-  // jsdom has no ResizeObserver: resize() plays the change of the list's size.
-  function setupResizable(options: Parameters<typeof setup>[0] = {}) {
-    const observed = new Set<Element>()
-    let notify = () => {}
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(callback: () => void) {
-          notify = callback
-        }
-        observe(element: Element) {
-          observed.add(element)
-        }
-        disconnect() {
-          observed.clear()
-        }
-      },
-    )
-    const ctx = setup(options)
-    function resize(geometry: Geometry, gap: number) {
-      ctx.list.style.rowGap = `${gap}px`
-      for (const [id, box] of Object.entries(geometry)) place(ctx.row(id), box)
-      if (observed.has(ctx.list)) notify()
-    }
-    return { ...ctx, observed, resize }
-  }
-
   it('moves the neighbours by the gap of the list, not by a fixed one', () => {
     const { drag, part } = setup({ geometry: LARGE, gap: 12 })
     const grip = part('a', '[data-sort-grip]')
@@ -753,7 +756,8 @@ describe('useSortDrag: the measured layout', () => {
     await flushPromises()
     resize(WITHOUT_B, 6)
 
-    expect(measured).toHaveBeenCalledOnce()
+    // The gap of the list is read once each time.
+    expect(measured.mock.calls.filter(([element]) => element === list)).toHaveLength(1)
   })
 
   it('watches the size of the list only during a drag', () => {
@@ -766,6 +770,77 @@ describe('useSortDrag: the measured layout', () => {
     pointer(grip, 'pointerup', 29)
     vi.advanceTimersByTime(SORT_DROP_MS)
     expect(observed.size).toBe(0)
+  })
+})
+
+// Someone else just changed b: it has a margin of 6px (ItemRow, issue #533).
+describe('useSortDrag: a row with a margin', () => {
+  const CHANGED: Geometry = {
+    a: { top: 0, height: 58 },
+    b: { top: 70, height: 76, margin: 6 },
+    c: { top: 158, height: 58 },
+    d: { top: 222, height: 98 },
+  }
+
+  // What the page shows after the drop, so nothing moves then.
+  it.each([
+    {
+      name: 'a row down onto its place',
+      drag: { id: 'a', from: 29, to: 130 },
+      slot: { top: 94, height: 58 },
+      moved: { b: -64, c: 0, d: 0 },
+    },
+    {
+      name: 'a row up onto its place',
+      drag: { id: 'c', from: 187, to: 100 },
+      slot: { top: 64, height: 58 },
+      moved: { a: 0, b: 64, d: 0 },
+    },
+    {
+      name: 'the row itself down',
+      drag: { id: 'b', from: 108, to: 190 },
+      slot: { top: 134, height: 76 },
+      moved: { a: 0, c: -94, d: 0 },
+    },
+    {
+      name: 'the row itself up',
+      drag: { id: 'b', from: 108, to: 30 },
+      slot: { top: 6, height: 76 },
+      moved: { a: 94, c: 0, d: 0 },
+    },
+  ])('shows the place where it lands: $name', ({ drag: { id, from, to }, slot, moved }) => {
+    const { drag, part } = setup({ geometry: CHANGED })
+    const grip = part(id, '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', from)
+    pointer(grip, 'pointermove', to)
+
+    expect(drag.slot.value).toEqual(slot)
+    for (const [other, by] of Object.entries(moved)) {
+      expect(drag.styleOf(other)).toMatchObject({
+        transform: by === 0 ? undefined : `translateY(${by}px)`,
+      })
+    }
+    // The row settles exactly in the gap.
+    pointer(grip, 'pointerup', to)
+    expect(drag.styleOf(id)).toMatchObject({
+      transform: `translateY(${slot.top - CHANGED[id]!.top}px)`,
+    })
+  })
+
+  it('keeps the row at the pointer when its margin goes during the drag', () => {
+    const { drag, part, resize } = setupResizable({ geometry: CHANGED })
+    const grip = part('b', '[data-sort-grip]')
+
+    pointer(grip, 'pointerdown', 108)
+    pointer(grip, 'pointermove', 118)
+    resize(GEOMETRY, 6)
+
+    // The row went up by the 6px of its margin; the pointer moved 10px.
+    expect(drag.styleOf('b')).toMatchObject({
+      transform: 'translateY(16px) scale(1.03) rotate(-2deg)',
+    })
+    expect(drag.slot.value).toEqual({ top: 64, height: 76 })
   })
 })
 
