@@ -8,6 +8,7 @@ import {
   ingredientLine,
   ingredientLineProblem,
   type LineFormat,
+  noteRange,
   parseIngredientLine,
   parseIngredientLines,
   quantityText,
@@ -323,6 +324,98 @@ describe('parseIngredientLine', () => {
     expect(parseIngredientLine(line, ',')).toMatchObject({ name: line, quantity: null, note: null })
   })
 
+  // Notations of recipe pages (#457), typed or pasted. Without `sep` a line
+  // reads the same in German and English.
+  it.each<{
+    line: string
+    sep?: DecimalSeparator
+    want: [quantity: number | null, unit: IngredientUnit | null, name: string, note?: string]
+  }>([
+    // The ending is left open, because the page does not know the quantity.
+    { line: '2 Zwiebel(n)', want: [2, 'piece', 'Zwiebeln'] },
+    { line: '1 Zwiebel(n)', want: [1, 'piece', 'Zwiebel'] },
+    { line: '½ Zwiebel(n), rot', want: [0.5, 'piece', 'Zwiebel', 'rot'] },
+    { line: '1-2 Zwiebel(n)', want: [1, 'piece', 'Zwiebeln', '1–2'] },
+    { line: '1 Stück Karotte(n)', want: [1, 'piece', 'Karotte'] },
+    { line: '4 Ei(er), Größe M', want: [4, 'piece', 'Eier', 'Größe M'] },
+    { line: '1 Ei(er), Größe M', want: [1, 'piece', 'Ei', 'Größe M'] },
+    { line: '3 große Karotte/n', want: [3, 'piece', 'große Karotten'] },
+    { line: '300 g Lasagneplatte(n)', want: [300, 'g', 'Lasagneplatten'] },
+    { line: '1 kg Kartoffel(n)', want: [1, 'kg', 'Kartoffeln'] },
+    { line: 'Olive(n)', want: [null, null, 'Oliven'] },
+    { line: '2 egg(s)', want: [2, 'piece', 'eggs'] },
+    { line: '3 Zehe/n Knoblauch', want: [3, 'clove', 'Knoblauch'] },
+    { line: '1 Prise(n) Salz', want: [1, 'pinch', 'Salz'] },
+    { line: '1 Packung(en) Vanillezucker', want: [1, 'pack', 'Vanillezucker'] },
+    { line: '4 Stück(e) Tomate(n)', want: [4, 'piece', 'Tomaten'] },
+    { line: '2 Zehe(n)', want: [2, 'piece', 'Zehen'] },
+    // Not an ending.
+    { line: '1 l Milch (fettarm)', want: [1, 'l', 'Milch (fettarm)'] },
+    { line: '2 Dosen Mais/Erbsen', want: [2, 'can', 'Mais/Erbsen'] },
+    { line: '2 Vitamin(e)drinks', want: [2, 'piece', 'Vitamin(e)drinks'] },
+    { line: 'example.com/en.html', want: [null, null, 'example.com/en.html'] },
+    { line: '1 kg / 2 lb beef', want: [1, 'kg', '/ 2 lb beef'] },
+    // Short unit words.
+    { line: '1 Pkt. Vanillezucker', want: [1, 'pack', 'Vanillezucker'] },
+    { line: '2 Pckg. Backpulver', want: [2, 'pack', 'Backpulver'] },
+    { line: '1 Packg. Hefe', want: [1, 'pack', 'Hefe'] },
+    { line: '1 Pr. Salz', want: [1, 'pinch', 'Salz'] },
+    { line: '1 Msp. Zimt', want: [1, 'piece', 'Msp. Zimt'] },
+    // Thirds and eighths, and the fraction slash U+2044.
+    { line: '⅓ TL Muskat', want: [0.333, 'tsp', 'Muskat'] },
+    { line: '1 ⅔ Dosen Mais', want: [1.667, 'can', 'Mais'] },
+    { line: '⅛ l Milch', want: [0.125, 'l', 'Milch'] },
+    { line: '1⅜ l Milch', want: [1.375, 'l', 'Milch'] },
+    { line: '⅝ l Milch', want: [0.625, 'l', 'Milch'] },
+    { line: '⅞ l Milch', want: [0.875, 'l', 'Milch'] },
+    { line: '⅓–½ TL Zimt', want: [0.333, 'tsp', 'Zimt', '⅓–½'] },
+    { line: '1\u20442 TL Salz', want: [0.5, 'tsp', 'Salz'] },
+    // About so much.
+    { line: 'ca. 200 g Feta', want: [200, 'g', 'Feta', 'ca.'] },
+    { line: 'Ca. 200 g Feta, zerbröselt', want: [200, 'g', 'Feta', 'ca., zerbröselt'] },
+    { line: 'ca.200g Feta', want: [200, 'g', 'Feta', 'ca.'] },
+    { line: 'etwa 2-3 Zwiebel(n)', want: [2, 'piece', 'Zwiebeln', '2–3, etwa'] },
+    { line: 'about ½ l milk', want: [0.5, 'l', 'milk', 'about'] },
+    { line: 'ca. eine Handvoll Rucola', want: [null, null, 'ca. eine Handvoll Rucola'] },
+    { line: '1 Zwiebel, ca. 200 g', want: [1, 'piece', 'Zwiebel', 'ca. 200 g'] },
+    { line: 'Cayennepfeffer', want: [null, null, 'Cayennepfeffer'] },
+    // American for 1½, only in English.
+    { line: '1-1/2 cups flour', sep: '.', want: [1.5, 'piece', 'cups flour'] },
+    { line: '1–3/4 tsp salt', sep: '.', want: [1.75, 'tsp', 'salt'] },
+    { line: '1-½ tsp salt', sep: '.', want: [1.5, 'tsp', 'salt'] },
+    { line: 'about 1-1/2 tsp salt', sep: '.', want: [1.5, 'tsp', 'salt', 'about'] },
+    { line: '1-1/2-2 tsp salt', sep: '.', want: [1.5, 'tsp', 'salt', '1 1/2–2'] },
+    { line: '1-1/2 tsp salt', sep: ',', want: [null, null, '1-1/2 tsp salt'] },
+    // Still ranges in English, or part of the name.
+    { line: '1/2-3/4 tsp salt', sep: '.', want: [0.5, 'tsp', 'salt', '1/2–3/4'] },
+    { line: '1-1 1/2 tsp salt', sep: '.', want: [1, 'tsp', 'salt', '1–1 1/2'] },
+    { line: '1-3/2 tsp salt', sep: '.', want: [1, 'tsp', 'salt', '1–3/2'] },
+    { line: '2-3/4-inch steaks', sep: '.', want: [null, null, '2-3/4-inch steaks'] },
+    { line: '1-1/2 inch ginger', sep: '.', want: [null, null, '1-1/2 inch ginger'] },
+    { line: '1-1/2 to 2 tsp salt', sep: '.', want: [null, null, '1-1/2 to 2 tsp salt'] },
+    { line: '1-1/0 tsp salt', sep: '.', want: [null, null, '1-1/0 tsp salt'] },
+    { line: '1-1/2/2026 bread', sep: '.', want: [null, null, '1-1/2/2026 bread'] },
+    // Stay as they were.
+    { line: '7Up', want: [null, null, '7Up'] },
+    { line: '1 x 400g tin tomatoes', want: [1, 'piece', 'x 400g tin tomatoes'] },
+    { line: '10-12 Lasagneblätter', want: [10, 'piece', 'Lasagneblätter', '10–12'] },
+    { line: '2 leicht geh. EL Mehl', want: [2, 'piece', 'leicht geh. EL Mehl'] },
+    // Check boxes and headings only count when pasting.
+    { line: '▢ 250 g rote Linsen', want: [null, null, '▢ 250 g rote Linsen'] },
+    { line: 'Für die Béchamel', want: [null, null, 'Für die Béchamel'] },
+  ])('reads $line', ({ line, sep, want: [quantity, unit, name, note = null] }) => {
+    for (const [format, own] of [
+      [de, ','],
+      [en, '.'],
+    ] as const) {
+      if (sep && sep !== own) continue
+      const got = parseIngredientLine(line, own)
+      expect(got).toEqual({ name, quantity, unit, note, optional: false })
+      // The line that the editor writes back into the field reads the same.
+      expect(parseIngredientLine(ingredientLine(got!, format), own)).toEqual(got)
+    }
+  })
+
   it('always fills every field it knows', () => {
     expect(parseIngredientLine('Salz', ',')).toEqual({
       name: 'Salz',
@@ -357,11 +450,58 @@ describe('parseIngredientLine with long pasted lines', () => {
     { name: 'digits', line: `${'1'.repeat(100_000)} g Mehl` },
     { name: 'digits at the end of a range', line: `1-${'1'.repeat(100_000)}/x` },
     { name: 'NEL in a range', line: `1${'\u0085'.repeat(100_000)}-2 1/x` },
+    { name: 'open endings', line: `1 ${'a(n'.repeat(30_000)}` },
+    { name: 'letters', line: `1 ${'a'.repeat(100_000)}1` },
+    { name: 'spaces after ca.', line: `ca.${' '.repeat(100_000)}` },
+    { name: 'zeros in a range', line: `1-1,${'0'.repeat(100_000)}1 g Mehl` },
     { name: 'no-break spaces in a range', line: `1-2${'\u00a0'.repeat(100_000)}1/x` },
   ])('$name', ({ line }) => {
     const start = performance.now()
     parseIngredientLine(line, ',')
     expect(performance.now() - start).toBeLessThan(200)
+  })
+
+  it.each([
+    { name: 'open brackets', line: `Für ${'('.repeat(100_000)}` },
+    { name: 'words', line: `Für ${'rote '.repeat(20_000)}x1` },
+    { name: 'spaces in a heading', line: `Für den${' '.repeat(100_000)}Teig 1` },
+  ])('$name when pasting', ({ line }) => {
+    const start = performance.now()
+    readIngredientLines(line, ',')
+    expect(performance.now() - start).toBeLessThan(200)
+  })
+})
+
+// The recipe's language need not fit the text of a range: a copy takes the
+// language of who copies, and the app's may change (#497).
+describe('parseIngredientLine writes a range that every language reads alike', () => {
+  it.each<{ line: string; sep: DecimalSeparator; note: string; end: number }>([
+    { line: '1–1,250 kg Mehl', sep: ',', note: '1–1,25', end: 1.25 },
+    { line: '1-1.250 kg flour', sep: '.', note: '1–1.25', end: 1.25 },
+    { line: '500–1.000 g Mehl', sep: ',', note: '500–1000', end: 1000 },
+    { line: '500-1,000 g flour', sep: '.', note: '500–1000', end: 1000 },
+    { line: '1.000–1.500 g Mehl', sep: ',', note: '1000–1500', end: 1500 },
+    { line: '1,500–2,000 kg Mehl', sep: ',', note: '1,5–2', end: 2 },
+    { line: '0,250–0,500 kg Mehl', sep: ',', note: '0,25–0,5', end: 0.5 },
+    { line: '1,5–2,5 kg Mehl', sep: ',', note: '1,5–2,5', end: 2.5 },
+    { line: '10–100 g Mehl', sep: ',', note: '10–100', end: 100 },
+    // Without its zero it would look like 1125 in English.
+    { line: '1–1,1250 kg Mehl', sep: ',', note: '1–1,1250', end: 1.125 },
+  ])('$line', ({ line, sep, note, end }) => {
+    const got = parseIngredientLine(line, sep)!
+
+    expect(got.note).toBe(note)
+    for (const recipeSeparator of [',', '.'] as const) {
+      expect(noteRange(got.note, got.quantity!, recipeSeparator)?.end).toBe(end)
+    }
+  })
+
+  it('leaves three real decimals, which stay open', () => {
+    expect(parseIngredientLine('1–1,125 kg Mehl', ',')!.note).toBe('1–1,125')
+  })
+
+  it('leaves a range that is in the note already', () => {
+    expect(parseIngredientLine('1 kg Mehl, 1–1,250', ',')!.note).toBe('1–1,250')
   })
 })
 
@@ -391,10 +531,59 @@ describe('parseIngredientLines', () => {
     { line: '-', sep: ',', want: null },
     { line: '•', sep: ',', want: null },
     { line: '- Zutaten:', sep: ',', want: null },
+    { line: '▪ 2 Eier', sep: ',', want: [2, 'Eier'] },
+    // Check boxes of recipe pages and notes.
+    { line: '▢ 250 g rote Linsen', sep: ',', want: [250, 'rote Linsen'] },
+    { line: '▢250 g rote Linsen', sep: ',', want: [250, 'rote Linsen'] },
+    { line: '▢\u00a01 Zwiebel(n)', sep: ',', want: [1, 'Zwiebel'] },
+    { line: '☑\uFE0F 2 Eier', sep: ',', want: [2, 'Eier'] },
+    { line: '[ ] 2 Eier', sep: ',', want: [2, 'Eier'] },
+    { line: '- [x] 2 Eier', sep: ',', want: [2, 'Eier'] },
+    { line: '▢', sep: ',', want: null },
+    { line: '▢ Salz', sep: ',', want: [null, 'Salz'] },
   ])('reads "$line" without its list sign', ({ line, sep, want }) => {
     const got = parseIngredientLines(line, sep)
 
     expect(got.map((i) => [i.quantity, i.name])).toEqual(want ? [want] : [])
+  })
+
+  it.each([
+    'Für die Béchamel',
+    'Für den Teig',
+    'Für den Teig'.normalize('NFD'),
+    'FÜR DEN TEIG',
+    'Für die helle Soße',
+    'Für Teig und Streusel',
+    'Für den Teig & die Füllung',
+    'Für die Béchamel (alternativ gekaufte)',
+    '▢ Für den Belag',
+    'Zum Bestreuen',
+    'Außerdem',
+    'Zutaten',
+    'Zutaten für 4 Personen',
+    'Zutaten für den Teig',
+    'For the sauce',
+    'For the cheese sauce',
+    'For the Filling and the topping',
+    'Ingredients',
+  ])('skips the heading "%s"', (line) => {
+    expect(parseIngredientLines(line, ',')).toEqual([])
+  })
+
+  it.each([
+    'Für die Form Butter',
+    'Für die Form etwas Butter',
+    'Für die Form weiche Butter',
+    'Für den Teig, kalt',
+    'Zum Bestreuen Puderzucker',
+    'Außerdem Salz',
+    'Fett für die Form',
+    'Butter for the pan',
+    'Forelle',
+    'Cashew-Sauce',
+    'Zutatenmix',
+  ])('keeps "%s", which may name an ingredient', (line) => {
+    expect(parseIngredientLines(line, ',')).toHaveLength(1)
   })
 
   it('numbers the lines it reads as they stand in the text, empty ones too', () => {
