@@ -12,6 +12,7 @@ import { useRecipesStore, type SaveOptions, type SaveResult } from '@/stores/rec
 import { useToastsStore } from '@/stores/toasts'
 import type { Recipe, RecipeVisibility } from '@/types/api'
 
+import { useBackToRecipes } from './useBackToRecipes'
 import { useErrorText } from './useErrorMessage'
 import type { RecipeDraftControl } from './useRecipeDraft'
 
@@ -85,6 +86,7 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
   const toasts = useToastsStore()
   const errorText = useErrorText()
   const groups = useGroupsStore()
+  const toRecipes = useBackToRecipes()
   const saving = ref(false)
   /** The newest version after a conflict, while its sheet is open. */
   const conflict = shallowRef<Recipe | null>(null)
@@ -96,10 +98,6 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
   onScopeDispose(() => {
     open = false
   })
-
-  function leave() {
-    if (open) void backOrReplace(router, { name: 'recipes' })
-  }
 
   // To the read page of the saved recipe; back from there is where the
   // editor was opened from, not the editor.
@@ -177,7 +175,7 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
         return
       case 'noDraft':
         toasts.show({ kind: 'info', text: t('recipes.editor.save.noDraft') })
-        return leave()
+        return toRecipes.go()
     }
   }
 
@@ -235,7 +233,7 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
       // The store holds `current` since the conflict: the new draft starts
       // from it, and opens at the end, where the user was.
       const started = await recipes.startEdit(draft.id)
-      if (!started) return leave()
+      if (!started) return toRecipes.go()
       fresh = goOnWith(started, { ...draft.editor.value, screen: 'end', active: 0, line: '' })
     } finally {
       saving.value = false
@@ -320,7 +318,7 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     gone.value = false
     draft.flush()
     const renamed = recipes.keepAsNew(draft.id)
-    if (!renamed) return leave()
+    if (!renamed) return toRecipes.go()
     targets.replaceDraft(renamed, 'saveAsNew', 'save')
   }
 
@@ -330,11 +328,11 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
     gone.value = false
   }
 
-  /** After `gone`: throws the draft away and goes to the list. */
+  /** After `gone`: throws the draft away and goes to the recipes. */
   function discard() {
     gone.value = false
     recipes.discardDraft(draft.id)
-    leave()
+    toRecipes.go()
   }
 
   return {

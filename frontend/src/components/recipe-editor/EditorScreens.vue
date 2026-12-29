@@ -40,6 +40,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   save: []
   close: []
+  /** Only the two columns have the link to the recipes. */
+  recipes: []
   image: []
   delete: []
   keep: []

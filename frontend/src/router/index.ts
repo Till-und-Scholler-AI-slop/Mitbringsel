@@ -24,6 +24,7 @@ import {
   START_BEHIND,
   type OverlayFallback,
 } from './overlayReturn'
+import { installRecipesReturn } from './recipesReturn'
 import { scrollBehavior } from './scroll'
 
 declare module 'vue-router' {
@@ -182,6 +183,7 @@ export function createAppRouter(
   })
 
   installOverlayReturn(router)
+  installRecipesReturn(router)
 
   return router
 }

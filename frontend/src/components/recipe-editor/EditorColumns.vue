@@ -30,6 +30,7 @@ defineProps<{ status: string; saving: boolean; resumed: Resumed | null; deletabl
 defineEmits<{
   save: []
   close: []
+  recipes: []
   image: []
   delete: []
   keep: []
@@ -97,6 +98,7 @@ defineExpose<EditorLayout>({
       :status="status"
       :saving="saving"
       @close="$emit('close')"
+      @recipes="$emit('recipes')"
       @save="$emit('save')"
     />
 

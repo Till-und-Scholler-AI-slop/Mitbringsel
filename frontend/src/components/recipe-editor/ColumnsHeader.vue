@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
 
+import { useBackToRecipes } from '@/composables/useBackToRecipes'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 import { trimSpace } from '@/services/recipeContent'
@@ -18,7 +18,7 @@ import SaveButton from './SaveButton.vue'
 // "Speichern" stays usable, busy; offline the status line says why it is
 // locked.
 defineProps<{ status: string; saving: boolean }>()
-defineEmits<{ close: []; save: [] }>()
+defineEmits<{ close: []; recipes: []; save: [] }>()
 
 const { t } = useI18n()
 const { online } = useOnlineStatus()
@@ -27,6 +27,7 @@ const recipes = useRecipesStore()
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const saveButton = useTemplateRef<InstanceType<typeof SaveButton>>('saveButton')
 const statusId = useId()
+const { href } = useBackToRecipes()
 
 const crumb = computed(() => {
   if (!draft.edit) return t('recipes.editor.newTitle')
@@ -48,9 +49,10 @@ defineExpose({
       <nav :aria-label="t('recipes.editor.crumbs')">
         <ol class="crumbs">
           <li>
-            <RouterLink class="crumb-link" :to="{ name: 'recipes' }">
+            <!-- exact: with a modifier key the browser opens the link itself. -->
+            <a class="crumb-link" :href="href" @click.exact.prevent="$emit('recipes')">
               {{ t('recipes.title') }}
-            </RouterLink>
+            </a>
             <span class="separator" aria-hidden="true">›</span>
           </li>
           <li aria-current="page">
