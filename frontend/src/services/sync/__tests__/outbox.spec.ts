@@ -404,7 +404,9 @@ describe('outbox', () => {
       expect(store.changes()).toEqual([])
     })
 
-    it('counts deleting an item that is gone already as sent', async () => {
+    // Deleted already, or not in the household any more: the store cannot take
+    // that for a deletion (#561). Deleting twice is no error on the server.
+    it('reports deleting an item the server does not find as refused', async () => {
       items.remove.mockRejectedValueOnce(new ApiError('ITEM_NOT_FOUND', 404))
       const onSent = vi.fn()
       const onRejected = vi.fn()
@@ -413,8 +415,10 @@ describe('outbox', () => {
       await outbox.enqueue(removal('milk'))
       await settle()
 
-      expect(onSent).toHaveBeenCalledWith(expect.anything(), { kind: 'remove' })
-      expect(onRejected).not.toHaveBeenCalled()
+      expect(onRejected.mock.calls[0]![0].change).toEqual(removal('milk'))
+      expect(onRejected.mock.calls[0]![1]).toMatchObject({ code: 'ITEM_NOT_FOUND' })
+      expect(onSent).not.toHaveBeenCalled()
+      expect(store.changes()).toEqual([])
     })
 
     it('goes on when a callback throws', async () => {
