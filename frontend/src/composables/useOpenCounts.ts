@@ -32,7 +32,8 @@ function emptyCounts(status: LoadStatus, errorCode: string | null): boolean {
  *   (`lists.knows`, for the same reason, #595) and every active list in it has
  *   a known item count. Archived lists do not count and never block the sum.
  * - A household the device stored without lists counts like a list stored as
- *   empty.
+ *   empty. The list view and "Liste wählen" take from here (`listsSettled`)
+ *   whether to say "no list yet" (#610).
  */
 export function useOpenCounts() {
   const lists = useListsStore()
@@ -50,15 +51,20 @@ export function useOpenCounts() {
     return items.openItems(listId).length
   }
 
+  /**
+   * Whether a household without lists in the store really has none, as far as
+   * anyone can tell: the server said so, or loading failed and the device
+   * stored it like that. False while loading, if the household is gone, and
+   * if the store does not know its lists.
+   */
+  function listsSettled(groupId: string): boolean {
+    return lists.knows(groupId) && emptyCounts(lists.statusOf(groupId), lists.errorCodeOf(groupId))
+  }
+
   /** Sum of open items across all active lists of a household, or null while unknown. */
   function openInGroup(groupId: string): number | null {
     if (!lists.knows(groupId)) return null
-    if (
-      lists.listsOf(groupId).length === 0 &&
-      !emptyCounts(lists.statusOf(groupId), lists.errorCodeOf(groupId))
-    ) {
-      return null
-    }
+    if (lists.listsOf(groupId).length === 0 && !listsSettled(groupId)) return null
     let total = 0
     for (const list of lists.activeLists(groupId)) {
       const count = openInList(list.id)
@@ -70,5 +76,5 @@ export function useOpenCounts() {
     return total
   }
 
-  return { openInList, openInGroup }
+  return { openInList, openInGroup, listsSettled }
 }

@@ -76,17 +76,22 @@ const grouped = useGroupedList(() => props.listId)
 const active = computed(() => lists.activeLists(props.groupId))
 const archived = computed(() => lists.archivedLists(props.groupId))
 
+const { openInList, listsSettled } = useOpenCounts()
+
 const state = computed<ViewState>(() => {
   if (list.value) return 'ready'
   // Without a list the view moves on as soon as there is one to open.
   if (!props.listId && active.value.length > 0) return 'loading'
   const status = lists.statusOf(props.groupId)
-  if (status === 'error') return 'failed'
+  // Offline, a household known to have no list looks empty (#610). A list in
+  // the URL may be newer than what the device stored, so that stays an error.
+  if (status === 'error') {
+    return !props.listId && listsSettled(props.groupId) ? 'noLists' : 'failed'
+  }
   if (status !== 'ready') return 'loading'
   return props.listId ? 'missing' : 'noLists'
 })
 
-const { openInList } = useOpenCounts()
 const openCounts = computed(() =>
   Object.fromEntries(active.value.map((entry) => [entry.id, openInList(entry.id)])),
 )

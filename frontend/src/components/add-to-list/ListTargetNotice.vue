@@ -10,6 +10,7 @@ import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import type { ListTargetsState } from '@/composables/useListTargets'
+import { useOpenCounts } from '@/composables/useOpenCounts'
 import { useGroupsStore } from '@/stores/groups'
 import { useListsStore } from '@/stores/lists'
 
@@ -22,13 +23,18 @@ const { t } = useI18n()
 const router = useRouter()
 const groups = useGroupsStore()
 const lists = useListsStore()
+const { listsSettled } = useOpenCounts()
 
 const firstGroup = computed(() => groups.groups[0])
-// The households themselves, or else the first one whose lists failed.
+// The households themselves, or else the first one whose lists are missing.
+// Not one known to have none: its load failed too, but it is not the reason.
 const error = useErrorMessage(
   () =>
     (groups.groups.length === 0 ? groups.errorCode : null) ??
-    groups.groups.map(({ id }) => lists.errorCodeOf(id)).find((code) => code !== null) ??
+    groups.groups
+      .filter(({ id }) => !listsSettled(id))
+      .map(({ id }) => lists.errorCodeOf(id))
+      .find((code) => code !== null) ??
     null,
 )
 </script>

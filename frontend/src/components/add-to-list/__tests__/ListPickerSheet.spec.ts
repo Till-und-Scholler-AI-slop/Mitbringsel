@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 
+import { createAppI18n } from '@/i18n'
 import { ApiError } from '@/services/api/client'
 import { rememberTarget } from '@/services/recentTargets'
 import { makeGroup, makeItem, makeList } from '@/test/fixtures'
@@ -277,6 +278,46 @@ describe('ListPickerSheet', () => {
     answer.resolve(listsOf(family, 1))
     await flushPromises()
     expect(wrapper.findAll('.row')).toHaveLength(2)
+  })
+
+  describe('offline, with a household stored without lists (#610)', () => {
+    function stored(lists: Record<string, List[]>) {
+      serve([
+        [home, null],
+        [family, null],
+      ])
+      fake.storage.readLists.mockImplementation((_, groupId) =>
+        Promise.resolve(lists[groupId] ?? null),
+      )
+    }
+
+    it('shows only the household with lists, without an error', async () => {
+      stored({ g1: [], g2: listsOf(family, 1) })
+      const { wrapper } = await openPicker()
+      expect(sections(wrapper)).toEqual([{ title: family.name, rows: ['Liste 1, Familie Müller'] }])
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    })
+
+    it('says that there is no list yet when no household has one', async () => {
+      stored({ g1: [], g2: [] })
+      const { wrapper } = await openPicker()
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(wrapper.get('.empty-state h2').text()).toBe('Noch keine Liste')
+      expect(wrapper.get('.base-button').text()).toBe('Zu „WG Kaiserstraße“')
+    })
+
+    it('names the reason of the household that is missing, not of the empty one', async () => {
+      stored({ g1: [] })
+      fake.services.lists.list.mockImplementation((groupId) =>
+        Promise.reject(
+          groupId === 'g1' ? new ApiError('NETWORK') : new ApiError('GROUP_NOT_FOUND', 404),
+        ),
+      )
+      const { wrapper } = await openPicker()
+      const { t } = createAppI18n(['de'], null).global
+      expect(wrapper.get('[role="alert"]').text()).toContain(t('errors.GROUP_NOT_FOUND'))
+      expect(wrapper.get('[role="alert"]').text()).not.toContain(t('errors.NETWORK'))
+    })
   })
 
   it('leads to the start page without a household', async () => {
