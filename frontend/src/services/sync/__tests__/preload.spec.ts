@@ -1,10 +1,27 @@
-import { describe, expect, it, vi } from 'vitest'
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 
+import type { GroupsService } from '@/services/api/groups'
+import type { ItemsService } from '@/services/api/items'
+import type { ListsService } from '@/services/api/lists'
+import {
+  createLocalData,
+  LOCAL_DATA_DB_NAME,
+  LOCAL_DATA_DB_VERSION,
+  type LocalData,
+} from '@/services/storage/localData'
+import { defineGroupsStore } from '@/stores/groups'
+import { defineItemsStore } from '@/stores/items'
+import { defineListsStore } from '@/stores/lists'
+import { makeGroup, makeItem, makeList, makeUser } from '@/test/fixtures'
 import { deferred } from '@/test/helpers'
 import type { ServerMessage } from '@/types/api'
 
 import { installPreload, type PreloadTarget } from '../preload'
+import { createFakeOutbox } from './fakeOutbox'
 import { createFakeServerEvents } from './fakeServerEvents'
 
 const READY: ServerMessage = { type: 'ready' }
@@ -16,10 +33,13 @@ const READY: ServerMessage = { type: 'ready' }
 function fakeTarget() {
   const user = { id: 'anna' as string | null }
   const features = { recipes: true }
+  const socket = { connected: true }
   const covered: Record<string, string[]> = { g1: ['l1', 'l2'], g2: ['l3'] }
   return {
     user,
     features,
+    socket,
+    connected: () => socket.connected,
     userId: vi.fn<PreloadTarget['userId']>(() => user.id),
     loadGroups: vi.fn<PreloadTarget['loadGroups']>(() => Promise.resolve()),
     groupIds: vi.fn<PreloadTarget['groupIds']>(() => ['g1', 'g2']),
@@ -36,8 +56,15 @@ function fakeTarget() {
 
 function setup(target = fakeTarget()) {
   const events = createFakeServerEvents()
-  const stop = installPreload(events, target)
-  return { target, events, stop }
+  const lateListeners = new Set<() => void>()
+  const stop = installPreload(events, target, {
+    onOpenedLate(listener) {
+      lateListeners.add(listener)
+      return () => lateListeners.delete(listener)
+    },
+  })
+  const openLate = () => lateListeners.forEach((listener) => listener())
+  return { target, events, stop, openLate }
 }
 
 describe('installPreload', () => {
@@ -206,14 +233,164 @@ describe('installPreload', () => {
     expect(target.reloadItems).not.toHaveBeenCalled()
   })
 
+  it('loads everything again when the database opened late', async () => {
+    const { target, events, openLate } = setup()
+    events.emit(READY)
+    await flushPromises()
+
+    openLate()
+    await flushPromises()
+
+    expect(target.loadGroups).toHaveBeenCalledTimes(2)
+    expect(target.loadLists.mock.calls).toEqual([['g1'], ['g2'], ['g1'], ['g2']])
+    expect(target.reloadItems).toHaveBeenCalledTimes(2)
+  })
+
+  it('loads nothing when the database opened late without a connection', async () => {
+    const target = fakeTarget()
+    target.socket.connected = false
+    const { openLate } = setup(target)
+
+    openLate()
+    await flushPromises()
+
+    expect(target.loadGroups).not.toHaveBeenCalled()
+  })
+
   it('stops listening when stopped', async () => {
-    const { target, events, stop } = setup()
+    const { target, events, stop, openLate } = setup()
 
     stop()
     events.emit(READY)
+    openLate()
     await flushPromises()
 
     expect(events.count('ready')).toBe(0)
     expect(target.loadGroups).not.toHaveBeenCalled()
+  })
+})
+
+// The real stores on the real localData: a tab of an older app version blocks
+// the database while they load, so nothing of it is stored (#568).
+describe('installPreload: a database that opens late', () => {
+  const ANNA = '0190a8c4-0000-7000-8000-00000000000a'
+  const BEN = '0190a8c4-0000-7000-8000-00000000000b'
+  const HOUSEHOLD = makeGroup({ id: 'g1', name: 'WG' })
+  const LIST = makeList({ id: 'l1', groupId: 'g1', name: 'Supermarkt' })
+  const MILK = makeItem({ id: 'i1', listId: 'l1', name: 'Milch' })
+
+  let blockingTab: IDBDatabase
+  let data: LocalData
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    indexedDB = new IDBFactory()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    blockingTab.close()
+    vi.restoreAllMocks()
+  })
+
+  // The database belongs to `owner`, who has stored an older state.
+  async function blockedDatabase(owner: string) {
+    const older = LOCAL_DATA_DB_VERSION - 1
+    const old = createLocalData(LOCAL_DATA_DB_NAME, older)
+    await old.claim(makeUser({ id: owner }))
+    await old.writeGroups(owner, [makeGroup({ id: 'g1', name: 'Alt' })])
+    await old.writeLists(owner, 'g1', [makeList({ id: 'l0', groupId: 'g1', name: 'Alt' })])
+    blockingTab = await new Promise((resolve, reject) => {
+      const req = indexedDB.open(LOCAL_DATA_DB_NAME, older)
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error as Error)
+    })
+    data = createLocalData(LOCAL_DATA_DB_NAME, LOCAL_DATA_DB_VERSION, 10)
+  }
+
+  // Anna's stores, preloaded once while the database is blocked.
+  async function preloaded() {
+    const events = createFakeServerEvents()
+    const user = () => ANNA
+    const items = defineItemsStore(
+      {
+        list: vi.fn(() => Promise.resolve([MILK])),
+        listGroup: vi.fn(() => Promise.resolve({ listIds: ['l1'], items: [MILK] })),
+      } as Partial<ItemsService> as ItemsService,
+      user,
+      events,
+      data,
+      { openOutbox: createFakeOutbox().open },
+    )()
+    const lists = defineListsStore(
+      { list: vi.fn(() => Promise.resolve([LIST])) } as Partial<ListsService> as ListsService,
+      user,
+      events,
+      items.forgetList,
+      data,
+    )()
+    const groups = defineGroupsStore(
+      {
+        list: vi.fn(() => Promise.resolve([HOUSEHOLD])),
+      } as Partial<GroupsService> as GroupsService,
+      user,
+      events,
+      lists.forgetGroup,
+      data,
+    )()
+    const reloadItems = vi.fn((skip: ReadonlySet<string>) => items.reloadLoaded(skip))
+    installPreload(
+      events,
+      {
+        userId: user,
+        connected: () => true,
+        loadGroups: groups.load,
+        groupIds: () => groups.groups.map((group) => group.id),
+        loadLists: lists.load,
+        loadGroupItems: items.loadGroup,
+        loadSuggestions: () => Promise.resolve(),
+        reloadItems,
+        recipesEnabled: () => false,
+        syncRecipes: () => Promise.resolve(),
+      },
+      data,
+    )
+    events.emit(READY)
+    await vi.waitFor(() => expect(reloadItems).toHaveBeenCalledTimes(1))
+    // Until the stores have given up on the database.
+    expect(await data.readMe()).toBeNull()
+  }
+
+  async function openLate() {
+    const opened = new Promise<void>((resolve) => data.onOpenedLate(resolve))
+    blockingTab.close()
+    await opened
+  }
+
+  const stored = async () => ({
+    groups: await data.readGroups(ANNA),
+    lists: await data.readLists(ANNA, 'g1'),
+    items: await data.readItems(ANNA, 'l1'),
+  })
+  const LOADED = { groups: [HOUSEHOLD], lists: [LIST], items: [MILK] }
+
+  it('stores what was loaded while it was blocked', async () => {
+    await blockedDatabase(ANNA)
+    await preloaded()
+
+    await openLate()
+
+    await vi.waitFor(async () => expect(await stored()).toEqual(LOADED))
+  })
+
+  it('stores it after the claim if the database belonged to someone else', async () => {
+    await blockedDatabase(BEN)
+    await preloaded()
+
+    await openLate()
+    await flushPromises()
+    // As the auth store does once it asked the server.
+    await data.claim(makeUser({ id: ANNA }))
+
+    await vi.waitFor(async () => expect(await stored()).toEqual(LOADED))
   })
 })

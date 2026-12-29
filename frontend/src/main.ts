@@ -42,7 +42,8 @@ useSyncStore()
 
 // After every `ready`, load households, lists and items again, those of
 // every household, so they are on the device when the network goes away,
-// and the own recipes where the server serves them.
+// and the own recipes where the server serves them. Also if the database of
+// the device opened late.
 const auth = useAuthStore()
 const groups = useGroupsStore()
 const lists = useListsStore()
@@ -51,6 +52,7 @@ const suggestions = useSuggestionsStore()
 const recipes = useRecipesStore()
 installPreload(liveSocket, {
   userId: () => auth.user?.id ?? null,
+  connected: () => liveSocket.status === 'connected',
   loadGroups: () => groups.load(),
   groupIds: () => groups.groups.map((group) => group.id),
   loadLists: (groupId) => lists.load(groupId),

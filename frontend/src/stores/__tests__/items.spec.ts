@@ -4782,6 +4782,7 @@ describe('items store: real outbox integration', () => {
     })()
     const stopPreload = installPreload(events, {
       userId: () => ANNA,
+      connected: () => true,
       loadGroups: () => Promise.resolve(),
       groupIds: () => ['g1'],
       loadLists: () => Promise.resolve(),
@@ -4872,6 +4873,7 @@ describe('items store: real outbox integration', () => {
     })()
     const stopPreload = installPreload(events, {
       userId: () => ANNA,
+      connected: () => true,
       loadGroups: () => Promise.resolve(),
       groupIds: () => ['g1'],
       loadLists: () => Promise.resolve(),
