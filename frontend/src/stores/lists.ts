@@ -1,4 +1,4 @@
-import { ref, toRaw, watch } from 'vue'
+import { reactive, ref, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 
 import { apiErrorCode } from '@/services/api/client'
@@ -63,7 +63,7 @@ interface GroupLists {
  * the groups store: the first load of a group reads them next to the
  * request, they only fill what the store does not hold, the status stays
  * `loading` until the server answers, and the store writes the lists of a
- * group back whenever a state from the server changed them.
+ * group it knows() back whenever a state from the server changed them.
  */
 
 /** The part of the local storage the lists store uses. */
@@ -107,10 +107,10 @@ export function defineListsStore(
 
     // Writes to the local storage, coalesced (see persistQueue).
     const persistQueue = createPersistQueue()
-    // Groups whose lists the store holds as the device or the server knows
-    // them: the stored lists were read, or a load answer was applied. Before
-    // that, writing would replace the stored lists with a partial state.
-    const holdsState = new Set<string>()
+    // Groups of which the server or the device told us the lists; see knows().
+    // Only these are written to the device, see persist(). Reactive, because
+    // the sidebar shows a number only for them (useOpenCounts).
+    const knownGroups = reactive(new Set<string>())
 
     function reset() {
       generation++
@@ -120,7 +120,7 @@ export function defineListsStore(
       appliedLoadStart.clear()
       deletions.clear()
       selfDeleting.clear()
-      holdsState.clear()
+      knownGroups.clear()
       persistQueue.clear()
     }
 
@@ -129,9 +129,16 @@ export function defineListsStore(
     // Writes the lists of the group to the device once the current code is
     // done. The user is taken now: the storage ignores writes for another
     // owner. A group dropped meanwhile is not written (forgetGroup removed it).
+    //
+    // Only a group the store knows: of any other it has just the lists that
+    // arrived by an event or answer, and the next start would take this part
+    // for all of them (#595). It could also replace the full state on the
+    // device, and writeLists deletes the items of every list that is missing:
+    // before the stored lists were read, if the database opened too late for
+    // that, or if another tab stored them since.
     function persist(groupId: string) {
       const userId = currentUserId()
-      if (!holdsState.has(groupId) || !userId) {
+      if (!knownGroups.has(groupId) || !userId) {
         return
       }
       persistQueue.schedule(groupId, () => {
@@ -155,8 +162,9 @@ export function defineListsStore(
       if (started !== generation || !entry || appliedLoadStart.has(groupId)) {
         return
       }
-      holdsState.add(groupId)
+      // null: nothing stored, or the database is not open yet.
       if (stored) {
+        knownGroups.add(groupId)
         mergeStored(entry, stored)
       }
     }
@@ -199,6 +207,16 @@ export function defineListsStore(
 
     function errorCodeOf(groupId: string): string | null {
       return byGroup.value[groupId]?.errorCode ?? null
+    }
+
+    /**
+     * Whether the server or the device told us the lists of the group. If
+     * not, listsOf() may lack lists, mostly all of them: the group is not
+     * loaded yet, or we are offline with nothing stored. Stays true when
+     * loading it again fails.
+     */
+    function knows(groupId: string): boolean {
+      return knownGroups.has(groupId)
     }
 
     /** Finds a list in any group that was loaded. */
@@ -271,7 +289,7 @@ export function defineListsStore(
     function forgetGroup(groupId: string) {
       // Also when the group was never loaded: the device may still hold its
       // lists from an earlier visit.
-      holdsState.delete(groupId)
+      knownGroups.delete(groupId)
       const userId = currentUserId()
       if (userId) {
         persistQueue.schedule(groupId, () => storage.removeLists(userId, groupId))
@@ -353,8 +371,13 @@ export function defineListsStore(
           return
         }
         mergeLoaded(entry, loaded, startedAt)
-        holdsState.add(groupId)
-        persist(groupId)
+        // Not for a group forgotten meanwhile: forgetGroup removed its stored
+        // lists, and after a new invitation this late answer must not make
+        // the store take a part of them for all.
+        if (byGroup.value[groupId] === entry) {
+          knownGroups.add(groupId)
+          persist(groupId)
+        }
         entry.status = 'ready'
       } catch (err) {
         // Offline the request fails at once: wait for the stored lists, so
@@ -441,6 +464,7 @@ export function defineListsStore(
       archivedLists,
       statusOf,
       errorCodeOf,
+      knows,
       byId,
       deletionOf,
       load,
