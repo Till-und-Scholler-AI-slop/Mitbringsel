@@ -321,6 +321,10 @@ export function defineItemsStore(
     // The start of the newest load whose answer was applied, per list. An
     // answer of a load that started before it is outdated.
     const appliedLoadStart = new Map<string, number>()
+    // The reading of the stored items of a list by its first load. Every
+    // load that fails waits for it, not only the first: a failure counts as
+    // the newest load, and restore() would drop the stored state after it (#623).
+    const restoring = new Map<string, Promise<void>>()
     // When forgetList() dropped a list. The answer of a household that
     // started before must not bring the list back: the list is gone.
     const forgottenAt = new Map<string, number>()
@@ -382,6 +386,7 @@ export function defineItemsStore(
       refusedIds.clear()
       touchedAt.clear()
       appliedLoadStart.clear()
+      restoring.clear()
       forgottenAt.clear()
       missedAt.clear()
       holdsState.clear()
@@ -949,7 +954,9 @@ export function defineItemsStore(
       const started = generation
       const startedAt = ++clock
       const entry = ensure(listId)
-      const restoring = entry.status === 'idle' ? restore(listId, started) : null
+      if (entry.status === 'idle') {
+        restoring.set(listId, restore(listId, started))
+      }
       if (entry.status !== 'ready') {
         entry.status = 'loading'
       }
@@ -979,7 +986,7 @@ export function defineItemsStore(
       } catch (err) {
         // Offline the request fails at once: wait for the stored items, so
         // the screen does not show the error before they are there.
-        await restoring
+        await restoring.get(listId)
         if (!isCurrentLoad(started, listId, startedAt)) {
           return
         }
