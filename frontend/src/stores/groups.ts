@@ -48,7 +48,8 @@ const LOAD_KEY = 'groups'
  * hold, and the server answer stays the truth (it drops a stored group the
  * user is no longer in). The status stays `loading` until the server
  * answers, so a stored state never counts as the server's. The store writes
- * its groups back whenever a state from the server changed them.
+ * its groups back whenever a state from the server changed them, but only
+ * once it knows all of them.
  */
 
 /** The part of the local storage the groups store uses. */
@@ -90,10 +91,13 @@ export function defineGroupsStore(
 
     // Writes to the local storage, coalesced (see persistQueue).
     const persistQueue = createPersistQueue()
-    // True once the store holds what the device or the server knows: the
-    // stored groups were read, or a load answer was applied. Before that,
-    // writing would replace the stored groups with a partial state, e.g.
-    // only a group created before the stored ones were read.
+    // True once the store holds what the device or the server knows: stored
+    // groups were read (also none), or a load answer was applied. Before
+    // that it has at most the groups the user just created, and the next
+    // start would take this part for all of them (#604). It could also
+    // replace the full state on the device: before the stored groups were
+    // read, if the database opened too late for that, or if another tab
+    // stored them since.
     let holdsState = false
 
     // A logical clock (a counter, not a time): touchedAt says when a group
@@ -145,8 +149,9 @@ export function defineGroupsStore(
       if (started !== generation || appliedLoadStart.has(LOAD_KEY)) {
         return
       }
-      holdsState = true
+      // null: nothing stored, or the database is not open yet.
       if (stored) {
+        holdsState = true
         mergeStored(stored)
       }
     }

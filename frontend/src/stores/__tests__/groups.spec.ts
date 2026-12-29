@@ -806,3 +806,72 @@ describe('groups store: storage on the device', () => {
     expect(store.groups).toEqual([])
   })
 })
+
+// What the device holds counts as all households after the next start, so a
+// part must never be stored (#604).
+describe('groups store: partly known groups on the device', () => {
+  // Loading failed and the device had nothing stored.
+  async function setupUnknown() {
+    const service = fakeService([group('g1', 'WG'), group('g2', 'Familie')])
+    service.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+    const storage = fakeStorage()
+    const context = setup(service, ANNA, storage)
+    await context.store.load()
+    return { ...context, service, storage }
+  }
+
+  it('shows its own new group but does not store it', async () => {
+    const { store, storage } = await setupUnknown()
+
+    await store.create('Neu')
+    await flushPromises()
+
+    expect(store.groups.map((g) => g.name)).toEqual(['Neu'])
+    expect(storage.groups).toBeNull()
+  })
+
+  it('does not store "no groups" when its only known group is deleted', async () => {
+    const { store, storage } = await setupUnknown()
+    await store.create('Neu')
+
+    await store.remove('g-new')
+    await flushPromises()
+
+    expect(store.groups).toEqual([])
+    expect(storage.groups).toBeNull()
+  })
+
+  it('leaves alone what another tab stored meanwhile', async () => {
+    const { store, storage } = await setupUnknown()
+    storage.groups = [group('g1', 'WG'), group('g2', 'Familie')]
+
+    await store.create('Neu')
+    await flushPromises()
+
+    expect(storage.groups.map((g) => g.name)).toEqual(['WG', 'Familie'])
+  })
+
+  it('stores all groups once loading works', async () => {
+    const { store, service, storage } = await setupUnknown()
+    const created = await store.create('Neu')
+    service.list.mockResolvedValueOnce([group('g1', 'WG'), group('g2', 'Familie'), created])
+
+    await store.load()
+    await flushPromises()
+
+    expect(storage.groups?.map((g) => g.name)).toEqual(['WG', 'Familie', 'Neu'])
+  })
+
+  it('goes on storing when the device knows that there were no groups', async () => {
+    const service = fakeService()
+    service.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+    const storage = fakeStorage([])
+    const { store } = setup(service, ANNA, storage)
+    await store.load()
+
+    await store.create('Neu')
+    await flushPromises()
+
+    expect(storage.groups?.map((g) => g.name)).toEqual(['Neu'])
+  })
+})
