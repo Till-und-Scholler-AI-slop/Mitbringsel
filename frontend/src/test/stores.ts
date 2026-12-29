@@ -155,6 +155,7 @@ function createFakeLocalData(): MockedService<LocalData> {
     writeGroups: vi.fn<LocalData['writeGroups']>().mockResolvedValue(undefined),
     readLists: vi.fn<LocalData['readLists']>().mockResolvedValue(null),
     writeLists: vi.fn<LocalData['writeLists']>().mockResolvedValue(undefined),
+    updateLists: vi.fn<LocalData['updateLists']>().mockResolvedValue(undefined),
     removeLists: vi.fn<LocalData['removeLists']>().mockResolvedValue(undefined),
     readItems: vi.fn<LocalData['readItems']>().mockResolvedValue(null),
     writeItems: vi.fn<LocalData['writeItems']>().mockResolvedValue(undefined),
