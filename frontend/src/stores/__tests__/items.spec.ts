@@ -3101,19 +3101,23 @@ describe('items store: removing checked items', () => {
     expect(rejections).toEqual([{ kind: 'removeChecked', code: 'INVALID_REQUEST' }])
   })
 
-  it('silently drops LIST_NOT_FOUND without reporting', async () => {
-    const { store, outbox } = setup(fakeService(shopping()))
-    const rejections: ItemRejection[] = []
-    store.onRejected((r) => rejections.push(r))
-    await store.load('l1')
+  // The second one if the list is deleted at the same moment (#458).
+  it.each(['ITEM_NOT_FOUND', 'LIST_NOT_FOUND'])(
+    'reports nothing if the list is gone (%s)',
+    async (code) => {
+      const { store, outbox } = setup(fakeService(shopping()))
+      const rejections: ItemRejection[] = []
+      store.onRejected((r) => rejections.push(r))
+      await store.load('l1')
 
-    await store.startRemovingChecked('l1')?.commit()
-    outbox.reject(new ApiError('LIST_NOT_FOUND', 404))
-    await flushPromises()
+      await store.startRemovingChecked('l1')?.commit()
+      outbox.reject(new ApiError(code, 404))
+      await flushPromises()
 
-    expect(names(store.checkedItems('l1'))).toEqual(['Brot', 'Eier'])
-    expect(rejections).toEqual([])
-  })
+      expect(names(store.checkedItems('l1'))).toEqual(['Brot', 'Eier'])
+      expect(rejections).toEqual([])
+    },
+  )
 
   it('reports OUTBOX_EXPIRED and brings items back', async () => {
     const { store, outbox } = setup(fakeService(shopping()))
