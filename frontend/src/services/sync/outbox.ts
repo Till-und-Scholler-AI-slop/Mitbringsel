@@ -332,12 +332,7 @@ export function createOutbox(options: OutboxOptions): Outbox {
       case 'update':
         return { kind: 'update', item: await items.update(change.itemId, change.change) }
       case 'remove':
-        try {
-          await items.remove(change.itemId)
-        } catch (err) {
-          // Someone else deleted it already: what the change wanted.
-          if (!(err instanceof ApiError && err.code === 'ITEM_NOT_FOUND')) throw err
-        }
+        await items.remove(change.itemId)
         return { kind: 'remove' }
       case 'removeChecked':
         return {
