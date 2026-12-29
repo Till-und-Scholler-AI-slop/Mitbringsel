@@ -98,6 +98,7 @@ beforeEach(() => {
       items: {
         pendingCount: 0,
         statusOf: (listId) => (listId in openItemCounts ? 'ready' : 'idle'),
+        errorCodeOf: () => null,
         knows: (listId) => listId in openItemCounts,
         itemsOf: () => [],
         openItems: (listId) =>

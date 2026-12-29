@@ -160,18 +160,92 @@ describe('useOpenCounts', () => {
     expect(sum.value).toBe(2)
   })
 
-  it('gives no number for a list stored as empty until it is loaded', async () => {
+  // An outdated "0" could show for a moment before the answer, so not while loading.
+  it('counts a list stored as empty as 0 once loading it failed (#596)', async () => {
     const items = useItemsStore()
     const { openInList } = useOpenCounts()
+    const count = computed(() => openInList('l1'))
     itemsStorage.readItems.mockResolvedValueOnce([])
+    let fail!: (err: Error) => void
+    itemsService.list.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+    const loading = items.load('l1')
+    await vi.waitFor(() => expect(items.knows('l1')).toBe(true))
+    expect(count.value).toBeNull()
+
+    fail(new ApiError('NETWORK'))
+    await loading
+    expect(items.statusOf('l1')).toBe('error')
+    expect(count.value).toBe(0)
+
+    // Back online: somebody added an item meanwhile.
+    itemsService.list.mockResolvedValueOnce([item('i1', 'l1')])
+    await items.load('l1')
+    expect(count.value).toBe(1)
+  })
+
+  it('counts 0 when the last item of a stored list is deleted offline (#596)', async () => {
+    const items = useItemsStore()
+    const { openInList } = useOpenCounts()
+    itemsStorage.readItems.mockResolvedValueOnce([item('i1', 'l1')])
     itemsService.list.mockRejectedValueOnce(new ApiError('NETWORK'))
     await items.load('l1')
+    expect(openInList('l1')).toBe(1)
+
+    items.startRemovingItem('i1')
+    expect(openInList('l1')).toBe(0)
+  })
+
+  it('sums a household with a list stored as empty once loading failed (#596)', async () => {
+    const lists = useListsStore()
+    const items = useItemsStore()
+    const { openInGroup } = useOpenCounts()
+    itemsStorage.readLists.mockResolvedValueOnce([list('l1', 'g1'), list('l2', 'g1')])
+    itemsStorage.readItems.mockImplementation(async (_, listId) =>
+      listId === 'l1' ? [] : [item('i2', 'l2')],
+    )
+    listsService.list.mockRejectedValue(new ApiError('NETWORK'))
+    itemsService.list.mockRejectedValue(new ApiError('NETWORK'))
+    await Promise.all([lists.load('g1'), items.load('l1'), items.load('l2')])
+
+    expect(openInGroup('g1')).toBe(1)
+  })
+
+  it('counts a household stored without lists as 0 once loading it failed (#596)', async () => {
+    const lists = useListsStore()
+    const { openInGroup } = useOpenCounts()
+    const sum = computed(() => openInGroup('g1'))
+    itemsStorage.readLists.mockResolvedValueOnce([])
+    let fail!: (err: Error) => void
+    listsService.list.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+    const loading = lists.load('g1')
+    await vi.waitFor(() => expect(lists.knows('g1')).toBe(true))
+    expect(sum.value).toBeNull()
+
+    fail(new ApiError('NETWORK'))
+    await loading
+    expect(sum.value).toBe(0)
+
+    // Back online: somebody created a list meanwhile.
+    listsService.list.mockResolvedValueOnce([list('l1', 'g1')])
+    itemsService.list.mockResolvedValueOnce([item('i1', 'l1')])
+    await Promise.all([lists.load('g1'), useItemsStore().load('l1')])
+    expect(sum.value).toBe(1)
+  })
+
+  it('gives no number for an empty list or household that is gone', async () => {
+    const lists = useListsStore()
+    const items = useItemsStore()
+    const { openInList, openInGroup } = useOpenCounts()
+    itemsStorage.readLists.mockResolvedValueOnce([])
+    itemsStorage.readItems.mockResolvedValueOnce([])
+    listsService.list.mockRejectedValueOnce(new ApiError('GROUP_NOT_FOUND', 404))
+    itemsService.list.mockRejectedValueOnce(new ApiError('LIST_NOT_FOUND', 404))
+    await Promise.all([lists.load('g1'), items.load('l1')])
+
     expect(items.knows('l1')).toBe(true)
     expect(openInList('l1')).toBeNull()
-
-    itemsService.list.mockResolvedValueOnce([])
-    await items.load('l1')
-    expect(openInList('l1')).toBe(0)
+    expect(lists.knows('g1')).toBe(true)
+    expect(openInGroup('g1')).toBeNull()
   })
 
   it('counts open items per list and sums active lists per household', async () => {

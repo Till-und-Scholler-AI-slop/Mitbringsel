@@ -18,6 +18,7 @@ import { useCategoryChange } from '@/composables/useCategoryChange'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useItemCategories } from '@/composables/useItemCategories'
 import { useItemFormControl } from '@/composables/useItemFormControl'
+import { useOpenCounts } from '@/composables/useOpenCounts'
 import { useRecipeOrigins } from '@/composables/useRecipeOrigins'
 import { useRemoveItems } from '@/composables/useRemoveItems'
 import { useSortDrag } from '@/composables/useSortDrag'
@@ -50,13 +51,15 @@ const open = computed(() => items.openItems(props.list.id))
 const done = computed(() => items.checkedItems(props.list.id))
 const status = computed(() => items.statusOf(props.list.id))
 const hasItems = computed(() => items.itemsOf(props.list.id).length > 0)
-// Of a list the store does not know, it may still have some items: own new ones
-// or those an event brought. They show below the spinner or the error, so nobody
-// takes them for the whole list (#509).
-const incomplete = computed(() => !hasItems.value || !items.knows(props.list.id))
-const itemsLoading = computed(() => ['idle', 'loading'].includes(status.value) && incomplete.value)
-const itemsFailed = computed(() => status.value === 'error' && incomplete.value)
-const isEmpty = computed(() => status.value === 'ready' && !hasItems.value)
+// Without a count the list is not known, or it was stored as empty and is still
+// loading (useOpenCounts). Of a list the store does not know, it may still have
+// some items: own new ones or those an event brought. They show below the
+// spinner or the error, so nobody takes them for the whole list (#509).
+const { openInList } = useOpenCounts()
+const incomplete = computed(() => openInList(props.list.id) === null)
+const itemsLoading = computed(() => incomplete.value && status.value !== 'error')
+const itemsFailed = computed(() => incomplete.value && status.value === 'error')
+const isEmpty = computed(() => !incomplete.value && !hasItems.value)
 
 // Who added an open item, who checked a done one; null if unknown.
 function personOf(item: Item) {
