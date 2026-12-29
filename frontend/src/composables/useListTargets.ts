@@ -8,6 +8,8 @@ import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import type { Group, List } from '@/types/api'
 
+import { useOpenCounts } from './useOpenCounts'
+
 /** A list a recipe can go on, with its household. */
 export interface ListTarget {
   list: List
@@ -61,6 +63,7 @@ export function useListTargets(): ListTargets {
   const groups = useGroupsStore()
   const lists = useListsStore()
   const items = useItemsStore()
+  const { listsSettled } = useOpenCounts()
 
   // localStorage is not reactive, so load() reads it again.
   const recentIds = ref(recentTargets())
@@ -80,10 +83,11 @@ export function useListTargets(): ListTargets {
     recentIds.value.flatMap((id) => targets.value.find(({ list }) => list.id === id) ?? []),
   )
 
-  // Lists from the device count before the server answers, as everywhere.
+  // Lists from the device count before the server answers, as everywhere. A
+  // household stored without lists only once loading failed (#610).
   const missing = computed<MissingLists[]>(() =>
     groups.groups
-      .filter(({ id }) => lists.statusOf(id) !== 'ready' && lists.listsOf(id).length === 0)
+      .filter(({ id }) => lists.listsOf(id).length === 0 && !listsSettled(id))
       .map((group) => ({ group, failed: lists.statusOf(group.id) === 'error' })),
   )
 

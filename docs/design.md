@@ -22,7 +22,7 @@ Das visuelle Design entsteht in Claude Design. Gewählt ist die Richtung „Mark
 
 ## Navigation
 
-Es gibt keinen eigenen Screen mit der Listenübersicht eines Haushalts. Wer einen Haushalt öffnet, landet direkt in einer Liste: in der zuletzt geöffneten (pro Gerät gemerkt), sonst in der ersten aktiven. Hat der Haushalt keine Liste, zeigt die Listenansicht einen Leerzustand mit „Liste anlegen“.
+Es gibt keinen eigenen Screen mit der Listenübersicht eines Haushalts. Wer einen Haushalt öffnet, landet direkt in einer Liste: in der zuletzt geöffneten (pro Gerät gemerkt), sonst in der ersten aktiven. Hat der Haushalt keine Liste, zeigt die Listenansicht einen Leerzustand mit „Liste anlegen“, auch offline (dann ist der Knopf gesperrt, mit Hinweis), wenn das Gerät den Haushalt kennt.
 
 - **Listen wechseln:** über die Chips im Kopf der Listenansicht.
 - **Listen-Aktionen** (umbenennen, archivieren, löschen): Chip gedrückt halten (Touch), Rechtsklick (Maus) oder den schon aktiven Chip noch einmal antippen bzw. mit Enter auslösen (Tastatur, Screenreader). Auf dem Desktop öffnen sie sich ebenso über Rechtsklick oder die Kontextmenütaste (`Umschalt+F10`) auf einem Listeneintrag in der Seitenleiste.
@@ -220,7 +220,7 @@ Zutaten eines Rezepts auf eine Einkaufsliste setzen ([#460](https://github.com/T
 - **Zielliste:** Vorausgewählt ist die Liste, auf die auf diesem Gerät zuletzt ein Rezept ging, beim ersten Mal die zuletzt geöffnete des ersten Haushalts. „Liste wählen“ (`ListPickerSheet`) zeigt die Listen aller Haushalte, ab 6 mit Suche und „Zuletzt benutzt“. Das Fenster wechselt die Liste nie von selbst.
 - **Gesperrt** ist der Knopf gestrichelt, bleibt fokussierbar und nennt den Grund: „Keine Zutat ausgewählt“, „Liste wird geladen …“, „Liste nicht geladen“, „Keine Liste gewählt“.
 - **Zu große Mengen:** Was in g oder ml nicht auf einen Artikel passt (mehr als 100.000), steht in kg oder l da. Passt auch das nicht, ist die Zeile gesperrt („Zu viel für einen Artikel. Ändere die Menge.“), bis die Menge kleiner ist ([#364](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/364)).
-- **Ohne Liste:** ohne Haushalt „Noch keine Liste“ mit „Zur Startseite“, ohne Liste mit dem Weg zum Haushalt.
+- **Ohne Liste:** ohne Haushalt „Noch keine Liste“ mit „Zur Startseite“, ohne Liste mit dem Weg zum Haushalt. Offline gilt das auch für einen Haushalt, der ohne Listen gespeichert ist; darunter steht dann wie in der Listenansicht „Listen lassen sich nur online anlegen oder ändern.“
 - **Offline** geht alles mit dem, was das Gerät kennt; eine dunkle Karte sagt, dass die anderen es später sehen. Eine Liste, die das Gerät nicht kennt, bleibt gesperrt, sonst gälte alles als neu.
 - **Danach** schließt das Fenster, dann erscheint die Meldung über der Leiste: „9 Zutaten auf „Supermarkt““, darunter „WG Kaiserstraße · 3 Mengen erhöht“, mit „Liste öffnen“. Der Fokus liegt wieder auf dem Knopf. Die Rezeptansicht übernimmt die Portionen aus dem Fenster; wer es nur schließt, behält die alten.
 - **Mehrfach tippen** fügt einmal hinzu, und in der ersten halben Sekunde nach dem Schließen öffnet das Fenster nicht wieder: Am Handy liegt der Knopf der Seite an derselben Stelle.

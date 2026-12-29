@@ -96,6 +96,70 @@ describe('useListTargets', () => {
     expect(missing.value).toEqual([])
   })
 
+  describe('a household stored without lists (#610)', () => {
+    function stored(lists: Record<string, List[]>) {
+      fake.storage.readGroups.mockResolvedValue([home, family])
+      fake.storage.readLists.mockImplementation((_, groupId) =>
+        Promise.resolve(lists[groupId] ?? null),
+      )
+      fake.services.groups.list.mockRejectedValue(new ApiError('NETWORK'))
+      fake.services.lists.list.mockRejectedValue(new ApiError('NETWORK'))
+    }
+
+    it('has no list once loading failed, until the server knows better', async () => {
+      stored({ g1: [], g2: [] })
+      const answer = deferred<List[]>()
+      fake.services.lists.list.mockReturnValue(answer.promise)
+      const { state, targets, missing, load } = useListTargets()
+      load()
+      await flushPromises()
+      expect(fake.stores.lists.knows('g1')).toBe(true)
+      expect(state.value).toBe('loading')
+      expect(missing.value.map(({ failed }) => failed)).toEqual([false, false])
+
+      answer.reject(new ApiError('NETWORK'))
+      await flushPromises()
+      expect(state.value).toBe('no-list')
+      expect(missing.value).toEqual([])
+
+      serve([home, family], { g1: [list('a1', 'g1')], g2: [] })
+      load()
+      await flushPromises()
+      expect(state.value).toBe('ready')
+      expect(ids(targets.value)).toEqual(['a1'])
+    })
+
+    it('is not missing next to a household with lists', async () => {
+      stored({ g1: [], g2: [list('b1', 'g2')] })
+      const { state, targets, missing, preselect, load } = useListTargets()
+      load()
+      await flushPromises()
+      expect(state.value).toBe('ready')
+      expect(ids(targets.value)).toEqual(['b1'])
+      expect(missing.value).toEqual([])
+      expect(preselect()).toBe('b1')
+    })
+
+    it('does not hide that another household is not known', async () => {
+      stored({ g1: [] })
+      const { state, missing, load } = useListTargets()
+      load()
+      await flushPromises()
+      expect(state.value).toBe('error')
+      expect(missing.value).toEqual([{ group: family, failed: true }])
+    })
+
+    it('stays an error when the household is gone', async () => {
+      stored({ g1: [], g2: [] })
+      fake.services.lists.list.mockRejectedValue(new ApiError('GROUP_NOT_FOUND', 404))
+      const { state, missing, load } = useListTargets()
+      load()
+      await flushPromises()
+      expect(state.value).toBe('error')
+      expect(missing.value).toHaveLength(2)
+    })
+  })
+
   it('loads only what is missing, and tries again what failed', async () => {
     serve([home, family], { g1: [list('a1', 'g1')] })
     const { state, missing, load } = useListTargets()
