@@ -55,7 +55,8 @@ import type {
 } from '@/types/api'
 
 // The error code of the API for an item that does not exist (anymore). Also its
-// answer to a create in a list that is gone (a batch gets LIST_NOT_FOUND).
+// answer to a create or removeChecked in a list that is gone (a batch gets
+// LIST_NOT_FOUND).
 const ITEM_NOT_FOUND = 'ITEM_NOT_FOUND'
 // The error code of the API for a create whose ID belongs to another item,
 // e.g. one deleted since: sending a create again after a delete.
@@ -1234,7 +1235,9 @@ export function defineItemsStore(
       if (change.kind === 'removeChecked') {
         settle(entry.seq)
         // The list was deleted or the user lost access; forgetList cleans up.
-        if (error.code === LIST_NOT_FOUND) return
+        // The server answers LIST_NOT_FOUND only if that happens at the same
+        // moment, else ITEM_NOT_FOUND (#458). Items that are gone are no error.
+        if (error.code === LIST_NOT_FOUND || error.code === ITEM_NOT_FOUND) return
         if (entry.hold) {
           if (reportedHolds.has(entry.hold)) return
           reportedHolds.add(entry.hold)

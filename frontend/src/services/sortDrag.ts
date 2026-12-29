@@ -26,7 +26,10 @@ export function keyboardTarget(
 // like a row. So its group starts right below it, wherever it stands by now.
 // The flat list is a sequence without headings.
 
-/** One open row, or the heading of a group, as measured, relative to the list. */
+/**
+ * One open row, or the heading of a group, as measured, relative to the list.
+ * A row counts with its margins, which move along with it.
+ */
 export interface RowBox {
   /** The item, or the group of a heading. */
   id: string

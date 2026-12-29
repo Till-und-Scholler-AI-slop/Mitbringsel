@@ -476,7 +476,7 @@ func (s *Service) Delete(ctx context.Context, actor, itemID uuid.UUID) (Item, er
 //
 // It returns ErrListNotFound if the list, its household or the actor's
 // account is deleted at the same moment, and ErrNotFound if the actor cannot
-// see the list in the first place (#458).
+// see the list in the first place. The client drops both silently (#458).
 func (s *Service) RemoveChecked(ctx context.Context, actor, listID uuid.UUID, itemIDs []uuid.UUID) ([]Item, error) {
 	// Access first: an outsider must not learn anything about the rules.
 	l, err := s.requireList(ctx, actor, listID)
