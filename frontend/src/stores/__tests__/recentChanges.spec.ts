@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick, ref, watchEffect } from 'vue'
 
+import { formatHLC } from '@/services/sync/hlc'
 import { createFakeServerEvents } from '@/services/sync/__tests__/fakeServerEvents'
 import { makeItem } from '@/test/fixtures'
 import type { Item, ServerMessage } from '@/types/api'
@@ -12,18 +13,43 @@ const ANNA = '0190a8c4-0000-7000-8000-00000000000a'
 const BEN = '0190a8c4-0000-7000-8000-00000000000b'
 const CHLOE = '0190a8c4-0000-7000-8000-00000000000c'
 
-function item(id: string): Item {
-  return makeItem({ id, name: 'Milch', createdBy: ANNA, updatedBy: ANNA })
+const NODE = 'n1'
+const CREATED = formatHLC(1000, 0, NODE)
+const BENS_EDIT = formatHLC(2000, 0, NODE)
+const LATER = formatHLC(3000, 0, NODE)
+
+/** An item with these clocks; every other field has not changed since it was created. */
+function item(id: string, clocks: Partial<Item['clocks']>): Item {
+  return makeItem({
+    id,
+    name: 'Milch',
+    createdBy: ANNA,
+    updatedBy: ANNA,
+    clocks: {
+      name: CREATED,
+      quantity: CREATED,
+      unit: CREATED,
+      note: CREATED,
+      checked: CREATED,
+      ...clocks,
+    },
+  })
 }
 
-const changedBy = (actorId: string, itemId = 'i1'): ServerMessage => ({
+const sent = (actorId: string, clocks: Partial<Item['clocks']>, itemId = 'i1'): ServerMessage => ({
   type: 'itemChanged',
-  payload: { groupId: 'g1', actorId, item: item(itemId) },
+  payload: { groupId: 'g1', actorId, item: item(itemId, clocks) },
 })
+
+// A new name each time, with a clock after all earlier ones.
+let renames = 0
+const renamed = () => ({ name: formatHLC(4000, ++renames, NODE) })
+
+const changedBy = (actorId: string, itemId = 'i1') => sent(actorId, renamed(), itemId)
 
 const bulkChangedBy = (actorId: string, ...itemIds: string[]): ServerMessage => ({
   type: 'itemsChanged',
-  payload: { groupId: 'g1', actorId, items: itemIds.map(item) },
+  payload: { groupId: 'g1', actorId, items: itemIds.map((id) => item(id, renamed())) },
 })
 
 /** Anna is signed in; the events and the user can be changed by the test. */
@@ -65,6 +91,68 @@ describe('recent changes store', () => {
 
     expect(store.changedBy('i2')).toBeUndefined()
     expect(store.changedBy('i1')).toBeUndefined()
+  })
+
+  // Sorting is no news about the item (#640).
+  it('lets a highlight run out after its time when we only move the item', () => {
+    const { store, events } = setup()
+    events.emit(sent(BEN, { name: BENS_EDIT }))
+    vi.advanceTimersByTime(1000)
+
+    events.emit(sent(ANNA, { name: BENS_EDIT, sortKey: LATER }))
+    events.emit(sent(ANNA, { name: BENS_EDIT, sortKey: formatHLC(3000, 1, NODE) }))
+
+    expect(store.changedBy('i1')).toBe(BEN)
+    vi.advanceTimersByTime(RECENT_CHANGE_MS - 1000 - 1)
+    expect(store.changedBy('i1')).toBe(BEN)
+    vi.advanceTimersByTime(1)
+    expect(store.changedBy('i1')).toBeUndefined()
+  })
+
+  it.each(['name', 'quantity', 'unit', 'note', 'checked', 'listId'] as const)(
+    'ends a highlight with our own change of %s, alone or together with a move',
+    (field) => {
+      const { store, events } = setup()
+
+      events.emit(sent(BEN, { name: BENS_EDIT }))
+      events.emit(sent(ANNA, { name: BENS_EDIT, [field]: LATER }))
+      expect(store.changedBy('i1')).toBeUndefined()
+
+      events.emit(sent(BEN, { name: BENS_EDIT }))
+      events.emit(sent(ANNA, { name: BENS_EDIT, [field]: LATER, sortKey: LATER }))
+      expect(store.changedBy('i1')).toBeUndefined()
+    },
+  )
+
+  it('ends a highlight with our own change after a move', () => {
+    const { store, events } = setup()
+    events.emit(sent(BEN, { name: BENS_EDIT }))
+
+    events.emit(sent(ANNA, { name: BENS_EDIT, sortKey: LATER }))
+    events.emit(sent(ANNA, { name: BENS_EDIT, sortKey: LATER, note: LATER }))
+
+    expect(store.changedBy('i1')).toBeUndefined()
+  })
+
+  // Events can arrive out of order: our move does not know Ben's edit yet.
+  it('keeps the highlight when our older move arrives after it', () => {
+    const { store, events } = setup()
+
+    events.emit(sent(BEN, { name: BENS_EDIT, sortKey: LATER }))
+    events.emit(sent(ANNA, { sortKey: LATER }))
+
+    expect(store.changedBy('i1')).toBe(BEN)
+  })
+
+  it('highlights an item someone else moved, and starts the time anew', () => {
+    const { store, events } = setup()
+    events.emit(sent(BEN, { name: BENS_EDIT }))
+    vi.advanceTimersByTime(RECENT_CHANGE_MS - 1000)
+
+    events.emit(sent(CHLOE, { name: BENS_EDIT, sortKey: LATER }))
+    vi.advanceTimersByTime(RECENT_CHANGE_MS - 1)
+
+    expect(store.changedBy('i1')).toBe(CHLOE)
   })
 
   it('starts the time anew with the latest member', () => {
