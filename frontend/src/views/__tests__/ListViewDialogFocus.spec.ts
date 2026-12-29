@@ -8,6 +8,7 @@ import { provideAppFrameLayout } from '@/composables/useAppFrameLayout'
 import { createAppI18n } from '@/i18n'
 import { rememberGrouped } from '@/services/groupedLists'
 import { formatHLC } from '@/services/sync/hlc'
+import { useToastsStore } from '@/stores/toasts'
 import { makeGroup, makeItem, makeList, makeMember, makeSuggestion } from '@/test/fixtures'
 import { createTestRouter, stopReadingClock, tap } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
@@ -17,9 +18,9 @@ import ListView from '../ListView.vue'
 
 // Where the keyboard focus is after the item form closed as a dialog, and after
 // the switch "Nach Kategorien" went away (#532), and after "Rückgängig" in a
-// toast (#583). jsdom does not give the focus
-// back when a dialog closes, so what the browser does by itself (× and Escape
-// while the button is still there) is not seen here.
+// toast (#583). jsdom does not give the focus back when a dialog closes, so what
+// the browser does by itself (× and Escape while the button is still there) is
+// not seen here.
 
 let fake: FakeStoresContext
 let focus: ReturnType<typeof vi.spyOn>
@@ -343,6 +344,31 @@ describe.each([
   })
 })
 
+// On a large screen the form is a card next to the list (#620).
+describe('the focus after deleting an item in the card', () => {
+  it.each([
+    ['is on "Rückgängig" after a key', 0, '.toast .action'],
+    ['is on the overview after the mouse', 1, '[role="tab"][aria-selected="true"]'],
+  ])('%s', async (_, detail, target) => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    const { wrapper } = await setup()
+    wrapper.get<HTMLElement>('[data-sort-id="eggs"] button:last-of-type').element.click()
+    await flushPromises()
+    const remove = wrapper.get<HTMLElement>('form .remove').element
+    remove.focus()
+
+    remove.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
+    await flushPromises()
+
+    expect(wrapper.find('[data-sort-id="eggs"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get(target).element)
+  })
+})
+
 describe('the focus after "Rückgängig" for a category', () => {
   it('is on the item, in the group it went back to', async () => {
     const { editButton, form, openForm, save } = await setup({ grouped: true })
@@ -360,6 +386,26 @@ describe('the focus after "Rückgängig" for a category', () => {
     await undo()
 
     expect(groupOf()).toBe(before)
+    expect(document.activeElement).toBe(editButton('eggs'))
+  })
+})
+
+// A row that changes its group is a new element (#621).
+describe('the focus after × of a toast', () => {
+  it('is on the item it came from, in the group it is in by now', async () => {
+    const { editButton } = await setup({ grouped: true })
+    const before = editButton('eggs')!
+    before.focus()
+    useToastsStore().show({ kind: 'info', text: 'Hallo' })
+    await flushPromises()
+    const close = document.querySelector<HTMLElement>('.toast .close')!
+    close.focus()
+    await othersAssign('Eier', 'pantry')
+
+    close.click()
+    await flushPromises()
+
+    expect(before.isConnected).toBe(false)
     expect(document.activeElement).toBe(editButton('eggs'))
   })
 })

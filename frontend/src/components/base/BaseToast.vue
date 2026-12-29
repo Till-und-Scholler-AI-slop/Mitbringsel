@@ -2,6 +2,8 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { ignoreHeldEnter } from '@/services/heldEnter'
+
 import BaseIcon from './BaseIcon.vue'
 import type { IconName } from './icons'
 
@@ -36,7 +38,7 @@ const props = withDefaults(
     focusAction: false,
   },
 )
-defineEmits<{ action: [event: MouseEvent]; close: [] }>()
+defineEmits<{ action: [event: MouseEvent]; close: [event: MouseEvent] }>()
 
 const { t } = useI18n()
 const actionButton = ref<HTMLButtonElement | null>(null)
@@ -47,8 +49,11 @@ const barStyle = {
   animationDelay: `-${props.elapsedMs}ms`,
 }
 
+// The Enter that removed something may still be down: it must not press "Undo".
 onMounted(() => {
-  if (props.focusAction) actionButton.value?.focus()
+  if (!props.focusAction || !actionButton.value) return
+  actionButton.value.focus()
+  ignoreHeldEnter(actionButton.value)
 })
 </script>
 
@@ -77,7 +82,12 @@ onMounted(() => {
       >
         {{ actionLabel }}
       </button>
-      <button type="button" class="close" :aria-label="t('toast.close')" @click="$emit('close')">
+      <button
+        type="button"
+        class="close"
+        :aria-label="t('toast.close')"
+        @click="$emit('close', $event)"
+      >
         <BaseIcon name="close" :size="CLOSE_ICON_SIZE" :stroke-width="ICON_STROKE_WIDTH" />
       </button>
     </span>
