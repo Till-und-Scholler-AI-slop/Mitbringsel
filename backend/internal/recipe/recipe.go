@@ -20,11 +20,10 @@ const (
 	MaxDurationMinutes   = 1440
 	MaxSteps             = 50
 	MaxStepLength        = 2000
-	// MinIngredients is an assumption of the concept (#285, not confirmed
-	// by the owner): only the title is required, so a recipe may have no
-	// ingredients yet. Setting it to 1 makes ingredients required; the
-	// contract (RecipeContent.ingredients) and the case "no ingredients" in
-	// api/testdata/recipe_content.json change with it.
+	// MinIngredients is 0 (ADR 0016, An6): a recipe may have no ingredients
+	// yet, only the editor asks for one. Setting it to 1 makes ingredients
+	// required; the contract (RecipeContent.ingredients) and the case "no
+	// ingredients" in api/testdata/recipe_content.json change with it.
 	MinIngredients = 0
 	MaxIngredients = 100
 	// MaxIngredientNameLength and MaxQuantity are the limits of an item

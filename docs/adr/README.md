@@ -35,7 +35,7 @@ Status: vorgeschlagen | akzeptiert | ersetzt durch NNNN
 - [0013](0013-artikel-autovervollstaendigung.md): Artikel-Autovervollständigung aus der Haushalts-Historie
 - [0014](0014-sortieren-fractional-indexing.md): Sortieren per Drag & Drop: gemeinsame Reihenfolge mit Fractional Indexing
 - [0015](0015-eigener-anzeigename.md): Eigener Anzeigename, an das Konto gebunden
-- [0016](0016-rezepte-neben-den-haushalten.md): Rezepte neben den Haushalten (vorgeschlagen)
+- [0016](0016-rezepte-neben-den-haushalten.md): Rezepte neben den Haushalten
 - [0017](0017-auf-die-liste.md): „Auf die Liste“: Zutaten eines Rezepts in einem Stapel
 - [0018](0018-bilder-fuer-rezepte.md): Bilder für Rezepte
 - [0020](0020-kategorien-aus-dem-namen.md): Kategorien aus dem Namen, Zuordnungen in der Historie (0019 ist für den öffentlichen Rezept-Katalog vorgemerkt)

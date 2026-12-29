@@ -1,6 +1,6 @@
 # 0016: Rezepte neben den Haushalten
 
-Status: vorgeschlagen
+Status: akzeptiert
 
 Kurzfassung von Konzept v3 zu [#285](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/285); die lange Form steht im Issue. Die Schritte stehen in der [Roadmap](../roadmap.md) (Phase 9).
 
@@ -42,19 +42,19 @@ Randbedingungen:
 | 1a Bilder | erst der Kern, dann Bilder als eigener Block in Phase A; auch an öffentlichen Rezepten, Melden und Ausblenden decken sie ab | 2026-12-17 |
 | 1b Einordnung | Menüart, Ernährung, Schwierigkeit, Saison, Küche und der große Filter kommen in Phase A | 2026-12-17 |
 | 1c Zeiten | **eine** freiwillige Dauer; keine Ruhezeit, keine Kalorien | 2026-12-17 |
-| 2a Erstellung | Favorit Weg 3 „In Koch-Reihenfolge“; endgültige Wahl steht aus | 2026-12-17 |
+| 2a Erstellung | Weg 3 „In Koch-Reihenfolge“ (am 2026-12-17 Favorit, dann endgültig) | 2026-12-18 |
 | An17 „Aus Rezept“ | zeigt am Artikel nur den Rezeptnamen; am Artikel steht nur `recipe_id`, keine Portionen ([ADR 0017](0017-auf-die-liste.md)) | 2026-12-22 |
 
-### Annahmen, noch nicht bestätigt
+### Annahmen, bestätigt
 
-Diese Punkte legen Datenmodell oder API fest. Bis zur Antwort des Owners gilt die Empfehlung.
+Diese Punkte legen Datenmodell oder API fest und waren zuerst Annahmen. Der Owner hat das ADR am 2026-12-29 so angenommen, wie es gebaut ist ([#445](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/445)); An3 und An5 hatte er schon am 2026-12-18 entschieden, ebenso die Folge von An7, dass eine gewählte ID verrät, ob es sie schon gibt ([#285](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/285)).
 
-- **An1:** Kein Zusatz zum Titel und keine eigene Farbe am Rezept.
+- **An1:** Kein Zusatz zum Titel und keine eigene Farbe am Rezept. Die Farbfläche ohne Bild ergibt sich aus der Rezept-ID und wird nicht gespeichert.
 - **An2:** Die Einordnung steht als Spalten mit festen Werten in `recipes`, keine eigene Tabelle.
 - **An3:** Die Wertelisten der Einordnung sind die vom Canvas (Filter-Sheet), siehe [Datenmodell](../data-model.md#rezepte).
 - **An4:** „Vegan“ schließt „Vegetarisch“ ein; der Server ergänzt `vegetarian` beim Speichern.
 - **An5:** Eine Zutat kann an einem Schritt hängen (`step`), damit Weg 3 seine Zuordnung speichern kann.
-- **An6:** Der Server verlangt nur den Titel; „mindestens eine Zutat“ prüft nur der Editor.
+- **An6:** Der Server verlangt keine Zutat; „mindestens eine Zutat“ prüft nur der Editor. Pflicht sind auf dem Server Titel, Portionen und Sichtbarkeit; eintippen muss man davon nur den Titel, die anderen beiden sind im Editor vorbelegt.
 - **An7:** Der Client darf beim Anlegen die ID wählen (wie bei Artikeln), damit doppeltes Tippen auf „Speichern“ kein zweites Rezept erzeugt.
 - **An8:** Die Sammlung kommt vollständig in einer Antwort, ohne Paging.
 - **An9:** `hidden_at` gibt es schon in Phase A (immer leer), weil die Leseregel es schon kennt.
