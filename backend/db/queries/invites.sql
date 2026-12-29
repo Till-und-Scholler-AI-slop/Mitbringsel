@@ -42,9 +42,16 @@ WHERE id = $1
 -- The cleanup job. Deletes invites that expired or were revoked before the
 -- cutoff. Until then an old link still says "expired" instead of "not
 -- found". Active invites are never older than the cutoff by either date.
+-- SKIP LOCKED as in DeleteOldActivityEntries.
+WITH target AS (
+    SELECT i.id FROM group_invites i
+    WHERE i.expires_at < sqlc.arg(cutoff)
+       OR i.revoked_at < sqlc.arg(cutoff)
+    FOR UPDATE SKIP LOCKED
+)
 DELETE FROM group_invites
-WHERE expires_at < sqlc.arg(cutoff)
-   OR revoked_at < sqlc.arg(cutoff);
+USING target
+WHERE group_invites.id = target.id;
 
 -- name: GetGroupInviteByTokenHash :one
 -- Returns revoked and expired invites too; the service decides what to

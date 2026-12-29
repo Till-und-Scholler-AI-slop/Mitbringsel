@@ -44,8 +44,9 @@ Was eine Transaktion nicht braucht, lässt sie aus. Von außen nach innen, weil 
 - **Löschen** sperrt alles, was mitgeht oder einen Verweis verliert, selbst und vorher (`FOR UPDATE`, die Abfragen `LockItemsOf…`). Überließe man es `ON DELETE CASCADE` und `SET NULL`, nähme PostgreSQL die Artikel in beliebiger Reihenfolge.
 - **Jede Zeile höchstens einmal ändern:** Ändert eine Transaktion dieselbe Zeile ein zweites Mal, prüft PostgreSQL alle ihre Fremdschlüssel neu und sperrt dabei auch Liste und fremde Nutzer, also rückwärts. Deshalb nimmt das Löschen eines Kontos Nutzer und Rezepte in **einer** Anweisung aus den Artikeln (`DetachItemsFromAccount`).
 - **Einzelne Zeilen** (Icon einer Liste, Bild eines Rezepts, Vorschlag vergessen) brauchen nichts davon: Wer nur eine Zeile sperrt, hält nichts, während er wartet.
+- **Aufräum-Jobs** für Verlauf, Einladungen und Sessions überspringen Zeilen, die gerade jemand anderes ändert (`FOR UPDATE SKIP LOCKED`); der nächste Lauf eine Stunde später nimmt sie mit. Wer nie auf eine Zeile wartet, kann an keinem Deadlock beteiligt sein, also brauchen sie keinen Platz in der Reihenfolge ([#570](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/570)).
 
-Noch nicht eingereiht sind Zeilen, die das Löschen eines Kontos und die Aufräum-Jobs in Verlauf, Einladungen und Sessions in großer Zahl ändern ([#570](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/570)). Tests: `backend/internal/item/lock_order_test.go` und `lock_order_delete_test.go`.
+Noch nicht eingereiht sind die Einträge im Verlauf und die Einladungen, die das Löschen eines Kontos in früheren Haushalten ändert ([#570](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/570)). Tests: `backend/internal/item/lock_order_test.go`, `lock_order_delete_test.go` und `lock_order_traces_test.go`.
 
 ## Geplant: Rezepte (#285)
 

@@ -15,7 +15,9 @@ const DefaultInterval = time.Hour
 
 // Task is one cleanup job. Run deletes what is due and returns how many rows
 // or files it deleted. A task must be safe to run again at any time, also by two
-// server processes at once: deleting what is gone already does nothing.
+// server processes at once: deleting what is gone already does nothing. It may
+// leave out rows that another transaction is using, instead of waiting for
+// them: the next run takes them.
 type Task struct {
 	Name string
 	Run  func(ctx context.Context) (int64, error)
