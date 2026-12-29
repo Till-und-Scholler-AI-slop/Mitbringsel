@@ -120,6 +120,44 @@ describe('IngredientSlip', () => {
     expect(rows(wrapper).map(([quantity]) => quantity)).toEqual(want)
   })
 
+  it.each<{
+    name: string
+    locale?: 'de' | 'en'
+    lines: Partial<RecipeIngredientInput>[]
+    want: string
+  }>([
+    { name: 'one third', lines: [{ quantity: 0.333, unit: 'l' }], want: '⅓ l' },
+    {
+      name: 'two thirds twice',
+      lines: [
+        { quantity: 0.667, unit: 'l' },
+        { quantity: 0.667, unit: 'l' },
+      ],
+      want: '1⅓ l',
+    },
+    {
+      name: 'the word of the unit by the sum',
+      lines: [
+        { quantity: 1, unit: 'can' },
+        { quantity: 0.667, unit: 'can' },
+      ],
+      want: '1⅔ Dosen',
+    },
+    { name: 'without a unit', lines: [{ quantity: 0.333 }], want: '⅓' },
+    { name: 'in English', locale: 'en', lines: [{ quantity: 0.333, unit: 'can' }], want: '⅓ can' },
+    { name: 'but not 0.33', lines: [{ quantity: 0.33, unit: 'l' }], want: '0,33 l' },
+  ])('writes thirds as the recipe view does: $name (#601)', ({ locale, lines, want }) => {
+    const wrapper = mountSlip(
+      {
+        steps: lines.map(() => 'A'),
+        ingredients: lines.map((more, i) => ing('Zutat', i + 1, more)),
+      },
+      { locale },
+    )
+
+    expect(rows(wrapper).map(([quantity]) => quantity)).toEqual([want])
+  })
+
   // The text of a row is all a screen reader gets, so the range is not in it twice.
   it.each<{
     name: string
