@@ -20,17 +20,18 @@ import RecipeSlip from '@/components/recipes/RecipeSlip.vue'
 import RecipeSteps from '@/components/recipes/RecipeSteps.vue'
 import RecipeTitleTag from '@/components/recipes/RecipeTitleTag.vue'
 import RecipeTopBar from '@/components/recipes/RecipeTopBar.vue'
+import { useChosenServings } from '@/composables/useChosenServings'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useLeaveDeletedRecipe } from '@/composables/useLeaveDeletedRecipe'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { usePageReplace } from '@/composables/usePageReplace'
 import { draftChanges } from '@/composables/useRecipeDraft'
+import { useScrollRestore } from '@/composables/useScrollRestore'
 import { useWaitingImage, useWaitingImageFocus } from '@/composables/useWaitingImage'
 import { backOrReplace } from '@/router/historyNav'
 import { apiErrorCode, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { rememberDeletedRecipe, wasDeletedHere } from '@/services/deletedRecipes'
-import { SERVINGS_MIN } from '@/services/recipeEditor'
 import { useAuthStore } from '@/stores/auth'
 import { useRecipesStore } from '@/stores/recipes'
 import type { Recipe } from '@/types/api'
@@ -138,16 +139,15 @@ const recipe = computed(() => {
   if (own) return own
   return fetched.value?.id === props.id ? fetched.value : null
 })
-// How many servings the amounts are shown for. The choice only counts for
-// this visit: another recipe, or other servings of this one, start from what
-// the recipe says.
-const servings = ref(SERVINGS_MIN)
-watch(
-  [() => recipe.value?.id, () => recipe.value?.servings],
-  () => {
-    if (recipe.value) servings.value = recipe.value.servings
-  },
-  { immediate: true },
+// How many servings the amounts are shown for. The choice stays with this
+// entry of the browser's history: coming back brings it back, opening the
+// recipe again starts from what the recipe says (#538).
+const servings = useChosenServings(() => props.id, recipe)
+// Back to where the page was: only once there is a recipe to scroll. Someone
+// else's always loads first, an own one after a reload.
+useScrollRestore(
+  () => props.id,
+  () => recipe.value !== null,
 )
 // Only an own recipe can be changed; the store holds only those.
 const own = computed(() => recipes.get(props.id) !== null)

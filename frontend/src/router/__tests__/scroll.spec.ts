@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, type RouteLocationNormalized } from 'vue-router'
 
 import { createTestRouter } from '@/test/helpers'
 
 import { createAppRouter } from '../index'
 import { scrollBehavior } from '../scroll'
+import { holdScroll } from '../scrollHold'
 
 const router = createTestRouter()
 
@@ -21,8 +23,20 @@ describe('scrollBehavior', () => {
     ['back to the recipes area', '/recipes?area=saved', '/recipes/r1'],
     ['back on any other page', '/', '/settings'],
     ['back from a recipe to the list', '/groups/g1/lists/l1', '/recipes/r1'],
-  ])('restores where the page was, %s', (_, to, from) => {
-    expect(scroll(to, from, { left: 0, top: 640 })).toEqual({ left: 0, top: 640 })
+  ])('restores where the page was, %s', async (_, to, from) => {
+    expect(await scroll(to, from, { left: 0, top: 640 })).toEqual({ left: 0, top: 640 })
+  })
+
+  it('waits for a page that still loads its content (#538)', async () => {
+    const release = holdScroll()
+    const settled = vi.fn()
+    void Promise.resolve(scroll('/recipes/r1', '/', { left: 0, top: 640 })).then(settled)
+    await flushPromises()
+    expect(settled).not.toHaveBeenCalled()
+
+    release()
+    await flushPromises()
+    expect(settled).toHaveBeenCalledWith({ left: 0, top: 640 })
   })
 
   it.each([
