@@ -59,6 +59,7 @@ const { register, unregister } = useModalStack()
 // and on a phone often right on the button that answers it. So the content
 // takes no tap at first (useUnreadPause), and neither does the dimmed area:
 // it lies there when the button is further up. The × and Escape close at once.
+// An ignored tap leaves the focus where it is.
 // Keys work at once, too: the focus starts on the × or on something that
 // answers nothing, so whoever presses Enter on an answer has moved there.
 const pause = useUnreadPause(

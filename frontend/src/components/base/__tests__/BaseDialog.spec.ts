@@ -216,6 +216,41 @@ describe('BaseDialog', () => {
       expect(wrapper.props('open')).toBe(false)
     })
 
+    // Or a following Enter would press what the ignored tap landed on (#612).
+    it('does not move the focus, except to a text field or the ×', async () => {
+      const clock = stopReadingClock()
+      const wrapper = mountWithDialog(BaseDialog, {
+        props: { title: 'Item', step: 0 },
+        slots: {
+          default: () => [
+            h('p', { class: 'text' }, 'Really?'),
+            h('button', { class: 'yes' }, h('span', { class: 'label' }, 'Delete')),
+            h('input', { class: 'check', type: 'checkbox' }),
+            h('input', { class: 'name' }),
+            h('textarea', { class: 'note' }),
+          ],
+        },
+      })
+      /** Which of them a press with a finger or the mouse gives the focus to. */
+      const focusable = (detail = 1) =>
+        ['.text', '.yes', '.label', '.check', '.name', '.note', '.close svg'].filter((selector) => {
+          const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail })
+          return wrapper.get(selector).element.dispatchEvent(press)
+        })
+      const all = focusable(0) // From a screen reader: like a key.
+      expect(all).toHaveLength(7)
+
+      expect(focusable()).toEqual(['.name', '.note', '.close svg'])
+      clock.pass(UNREAD_MS - 1)
+      expect(focusable(2)).toEqual(['.name', '.note', '.close svg'])
+      clock.pass(1)
+      expect(focusable()).toEqual(all)
+
+      // A new question in place has the pause again.
+      await wrapper.setProps({ step: 1 })
+      expect(focusable()).toEqual(['.name', '.note', '.close svg'])
+    })
+
     // On a phone the button that opens a sheet is mostly above it (#602).
     it('does not close on the dimmed area, and later taps there do', async () => {
       const clock = stopReadingClock()
