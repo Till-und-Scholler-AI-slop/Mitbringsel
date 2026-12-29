@@ -189,8 +189,13 @@ export function defineSuggestionsStore(
     const categoryTakenAt = new Map<string, Map<string, number>>()
 
     const persistQueue = createPersistQueue()
-    // Groups whose suggestions were restored from IndexedDB or loaded from the
-    // server. Before that, persisting would overwrite cached data with a partial state.
+    // Groups whose suggestions were restored from IndexedDB (also none) or
+    // loaded from the server. Of any other the store has just what was recorded
+    // here or arrived by an event or answer, and the next start would take this
+    // part for all of them (#604). It could also replace the full state on the
+    // device, with the categories assigned by hand: before the stored
+    // suggestions were read, if the database opened too late for that, or if
+    // another tab stored them since.
     const holdsState = new Set<string>()
 
     function reset() {
@@ -235,8 +240,9 @@ export function defineSuggestionsStore(
       if (started !== generation || !entry || appliedLoadStart.has(groupId)) {
         return
       }
-      holdsState.add(groupId)
+      // null: nothing stored, or the database is not open yet.
       if (stored) {
+        holdsState.add(groupId)
         const hadLocal = entry.suggestions.length > 0
         mergeStored(entry, stored)
         if (hadLocal) {
