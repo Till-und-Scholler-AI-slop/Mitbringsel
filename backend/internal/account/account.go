@@ -80,17 +80,20 @@ type Repository interface {
 	LockUser(ctx context.Context, userID uuid.UUID) error
 	// Memberships returns the user's groups with their role. With lock the
 	// group rows are locked until the transaction ends (only meaningful
-	// inside InTx).
+	// inside InTx), together with those of groups the user has left but in
+	// which the activity or an invite still names them. That needs the lock
+	// of LockUser.
 	Memberships(ctx context.Context, userID uuid.UUID, lock bool) ([]group.Membership, error)
 	// Members returns the members of the given groups, keyed by group ID.
 	Members(ctx context.Context, groupIDs []uuid.UUID) (map[uuid.UUID][]group.Member, error)
 	// ListCounts returns how many lists each group has, archived ones
 	// included. Groups without lists are missing from the map.
 	ListCounts(ctx context.Context, groupIDs []uuid.UUID) (map[uuid.UUID]int, error)
-	// LockContent locks the recipes, items and saves the deletion changes:
-	// the user's recipes, then all items the user or one of these recipes
-	// appears in, together with those of the groups in deleteGroupIDs, and
-	// last the saves. It needs the locks of LockUser and Memberships.
+	// LockContent locks the lists whose activity names the user, and the
+	// recipes, items and saves the deletion changes: the user's recipes,
+	// then all items the user or one of these recipes appears in, together
+	// with those of the groups in deleteGroupIDs, and last the saves. It
+	// needs the locks of LockUser and Memberships.
 	LockContent(ctx context.Context, userID uuid.UUID, deleteGroupIDs []uuid.UUID) error
 	RemoveMember(ctx context.Context, groupID, userID uuid.UUID) error
 	SetRole(ctx context.Context, groupID, userID uuid.UUID, role group.Role) error

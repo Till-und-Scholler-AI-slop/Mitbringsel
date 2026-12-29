@@ -79,16 +79,30 @@ UPDATE group_members
 SET role = $3
 WHERE group_id = $1 AND user_id = $2;
 
--- name: LockGroupsForUser :many
--- The user's groups with their role, locked until the transaction ends.
--- Ordered by id so two transactions lock shared groups in the same order
--- (no deadlock). Membership changes and invite accepts on these groups wait.
-SELECT sqlc.embed(g), m.role
-FROM groups g
-JOIN group_members m ON m.group_id = g.id
-WHERE m.user_id = $1
-ORDER BY g.id
-FOR UPDATE OF g;
+-- name: LockGroupsOfAccount :exec
+-- Before an account is deleted: locks the user's groups and those they have
+-- left, but in which an entry of the activity, an invite or the group itself
+-- still names them. The deletion empties that name in many rows, in the order
+-- PostgreSQL finds them. Whoever deletes such a group changes the same rows,
+-- but locks the group first, so the two run one after the other (#570).
+-- Membership changes, invites and writes in these groups wait, too.
+--
+-- One statement, ordered by id: locking the user's own groups first and the
+-- others after them would deadlock two accounts that have left each other's
+-- group. The user has to be locked before (LockUser), so nothing new can name
+-- them. ARRAY(...) as in LockItemsInGroup.
+SELECT id FROM groups
+WHERE id = ANY(ARRAY(
+    SELECT m.group_id FROM group_members m WHERE m.user_id = sqlc.arg(user_id)::uuid
+    UNION
+    SELECT a.group_id FROM activity_entries a WHERE a.actor_id = sqlc.arg(user_id)::uuid
+    UNION
+    SELECT i.group_id FROM group_invites i WHERE i.created_by = sqlc.arg(user_id)::uuid
+    UNION
+    SELECT c.id FROM groups c WHERE c.created_by = sqlc.arg(user_id)::uuid
+))
+ORDER BY id
+FOR UPDATE;
 
 -- name: CountListsByGroup :many
 -- Lists per group, archived ones included. Groups without lists are missing.

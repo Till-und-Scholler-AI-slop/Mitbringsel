@@ -43,6 +43,13 @@ Steht der Rezeptname im Verlauf des Haushalts, bleibt er dort wie andere Einträ
 
 **Nachtrag #536 (Sperren):** Nach Nutzer und Haushalten sperrt die Transaktion jetzt auch die Rezepte des Nutzers, alle betroffenen Artikel (auch in Haushalten, die er verlassen hat) und die Merk-Einträge, jeweils nach ID. Danach nimmt eine einzige Anweisung Nutzer und Rezepte aus den Artikeln, statt es den Fremdschlüsseln Spalte für Spalte zu überlassen. Damit entfällt auch der Grund aus dem Nachtrag #455, die Rezepte vor dem Nutzer zu löschen; die Reihenfolge bleibt trotzdem so. Warum: [Sperrreihenfolge](../data-model.md#sperrreihenfolge).
 
+**Nachtrag #570 (Spuren in früheren Haushalten):** Der Nutzer steht auch in Haushalten, die er verlassen hat, noch im Verlauf und in Einladungen. `DELETE FROM users` leert diese Verweise in der Reihenfolge, in der PostgreSQL die Zeilen findet. Löschte im selben Moment jemand den früheren Haushalt, konnten sich beide verklemmen, und eine Seite bekam `500`. Deshalb sperrt die Transaktion jetzt nicht nur die eigenen Haushalte, sondern alle, in denen der Nutzer noch genannt ist, und danach die Listen mit Einträgen von ihm. Wer einen Haushalt löscht, sperrt ihn zuerst; so laufen beide nacheinander, und die einzelnen Einträge brauchen keine Sperre.
+
+- **Eine Anweisung für alle Haushalte, nach ID:** Erst die eigenen und dann die früheren zu sperren, verklemmt zwei Konten, die je den Haushalt des anderen verlassen haben.
+- **Folge:** Mitglieder eines früheren Haushalts warten mit dem Ändern von Artikeln, solange die Löschung läuft. Gemessen auf einem Entwicklungsrechner: etwa 10 ms bei 1.000 Einträgen des Nutzers, 85 ms bei 10.000. Nach 30 Tagen sind die Einträge im Verlauf weg.
+- **Verworfen: alle Einträge nach ID sperren.** Schnell genug, müsste aber an jeder Stelle stehen, die viele Einträge ändert (Konto, Haushalt, Liste, Aufräum-Jobs).
+- **Verworfen: bei einem Deadlock automatisch wiederholen.** Der zweite Versuch gelingt zwar, aber erst nach etwa einer Sekunde. Vor allem fiele eine falsche Sperrreihenfolge nicht mehr auf: Die Tests wären grün, obwohl PostgreSQL einen Deadlock auflösen musste.
+
 ## Konsequenzen
 
 - **Backups:** Dumps sind bis zu 14 Tage alt ([ADR 0010](0010-offsite-backups-und-alerting.md)). Das Konto ist danach in der Produktivdatenbank sofort weg, in älteren Dumps noch bis zu 14 Tage vorhanden; ein Restore aus einem Dump bringt gelöschte Konten zurück ([Deployment](../deployment.md)). Der Hinweis für die Datenschutzerklärung folgt in #97.

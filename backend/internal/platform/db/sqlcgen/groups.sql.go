@@ -271,48 +271,35 @@ func (q *Queries) LockGroup(ctx context.Context, id uuid.UUID) (uuid.UUID, error
 	return id_2, err
 }
 
-const lockGroupsForUser = `-- name: LockGroupsForUser :many
-SELECT g.id, g.name, g.created_by, g.created_at, g.updated_at, m.role
-FROM groups g
-JOIN group_members m ON m.group_id = g.id
-WHERE m.user_id = $1
-ORDER BY g.id
-FOR UPDATE OF g
+const lockGroupsOfAccount = `-- name: LockGroupsOfAccount :exec
+SELECT id FROM groups
+WHERE id = ANY(ARRAY(
+    SELECT m.group_id FROM group_members m WHERE m.user_id = $1::uuid
+    UNION
+    SELECT a.group_id FROM activity_entries a WHERE a.actor_id = $1::uuid
+    UNION
+    SELECT i.group_id FROM group_invites i WHERE i.created_by = $1::uuid
+    UNION
+    SELECT c.id FROM groups c WHERE c.created_by = $1::uuid
+))
+ORDER BY id
+FOR UPDATE
 `
 
-type LockGroupsForUserRow struct {
-	Group Group
-	Role  string
-}
-
-// The user's groups with their role, locked until the transaction ends.
-// Ordered by id so two transactions lock shared groups in the same order
-// (no deadlock). Membership changes and invite accepts on these groups wait.
-func (q *Queries) LockGroupsForUser(ctx context.Context, userID uuid.UUID) ([]LockGroupsForUserRow, error) {
-	rows, err := q.db.Query(ctx, lockGroupsForUser, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []LockGroupsForUserRow
-	for rows.Next() {
-		var i LockGroupsForUserRow
-		if err := rows.Scan(
-			&i.Group.ID,
-			&i.Group.Name,
-			&i.Group.CreatedBy,
-			&i.Group.CreatedAt,
-			&i.Group.UpdatedAt,
-			&i.Role,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+// Before an account is deleted: locks the user's groups and those they have
+// left, but in which an entry of the activity, an invite or the group itself
+// still names them. The deletion empties that name in many rows, in the order
+// PostgreSQL finds them. Whoever deletes such a group changes the same rows,
+// but locks the group first, so the two run one after the other (#570).
+// Membership changes, invites and writes in these groups wait, too.
+//
+// One statement, ordered by id: locking the user's own groups first and the
+// others after them would deadlock two accounts that have left each other's
+// group. The user has to be locked before (LockUser), so nothing new can name
+// them. ARRAY(...) as in LockItemsInGroup.
+func (q *Queries) LockGroupsOfAccount(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockGroupsOfAccount, userID)
+	return err
 }
 
 const removeGroupMember = `-- name: RemoveGroupMember :execrows

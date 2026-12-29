@@ -69,8 +69,11 @@ func (s *Service) Delete(ctx context.Context, userID uuid.UUID, req Request) err
 
 		// The last locks, in the order everybody keeps ("Sperrreihenfolge"
 		// in docs/data-model.md). Everything below only touches rows that
-		// are locked by now, except for the user's entries in the activity,
-		// their invites and their sessions (#570).
+		// are locked by now, and the user's entries in the activity, their
+		// invites and their sessions. Those need no lock of their own (#570):
+		// whoever else deletes many of the entries or invites locks the
+		// group first, which we hold, and the cleanup jobs never wait for a
+		// row.
 		var deleteGroupIDs []uuid.UUID
 		for _, g := range plan.Deletions {
 			deleteGroupIDs = append(deleteGroupIDs, g.Group.ID)

@@ -57,21 +57,19 @@ func (r *PostgresRepository) LockUser(ctx context.Context, userID uuid.UUID) err
 }
 
 func (r *PostgresRepository) Memberships(ctx context.Context, userID uuid.UUID, lock bool) ([]group.Membership, error) {
-	var out []group.Membership
 	if lock {
-		rows, err := r.q.LockGroupsForUser(ctx, userID)
-		if err != nil {
-			return nil, err
+		// This locks more groups than the ones read below: also those the
+		// user has left. The user is locked already, so no membership can
+		// be added in between.
+		if err := r.q.LockGroupsOfAccount(ctx, userID); err != nil {
+			return nil, fmt.Errorf("lock groups: %w", err)
 		}
-		for _, row := range rows {
-			out = append(out, group.Membership{Group: fromRow(row.Group), Role: group.Role(row.Role)})
-		}
-		return out, nil
 	}
 	rows, err := r.q.ListGroupsForUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
+	var out []group.Membership
 	for _, row := range rows {
 		out = append(out, group.Membership{Group: fromRow(row.Group), Role: group.Role(row.Role)})
 	}
@@ -112,6 +110,9 @@ func (r *PostgresRepository) ListCounts(ctx context.Context, groupIDs []uuid.UUI
 }
 
 func (r *PostgresRepository) LockContent(ctx context.Context, userID uuid.UUID, deleteGroupIDs []uuid.UUID) error {
+	if err := r.q.LockListsOfAccount(ctx, userID); err != nil {
+		return fmt.Errorf("lock lists: %w", err)
+	}
 	// With the user locked, nobody can add a recipe in their name.
 	recipeIDs, err := r.q.ListRecipeIDsByAuthor(ctx, userID)
 	if err != nil {
