@@ -723,6 +723,31 @@ describe('AddToListSheet: the list', () => {
     expect(router.currentRoute.value.fullPath).toBe(path)
   })
 
+  it('says offline that a list can only be created online, with the way to the household', async () => {
+    goOffline()
+    serverIsGone()
+    fake.storage.readGroups.mockResolvedValue([home])
+    fake.storage.readLists.mockResolvedValue([])
+    const { wrapper } = await openSheet()
+    expect(wrapper.text()).toContain('Noch keine Liste')
+    const hint = () => wrapper.find('.empty-state .offline-notice')
+    expect(hint().text()).toBe('Listen lassen sich nur online anlegen oder ändern.')
+    expect(wrapper.get('.empty-state button').text()).toBe('Zu „WG Kaiserstraße“')
+
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    window.dispatchEvent(new Event('online'))
+    await nextTick()
+    expect(hint().exists()).toBe(false)
+  })
+
+  it('does not say so without a household', async () => {
+    goOffline()
+    fake.services.groups.list.mockResolvedValue([])
+    const { wrapper } = await openSheet()
+    expect(wrapper.text()).toContain('Einkaufslisten gehören zu einem Haushalt.')
+    expect(wrapper.find('.offline-notice').exists()).toBe(false)
+  })
+
   it('tries again when the households cannot be loaded', async () => {
     serverIsGone()
     const { wrapper } = await openSheet()
