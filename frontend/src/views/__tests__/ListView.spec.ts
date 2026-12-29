@@ -15,7 +15,7 @@ import { useItemsStore } from '@/stores/items'
 import { useListsStore } from '@/stores/lists'
 import { useSuggestionsStore } from '@/stores/suggestions'
 import { makeGroup, makeItem, makeList, makeMember, makeSuggestion } from '@/test/fixtures'
-import { createTestRouter } from '@/test/helpers'
+import { createTestRouter, deferred } from '@/test/helpers'
 import { createFakeStores, type FakeServices, type FakeStoresContext } from '@/test/stores'
 import type { Item, List, ServerMessage } from '@/types/api'
 
@@ -263,6 +263,95 @@ describe('ListView: opening the household', () => {
     const { wrapper } = await mountAt('/groups/g1')
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The list could not be loaded.')
+  })
+})
+
+// What the device stored is the best there is once the server cannot be asked.
+describe('ListView: a household stored without lists (#610)', () => {
+  const alert = (w: Mounted) => w.get('main [role="alert"]').text()
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('looks empty once loading failed, and opens a list that is there after all', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    fakeStores.storage.readLists.mockResolvedValue([])
+    const answer = deferred<List[]>()
+    listsService.list.mockReturnValueOnce(answer.promise)
+    const { wrapper, router } = await mountAt('/groups/g1')
+    expect(useListsStore().knows('g1')).toBe(true)
+    expect(wrapper.get('main [role="status"]').text()).toBe('Loading list …')
+
+    answer.reject(new ApiError('NETWORK'))
+    await flushPromises()
+    expect(wrapper.find('main [role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('.empty-state h2').text()).toBe('No list yet')
+
+    // Creating a list needs the server: both ways are locked and say why.
+    const create = wrapper.get('.empty-state button')
+    expect(create.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button[aria-label="New list"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.empty-state [role="status"]').text()).toBe(
+      'Lists can only be created or changed online.',
+    )
+    await create.trigger('click')
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+
+    // Back online: somebody created a list meanwhile.
+    onLine.mockReturnValue(true)
+    window.dispatchEvent(new Event('online'))
+    listsService.list.mockResolvedValue([list('l1', 'Supermarkt')])
+    await useListsStore().load('g1')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1/lists/l1')
+    expect(wrapper.get('h1').text()).toBe('Supermarkt')
+  })
+
+  it('offers the archive when all stored lists are archived', async () => {
+    fakeStores.storage.readLists.mockResolvedValue([list('l2', 'Baumarkt', '2026-01-02T10:00:00Z')])
+    listsService.list.mockRejectedValue(new ApiError('NETWORK'))
+    const { wrapper } = await mountAt('/groups/g1')
+
+    expect(wrapper.get('.empty-state h2').text()).toBe('No list yet')
+    expect(wrapper.get('.chip--archive').text()).toBe('Archive (1)')
+  })
+
+  it('keeps the error when the household is gone', async () => {
+    fakeStores.storage.readLists.mockResolvedValue([])
+    listsService.list.mockRejectedValue(new ApiError('GROUP_NOT_FOUND', 404))
+    const { wrapper } = await mountAt('/groups/g1')
+
+    expect(useListsStore().knows('g1')).toBe(true)
+    expect(alert(wrapper)).toContain('The list could not be loaded.')
+    expect(wrapper.find('.empty-state').exists()).toBe(false)
+  })
+
+  it('keeps the error for a list in the URL, which may be newer than the stored state', async () => {
+    fakeStores.storage.readLists.mockResolvedValue([])
+    listsService.list.mockRejectedValue(new ApiError('NETWORK'))
+    const { wrapper } = await mountView('l1')
+
+    expect(alert(wrapper)).toContain('The list could not be loaded.')
+  })
+
+  it('keeps the error when only a part of the household was known and that is gone', async () => {
+    listsService.list.mockRejectedValue(new ApiError('NETWORK'))
+    const { wrapper, router } = await mountAt('/groups/g1')
+    serverEvents.emit({
+      type: 'listChanged',
+      payload: { actorId: 'user-2', list: list('l1', 'Supermarkt') },
+    })
+    await flushPromises()
+    expect(router.currentRoute.value.params).toMatchObject({ listId: 'l1' })
+
+    serverEvents.emit({
+      type: 'listDeleted',
+      payload: { groupId: 'g1', listId: 'l1', actorId: 'user-2' },
+    })
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/groups/g1')
+    expect(alert(wrapper)).toContain('The list could not be loaded.')
   })
 })
 

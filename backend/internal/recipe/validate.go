@@ -131,11 +131,11 @@ func optionalValue[T validValue](v *T) (*T, error) {
 
 // normalizeDiets is normalizeSet for diets plus one rule of the concept.
 func normalizeDiets(in []Diet) ([]Diet, error) {
-	// Assumption of the concept (#285, An4, not confirmed by the owner):
-	// "vegan" includes "vegetarian", so the filter "vegetarian" finds vegan
-	// recipes too. To drop the rule, delete this block and the case "vegan
-	// adds vegetarian" in api/testdata/recipe_content.json; recipes saved
-	// meanwhile keep their "vegetarian" until a migration removes it.
+	// ADR 0016, An4: "vegan" includes "vegetarian", so the filter
+	// "vegetarian" finds vegan recipes too. To drop the rule, delete this
+	// block and the case "vegan adds vegetarian" in
+	// api/testdata/recipe_content.json; recipes saved meanwhile keep their
+	// "vegetarian" until a migration removes it.
 	if slices.Contains(in, DietVegan) {
 		in = append(slices.Clone(in), DietVegetarian)
 	}
