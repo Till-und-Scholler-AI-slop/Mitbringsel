@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { deferred } from '@/test/helpers'
 
 import {
-  claimNewestLoad,
   coalesce,
   compareCreatedAt,
+  createLoadOrder,
   insertSorted,
   isOutdated,
   newerByServerSeq,
@@ -104,34 +104,65 @@ describe('newerByServerSeq', () => {
   })
 })
 
-describe('claimNewestLoad', () => {
-  it('claims the first load and records it', () => {
-    const applied = new Map<string, number>()
+describe('createLoadOrder', () => {
+  it('counts an answer unless a later load was answered', () => {
+    const order = createLoadOrder()
 
-    expect(claimNewestLoad(applied, 'l1', 1)).toBe(true)
-    expect(applied.get('l1')).toBe(1)
+    expect(order.claimAnswer('l1', 2)).toBe(true)
+    expect(order.claimAnswer('l1', 1)).toBe(false)
+    expect(order.claimAnswer('l1', 3)).toBe(true)
   })
 
-  it('claims a later load after an earlier one', () => {
-    const applied = new Map<string, number>([['l1', 1]])
+  it('counts an answer after a later load failed, but not that failure once more', () => {
+    const order = createLoadOrder()
 
-    expect(claimNewestLoad(applied, 'l1', 2)).toBe(true)
-    expect(applied.get('l1')).toBe(2)
+    expect(order.claimError('l1', 3, 'NETWORK')).toBe(true)
+    expect(order.claimError('l1', 2, 'NETWORK')).toBe(false)
+    expect(order.claimAnswer('l1', 1)).toBe(true)
+    // Older than the failure at 3, though newer than the answer.
+    expect(order.claimError('l1', 2, 'NETWORK')).toBe(false)
   })
 
-  it('rejects an earlier load after a later one and leaves the map unchanged', () => {
-    const applied = new Map<string, number>([['l1', 5]])
+  it('does not count a failure after a later load was answered', () => {
+    const order = createLoadOrder()
+    order.claimAnswer('l1', 2)
 
-    expect(claimNewestLoad(applied, 'l1', 3)).toBe(false)
-    expect(applied.get('l1')).toBe(5)
+    expect(order.claimError('l1', 1, 'NETWORK')).toBe(false)
+    expect(order.claimError('l1', 3, 'NETWORK')).toBe(true)
   })
 
-  it('tracks different keys independently', () => {
-    const applied = new Map<string, number>([['l1', 10]])
+  it.each(['LIST_NOT_FOUND', 'GROUP_NOT_FOUND', 'ITEM_NOT_FOUND'])(
+    'takes %s for an answer',
+    (code) => {
+      const order = createLoadOrder()
 
-    expect(claimNewestLoad(applied, 'l2', 2)).toBe(true)
-    expect(applied.get('l1')).toBe(10)
-    expect(applied.get('l2')).toBe(2)
+      // Also after a later load failed: it says more than the failure.
+      order.claimError('l1', 3, 'NETWORK')
+      expect(order.claimError('l1', 2, code)).toBe(true)
+      expect(order.claimAnswer('l1', 1)).toBe(false)
+      expect(order.hasAnswer('l1')).toBe(true)
+    },
+  )
+
+  it('has no answer after a failure', () => {
+    const order = createLoadOrder()
+    order.claimError('l1', 1, 'INTERNAL')
+
+    expect(order.hasAnswer('l1')).toBe(false)
+  })
+
+  it('keeps keys apart and forgets them', () => {
+    const order = createLoadOrder()
+    order.claimAnswer('l1', 5)
+    order.claimError('l2', 5, 'NETWORK')
+
+    expect(order.claimAnswer('l3', 1)).toBe(true)
+    order.forget('l1')
+    expect(order.hasAnswer('l1')).toBe(false)
+    expect(order.claimAnswer('l1', 1)).toBe(true)
+    order.clear()
+    expect(order.hasAnswer('l3')).toBe(false)
+    expect(order.claimError('l2', 1, 'NETWORK')).toBe(true)
   })
 })
 

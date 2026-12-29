@@ -928,6 +928,49 @@ describe('items store: load merge', () => {
     expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
   })
 
+  it.each<['load' | 'loadGroup']>([['load'], ['loadGroup']])(
+    'takes the answer of an older %s after a newer load failed',
+    async (older) => {
+      const service = fakeService()
+      const list = deferred<Item[]>()
+      const household = deferred<GroupItemList>()
+      if (older === 'load') service.list.mockReturnValueOnce(list.promise)
+      service.listGroup.mockReturnValueOnce(household.promise)
+      service.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+      const { store } = setup(service)
+
+      const loadingFirst = older === 'load' ? store.load('l1') : store.loadGroup('g1')
+      await store.load('l1')
+      expect(store.errorCodeOf('l1')).toBe('NETWORK')
+      list.resolve([item('i1', 'Milch')])
+      household.resolve({ listIds: ['l1'], items: [item('i1', 'Milch')] })
+      await loadingFirst
+
+      expect(names(store.itemsOf('l1'))).toEqual(['Milch'])
+      expect(store.knows('l1')).toBe(true)
+      expect(store.statusOf('l1')).toBe('ready')
+      expect(store.errorCodeOf('l1')).toBeNull()
+    },
+  )
+
+  // For the items of a deleted list the server answers ITEM_NOT_FOUND.
+  it('ignores the answer of a load after a newer one found the list gone', async () => {
+    const service = fakeService()
+    const first = deferred<Item[]>()
+    service.list.mockReturnValueOnce(first.promise)
+    service.list.mockRejectedValueOnce(new ApiError('ITEM_NOT_FOUND', 404))
+    const { store } = setup(service)
+
+    const loadingFirst = store.load('l1')
+    await store.load('l1')
+    first.resolve([item('i1', 'Milch')])
+    await loadingFirst
+
+    expect(store.itemsOf('l1')).toEqual([])
+    expect(store.statusOf('l1')).toBe('error')
+    expect(store.errorCodeOf('l1')).toBe('ITEM_NOT_FOUND')
+  })
+
   it('ignores a failing load that started before the one already applied', async () => {
     const service = fakeService([item('i1', 'Milch')])
     const first = deferred<Item[]>()

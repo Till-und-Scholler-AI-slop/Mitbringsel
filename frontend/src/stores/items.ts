@@ -37,7 +37,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
 import { createSuggestionRecorder, useSuggestionsStore } from '@/stores/suggestions'
 import {
-  claimNewestLoad,
+  createLoadOrder,
   insertSorted,
   isOutdated,
   newerByServerSeq,
@@ -327,12 +327,11 @@ export function defineItemsStore(
     // the answer is older than the item.
     let clock = 0
     const touchedAt = new Map<string, number>()
-    // The start of the newest load whose answer was applied, per list. An
-    // answer of a load that started before it is outdated.
-    const appliedLoadStart = new Map<string, number>()
+    // Which load of a list counts when several overlap.
+    const loadOrder = createLoadOrder()
     // The reading of the stored items of a list by its first load. Every
-    // load that fails waits for it, not only the first: a failure counts as
-    // the newest load, and restore() would drop the stored state after it (#623).
+    // load that fails waits for it, not only the first: the error must not
+    // show while the stored state may still come (#623).
     const restoring = new Map<string, Promise<void>>()
     // When forgetList() dropped a list. The answer of a household that
     // started before must not bring the list back: the list is gone.
@@ -398,7 +397,7 @@ export function defineItemsStore(
       refusedIds.clear()
       notFoundAt.clear()
       touchedAt.clear()
-      appliedLoadStart.clear()
+      loadOrder.clear()
       restoring.clear()
       forgottenAt.clear()
       missedAt.clear()
@@ -464,7 +463,7 @@ export function defineItemsStore(
       }
       const saved = await storage.readItems(userId, listId)
       const entry = byList.value[listId]
-      if (started !== generation || !entry || appliedLoadStart.has(listId)) {
+      if (started !== generation || !entry || loadOrder.hasAnswer(listId)) {
         return
       }
       holdsState.add(listId)
@@ -896,13 +895,6 @@ export function defineItemsStore(
       forget(itemId)
     }
 
-    // False if the user changed since `started`, or if the answer of a load
-    // that started later was applied already. Otherwise this load is now the
-    // newest one applied.
-    function isCurrentLoad(started: number, listId: string, startedAt: number): boolean {
-      return started === generation && claimNewestLoad(appliedLoadStart, listId, startedAt)
-    }
-
     // Puts the answer of a load into the list `listId`; see load(). An item
     // that only a pending create shows is not in byList, so the answer cannot
     // count it as deleted. `answered`: the IDs of the whole answer of a
@@ -1020,7 +1012,7 @@ export function defineItemsStore(
       entry.errorCode = null
       try {
         const loaded = await service.list(listId)
-        if (!isCurrentLoad(started, listId, startedAt)) {
+        if (started !== generation || !loadOrder.claimAnswer(listId, startedAt)) {
           return
         }
         mergeLoaded(listId, entry, loaded, startedAt)
@@ -1033,6 +1025,8 @@ export function defineItemsStore(
           persist(listId)
         }
         entry.status = 'ready'
+        // A load that started later may have failed already.
+        entry.errorCode = null
         if (current) {
           const missed = (missedAt.get(listId) ?? 0) > startedAt
           missedAt.delete(listId)
@@ -1044,11 +1038,12 @@ export function defineItemsStore(
         // Offline the request fails at once: wait for the stored items, so
         // the screen does not show the error before they are there.
         await restoring.get(listId)
-        if (!isCurrentLoad(started, listId, startedAt)) {
+        const code = apiErrorCode(err)
+        if (started !== generation || !loadOrder.claimError(listId, startedAt, code)) {
           return
         }
         entry.status = 'error'
-        entry.errorCode = apiErrorCode(err)
+        entry.errorCode = code
       } finally {
         if (loadingSince.get(listId) === startedAt) {
           loadingSince.delete(listId)
@@ -1087,7 +1082,7 @@ export function defineItemsStore(
       for (const [listId, items] of loaded) {
         if (
           (forgottenAt.get(listId) ?? 0) > startedAt ||
-          !isCurrentLoad(started, listId, startedAt)
+          !loadOrder.claimAnswer(listId, startedAt)
         ) {
           continue
         }
@@ -1714,7 +1709,7 @@ export function defineItemsStore(
         persistQueue.schedule(listId, () => storage.removeItems(userId, listId))
       }
       delete byList.value[listId]
-      appliedLoadStart.delete(listId)
+      loadOrder.forget(listId)
       missedAt.delete(listId)
       loadingSince.delete(listId)
       forgottenAt.set(listId, ++clock)

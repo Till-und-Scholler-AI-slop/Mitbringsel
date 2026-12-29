@@ -646,6 +646,43 @@ describe('lists store: load merge', () => {
     expect(store.listsOf('g1')).toEqual([])
   })
 
+  it('shows the answer of a load after one that started later failed', async () => {
+    const service = fakeService()
+    const first = deferred<List[]>()
+    service.list.mockReturnValueOnce(first.promise)
+    service.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+    const { store } = setup(service)
+
+    const firstLoad = store.load('g1')
+    await store.load('g1')
+    expect(store.errorCodeOf('g1')).toBe('NETWORK')
+    first.resolve([list('l1', 'Eins')])
+    await firstLoad
+
+    expect(names(store.listsOf('g1'))).toEqual(['Eins'])
+    expect(store.knows('g1')).toBe(true)
+    expect(store.statusOf('g1')).toBe('ready')
+    expect(store.errorCodeOf('g1')).toBeNull()
+  })
+
+  // The API answers this for a household that is gone or not ours.
+  it('drops the answer of a load after a later one found the household gone', async () => {
+    const service = fakeService()
+    const first = deferred<List[]>()
+    service.list.mockReturnValueOnce(first.promise)
+    service.list.mockRejectedValueOnce(new ApiError('LIST_NOT_FOUND', 404))
+    const { store } = setup(service)
+
+    const firstLoad = store.load('g1')
+    await store.load('g1')
+    first.resolve([list('l1', 'Eins')])
+    await firstLoad
+
+    expect(store.listsOf('g1')).toEqual([])
+    expect(store.statusOf('g1')).toBe('error')
+    expect(store.errorCodeOf('g1')).toBe('LIST_NOT_FOUND')
+  })
+
   it('drops the answer of a load that started before an applied one', async () => {
     const service = fakeService()
     const first = deferred<List[]>()

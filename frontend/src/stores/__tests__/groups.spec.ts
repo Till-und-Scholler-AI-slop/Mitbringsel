@@ -131,6 +131,24 @@ describe('groups store: load', () => {
 
     expect(store.errorCode).toBe('UNKNOWN')
   })
+
+  it('shows the answer of a load after one that started later failed', async () => {
+    const service = fakeService()
+    const first = deferred<Group[]>()
+    service.list.mockReturnValueOnce(first.promise)
+    service.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+    const { store } = setup(service)
+
+    const firstLoad = store.load()
+    await store.load()
+    expect(store.errorCode).toBe('NETWORK')
+    first.resolve([group('g1', 'WG')])
+    await firstLoad
+
+    expect(store.byId('g1')?.name).toBe('WG')
+    expect(store.status).toBe('ready')
+    expect(store.errorCode).toBeNull()
+  })
 })
 
 describe('groups store: reset', () => {
@@ -545,6 +563,102 @@ describe('groups store: live events', () => {
     first.resolve([group('g1', 'Alt')])
     await older
 
+    expect(store.byId('g1')?.name).toBe('Neu')
+  })
+})
+
+// groupChanged says that something changed, not what. The answer of a load that
+// started before it does not have the change (#632).
+describe('groups store: an older answer after groupChanged', () => {
+  const offline = new ApiError('NETWORK')
+
+  /** Load A is on its way, then `between` happens, then the reload fails. */
+  async function olderLoad(between: (s: ReturnType<typeof setup>) => unknown) {
+    const service = fakeService([group('g1', 'WG')])
+    const storage = fakeStorage()
+    const all = setup(service, ANNA, storage)
+    await all.store.load()
+    const older = deferred<Group[]>()
+    service.list.mockReturnValueOnce(older.promise)
+    void all.store.load()
+    await between(all)
+    service.list.mockRejectedValueOnce(offline)
+    all.events.emit(changed('g1'))
+    await flushPromises()
+    expect(all.store.errorCode).toBe('NETWORK')
+    service.list.mockClear()
+    return { ...all, service, storage, older }
+  }
+
+  const memberIds = (g: Group | undefined) => g?.members.map((m) => m.userId)
+
+  it('does not bring back a member removed here', async () => {
+    const { store, service, storage, older } = await olderLoad(({ store }) =>
+      store.removeMember('g1', BEN),
+    )
+    service.list.mockRejectedValue(offline)
+
+    older.resolve([group('g1', 'WG')])
+    await flushPromises()
+
+    expect(memberIds(store.byId('g1'))).toEqual([ANNA])
+    expect(memberIds(storage.groups?.[0])).toEqual([ANNA])
+    expect(store.status).toBe('error')
+  })
+
+  it('does not bring back the role from before a change here', async () => {
+    const { store, service, older } = await olderLoad(({ store }) =>
+      store.setMemberRole('g1', BEN, 'admin'),
+    )
+    service.list.mockRejectedValue(offline)
+
+    older.resolve([group('g1', 'WG')])
+    await flushPromises()
+
+    expect(store.byId('g1')?.members.find((m) => m.userId === BEN)?.role).toBe('admin')
+  })
+
+  it('loads once more and shows a household joined meanwhile', async () => {
+    const { store, service, older } = await olderLoad(() => {})
+    service.list.mockResolvedValue([group('g1', 'WG'), group('g2', 'Familie')])
+
+    older.resolve([group('g1', 'WG')])
+    await flushPromises()
+
+    expect(service.list).toHaveBeenCalledOnce()
+    expect(store.groups.map((g) => g.id)).toEqual(['g1', 'g2'])
+    expect(store.status).toBe('ready')
+    expect(store.errorCode).toBeNull()
+  })
+
+  it('shows the error, without trying again and again, while offline', async () => {
+    const { store, service, older } = await olderLoad(() => {})
+    service.list.mockRejectedValue(offline)
+
+    older.resolve([group('g1', 'Neu')])
+    await flushPromises()
+
+    expect(service.list).toHaveBeenCalledOnce()
+    expect(store.byId('g1')?.name).toBe('Neu')
+    expect(store.status).toBe('error')
+    expect(store.errorCode).toBe('NETWORK')
+  })
+
+  it('does not load once more while a newer load is on its way', async () => {
+    const service = fakeService([group('g1', 'WG')])
+    const { store, events } = setup(service)
+    const older = deferred<Group[]>()
+    const newer = deferred<Group[]>()
+    service.list.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    void store.load()
+    events.emit(changed('g1'))
+
+    older.resolve([group('g1', 'WG')])
+    await flushPromises()
+    newer.resolve([group('g1', 'Neu')])
+    await flushPromises()
+
+    expect(service.list).toHaveBeenCalledTimes(2)
     expect(store.byId('g1')?.name).toBe('Neu')
   })
 })

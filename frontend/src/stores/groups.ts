@@ -11,14 +11,14 @@ import { useAuthStore } from '@/stores/auth'
 import { useListsStore } from '@/stores/lists'
 import { useSuggestionsStore } from '@/stores/suggestions'
 import {
-  claimNewestLoad,
   coalesce,
+  createLoadOrder,
   unsubscribeOnDispose,
   type LoadStatus,
 } from '@/stores/storeHelpers'
 import type { Group, Role } from '@/types/api'
 
-// Groups load all at once, so appliedLoadStart holds one key; the shared helper expects a Map.
+// Groups load all at once, so the load order has one key.
 const LOAD_KEY = 'groups'
 
 /**
@@ -100,8 +100,8 @@ export function defineGroupsStore(
     // stored them since.
     let holdsState = false
     // The reading of the stored groups by the first load. Every load that
-    // fails waits for it, not only the first: a failure counts as the newest
-    // load, and restore() would drop the stored groups after it (#623).
+    // fails waits for it, not only the first: the error must not show while
+    // the stored groups may still come (#623).
     let restoring: Promise<void> | null = null
 
     // A logical clock (a counter, not a time): touchedAt says when a group
@@ -111,8 +111,13 @@ export function defineGroupsStore(
     let clock = 0
     const touchedAt = new Map<string, number>()
     const removedAt = new Map<string, number>()
-    // The start of the newest load whose answer was applied.
-    const appliedLoadStart = new Map<string, number>()
+    // When the last groupChanged came. It does not say what changed, so a load
+    // that started before may miss it.
+    let changedAt = 0
+    // The start of the newest load that is still on its way, 0 without one.
+    let loadingSince = 0
+    // Which load counts when several overlap.
+    const loadOrder = createLoadOrder()
     // Why each group went, read once by the screen that was showing it.
     // Read only right after the group went, so not reactive.
     const departures = new Map<string, Departure>()
@@ -125,7 +130,9 @@ export function defineGroupsStore(
       touchedAt.clear()
       removedAt.clear()
       departures.clear()
-      appliedLoadStart.clear()
+      loadOrder.clear()
+      changedAt = 0
+      loadingSince = 0
       holdsState = false
       restoring = null
       persistQueue.clear()
@@ -151,7 +158,7 @@ export function defineGroupsStore(
         return
       }
       const stored = await storage.readGroups(userId)
-      if (started !== generation || appliedLoadStart.has(LOAD_KEY)) {
+      if (started !== generation || loadOrder.hasAnswer(LOAD_KEY)) {
         return
       }
       // null: nothing stored, or the database is not open yet.
@@ -188,13 +195,6 @@ export function defineGroupsStore(
       if (group) {
         departures.set(groupId, { name: group.name, cause })
       }
-    }
-
-    // False if the user changed since `started`, or if the answer of a load
-    // that started later was applied already. Otherwise this load is now the
-    // newest one applied.
-    function isCurrentLoad(started: number, startedAt: number): boolean {
-      return started === generation && claimNewestLoad(appliedLoadStart, LOAD_KEY, startedAt)
     }
 
     // Puts the answer of a load into the store. The answer is the truth,
@@ -236,10 +236,15 @@ export function defineGroupsStore(
      *
      * The first load also reads the groups stored on the device, at the
      * same time as the request.
+     *
+     * An answer from before the last groupChanged counts only if the reload
+     * for that event failed. Then the store loads once more: either it gets
+     * the change, or its error shows that something may be missing.
      */
     async function load() {
       const started = generation
       const startedAt = ++clock
+      loadingSince = startedAt
       if (status.value === 'idle') {
         restoring = restore(started)
       }
@@ -249,22 +254,34 @@ export function defineGroupsStore(
       errorCode.value = null
       try {
         const loaded = await service.list()
-        if (!isCurrentLoad(started, startedAt)) {
+        if (started !== generation || !loadOrder.claimAnswer(LOAD_KEY, startedAt)) {
           return
         }
         mergeLoaded(loaded, startedAt)
         holdsState = true
         persist()
         status.value = 'ready'
+        // A load that started later may have failed already.
+        errorCode.value = null
+        // No loop: this one starts after the change. Not needed if a load that
+        // started after the change is on its way.
+        if (startedAt < changedAt && loadingSince < changedAt) {
+          void reload()
+        }
       } catch (err) {
         // Offline the request fails at once: wait for the stored groups, so
         // the screen does not show the error before they are there.
         await restoring
-        if (!isCurrentLoad(started, startedAt)) {
+        const code = apiErrorCode(err)
+        if (started !== generation || !loadOrder.claimError(LOAD_KEY, startedAt, code)) {
           return
         }
         status.value = 'error'
-        errorCode.value = apiErrorCode(err)
+        errorCode.value = code
+      } finally {
+        if (loadingSince === startedAt) {
+          loadingSince = 0
+        }
       }
     }
 
@@ -336,12 +353,14 @@ export function defineGroupsStore(
     }
 
     // The two member actions answer without the group. They change the
-    // local copy; the groupChanged that follows reloads the real state.
+    // local copy, which a load that started before must not undo; the
+    // groupChanged that follows reloads the real state.
     async function removeMember(groupId: string, userId: string) {
       await service.removeMember(groupId, userId)
       const group = byId(groupId)
       if (group) {
         group.members = group.members.filter((member) => member.userId !== userId)
+        touchedAt.set(groupId, ++clock)
         persist()
       }
     }
@@ -351,6 +370,7 @@ export function defineGroupsStore(
       const member = byId(groupId)?.members.find((m) => m.userId === userId)
       if (member) {
         member.role = role
+        touchedAt.set(groupId, ++clock)
         persist()
       }
     }
@@ -363,6 +383,7 @@ export function defineGroupsStore(
     // them itself and then gets the current state anyway.
     function reloadIfLoaded() {
       if (status.value !== 'idle') {
+        changedAt = ++clock
         void reload()
       }
     }

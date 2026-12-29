@@ -9,8 +9,8 @@ import { liveSocket, type ServerEvents } from '@/services/sync/socket'
 import { useAuthStore } from '@/stores/auth'
 import { useItemsStore } from '@/stores/items'
 import {
-  claimNewestLoad,
   compareCreatedAt,
+  createLoadOrder,
   insertSorted,
   isOutdated,
   newerByServerSeq,
@@ -98,11 +98,11 @@ export function defineListsStore(
     // because the answer is older than the list.
     let clock = 0
     const touchedAt = new Map<string, number>()
-    // The start of the newest load whose answer was applied, per group.
-    const appliedLoadStart = new Map<string, number>()
+    // Which load of a group counts when several overlap.
+    const loadOrder = createLoadOrder()
     // The reading of the stored lists of a group by its first load. Every
-    // load that fails waits for it, not only the first: a failure counts as
-    // the newest load, and restore() would drop the stored state after it (#623).
+    // load that fails waits for it, not only the first: the error must not
+    // show while the stored state may still come (#623).
     const restoring = new Map<string, Promise<void>>()
     // Why each list disappeared, read once by the view that was showing it.
     const deletions = new Map<string, ListDeletion>()
@@ -126,7 +126,7 @@ export function defineListsStore(
       byGroup.value = {}
       tombstones.clear()
       touchedAt.clear()
-      appliedLoadStart.clear()
+      loadOrder.clear()
       restoring.clear()
       deletions.clear()
       selfDeleting.clear()
@@ -189,7 +189,7 @@ export function defineListsStore(
       }
       const stored = await storage.readLists(userId, groupId)
       const entry = byGroup.value[groupId]
-      if (started !== generation || !entry || appliedLoadStart.has(groupId)) {
+      if (started !== generation || !entry || loadOrder.hasAnswer(groupId)) {
         return
       }
       // null: nothing stored, or the database is not open yet.
@@ -339,14 +339,7 @@ export function defineListsStore(
         forgetItems(list.id)
       }
       delete byGroup.value[groupId]
-      appliedLoadStart.delete(groupId)
-    }
-
-    // False if the user changed since `started`, or if the answer of a load
-    // that started later was applied already. Otherwise this load is now the
-    // newest one applied.
-    function isCurrentLoad(started: number, groupId: string, startedAt: number): boolean {
-      return started === generation && claimNewestLoad(appliedLoadStart, groupId, startedAt)
+      loadOrder.forget(groupId)
     }
 
     // Puts the answer of a load into the group; see load().
@@ -406,7 +399,7 @@ export function defineListsStore(
       entry.errorCode = null
       try {
         const loaded = await service.list(groupId, { includeArchived: true })
-        if (!isCurrentLoad(started, groupId, startedAt)) {
+        if (started !== generation || !loadOrder.claimAnswer(groupId, startedAt)) {
           return
         }
         mergeLoaded(entry, loaded, startedAt)
@@ -418,15 +411,18 @@ export function defineListsStore(
           persist(groupId, 'all')
         }
         entry.status = 'ready'
+        // A load that started later may have failed already.
+        entry.errorCode = null
       } catch (err) {
         // Offline the request fails at once: wait for the stored lists, so
         // the screen does not show the error before they are there.
         await restoring.get(groupId)
-        if (!isCurrentLoad(started, groupId, startedAt)) {
+        const code = apiErrorCode(err)
+        if (started !== generation || !loadOrder.claimError(groupId, startedAt, code)) {
           return
         }
         entry.status = 'error'
-        entry.errorCode = apiErrorCode(err)
+        entry.errorCode = code
       }
     }
 

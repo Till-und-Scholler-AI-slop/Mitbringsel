@@ -1,5 +1,7 @@
 import { onScopeDispose } from 'vue'
 
+import type { ApiErrorCode } from '@/types/api'
+
 /** idle: not loaded yet. error: the last load failed (data loaded before may still be shown). */
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -55,21 +57,71 @@ export function newerByServerSeq<T extends { serverSeq: number }>(
   return held && held.serverSeq > server.serverSeq ? held : server
 }
 
+// What the API answers to a load if the list or household is gone, or if we have
+// no access (it does not tell which). The items of a list answer ITEM_NOT_FOUND.
+const GONE: ReadonlySet<string> = new Set<ApiErrorCode>([
+  'LIST_NOT_FOUND',
+  'GROUP_NOT_FOUND',
+  'ITEM_NOT_FOUND',
+])
+
+/** Which of several loads of the same data counts; see createLoadOrder. */
+export interface LoadOrder {
+  /** Whether the answer of the load counts. If so, it is now the newest one. */
+  claimAnswer(key: string, startedAt: number): boolean
+  /** Whether the error of the load counts. If so, it is now the newest one. */
+  claimError(key: string, startedAt: number, errorCode: string): boolean
+  /** Whether any load of `key` got an answer. */
+  hasAnswer(key: string): boolean
+  forget(key: string): void
+  clear(): void
+}
+
 /**
- * False if a load for `key` that started later was applied already.
- * Otherwise records this load as the newest one applied and returns true.
- * The caller checks the generation (user change) itself, before this.
+ * Loads of the same data may overlap and end in any order. This keeps, per key,
+ * when the newest ones started (on the logical clock of the store).
+ *
+ * An answer counts unless a load that started later was answered. A load that
+ * failed (no network, a server error) says nothing about the data, so the
+ * answer of an older one still counts after it (#632). That the data is gone is
+ * an answer, too: an older one must not bring it back.
+ *
+ * A failure counts only if no load that started later is over, however it ended.
  */
-export function claimNewestLoad(
-  applied: Map<string, number>,
-  key: string,
-  startedAt: number,
-): boolean {
-  if (startedAt < (applied.get(key) ?? 0)) {
-    return false
+export function createLoadOrder(): LoadOrder {
+  const answered = new Map<string, number>()
+  const failed = new Map<string, number>()
+
+  function claimAnswer(key: string, startedAt: number): boolean {
+    if (startedAt < (answered.get(key) ?? 0)) {
+      return false
+    }
+    answered.set(key, startedAt)
+    return true
   }
-  applied.set(key, startedAt)
-  return true
+
+  return {
+    claimAnswer,
+    claimError(key, startedAt, errorCode) {
+      if (GONE.has(errorCode)) {
+        return claimAnswer(key, startedAt)
+      }
+      if (startedAt < Math.max(answered.get(key) ?? 0, failed.get(key) ?? 0)) {
+        return false
+      }
+      failed.set(key, startedAt)
+      return true
+    },
+    hasAnswer: (key) => answered.has(key),
+    forget(key) {
+      answered.delete(key)
+      failed.delete(key)
+    },
+    clear() {
+      answered.clear()
+      failed.clear()
+    },
+  }
 }
 
 /**
