@@ -1,5 +1,7 @@
 import { onMounted, onScopeDispose, type Ref } from 'vue'
 
+import { isTextField } from './useKeyboardInset'
+
 /**
  * How long a question takes no answer after it came up. Longer than a double
  * tap, whose second tap may land on a button of the window the first one
@@ -42,9 +44,10 @@ export function useUnreadClock() {
 
 /**
  * The moment in which nobody can have read a question yet, so a tap was not
- * meant for it (#584): clicks in `area` do nothing then. BaseDialog has it
- * for every window. Nothing shows it, the buttons look as always.
- * `letsThrough` names the clicks that count at once.
+ * meant for it (#584): clicks in `area` do nothing then, and do not move the
+ * focus either (#612). BaseDialog has it for every window. Nothing shows it,
+ * the buttons look as always. `letsThrough` names the clicks that count at
+ * once.
  */
 export function useUnreadPause(
   area: Readonly<Ref<HTMLElement | null>>,
@@ -52,20 +55,27 @@ export function useUnreadPause(
 ) {
   const { start, isUnread } = useUnreadClock()
 
+  function onClick(event: MouseEvent) {
+    if (!isUnread() || letsThrough(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  // The browser moves the focus on mousedown, before the click: a following
+  // Enter would press the button the ignored tap landed on. A text field
+  // answers nothing, so it may take the focus at once.
+  function onMouseDown(event: MouseEvent) {
+    if (!isUnread() || letsThrough(event) || isTextField(event.target)) return
+    event.preventDefault()
+  }
+
   // capture: before the button hears of it. Not as @click.capture: Vue would
   // note the time of the click here, and then skip a button that was drawn in
   // the same millisecond, as in every spec with a stopped clock.
-  onMounted(() =>
-    area.value?.addEventListener(
-      'click',
-      (event) => {
-        if (!isUnread() || letsThrough(event)) return
-        event.preventDefault()
-        event.stopPropagation()
-      },
-      { capture: true },
-    ),
-  )
+  onMounted(() => {
+    area.value?.addEventListener('mousedown', onMouseDown, { capture: true })
+    area.value?.addEventListener('click', onClick, { capture: true })
+  })
 
   return { start, isUnread }
 }
