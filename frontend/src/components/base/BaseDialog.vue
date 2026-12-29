@@ -54,19 +54,23 @@ const panel = useTemplateRef<HTMLElement>('panel')
 const closeButton = useTemplateRef<InstanceType<typeof BaseIconButton>>('closeButton')
 const titleId = useId()
 const { register, unregister } = useModalStack()
-const { onPointerDown, onClick, onPointerCancel } = useDialogBackdrop(dialog, () => {
-  if (!props.locked) dialog.value?.close()
-})
 
 // The second tap of a double tap lands in the window the first one opened,
 // and on a phone often right on the button that answers it. So the content
-// takes no tap at first (useUnreadPause). Closing works at once: the ×, and
-// Escape and the dimmed area, which are not in the panel.
+// takes no tap at first (useUnreadPause), and neither does the dimmed area:
+// it lies there when the button is further up. The × and Escape close at once.
 // Keys work at once, too: the focus starts on the × or on something that
 // answers nothing, so whoever presses Enter on an answer has moved there.
 const pause = useUnreadPause(
   panel,
   (event) => isKeyClick(event) || closeButton.value?.$el.contains(event.target),
+)
+const { onPointerDown, onMouseDown, onClick, onPointerCancel } = useDialogBackdrop(
+  dialog,
+  pause.isUnread,
+  () => {
+    if (!props.locked) dialog.value?.close()
+  },
 )
 // post: the new question is in the page.
 watch(
@@ -128,6 +132,7 @@ defineExpose({
     @close="onClose"
     @cancel="locked && $event.preventDefault()"
     @pointerdown="onPointerDown"
+    @mousedown="onMouseDown"
     @click="onClick"
     @pointercancel="onPointerCancel"
   >

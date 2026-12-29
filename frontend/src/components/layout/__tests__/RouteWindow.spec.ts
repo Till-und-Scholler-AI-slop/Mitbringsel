@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 
 import { createAppI18n } from '@/i18n'
+import { stopReadingClock, tap } from '@/test/helpers'
 
 import RouteWindow from '../RouteWindow.vue'
 
@@ -33,6 +34,7 @@ async function mountWindow(props: { subtitle?: string; fit?: boolean } = {}) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   document.body.innerHTML = ''
 })
 
@@ -117,6 +119,25 @@ describe('RouteWindow', () => {
     await wrapper.get('dialog.window').trigger('pointerdown')
     await wrapper.get('dialog.window').trigger('click')
     expect(closes).toHaveLength(1)
+  })
+
+  // The second click of a double click on the link that opened it (#602).
+  it('ignores a click on the backdrop right after it opened, but not "Close"', async () => {
+    const clock = stopReadingClock()
+    const { wrapper, closes, dialog } = await mountWindow()
+    const clickBeside = async () => {
+      await wrapper.get('dialog.window').trigger('pointerdown')
+      await tap(dialog())
+    }
+
+    await clickBeside()
+    expect(closes).toHaveLength(0)
+    await tap(wrapper.get('.close-btn').element)
+    expect(closes).toHaveLength(1)
+
+    clock.pass()
+    await clickBeside()
+    expect(closes).toHaveLength(2)
   })
 
   it('closes without emitting and gives the focus back when it unmounts', async () => {

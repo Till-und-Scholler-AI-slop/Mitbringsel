@@ -201,7 +201,7 @@ describe('BaseDialog', () => {
       expect(answered).toHaveBeenCalledOnce()
     })
 
-    it('closes with the × and the dimmed area at once', async () => {
+    it('closes with the × and Escape at once', async () => {
       stopReadingClock()
       const { wrapper } = mountQuestion()
       // On the icon in the button.
@@ -209,8 +209,36 @@ describe('BaseDialog', () => {
       expect(wrapper.props('open')).toBe(false)
 
       await wrapper.setProps({ open: true })
-      await wrapper.get('dialog').trigger('pointerdown')
-      await tap(wrapper.get('dialog').element)
+      const escape = new Event('cancel', { cancelable: true })
+      wrapper.get('dialog').element.dispatchEvent(escape)
+      expect(escape.defaultPrevented).toBe(false)
+      await wrapper.get('dialog').trigger('close')
+      expect(wrapper.props('open')).toBe(false)
+    })
+
+    // On a phone the button that opens a sheet is mostly above it (#602).
+    it('does not close on the dimmed area, and later taps there do', async () => {
+      const clock = stopReadingClock()
+      const { wrapper } = mountQuestion({ step: 0 })
+      const tapBeside = async () => {
+        await wrapper.get('dialog').trigger('pointerdown')
+        await tap(wrapper.get('dialog').element)
+      }
+
+      await tapBeside()
+      clock.pass(UNREAD_MS - 1)
+      await tapBeside()
+      expect(wrapper.props('open')).toBe(true)
+
+      // A new question in place has the pause again.
+      clock.pass(1)
+      await wrapper.setProps({ step: 1 })
+      await tapBeside()
+      expect(wrapper.props('open')).toBe(true)
+
+      clock.pass()
+      expect(wrapper.props('open')).toBe(true)
+      await tapBeside()
       expect(wrapper.props('open')).toBe(false)
     })
 
