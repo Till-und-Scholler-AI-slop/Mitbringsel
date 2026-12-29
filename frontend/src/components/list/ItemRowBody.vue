@@ -85,22 +85,12 @@ const noteInline = computed(() => noteShown.value && !noteBelow.value)
         <span v-if="quantityBelow" class="quantity quantity--below">{{ quantity }}</span>
         <span v-if="noteShown" class="note">{{ item.note }}</span>
       </span>
-      <!-- Only the name gets cut off when it is too long, so "just changed"
-         always stays visible; the title shows the whole text. A narrow row
-         (large font) wraps it instead. -->
       <span v-if="recentShown" class="tags">
-        <i18n-t
-          v-if="recentName"
-          keypath="list.row.justChanged"
-          tag="span"
-          class="recent"
-          :title="t('list.row.justChanged', { name: recentName })"
-        >
-          <template #name>
-            <span class="recent-name">{{ recentName }}</span>
-          </template>
-        </i18n-t>
-        <span v-else-if="recentShown" class="recent">{{ t('list.row.justChangedAnon') }}</span>
+        <span class="recent">{{
+          recentName
+            ? t('list.row.justChanged', { name: recentName })
+            : t('list.row.justChangedAnon')
+        }}</span>
       </span>
     </span>
     <span v-if="quantity" class="quantity quantity--side">{{ quantity }}</span>
@@ -195,19 +185,19 @@ const noteInline = computed(() => noteShown.value && !noteBelow.value)
   flex: 0 0 100%;
 }
 
-/* A flex row, so the name alone can shrink; pre keeps the spaces around
-   the name, which a flex item would drop at its edges. */
+/* Wraps when it does not fit, so it always shows who it was: a small phone has
+   no room for a name next to "just changed". The corners are those of a single
+   line. */
 .recent {
-  display: flex;
   max-width: 100%;
   padding: 2px var(--space-2);
-  border-radius: var(--radius-full);
+  border-radius: calc(0.5rem + 2px);
   background: var(--color-accent-tomato);
   color: var(--color-on-accent);
   font-size: 0.75rem;
   line-height: 1rem;
   font-weight: var(--font-weight-heavy);
-  white-space: pre;
+  overflow-wrap: anywhere;
 }
 
 .tags {
@@ -216,12 +206,6 @@ const noteInline = computed(() => noteShown.value && !noteBelow.value)
   gap: var(--space-1-5);
   min-width: 0;
   max-width: 100%;
-}
-
-.recent-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .quantity {
@@ -309,16 +293,6 @@ const noteInline = computed(() => noteShown.value && !noteBelow.value)
   .quantity--below {
     max-width: 100%;
     white-space: normal;
-  }
-
-  /* The label of a recent change wraps, with the whole name, instead of
-     running out of its frame. The corners are those of a single line, so one
-     that fits looks as it does in a wide row. */
-  .recent {
-    display: block;
-    border-radius: calc(0.5rem + 2px);
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
 }
 
