@@ -496,6 +496,25 @@ func TestPostgresRepository(t *testing.T) {
 		}
 	})
 
+	// The code a client gets for this is ITEM_NOT_FOUND; it relies on that (#458).
+	t.Run("the items of a deleted list are not found", func(t *testing.T) {
+		anna, listID := newList(t, "deleted-list-anna")
+		milk, err := svc.Create(ctx, anna, listID, NewItem{ID: newItemID(t), Name: "Milch"}, clock(t, 0, "anna"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, "DELETE FROM lists WHERE id = $1", listID); err != nil {
+			t.Fatalf("delete list: %v", err)
+		}
+
+		if _, err := svc.RemoveChecked(ctx, anna, listID, []uuid.UUID{milk.ID}); !errors.Is(err, ErrNotFound) {
+			t.Errorf("RemoveChecked() error = %v, want %v", err, ErrNotFound)
+		}
+		if _, err := svc.ListForList(ctx, anna, listID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("ListForList() error = %v, want %v", err, ErrNotFound)
+		}
+	})
+
 	t.Run("tombstones are the deleted items of the list among the given IDs", func(t *testing.T) {
 		_, listID := newList(t, "named-tombstones-anna")
 		_, otherList := newList(t, "named-tombstones-ben")
