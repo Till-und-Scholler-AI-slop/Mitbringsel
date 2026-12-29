@@ -46,6 +46,15 @@ export function rowPlaceOf(control: HTMLElement): RowPlace | null {
 }
 
 /**
+ * The button of an open item that opens its form, the last one of its row; null
+ * if the page shows no such row.
+ */
+export function formButtonOf(itemId: string): HTMLElement | null {
+  const row = openRows().find((candidate) => candidate.dataset.sortId === itemId)
+  return Array.from(row?.querySelectorAll('button') ?? []).at(-1) ?? null
+}
+
+/**
  * The button that takes the focus for a place: the same one of the same item,
  * or of its neighbour if the item was checked off, deleted or moved to another
  * list. Without an open item it is what is left of the list.
@@ -56,6 +65,18 @@ export function controlAt(place: RowPlace): HTMLElement | null {
   const nearest = place.itemIds.find((id) => byId.has(id))
   const row = byId.get(nearest) ?? rows[0]
   return row ? (row.querySelectorAll('button')[place.buttonIndex] ?? null) : listRest()
+}
+
+/**
+ * Takes the focus in the grouped view when "Zuordnen" is done or gone: the
+ * button while some name is unknown, else the last heading. That is "other", or
+ * the group before it once "other" is empty; without headings the sentence.
+ */
+export function groupHead(): HTMLElement | null {
+  const heads = document.querySelectorAll<HTMLElement>('[data-group-head]')
+  return (
+    document.querySelector<HTMLElement>('[data-group-assign]') ?? heads[heads.length - 1] ?? null
+  )
 }
 
 /** Takes the focus when no open item is left; null while the list loads. */

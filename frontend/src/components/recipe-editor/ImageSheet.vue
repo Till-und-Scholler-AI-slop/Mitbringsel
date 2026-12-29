@@ -135,6 +135,8 @@ async function remove(event: MouseEvent) {
     text: t('recipes.editor.image.removed'),
     actionLabel: t('recipes.editor.image.undo'),
     focusAction: event.detail === 0,
+    // Not there in the steps view of the phone.
+    focusAfterAction: () => document.querySelector<HTMLElement>('[data-editor-picture]'),
     onEnd: (reason) => {
       undoToast = null
       if (reason === 'action') undo()

@@ -256,6 +256,121 @@ describe('AppToasts', () => {
   })
 })
 
+// The button of the action goes away with its toast (#583).
+describe('AppToasts, the focus after an action', () => {
+  // Enter and Space make a click with detail 0.
+  const KEY = 0
+  const FINGER = 1
+
+  function setup({ found = true, teleportTo = null as HTMLElement | null } = {}) {
+    const main = document.createElement('main')
+    main.innerHTML = '<h1>List</h1><button class="back">Milk</button>'
+    document.body.appendChild(main)
+    const back = main.querySelector<HTMLElement>('.back')!
+    const wrapper = mountToasts({ teleportTo })
+    const press = async (detail: number) => {
+      const action = document.querySelector<HTMLElement>('.toast .action')!
+      action.focus()
+      action.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
+      await nextTick()
+      await nextTick()
+    }
+    const show = async (onEnd?: () => void) => {
+      useToastsStore().show({
+        kind: 'success',
+        text: 'Removed',
+        actionLabel: 'Undo',
+        focusAfterAction: () => (found ? back : null),
+        onEnd,
+      })
+      await nextTick()
+    }
+    return { wrapper, main, back, press, show }
+  }
+
+  it('goes where the toast says, once the action was pressed with a key', async () => {
+    const { back, press, show } = setup()
+    await show()
+
+    await press(KEY)
+
+    expect(document.activeElement).toBe(back)
+  })
+
+  it('stays away from the page after a finger or a mouse', async () => {
+    const { main, back, press, show } = setup()
+    const focus = vi.spyOn(back, 'focus')
+    await show()
+
+    await press(FINGER)
+
+    expect(focus).not.toHaveBeenCalled()
+    expect(main.contains(document.activeElement)).toBe(false)
+  })
+
+  it('goes to the heading of the page if what came back is not there', async () => {
+    const { main, press, show } = setup({ found: false })
+    await show()
+
+    await press(KEY)
+
+    expect(document.activeElement).toBe(main.querySelector('h1'))
+  })
+
+  it('goes to the content of a page without a heading', async () => {
+    const { main, press, show } = setup({ found: false })
+    main.querySelector('h1')!.remove()
+    await show()
+
+    await press(KEY)
+
+    expect(document.activeElement).toBe(main)
+  })
+
+  it('goes to the open dialog if what came back is behind it', async () => {
+    const dialog = document.createElement('dialog')
+    dialog.setAttribute('open', '')
+    dialog.innerHTML = '<h2>Settings</h2>'
+    document.body.appendChild(dialog)
+    const { back, press, show } = setup({ teleportTo: dialog })
+    // jsdom does not know inert.
+    vi.spyOn(back, 'focus').mockImplementation(() => {})
+    await show()
+
+    await press(KEY)
+
+    expect(document.activeElement).toBe(dialog.querySelector('h2'))
+  })
+
+  it('leaves the focus where the action put it', async () => {
+    const other = document.createElement('button')
+    document.body.appendChild(other)
+    const { press, show } = setup()
+    await show(() => other.focus())
+
+    await press(KEY)
+
+    expect(document.activeElement).toBe(other)
+  })
+
+  it('does not press the new place while Enter is still down', async () => {
+    const { back, press, show } = setup()
+    await show()
+    await press(KEY)
+    const enter = (repeat: boolean) => {
+      const down = new KeyboardEvent('keydown', { key: 'Enter', repeat, cancelable: true })
+      back.dispatchEvent(down)
+      return down.defaultPrevented
+    }
+
+    // The browser clicks the button only if nobody prevents the key.
+    expect(enter(true)).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter' }))
+    expect(enter(false)).toBe(false)
+    expect(enter(true)).toBe(false)
+  })
+})
+
 describe('AppToasts top layer', () => {
   afterEach(() => {
     vi.restoreAllMocks()

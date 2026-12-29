@@ -11,6 +11,7 @@ import { useRecipeDraft } from '@/composables/useRecipeDraft'
 // choose, crop or remove it (ImageSheet, at the editor's root). If the
 // device could not store the change (it is full), a note below says that
 // only this tab has it.
+// data-editor-picture: takes the focus when a removed picture is back (ImageSheet).
 defineEmits<{ open: [] }>()
 
 const { t } = useI18n()
@@ -33,6 +34,7 @@ const shown = computed(() => draft.image.value)
         type="button"
         class="open press-sticker"
         aria-haspopup="dialog"
+        data-editor-picture
         @click="$emit('open')"
       >
         <BaseIcon name="camera" :size="20" :stroke-width="2.5" />

@@ -2,6 +2,7 @@ import { useI18n } from 'vue-i18n'
 
 import { resolveCategory } from '@/composables/useItemCategories'
 import type { CategoryAssignment, ItemCategory } from '@/services/itemCategory/categories'
+import { formButtonOf } from '@/services/rowControl'
 import { suggestionHistoryKey } from '@/services/suggestions'
 import { hlcParts, parseHLC, type HLC } from '@/services/sync/hlc'
 import { useItemsStore } from '@/stores/items'
@@ -22,9 +23,11 @@ export interface CategoryChange {
   undo: () => Promise<void>
 }
 
-/** What else a change did that "Undo" takes back with it. */
+/** What "Undo" needs to know besides the category. */
 export interface CategoryUndo {
-  /** Puts the item back where it was; checks itself whether it still may. */
+  /** The item the change was made at: its row takes the focus afterwards. */
+  itemId?: string
+  /** What else the change did: puts the item back where it was; checks itself whether it still may. */
   place?: () => Promise<void>
 }
 
@@ -135,6 +138,7 @@ export function useCategoryChange() {
       }),
       detail: t('list.category.changedDetail'),
       actionLabel: t('list.category.undo'),
+      focusAfterAction: () => (undo.itemId === undefined ? null : formButtonOf(undo.itemId)),
       onEnd: (reason) => {
         if (reason !== 'action') return
         void change.undo()

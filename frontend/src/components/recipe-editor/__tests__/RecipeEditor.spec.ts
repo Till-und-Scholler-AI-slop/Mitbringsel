@@ -293,6 +293,33 @@ describe('RecipeEditor, steps', () => {
     ])
   })
 
+  it.each([
+    ['is folded again', STEPS_MAX - 1, 'Schritt 3 öffnen'],
+    // No room for it any more: the step that is open.
+    ['does not fit any more', STEPS_MAX, null],
+  ])('says where the focus goes after undo if the step %s', async (_, count, label) => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: ['A', 'B', 'C'] }, { v: 1, screen: 'steps', active: 2, line: '' }),
+    )
+    await button(wrapper, 'Schritt löschen').trigger('click')
+    const [toast] = toasts().toasts
+    // Steps written since.
+    while (label === null && content()!.steps!.length < count) {
+      await wrapper.get('.footer .next').trigger('click')
+      await flushPromises()
+      await wrapper.get('textarea').setValue('Mehr')
+      await wrapper.get('.editor').trigger('focusout')
+    }
+
+    toasts().runAction(toast!.id)
+    await flushPromises()
+
+    const target = toast!.focusAfterAction!()
+    expect(target).toBe(
+      label === null ? wrapper.get('textarea').element : button(wrapper, label).element,
+    )
+  })
+
   it('takes the undo of a deleted step away once the steps view closes', async () => {
     const wrapper = await mountEditor(
       storedDraft({ steps: ['A', 'B'] }, { v: 1, screen: 'steps', active: 1, line: '' }),
