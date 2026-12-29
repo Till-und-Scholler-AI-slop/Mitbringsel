@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRouter } from 'vue-router'
 
 import BaseLoadError from '@/components/base/BaseLoadError.vue'
 import BaseLoadingState from '@/components/base/BaseLoadingState.vue'
@@ -20,6 +19,7 @@ import RecipeSlip from '@/components/recipes/RecipeSlip.vue'
 import RecipeSteps from '@/components/recipes/RecipeSteps.vue'
 import RecipeTitleTag from '@/components/recipes/RecipeTitleTag.vue'
 import RecipeTopBar from '@/components/recipes/RecipeTopBar.vue'
+import { useBackToRecipes } from '@/composables/useBackToRecipes'
 import { useChosenServings } from '@/composables/useChosenServings'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useLeaveDeletedRecipe } from '@/composables/useLeaveDeletedRecipe'
@@ -29,7 +29,6 @@ import { usePageReplace } from '@/composables/usePageReplace'
 import { draftChanges } from '@/composables/useRecipeDraft'
 import { useScrollRestore } from '@/composables/useScrollRestore'
 import { useWaitingImage, useWaitingImageFocus } from '@/composables/useWaitingImage'
-import { backOrReplace } from '@/router/historyNav'
 import { apiErrorCode, ERROR_CODE_NETWORK } from '@/services/api/client'
 import { rememberDeletedRecipe, wasDeletedHere } from '@/services/deletedRecipes'
 import { useAuthStore } from '@/stores/auth'
@@ -55,11 +54,12 @@ import type { Recipe } from '@/types/api'
 const props = defineProps<{ id: string }>()
 
 const { t } = useI18n()
-const router = useRouter()
 const auth = useAuthStore()
 const recipes = useRecipesStore()
 const replacePage = usePageReplace()
 const leaveDeleted = useLeaveDeletedRecipe()
+const toRecipes = useBackToRecipes()
+const recipesHref = toRecipes.href
 const { online } = useOnlineStatus()
 
 const fetched = shallowRef<Recipe | null>(null)
@@ -200,15 +200,14 @@ function askDelete() {
 
 // The sheet gives the focus back to its button. If the recipe went away
 // meanwhile, there is none: the focus goes to the only thing left to do.
-const wayOut = ref<ComponentPublicInstance | null>(null)
+const wayOut = ref<HTMLElement | null>(null)
 function focusWayOut() {
-  const link: unknown = wayOut.value?.$el
-  if (link instanceof HTMLElement) link.focus()
+  wayOut.value?.focus()
 }
 
 function toList() {
   rememberDeletedRecipe(props.id)
-  void backOrReplace(router, { name: 'recipes' })
+  toRecipes.go()
 }
 </script>
 
@@ -304,9 +303,10 @@ function toList() {
 
           <div v-else class="missing" role="alert">
             <p>{{ failedCode ? t('recipes.read.unavailable') : t('recipes.read.gone') }}</p>
-            <RouterLink ref="wayOut" :to="{ name: 'recipes' }">
+            <!-- exact: with a modifier key the browser opens the link itself. -->
+            <a ref="wayOut" :href="recipesHref" @click.exact.prevent="toRecipes.go">
               {{ t('recipes.read.toList') }}
-            </RouterLink>
+            </a>
           </div>
         </template>
       </main>

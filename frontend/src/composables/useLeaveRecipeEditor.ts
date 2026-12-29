@@ -1,9 +1,13 @@
 import { onScopeDispose, ref, watch, type Ref } from 'vue'
 import { onBeforeRouteLeave, useRouter, type RouteLocationNormalized } from 'vue-router'
 
+import { showsMine } from '@/components/recipes/recipeAreas'
+import { backOrReplace } from '@/router/historyNav'
 import { isOverlayRoute } from '@/router/overlayReturn'
+import { backToRecipes } from '@/router/recipesReturn'
 import { useRecipesStore } from '@/stores/recipes'
 
+import { useBackToRecipes } from './useBackToRecipes'
 import type { RecipeDraftControl } from './useRecipeDraft'
 
 /**
@@ -25,6 +29,11 @@ import type { RecipeDraftControl } from './useRecipeDraft'
  * While `saving`, the editor is left without a question: what is sent is
  * the draft as it is, and the answer still comes as a toast (useRecipeSave).
  *
+ * The editor's own way to the recipes (`toRecipes`) leads to the area one
+ * came from. A draft that is kept must show there: if it does not (another
+ * area, a search or filter it does not match), it leads to "Meine" without
+ * either (#463). The browser's back stays a step back.
+ *
  * What is thrown away is the draft as stored on this device, so it is that
  * one that must be unchanged. After flush() it is what the editor shows,
  * unless the store kept a newer one: written in another tab while this one
@@ -39,11 +48,16 @@ export function useLeaveRecipeEditor(
 ) {
   const router = useRouter()
   const recipes = useRecipesStore()
+  const area = useBackToRecipes()
   const asking = ref(false)
-  let pending: RouteLocationNormalized | null = null
+  let pending: { to: RouteLocationNormalized; byEditor: boolean } | null = null
+  // The next leaving is the editor's own way to the recipes.
+  let byEditor = false
   let allowed = false
 
   onBeforeRouteLeave(async (to) => {
+    const own = byEditor
+    byEditor = false
     if (allowed || saving.value) return true
     const overlay = isOverlayRoute(to)
     if (!overlay) finishWord()
@@ -57,7 +71,7 @@ export function useLeaveRecipeEditor(
       await discardIfUnchanged()
       return true
     }
-    pending = to
+    pending = { to, byEditor: own }
     asking.value = true
     return false
   })
@@ -78,28 +92,44 @@ export function useLeaveRecipeEditor(
     if (!open) pending = null
   })
 
-  function goOn() {
-    const to = pending
+  function toRecipes() {
+    byEditor = true
+    area.go()
+  }
+
+  // Whether the recipes at `to` have a tile for the draft.
+  function showsDraft(to: RouteLocationNormalized): boolean {
+    const entry = recipes.mine.find(({ id }) => id === draft.id)
+    return entry !== undefined && showsMine(entry, to.query)
+  }
+
+  function goOn(kept: boolean) {
+    const leaving = pending
     asking.value = false
-    if (!to) return
+    if (!leaving) return
+    const { to, byEditor: own } = leaving
     allowed = true
-    // The browser's back (or X back to the list) goes back, so the history
+    // The browser's back (or X back to the recipes) goes back, so the history
     // holds no second entry of the page. Any other way replaces the editor's
     // entry: back from there must not open the left editor again.
-    if (router.options.history.state?.back === to.fullPath) router.back()
-    else void router.replace(to.fullPath)
+    if (to.name !== 'recipes') void backOrReplace(router, to.fullPath)
+    else if (own && kept && !showsDraft(to))
+      void backToRecipes(router, router.resolve({ name: 'recipes' }).fullPath)
+    else void backToRecipes(router, to.fullPath)
   }
 
   return {
     asking,
+    /** Leaves to the recipes: X of a new recipe, "Rezepte" of the breadcrumbs. */
+    toRecipes,
     /** Whether the user chose to leave: the editor is still here for a moment. */
     leaving: () => allowed,
     /** Keeps the draft on this device and leaves. */
-    keep: goOn,
+    keep: () => goOn(true),
     /** Throws the draft away and leaves. */
     discard() {
       recipes.discardDraft(draft.id)
-      goOn()
+      goOn(false)
     },
   }
 }

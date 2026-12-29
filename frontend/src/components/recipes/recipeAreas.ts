@@ -1,7 +1,14 @@
 import type { LocationQuery, LocationQueryRaw, RouteLocationRaw } from 'vue-router'
 
-import { RECIPE_AREAS, type RecipeArea } from '@/services/recipeCollection'
-import { filterFromQuery, type RecipeFilter } from '@/services/recipeFilter'
+import {
+  collectionAreas,
+  RECIPE_AREAS,
+  searchEntries,
+  type RecipeArea,
+} from '@/services/recipeCollection'
+import { draftChanges } from '@/services/recipeEditor'
+import { filterFromQuery, matcherFor, type RecipeFilter } from '@/services/recipeFilter'
+import type { MineEntry } from '@/stores/recipes'
 
 // The areas of the recipes one can open, from the collection's own list;
 // "Discover" comes later (#285).
@@ -69,4 +76,16 @@ export function recipesViewProps(route: { query: LocationQuery }): RecipesViewPr
     q: recipeSearchOf(route.query),
     filter: filterFromQuery(route.query),
   }
+}
+
+/**
+ * Whether the page with this query has a tile for an own recipe or draft: it
+ * shows "mine", and the entry matches its search and filter.
+ */
+export function showsMine(entry: MineEntry, query: LocationQuery): boolean {
+  const { area, q, filter } = recipesViewProps({ query })
+  if (area !== 'mine') return false
+  const { mine } = collectionAreas({ mine: [entry], collection: [], draftChanges })
+  const matches = matcherFor(filter)
+  return searchEntries(mine, q).some((result) => matches(result.entry))
 }

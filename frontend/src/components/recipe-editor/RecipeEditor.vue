@@ -13,6 +13,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 
 import RecipeDeleteDialog from '@/components/recipes/RecipeDeleteDialog.vue'
+import { useBackToRecipes } from '@/composables/useBackToRecipes'
 import { useEditorStatus } from '@/composables/useEditorStatus'
 import { useLeaveRecipeEditor } from '@/composables/useLeaveRecipeEditor'
 import { useMediaQuery } from '@/composables/useMediaQuery'
@@ -93,6 +94,7 @@ const saver = useRecipeSave(draft, {
 const { saving } = saver
 const word = useWordInProgress(root, saver.followIfBehind)
 const leave = useLeaveRecipeEditor(draft, saving, word.finish)
+const toRecipes = useBackToRecipes()
 const status = useEditorStatus(draft, () => props.reloaded)
 const editing = draft.edit
 // The saved recipe, which "Rezept löschen" deletes. The sheet keeps the one
@@ -194,22 +196,24 @@ function saveAndClose() {
 }
 
 // A change closes to the recipe's read page; a new recipe, and a change of
-// one deleted elsewhere (#409), to the list. A copy closes to its original
-// if it was started there just now, not when it was opened from the list.
-// Offline it closes to the list as well: someone else's recipe is not on
+// one deleted elsewhere (#409), to the recipes. A copy closes to its original
+// if it was started there just now, not when it was opened from the recipes.
+// Offline it closes to the recipes as well: someone else's recipe is not on
 // this device, so its page would be empty.
 function close() {
-  void backOrReplace(router, closesTo())
+  const recipe = closesToRecipe()
+  if (recipe) void backOrReplace(router, recipe)
+  else leave.toRecipes()
 }
 
-function closesTo(): RouteLocationRaw {
+function closesToRecipe(): RouteLocationRaw | null {
   if (editing && !draft.gone.value) return { name: 'recipe', params: { id: draft.id } }
   const { copiedFromId } = props.draft
   if (copiedFromId && online.value) {
     const original = { name: 'recipe', params: { id: copiedFromId } }
     if (cameFrom(router, original)) return original
   }
-  return { name: 'recipes' }
+  return null
 }
 
 function askDelete() {
@@ -217,11 +221,11 @@ function askDelete() {
   deleting.value = true
 }
 
-// To the list; back from there skips the read page of the deleted recipe
-// (it remembers the deletion, as back here would lead to it).
+// To the recipes; back or forward from there skips the pages of the deleted
+// recipe (they remember the deletion).
 function deleted() {
   rememberDeletedRecipe(draft.id)
-  void backOrReplace(router, { name: 'recipes' })
+  toRecipes.go()
 }
 </script>
 
@@ -236,6 +240,7 @@ function deleted() {
       :deletable="editing && !!saved"
       @save="save"
       @close="close"
+      @recipes="leave.toRecipes"
       @image="imageOpen = true"
       @delete="askDelete"
       @keep="keepAsNew"
