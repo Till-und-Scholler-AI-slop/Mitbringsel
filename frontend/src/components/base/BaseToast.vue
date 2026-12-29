@@ -36,7 +36,7 @@ const props = withDefaults(
     focusAction: false,
   },
 )
-defineEmits<{ action: []; close: [] }>()
+defineEmits<{ action: [event: MouseEvent]; close: [] }>()
 
 const { t } = useI18n()
 const actionButton = ref<HTMLButtonElement | null>(null)
@@ -73,7 +73,7 @@ onMounted(() => {
         ref="actionButton"
         type="button"
         class="action"
-        @click="$emit('action')"
+        @click="$emit('action', $event)"
       >
         {{ actionLabel }}
       </button>

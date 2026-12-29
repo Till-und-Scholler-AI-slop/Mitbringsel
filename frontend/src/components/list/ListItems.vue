@@ -25,7 +25,7 @@ import { useSortDrag } from '@/composables/useSortDrag'
 import { type SortEdge, useSortKeyboard } from '@/composables/useSortKeyboard'
 import { isItemCategory, ITEM_CATEGORIES } from '@/services/itemCategory/categories'
 import { groupItems, unknownNames } from '@/services/itemCategory/grouping'
-import { listRest, rowControlNow } from '@/services/rowControl'
+import { groupHead, listRest, rowControlNow } from '@/services/rowControl'
 import { moveInGroup, type Neighbours, neighboursInNewGroup } from '@/services/sortDrag'
 import { type ItemMove, useItemsStore } from '@/stores/items'
 import { useRecentChangesStore } from '@/stores/recentChanges'
@@ -104,16 +104,8 @@ watch(
   () => (assigning.value = false),
 )
 
-// Where the focus goes when "Zuordnen" is done or gone: to the button while
-// some name is unknown, else to the last heading. That is "other", or the group
-// before it once "other" is empty; without headings the sentence.
-const root = ref<HTMLElement | null>(null)
-function focusGroupHead() {
-  const heads = root.value?.querySelectorAll<HTMLElement>('[data-group-head]') ?? []
-  const target =
-    root.value?.querySelector<HTMLElement>('[data-group-assign]') ?? heads[heads.length - 1]
-  target?.focus({ preventScroll: true })
-}
+// Where the focus goes when "Zuordnen" is done or gone.
+const focusGroupHead = () => groupHead()?.focus({ preventScroll: true })
 
 async function stopAssigning() {
   assigning.value = false
@@ -220,6 +212,7 @@ function dropInGroup(itemId: string, category: string, neighbours: Neighbours) {
   const before = idsIn()
   let move: Promise<ItemMove | null> | undefined
   void changeCategory(props.list.groupId, item.name, category, {
+    itemId,
     place: async () => (await move)?.undo(),
   })
   const after = idsIn()
@@ -327,7 +320,7 @@ const slotCategory = computed(
 </script>
 
 <template>
-  <div ref="root" class="list-items">
+  <div class="list-items">
     <!-- First in the DOM and on the desktop, so it comes first for the
        keyboard; on the phone CSS moves it to the bottom of the screen.
        input: with the next item being typed, the message about the last one

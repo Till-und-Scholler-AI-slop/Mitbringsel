@@ -1,5 +1,6 @@
 import { useI18n } from 'vue-i18n'
 
+import { controlAt, formButtonOf, listRest, rowPlaceOf } from '@/services/rowControl'
 import { useItemsStore, type PendingRemoval } from '@/stores/items'
 import { useToastsStore } from '@/stores/toasts'
 
@@ -23,8 +24,13 @@ export function useRemoveItems() {
   const toasts = useToastsStore()
 
   // `fromKeyboard` moves the focus to "Undo" in the toast, as a keyboard
-  // user would otherwise have to search for it.
-  function offerUndo(removal: PendingRemoval, fromKeyboard: boolean) {
+  // user would otherwise have to search for it; `focusAfterUndo` from there to
+  // what came back.
+  function offerUndo(
+    removal: PendingRemoval,
+    fromKeyboard: boolean,
+    focusAfterUndo: () => HTMLElement | null,
+  ) {
     const [only] = removal.items
     const count = removal.items.length
     toasts.show({
@@ -37,20 +43,31 @@ export function useRemoveItems() {
           : t('list.done.removed', { count }),
       actionLabel: t('list.done.undo'),
       focusAction: fromKeyboard,
+      focusAfterAction: focusAfterUndo,
       onEnd: (reason) => (reason === 'action' ? removal.undo() : void removal.commit()),
     })
   }
 
-  /** Removes the checked items of the list; nothing happens without any. */
+  /**
+   * Removes the checked items of the list; nothing happens without any. After
+   * "Undo" the focus is on "Erledigt (n)", not on "Remove" next to it: a second
+   * Enter would remove them again.
+   */
   function removeChecked(listId: string, fromKeyboard = false) {
     const removal = items.startRemovingChecked(listId)
-    if (removal) offerUndo(removal, fromKeyboard)
+    if (removal) offerUndo(removal, fromKeyboard, listRest)
   }
 
-  /** Removes one item, open or checked; nothing happens if it is gone. */
+  /**
+   * Removes one item, open or checked; nothing happens if it is gone. After
+   * "Undo" the focus is on its row, or on a neighbour if someone else deleted it
+   * meanwhile.
+   */
   function removeItem(itemId: string, fromKeyboard = false) {
+    const button = formButtonOf(itemId)
+    const place = button && rowPlaceOf(button)
     const removal = items.startRemovingItem(itemId)
-    if (removal) offerUndo(removal, fromKeyboard)
+    if (removal) offerUndo(removal, fromKeyboard, () => place && controlAt(place))
   }
 
   return { removeChecked, removeItem }

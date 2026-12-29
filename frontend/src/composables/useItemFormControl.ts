@@ -216,7 +216,9 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
       kind: 'success',
       text: t('list.itemForm.moved', { name, list: target.name }),
     })
-    if (category) void changeCategory(target.groupId, category.name, category.category)
+    if (category) {
+      void changeCategory(target.groupId, category.name, category.category, { itemId: id })
+    }
   }
 
   // Registered before watch(editing) so switching lists clears editingId

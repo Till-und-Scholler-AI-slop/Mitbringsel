@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import BaseToast from '@/components/base/BaseToast.vue'
 import BaseToastHint from '@/components/base/BaseToastHint.vue'
 import { supportsPopover } from '@/composables/useAnchoredPopover'
 import { openAnchoredPopovers } from '@/composables/useTopLayerOrder'
-import { TOAST_DURATION_MS, useToastsStore } from '@/stores/toasts'
+import { isKeyClick } from '@/composables/useUnreadPause'
+import { type Toast, TOAST_DURATION_MS, useToastsStore } from '@/stores/toasts'
 
 // The stack of toasts, newest at the bottom, near the thumb. A mouse over it
 // or the focus in it pauses every toast (design "toast-stapel"). Only a
@@ -101,6 +102,39 @@ function onFocusOut(event: FocusEvent) {
   const next = event.relatedTarget
   focused.value = next instanceof Node && (stack.value?.contains(next) ?? false)
 }
+
+// "Undo" goes away with its toast, and the focus would fall to the page: whoever
+// showed the toast says where it goes instead (#583). Only after a key: a finger
+// or a mouse needs no focus, and the page must not scroll or open a keyboard.
+async function runAction(toast: Toast, event: MouseEvent) {
+  toasts.runAction(toast.id)
+  if (!toast.focusAfterAction || !isKeyClick(event)) return
+  await nextTick()
+  const now = document.activeElement
+  // The leaving toast is still in the page while it fades out.
+  if (now && now !== document.body && !stack.value?.contains(now)) return
+  // Not on this page any more, or behind a dialog: the heading of what is there.
+  const area = props.teleportTo ?? document.querySelector<HTMLElement>('main')
+  const heading = area?.querySelector<HTMLElement>('h1, h2')
+  for (const place of [toast.focusAfterAction(), heading, area]) {
+    if (!place) continue
+    // -1 without the attribute: the browser would not focus it.
+    if (place.tabIndex < 0) place.tabIndex = -1
+    place.focus()
+    if (document.activeElement === place) return ignoreHeldEnter(place)
+  }
+}
+
+// The key may still be down: a held Enter would go on pressing the new place.
+function ignoreHeldEnter(target: HTMLElement) {
+  const onKeydown = (event: KeyboardEvent) => {
+    if (event.repeat) event.preventDefault()
+  }
+  target.addEventListener('keydown', onKeydown)
+  window.addEventListener('keyup', () => target.removeEventListener('keydown', onKeydown), {
+    once: true,
+  })
+}
 </script>
 
 <template>
@@ -145,7 +179,7 @@ function onFocusOut(event: FocusEvent) {
             :elapsed-ms="toasts.elapsedOf(toast.id)"
             :paused="toasts.paused"
             :focus-action="toast.focusAction && !teleportTo"
-            @action="toasts.runAction(toast.id)"
+            @action="runAction(toast, $event)"
             @close="toasts.close(toast.id)"
           />
         </template>

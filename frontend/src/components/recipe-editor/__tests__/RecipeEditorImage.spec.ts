@@ -592,6 +592,17 @@ describe('RecipeEditor, removing the picture', () => {
     expect(document.activeElement === undo).toBe(detail === 0)
   })
 
+  it('has the focus on the button of the picture after "Rückgängig" with a key', async () => {
+    await editor({ image: SERVER_IMAGE, withToasts: true })
+    await open('Bild ändern')
+    await click(button('Bild entfernen'), 0)
+
+    await click(button('Rückgängig'), 0)
+
+    expect(editorImage()).not.toBeNull()
+    expect(document.activeElement).toBe(button('Bild ändern'))
+  })
+
   it('has one way back at a time, and none once there is another photo', async () => {
     await editor({ image: SERVER_IMAGE })
     const removeIt = async () => {

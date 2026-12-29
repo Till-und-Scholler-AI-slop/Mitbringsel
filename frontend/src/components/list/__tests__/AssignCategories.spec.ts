@@ -456,6 +456,19 @@ describe('the sheet "Zuordnen" while others change the list', () => {
     ])
   })
 
+  it('gives the focus after "undo" to "Zuordnen", which asks for the names again', async () => {
+    const { open, choose, toasts, undo, assignButton } = await setup({ items: ITEMS.slice(0, 2) })
+    await open()
+    await choose('Vorrat')
+    expect(assignButton().exists()).toBe(false)
+    const focusAfter = toasts.toasts.at(-1)!.focusAfterAction!
+
+    await undo()
+
+    expect(assignButton().exists()).toBe(true)
+    expect(focusAfter()).toBe(assignButton().element)
+  })
+
   it('does not ask for a new item, but the button stays for it', async () => {
     const { open, asked, choose, benSaves, assignButton, dialog } = await setup({
       items: ITEMS.slice(0, 2),
