@@ -74,6 +74,16 @@ async function leaveDuration() {
   await flushPromises()
 }
 
+const sourceField = () => document.querySelector<HTMLInputElement>('.source input')!
+
+/** Types into the field for the source, and leaves it unless `stay`. */
+async function typeSource(text: string, { stay = false } = {}) {
+  sourceField().value = text
+  sourceField().dispatchEvent(new Event('input'))
+  if (!stay) sourceField().dispatchEvent(new FocusEvent('blur'))
+  await flushPromises()
+}
+
 async function atEnd(content: Partial<RecipeContent>, locale: 'de' | 'en' = 'de') {
   const draft = storedDraft(fake, content, AT_END)
   const mounted = await mountEditor(fake, draft, locale)
@@ -560,6 +570,101 @@ describe('RecipeEditor, duration', () => {
     expect(described(durationField())).toBe(
       'min = 1 h 35 min Leave it empty for none. At most 24 h.',
     )
+  })
+})
+
+describe('RecipeEditor, source', () => {
+  it('is an optional field for a link', async () => {
+    await atEnd(CURRY)
+
+    const field = sourceField()
+    expect(textOf(document.querySelector(`label[for="${field.id}"]`)!)).toBe('Quelle')
+    expect([field.value, field.placeholder, field.inputMode]).toEqual(['', 'Link einfügen', 'url'])
+    expect(described(field)).toBe('Freiwillig')
+  })
+
+  it('adds "https://" on leaving, not while typing, and saves the link', async () => {
+    const { draft } = await atEnd(CURRY)
+    fake.services.recipes.create.mockImplementation(async ({ id, recipe }) =>
+      makeRecipe({ ...(normalizeRecipeContent(recipe) as Partial<Recipe>), id: id! }),
+    )
+
+    await typeSource('beispiel.de/linsen', { stay: true })
+    expect(sourceField().value).toBe('beispiel.de/linsen')
+    await typeSource(' beispiel.de/linsen ')
+    expect(sourceField().value).toBe('https://beispiel.de/linsen')
+    await click(saveButton())
+
+    expect(fake.services.recipes.create.mock.calls[0]![0].recipe.sourceUrl).toBe(
+      'https://beispiel.de/linsen',
+    )
+    expect(fake.stores.recipes.get(draft.id)?.sourceUrl).toBe('https://beispiel.de/linsen')
+  })
+
+  it('completes a link that is saved without leaving the field', async () => {
+    await atEnd(CURRY)
+    fake.services.recipes.create.mockResolvedValue(makeRecipe())
+
+    await typeSource('beispiel.de', { stay: true })
+    await click(saveButton())
+
+    expect(fake.services.recipes.create.mock.calls[0]![0].recipe.sourceUrl).toBe(
+      'https://beispiel.de',
+    )
+  })
+
+  it('says on leaving that a text is no link, until it is typed on', async () => {
+    await atEnd(CURRY)
+
+    await typeSource('Omas Kochbuch', { stay: true })
+    expect(sourceField().getAttribute('aria-invalid')).toBeNull()
+
+    await typeSource('Omas Kochbuch')
+    expect(sourceField().value).toBe('Omas Kochbuch')
+    expect(sourceField().getAttribute('aria-invalid')).toBe('true')
+    expect(described(sourceField())).toBe('Freiwillig Das ist kein Link zu einer Webseite.')
+
+    await typeSource('', { stay: true })
+    expect(sourceField().getAttribute('aria-invalid')).toBeNull()
+  })
+
+  it('does not save what is no link, and jumps to the field', async () => {
+    await atEnd(CURRY)
+    await typeSource('javascript:alert(1)')
+
+    await click(saveButton())
+
+    expect(fake.services.recipes.create).not.toHaveBeenCalled()
+    expect(missingRows()).toEqual(['Der Link zur Quelle stimmt noch nicht: Ändern'])
+    await click(buttonByText('Der Link zur Quelle stimmt noch nicht: Ändern'))
+    expect(document.activeElement).toBe(sourceField())
+
+    await typeSource('')
+    expect(missingRows()).toEqual([])
+  })
+
+  it('has no source once the field is empty', async () => {
+    const { draft } = await atEnd({ ...CURRY, sourceUrl: 'https://beispiel.de' })
+    expect(sourceField().value).toBe('https://beispiel.de')
+
+    await typeSource('  ')
+    window.dispatchEvent(new Event('pagehide'))
+
+    expect(sourceField().value).toBe('')
+    expect(fake.stores.recipes.draft(draft.id)?.content.sourceUrl).toBeNull()
+  })
+
+  it('keeps in the draft what was typed, and says at once what is wrong with it', async () => {
+    const { draft, wrapper } = await atEnd(CURRY)
+    await typeSource('Omas Kochb', { stay: true })
+    wrapper.unmount()
+
+    const kept = fake.stores.recipes.draft(draft.id)!
+    expect(kept.content.sourceUrl).toBe('Omas Kochb')
+    await mountEditor(fake, kept)
+
+    expect(sourceField().value).toBe('Omas Kochb')
+    expect(sourceField().getAttribute('aria-invalid')).toBe('true')
   })
 })
 

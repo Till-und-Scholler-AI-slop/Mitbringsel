@@ -20,11 +20,13 @@ const heading = useTemplateRef<HTMLHeadingElement>('heading')
 function label(problem: SaveProblem): string {
   if (problem.kind === 'title') return t('recipes.editor.missing.name')
   if (problem.kind === 'ingredients') return t('recipes.editor.missing.ingredients')
+  if (problem.kind === 'source') return t('recipes.editor.missing.source')
   return t('recipes.editor.missing.stepText', { n: problem.index + 1 })
 }
 
 function action(problem: SaveProblem): string {
   if (problem.kind === 'title') return t('recipes.editor.missing.nameFix')
+  if (problem.kind === 'source') return t('recipes.editor.missing.sourceFix')
   const n = problem.kind === 'stepText' ? problem.index + 1 : 1
   return t('recipes.editor.missing.toStep', { n })
 }

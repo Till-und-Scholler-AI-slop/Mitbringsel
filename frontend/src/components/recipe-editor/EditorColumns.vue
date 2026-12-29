@@ -44,11 +44,13 @@ const header = useTemplateRef<InstanceType<typeof ColumnsHeader>>('header')
 const stepList = useTemplateRef<InstanceType<typeof StepList>>('stepList')
 const titleCard = useTemplateRef<InstanceType<typeof TitleCard>>('titleCard')
 const missingCard = useTemplateRef<InstanceType<typeof MissingCard>>('missingCard')
+const aside = useTemplateRef<InstanceType<typeof FinishAside>>('aside')
 
 const { steps, isEmpty, lineTaken, open } = useEditorSteps(stepList)
 const { nameError, endHint, endAlert, fix, showMissing } = useRecipeFinish({
   openStep: open,
   fixTitle,
+  fixSource: () => aside.value?.focusSource(),
   focusMissing: () => missingCard.value?.focus(),
 })
 const { shown: showCard, rejected } = useMissingCard()
@@ -135,6 +137,7 @@ defineExpose<EditorLayout>({
           </button>
         </div>
         <FinishAside
+          ref="aside"
           class="aside"
           :hint="endHint"
           :alert="endAlert"

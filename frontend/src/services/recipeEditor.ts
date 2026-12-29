@@ -9,8 +9,8 @@
 // as it is.
 //
 // While writing, the content may hold what the server refuses: blank steps
-// and a blank title (the store does not check drafts). forSaving cleans
-// that up; missingForSave says what is still missing. In the editor every
+// a blank title and half a link (the store does not check drafts). forSaving
+// cleans that up; missingForSave says what is still missing. In the editor every
 // ingredient belongs to a step (`step` is the 1-based index), and the
 // ingredients are sorted by step, so the order of the list is the order of
 // the steps.
@@ -21,6 +21,7 @@ import { type IngredientLineFields, noteRange } from './ingredientLine'
 import { QUANTITY_DECIMALS } from './itemForm'
 import { decimalSeparatorFor } from './quickAdd'
 import { contentOf, normalizeRecipeContent, trimSpace, type RecipeDraft } from './recipeContent'
+import { completeSource, sourceProblem } from './recipeSource'
 import { exactQuantity, roundAboveZero } from './recipeScale'
 
 /** Longest recipe title the server takes (characters after trimming). */
@@ -327,6 +328,8 @@ export type SaveProblem =
   | { kind: 'ingredients' }
   /** The step at `index` (0-based, as the editor shows it) has ingredients but no text. */
   | { kind: 'stepText'; index: number }
+  /** The source is no link (sourceProblem). */
+  | { kind: 'source' }
 
 // Indexes (0-based) of the steps that stay when saving: those with text or
 // ingredients.
@@ -339,9 +342,9 @@ function keptSteps(content: RecipeContent): number[] {
 /**
  * What is missing before saving, in the order of the screen: a title, at
  * least one ingredient, a text for every step with ingredients (unless
- * that is the only step left: then the recipe is saved without steps).
- * Empty if the recipe can be saved. Limits are not checked here: the
- * fields and buttons of the editor keep to them.
+ * that is the only step left: then the recipe is saved without steps), and
+ * a source that is a link. Empty if the recipe can be saved. Other limits
+ * are not checked here: the fields and buttons of the editor keep to them.
  */
 export function missingForSave(content: RecipeContent): SaveProblem[] {
   const problems: SaveProblem[] = []
@@ -354,6 +357,7 @@ export function missingForSave(content: RecipeContent): SaveProblem[] {
       if (isBlank(steps[i]!)) problems.push({ kind: 'stepText', index: i })
     }
   }
+  if (sourceProblem(content.sourceUrl)) problems.push({ kind: 'source' })
   return problems
 }
 
@@ -361,7 +365,8 @@ export function missingForSave(content: RecipeContent): SaveProblem[] {
  * The content to save: blank steps without ingredients are dropped and the
  * rest numbered anew; if a single step without text is left, the recipe
  * has no steps and its ingredients none either. Ingredients without a step
- * keep none. Trimming is left to normalizeRecipeContent and the server.
+ * keep none. The source gets its "https://". Trimming the rest is left to
+ * normalizeRecipeContent and the server.
  */
 export function forSaving(content: RecipeContent): RecipeContent {
   const steps = content.steps ?? []
@@ -376,6 +381,7 @@ export function forSaving(content: RecipeContent): RecipeContent {
   return {
     ...content,
     steps: onlyBlankStep ? [] : kept.map((i) => steps[i]!),
+    sourceUrl: content.sourceUrl && completeSource(content.sourceUrl),
     ingredients,
   }
 }

@@ -81,6 +81,7 @@ const { steps, currentEmpty, isLast, full, lineTaken, open, addLast } = useEdito
 const { nameError, endHint, endAlert, fix, showMissing } = useRecipeFinish({
   openStep: open,
   fixTitle,
+  fixSource: () => end.value?.focusSource(),
   focusMissing: () => end.value?.focusMissing(),
 })
 

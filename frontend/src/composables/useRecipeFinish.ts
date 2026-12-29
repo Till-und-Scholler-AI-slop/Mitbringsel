@@ -14,6 +14,8 @@ export interface FinishTargets {
   openStep(index: number, focus?: 'text' | 'line'): unknown
   /** Shows the name field with the focus in it. */
   fixTitle(): unknown
+  /** Puts the focus into the field for the source. */
+  fixSource(): unknown
   /** Puts the focus into the card of what is missing. */
   focusMissing(): void
 }
@@ -61,6 +63,7 @@ export function useRecipeFinish(targets: FinishTargets) {
   function fix(problem: SaveProblem) {
     if (problem.kind === 'title') return void targets.fixTitle()
     if (problem.kind === 'ingredients') return void targets.openStep(0, 'line')
+    if (problem.kind === 'source') return void targets.fixSource()
     void targets.openStep(problem.index)
   }
 

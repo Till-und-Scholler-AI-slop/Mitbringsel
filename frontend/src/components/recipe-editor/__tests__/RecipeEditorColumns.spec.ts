@@ -258,6 +258,15 @@ describe('RecipeEditor in two columns', () => {
 })
 
 describe('RecipeEditor in two columns, saving', () => {
+  it('leads from the card to the source', async () => {
+    await writing({ ...CURRY, sourceUrl: 'Omas Kochbuch' })
+
+    await click(saveButton())
+    await click(byText('Der Link zur Quelle stimmt noch nicht: Ändern'))
+
+    expect(document.activeElement).toBe(document.querySelector('.source input'))
+  })
+
   it('says what is missing above the name and sends nothing', async () => {
     const saveDraft = vi.spyOn(fake.stores.recipes, 'saveDraft')
     await writing({ steps: [''] })

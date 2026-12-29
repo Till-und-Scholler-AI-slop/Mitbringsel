@@ -802,6 +802,14 @@ describe('missingForSave', () => {
     ])
   })
 
+  it('needs a link where a source is given', () => {
+    const c = content(['A'], [ing('a', 1)])
+
+    expect(missingForSave({ ...c, sourceUrl: 'Omas Kochbuch' })).toEqual([{ kind: 'source' }])
+    expect(missingForSave({ ...c, sourceUrl: 'beispiel.de' })).toEqual([])
+    expect(missingForSave({ ...c, sourceUrl: ' ' })).toEqual([])
+  })
+
   it('takes a single step with ingredients and without text', () => {
     expect(missingForSave(content(['', ''], [ing('a', 1)]))).toEqual([])
   })
@@ -836,6 +844,13 @@ describe('forSaving', () => {
 
     expect(got.steps).toEqual([])
     expect(got.ingredients.map((i) => i.step)).toEqual([null, null])
+  })
+
+  it('completes the source', () => {
+    const c = content(['A'], [ing('a', 1)])
+
+    expect(forSaving({ ...c, sourceUrl: ' beispiel.de ' }).sourceUrl).toBe('https://beispiel.de')
+    expect(forSaving({ ...c, sourceUrl: null }).sourceUrl).toBeNull()
   })
 
   it('saves a recipe with nothing in it without steps', () => {

@@ -1020,6 +1020,8 @@
       "copy": "Copy and adapt",
       "copyDetail": "Becomes your own private recipe",
       "duration": "Time:",
+      "source": "Source:",
+      "newTab": "(opens a new tab)",
       "tags": "Categories",
       "ingredients": "Ingredients",
       "steps": "Method",
@@ -1339,6 +1341,8 @@
         "nameFix": "Add",
         "ingredients": "At least one ingredient",
         "stepText": "Step {n} still needs a text",
+        "source": "The link to the source is not right yet",
+        "sourceFix": "Change",
         "toStep": "To step {n}"
       },
       "image": {
@@ -1407,6 +1411,13 @@
         "minutes": "{minutes}\u00a0min",
         "hours": "{hours}\u00a0h",
         "hoursMinutes": "{hours}\u00a0h {minutes}\u00a0min"
+      },
+      "source": {
+        "label": "Source",
+        "optional": "Optional",
+        "placeholder": "Paste a link",
+        "invalid": "This is not a link to a website.",
+        "tooLong": "The link is too long, at most 2000 characters."
       },
       "classify": {
         "title": "Tags",

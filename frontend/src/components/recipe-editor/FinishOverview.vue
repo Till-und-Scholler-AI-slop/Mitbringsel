@@ -13,18 +13,20 @@ import DurationRow from './DurationRow.vue'
 import EditorPicture from './EditorPicture.vue'
 import IngredientSlip from './IngredientSlip.vue'
 import MissingCard from './MissingCard.vue'
+import SourceRow from './SourceRow.vue'
 import VisibilityPicker from './VisibilityPicker.vue'
 
 // The end of the editor, "Zum Schluss" (designs "rezepte-weg3b-a7", "c1",
 // "d2", "d5"): the picture, the name with what the recipe has and the way
 // back to the steps, after a try to save what is still missing, the slip,
-// and what is optional: duration, classification, who sees it.
+// and what is optional: duration, source, classification, who sees it.
 defineEmits<{ steps: []; image: []; change: [step: number]; fix: [problem: SaveProblem] }>()
 
 const { t } = useI18n()
 const draft = useRecipeDraft()
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const missingCard = useTemplateRef<InstanceType<typeof MissingCard>>('missingCard')
+const source = useTemplateRef<InstanceType<typeof SourceRow>>('source')
 
 const named = computed(() => trimSpace(draft.content.value.title) !== '')
 const title = computed(() => trimSpace(draft.content.value.title) || t('recipes.list.untitled'))
@@ -40,6 +42,7 @@ const { rejected, shown: showMissing } = useMissingCard()
 defineExpose({
   focus: () => heading.value?.focus(),
   focusMissing: () => missingCard.value?.focus(),
+  focusSource: () => source.value?.focus(),
 })
 </script>
 
@@ -72,6 +75,7 @@ defineExpose({
       @change="$emit('change', $event)"
     />
     <DurationRow />
+    <SourceRow ref="source" />
     <ClassifyCard />
     <VisibilityPicker />
   </section>
