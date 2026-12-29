@@ -127,10 +127,14 @@ up || {
 }
 
 log "all containers healthy"
-docker compose ps
+# From here on the new version runs, so the deploy has succeeded: what fails
+# now only logs a warning.
+docker compose ps || log "WARNING: cannot list the containers"
 
 # Remove our images no container uses anymore (older versions). Images of the
-# other environment are still in use and stay.
-docker image prune --all --force --filter "label=$IMAGE_LABEL" >/dev/null
+# other environment are still in use and stay. If this fails, the next deploy
+# removes them.
+docker image prune --all --force --filter "label=$IMAGE_LABEL" >/dev/null \
+  || log "WARNING: cannot remove the old images, the next deploy tries again"
 rm -rf "$INCOMING"
 log "deployed $tag"
