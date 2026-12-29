@@ -3,6 +3,7 @@ import type { RouteLocationNormalized, RouterScrollBehavior } from 'vue-router'
 import { recipeAreaOf } from '@/components/recipes/recipeAreas'
 
 import { isOverlayRoute } from './overlayReturn'
+import { scrollReady } from './scrollHold'
 
 /**
  * Where the page scrolls after a navigation (vue-router's scrollBehavior).
@@ -11,6 +12,8 @@ import { isOverlayRoute } from './overlayReturn'
  * (`history.scrollRestoration = 'manual'`), so back and forward restore the
  * position here, on every page. Back to the recipes area it lands where it
  * was: the grid stands at once from memory (PLAN "Zurück vom Rezept").
+ * A page that has to load its content first makes this wait (scrollHold.ts);
+ * if the user goes elsewhere meanwhile, vue-router drops the position.
  *
  * The recipes area changes its query while one stays on it (the search,
  * later the filters): that keeps the position. Into the area, out of it (a
@@ -21,7 +24,7 @@ import { isOverlayRoute } from './overlayReturn'
  * keeps it too: on the desktop the page stays behind the window.
  */
 export const scrollBehavior: RouterScrollBehavior = (to, from, savedPosition) => {
-  if (savedPosition) return savedPosition
+  if (savedPosition) return scrollReady().then(() => savedPosition)
   if (isOverlayRoute(to) || isOverlayRoute(from)) return false
   if (to.name === 'recipe' && from.name === 'list') return { top: 0 }
   if (!isRecipes(to) && !isRecipes(from)) return false
