@@ -15,15 +15,10 @@ export const UNREAD_MS = 500
 export const isKeyClick = (event: MouseEvent) => event.detail === 0
 
 /**
- * The moment in which nobody can have read a question yet, so a tap was not
- * meant for it (#584): clicks in `area` do nothing then. BaseDialog has it
- * for every window. Nothing shows it, the buttons look as always.
- * `letsThrough` names the clicks that count at once.
+ * The clock of useUnreadPause, for a place that decides about its clicks
+ * itself, such as the dimmed area (useDialogBackdrop).
  */
-export function useUnreadPause(
-  area: Readonly<Ref<HTMLElement | null>>,
-  letsThrough: (event: MouseEvent) => boolean = () => false,
-) {
+export function useUnreadClock() {
   // -Infinity: nothing new; Infinity: it is there, but not on the screen yet.
   let seenAt = -Infinity
   let frame = 0
@@ -42,6 +37,21 @@ export function useUnreadPause(
   }
   onScopeDispose(() => cancelAnimationFrame(frame))
 
+  return { start, isUnread: () => performance.now() - seenAt < UNREAD_MS }
+}
+
+/**
+ * The moment in which nobody can have read a question yet, so a tap was not
+ * meant for it (#584): clicks in `area` do nothing then. BaseDialog has it
+ * for every window. Nothing shows it, the buttons look as always.
+ * `letsThrough` names the clicks that count at once.
+ */
+export function useUnreadPause(
+  area: Readonly<Ref<HTMLElement | null>>,
+  letsThrough: (event: MouseEvent) => boolean = () => false,
+) {
+  const { start, isUnread } = useUnreadClock()
+
   // capture: before the button hears of it. Not as @click.capture: Vue would
   // note the time of the click here, and then skip a button that was drawn in
   // the same millisecond, as in every spec with a stopped clock.
@@ -49,7 +59,7 @@ export function useUnreadPause(
     area.value?.addEventListener(
       'click',
       (event) => {
-        if (performance.now() - seenAt >= UNREAD_MS || letsThrough(event)) return
+        if (!isUnread() || letsThrough(event)) return
         event.preventDefault()
         event.stopPropagation()
       },
@@ -57,5 +67,5 @@ export function useUnreadPause(
     ),
   )
 
-  return { start }
+  return { start, isUnread }
 }

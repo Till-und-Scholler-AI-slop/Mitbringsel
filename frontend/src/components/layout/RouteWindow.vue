@@ -6,6 +6,7 @@ import BaseButton from '@/components/base/BaseButton.vue'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useDialogBackdrop } from '@/composables/useDialogBackdrop'
 import { useModalStack } from '@/composables/useModalStack'
+import { useUnreadClock } from '@/composables/useUnreadPause'
 
 /**
  * The desktop window of an overlay route (settings, manage household; see
@@ -30,6 +31,7 @@ const { t } = useI18n()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 const titleId = useId()
 const { register, unregister } = useModalStack()
+const unread = useUnreadClock()
 
 let previousFocus: HTMLElement | null = null
 // True while this component closes the dialog itself (unmount). The browser
@@ -62,6 +64,7 @@ watch(
       el.showModal()
     }
     register(el)
+    unread.start()
   },
   { immediate: true, flush: 'post' },
 )
@@ -106,7 +109,13 @@ function onNativeClose(event: Event) {
   onClose()
 }
 
-const { onPointerDown, onClick, onPointerCancel } = useDialogBackdrop(dialog, onClose)
+// Only the dimmed area has the pause: the window asks nothing by itself, its
+// questions are dialogs of their own.
+const { onPointerDown, onMouseDown, onClick, onPointerCancel } = useDialogBackdrop(
+  dialog,
+  unread.isUnread,
+  onClose,
+)
 </script>
 
 <template>
@@ -118,6 +127,7 @@ const { onPointerDown, onClick, onPointerCancel } = useDialogBackdrop(dialog, on
     @cancel="onCancel"
     @close="onNativeClose"
     @pointerdown="onPointerDown"
+    @mousedown="onMouseDown"
     @click="onClick"
     @pointercancel="onPointerCancel"
   >
