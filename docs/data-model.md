@@ -49,9 +49,9 @@ Was eine Transaktion nicht braucht, lässt sie aus. Von außen nach innen, weil 
 
 Tests: `backend/internal/item/lock_order_test.go`, `lock_order_delete_test.go` und `lock_order_traces_test.go`.
 
-## Geplant: Rezepte (#285)
+## Rezepte
 
-Nur geplant, nicht umgesetzt ([#285](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/285), [ADR 0016](adr/0016-rezepte-neben-den-haushalten.md), Status „vorgeschlagen“). Kommt mit Schritt A1 als Migration `00014_recipes.sql`. Rezepte gehören einem Nutzer, nicht einer Gruppe. Punkte mit „An…“ sind Annahmen, die der Owner noch bestätigen muss (Liste im ADR).
+Seit Migration `00014` ([#285](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/285), [ADR 0016](adr/0016-rezepte-neben-den-haushalten.md)), seit v0.7.0 auf Production. Rezepte gehören einem Nutzer, nicht einer Gruppe. Punkte mit „An…“ sind die Annahmen aus dem ADR, der noch den Status „vorgeschlagen“ hat.
 
 | Tabelle | Wichtige Spalten | Hinweise |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ Nur geplant, nicht umgesetzt ([#285](https://github.com/Till-und-Scholler-AI-slo
 - Nicht lesbar sieht aus wie nicht vorhanden (`404 RECIPE_NOT_FOUND`).
 - Haushalt verlassen, entfernt werden oder Haushalt gelöscht ändert keine Zeile, nur das Ergebnis der Funktion. Merk-Einträge bleiben unsichtbar liegen.
 
-**Später, nicht in A1:** `items.recipe_id` für „Auf die Liste“ (Schritt A12, [ADR 0017](adr/0017-auf-die-liste.md); seit Migration `00015` da, siehe `items` oben), die Tabelle `recipe_images` (A19; seit Migration `00017` da, [unten](#bilder-für-rezepte)) und die Spalten für den öffentlichen Katalog (Phase B). Alles nur hinzufügend.
+**Danach dazugekommen:** `items.recipe_id` für „Auf die Liste“ (Migration `00015`, [ADR 0017](adr/0017-auf-die-liste.md), siehe `items` oben) und die Tabelle `recipe_images` (Migration `00017`, [unten](#bilder-für-rezepte)). **Nur geplant:** die Spalten für den öffentlichen Katalog (Phase B). Alles nur hinzufügend.
 
 ## Bilder für Rezepte
 

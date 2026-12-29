@@ -51,7 +51,7 @@ Diese Punkte legen Datenmodell oder API fest. Bis zur Antwort des Owners gilt di
 
 - **An1:** Kein Zusatz zum Titel und keine eigene Farbe am Rezept.
 - **An2:** Die Einordnung steht als Spalten mit festen Werten in `recipes`, keine eigene Tabelle.
-- **An3:** Die Wertelisten der Einordnung sind die vom Canvas (Filter-Sheet), siehe [Datenmodell](../data-model.md#geplant-rezepte-285).
+- **An3:** Die Wertelisten der Einordnung sind die vom Canvas (Filter-Sheet), siehe [Datenmodell](../data-model.md#rezepte).
 - **An4:** „Vegan“ schließt „Vegetarisch“ ein; der Server ergänzt `vegetarian` beim Speichern.
 - **An5:** Eine Zutat kann an einem Schritt hängen (`step`), damit Weg 3 seine Zuordnung speichern kann.
 - **An6:** Der Server verlangt nur den Titel; „mindestens eine Zutat“ prüft nur der Editor.
