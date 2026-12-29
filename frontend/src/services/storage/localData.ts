@@ -11,7 +11,7 @@ import {
   removePendingWipes,
 } from '@/services/storage/pendingWipes'
 import type { OutboxChange, OutboxEntry } from '@/services/sync/outbox'
-import { compareCreatedAt } from '@/stores/storeHelpers'
+import { compareCreatedAt, newerByServerSeq } from '@/stores/storeHelpers'
 import type {
   Group,
   Item,
@@ -34,7 +34,8 @@ import type {
  * after a switch.
  *
  * It saves whole states, one per household (lists) or list (items), the
- * same way the stores merge whole responses. Next to them it keeps the
+ * same way the stores merge whole responses. Only the lists can also change
+ * one by one (updateLists), as another tab may know more of them. Next to them it keeps the
  * outbox: the item changes not sent yet, in the order they were made. The
  * user's own recipes and their drafts are kept one entry per recipe instead,
  * so saving one recipe does not write all of them again.
@@ -78,6 +79,12 @@ export interface LocalData {
   readLists(userId: string, groupId: string): Promise<List[] | null>
   writeLists(userId: string, groupId: string, lists: List[]): Promise<void>
   removeLists(userId: string, groupId: string): Promise<void>
+  // Changes single lists and leaves the others as they are: a tab with an
+  // older state must not remove what another tab stored (issue #605). Of a
+  // list in `put` the state with the greater serverSeq stays; the lists of
+  // `removeIds` go with their items. Does nothing if no lists of the
+  // household are stored: these few would count as all of them.
+  updateLists(userId: string, groupId: string, put: List[], removeIds: string[]): Promise<void>
 
   readItems(userId: string, listId: string): Promise<Item[] | null>
   writeItems(userId: string, listId: string, items: Item[]): Promise<void>
@@ -253,6 +260,12 @@ type OutboxStore<Mode extends 'readonly' | 'readwrite'> = IDBPObjectStore<
   ('meta' | 'outbox')[],
   'outbox',
   Mode
+>
+type ListsStore<S extends 'lists' | 'items'> = IDBPObjectStore<
+  Schema,
+  ('meta' | 'lists' | 'items')[],
+  S,
+  'readwrite'
 >
 type OwnedStore<S extends RecipeStore, Mode extends 'readonly' | 'readwrite'> = IDBPObjectStore<
   Schema,
@@ -499,23 +512,32 @@ export function createLocalData(
     })
   }
 
-  // Replaces the lists of a household (or removes them for undefined) if
-  // userId owns the storage. The items of every list that was stored before
-  // and is not in the new state go too, in the same transaction: nothing
-  // else would ever remove them, as the app no longer knows the list.
-  function writeListsOf(userId: string, groupId: string, lists: List[] | undefined): Promise<void> {
-    const copy = lists === undefined ? undefined : plain(lists)
-    return safely('write lists', undefined, async (d) => {
+  // Runs fn in a transaction on the lists and items if userId owns the storage.
+  function onLists(
+    action: string,
+    userId: string,
+    fn: (lists: ListsStore<'lists'>, items: ListsStore<'items'>) => Promise<void>,
+  ): Promise<void> {
+    return safely(action, undefined, async (d) => {
       const tx = d.transaction(['meta', 'lists', 'items'], 'readwrite')
       await inTx(tx, async () => {
         const me = await tx.objectStore('meta').get(ME_KEY)
         if (me?.id !== userId) return
-        const target = tx.objectStore('lists')
-        const kept = new Set((copy ?? []).map((list) => list.id))
-        const dropped = ((await target.get(groupId)) ?? []).filter((list) => !kept.has(list.id))
-        await Promise.all(dropped.map((list) => tx.objectStore('items').delete(list.id)))
-        await (copy === undefined ? target.delete(groupId) : target.put(copy, groupId))
+        await fn(tx.objectStore('lists'), tx.objectStore('items'))
       })
+    })
+  }
+
+  // Replaces the lists of a household (or removes them for undefined). The items of every list that was stored before
+  // and is not in the new state go too, in the same transaction: nothing
+  // else would ever remove them, as the app no longer knows the list.
+  function writeListsOf(userId: string, groupId: string, lists: List[] | undefined): Promise<void> {
+    const copy = lists === undefined ? undefined : plain(lists)
+    return onLists('write lists', userId, async (target, items) => {
+      const kept = new Set((copy ?? []).map((list) => list.id))
+      const dropped = ((await target.get(groupId)) ?? []).filter((list) => !kept.has(list.id))
+      await Promise.all(dropped.map((list) => items.delete(list.id)))
+      await (copy === undefined ? target.delete(groupId) : target.put(copy, groupId))
     })
   }
 
@@ -601,6 +623,20 @@ export function createLocalData(
     readLists: (userId, groupId) => read('lists', userId, groupId),
     writeLists: (userId, groupId, lists) => writeListsOf(userId, groupId, lists),
     removeLists: (userId, groupId) => writeListsOf(userId, groupId, undefined),
+    updateLists(userId, groupId, put, removeIds) {
+      const copies = plain(put)
+      return onLists('update lists', userId, async (target, items) => {
+        const stored = await target.get(groupId)
+        if (!stored) return
+        const lists = new Map(stored.map((list) => [list.id, list]))
+        for (const list of copies) {
+          lists.set(list.id, newerByServerSeq(lists.get(list.id), list))
+        }
+        for (const id of removeIds) lists.delete(id)
+        await Promise.all(removeIds.map((id) => items.delete(id)))
+        await target.put([...lists.values()].sort(compareCreatedAt), groupId)
+      })
+    },
 
     readItems: async (userId, listId) => {
       const items = await read('items', userId, listId)

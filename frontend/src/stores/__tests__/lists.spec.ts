@@ -60,8 +60,9 @@ function fakeService(
 }
 
 /**
- * The storage of the device with the lists of each group. writeLists keeps a
+ * The storage of the device with the lists of each group. Writing keeps a
  * copy, as IndexedDB does, so tests see what was written at that moment.
+ * updateLists leaves out the order and the serverSeq, see localData.spec.ts.
  */
 function fakeStorage(stored: Record<string, List[]> = {}) {
   const storage = {
@@ -71,6 +72,15 @@ function fakeStorage(stored: Record<string, List[]> = {}) {
     ),
     writeLists: vi.fn((_userId: string, groupId: string, lists: List[]) => {
       storage.lists[groupId] = JSON.parse(JSON.stringify(lists)) as List[]
+      return Promise.resolve()
+    }),
+    updateLists: vi.fn((_userId: string, groupId: string, put: List[], removeIds: string[]) => {
+      const held = storage.lists[groupId]
+      if (held) {
+        const changed = new Set([...put.map((l) => l.id), ...removeIds])
+        const kept = held.filter((l) => !changed.has(l.id))
+        storage.lists[groupId] = [...kept, ...(JSON.parse(JSON.stringify(put)) as List[])]
+      }
       return Promise.resolve()
     }),
     removeLists: vi.fn((_userId: string, groupId: string) => {
@@ -828,7 +838,7 @@ describe('lists store: storage on the device', () => {
 
     events.emit(changed(later(list('l1', 'x'), 2, { name: 'Großeinkauf' })))
     await flushPromises()
-    expect(names(storage.lists.g1 ?? [])).toEqual(['Großeinkauf', 'Drogerie'])
+    expect(names(storage.lists.g1 ?? []).sort()).toEqual(['Drogerie', 'Großeinkauf'])
 
     events.emit(deleted('l1'))
     await flushPromises()
@@ -847,8 +857,67 @@ describe('lists store: storage on the device', () => {
     events.emit(deleted('l2'))
     await flushPromises()
 
-    expect(storage.writeLists).toHaveBeenCalledOnce()
+    expect(storage.updateLists).toHaveBeenCalledOnce()
+    expect(storage.writeLists).not.toHaveBeenCalled()
     expect(storage.lists.g1).toEqual([])
+  })
+
+  // The answer no longer lists l2, so the store calls forgetItems before it
+  // schedules its write: the moment to send an event into the same write.
+  it.each([
+    ['before', (emit: () => void) => emit()],
+    ['after', (emit: () => void) => queueMicrotask(emit)],
+  ])('writes all lists when an event comes right %s a load answer', async (_, send) => {
+    const storage = fakeStorage()
+    const service = fakeService([list('l1', 'A'), list('l2', 'B')])
+    const { store, events, forgetItems } = setup(service, ANNA, storage)
+    await store.load('g1')
+    await flushPromises()
+    storage.writeLists.mockClear()
+    service.list.mockResolvedValueOnce([list('l1', 'A')])
+    forgetItems.mockImplementationOnce(() => send(() => events.emit(changed(list('l3', 'C')))))
+
+    await store.load('g1')
+    await flushPromises()
+
+    expect(storage.writeLists).toHaveBeenCalledOnce()
+    expect(storage.updateLists).not.toHaveBeenCalled()
+    expect(names(storage.lists.g1 ?? [])).toContain('A')
+    expect(names(storage.lists.g1 ?? [])).not.toContain('B')
+  })
+
+  it('stores what arrived before the stored lists were read', async () => {
+    const service = fakeService()
+    service.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+    const storage = fakeStorage()
+    const read = deferred<List[] | null>()
+    storage.readLists.mockReturnValueOnce(read.promise)
+    storage.lists.g1 = [list('l1', 'Eins'), list('l2', 'Zwei')]
+    const { store, events } = setup(service, ANNA, storage)
+
+    const loading = store.load('g1')
+    events.emit(changed(list('l3', 'Drei')))
+    events.emit(deleted('l1'))
+    read.resolve(storage.lists.g1)
+    await loading
+    await flushPromises()
+
+    expect(names(storage.lists.g1)).toEqual(['Zwei', 'Drei'])
+    expect(storage.writeLists).not.toHaveBeenCalled()
+  })
+
+  it('writes nothing for a group the user leaves right after a change', async () => {
+    const storage = fakeStorage()
+    const { store, events } = setup(fakeService([list('l1', 'A')]), ANNA, storage)
+    await store.load('g1')
+    await flushPromises()
+
+    events.emit(changed(later(list('l1', 'x'), 2)))
+    events.emit(removedFrom('g1'))
+    await flushPromises()
+
+    expect(storage.updateLists).not.toHaveBeenCalled()
+    expect(storage.lists).toEqual({})
   })
 
   it('removes the stored lists of a group the user left', async () => {
@@ -1143,5 +1212,95 @@ describe('lists store: a partly known group on the device', () => {
       expect(await data.readItems(ANNA, 'l1')).toHaveLength(1)
       expect(await data.readItems(ANNA, 'l2')).toHaveLength(1)
     })
+  })
+})
+
+// Tab A was offline while tab B went on, so A holds an older state of the
+// household when an event reaches it before the answer of its next load
+// (#605). Both on the real localData, whose writeLists also deletes items.
+describe('lists store: two tabs on one database', () => {
+  const one = list('l1', 'Eins')
+  const two = list('l2', 'Zwei')
+  const archived = list('l3', 'Archiviert', 'g1', ARCHIVED_AT)
+
+  // A tab with its own store and connection that has loaded these lists.
+  async function openTab(lists: List[]) {
+    setActivePinia(createPinia())
+    const data = createLocalData()
+    const service = fakeService(lists)
+    const context = setup(service, ANNA, data)
+    await context.store.load('g1')
+    await stored()
+    return { ...context, service, data }
+  }
+
+  // What the device holds. The read waits for writes that are on their way.
+  async function stored() {
+    await flushPromises()
+    return (await createLocalData().readLists(ANNA, 'g1')) ?? []
+  }
+
+  beforeEach(async () => {
+    indexedDB = new IDBFactory()
+    await createLocalData().claim(makeUser({ id: ANNA }))
+  })
+
+  it('keeps a list only the other tab knows, with its items', async () => {
+    const a = await openTab([one])
+    const b = await openTab([one, two, archived])
+    await b.data.writeItems(ANNA, 'l3', [makeItem({ id: 'i3', listId: 'l3' })])
+
+    a.events.emit(changed(later(one, 2, { name: 'Eins neu' })))
+    expect(names(await stored())).toEqual(['Eins neu', 'Zwei', 'Archiviert'])
+
+    await a.store.create('g1', 'Drogerie', 'drugstore')
+    a.events.emit(deleted('l1'))
+
+    expect(names(await stored())).toEqual(['Zwei', 'Archiviert', 'Drogerie'])
+    expect(await b.data.readItems(ANNA, 'l3')).toHaveLength(1)
+  })
+
+  it('does not bring back a list the other tab knows to be deleted', async () => {
+    const a = await openTab([one, two])
+    const b = await openTab([one, two])
+    b.events.emit(deleted('l2'))
+    await stored()
+
+    a.events.emit(changed(later(one, 2, { name: 'Eins neu' })))
+
+    expect(names(await stored())).toEqual(['Eins neu'])
+  })
+
+  it('does not replace a newer state of the same list', async () => {
+    const a = await openTab([one])
+    const b = await openTab([one])
+    b.events.emit(changed(later(one, 3, { name: 'Neuer' })))
+    await stored()
+
+    a.events.emit(changed(later(one, 2, { name: 'Älter' })))
+
+    expect(names(await stored())).toEqual(['Neuer'])
+  })
+
+  it('removes a list it is told about but never held, with its items', async () => {
+    const a = await openTab([one])
+    const b = await openTab([one, two])
+    await b.data.writeItems(ANNA, 'l2', [makeItem({ id: 'i2', listId: 'l2' })])
+
+    a.events.emit(deleted('l2'))
+
+    expect(names(await stored())).toEqual(['Eins'])
+    expect(await b.data.readItems(ANNA, 'l2')).toBeNull()
+  })
+
+  it('still removes what a load answer no longer lists', async () => {
+    const a = await openTab([one])
+    const b = await openTab([one, two])
+    await b.data.writeItems(ANNA, 'l2', [makeItem({ id: 'i2', listId: 'l2' })])
+
+    await a.store.load('g1')
+
+    expect(names(await stored())).toEqual(['Eins'])
+    expect(await b.data.readItems(ANNA, 'l2')).toBeNull()
   })
 })
