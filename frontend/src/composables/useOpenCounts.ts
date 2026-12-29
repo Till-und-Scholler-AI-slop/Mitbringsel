@@ -14,9 +14,11 @@ import { useListsStore } from '@/stores/lists'
  *   just this one (#509).
  * - A list the device stored as empty has no count until it is loaded: the list
  *   view shows no "empty" for it either, as the stored state may be old.
- * - A household's count is known once its lists are known (loaded, or
- *   the store holds some of them) and every active list in it has a
- *   known item count. Archived lists do not count and never block the sum.
+ * - A household's count is known once the store knows its lists
+ *   (`lists.knows`, for the same reason, #595) and every active list in it has
+ *   a known item count. Archived lists do not count and never block the sum.
+ * - A household the device stored without lists has no count until it is
+ *   loaded, like a list stored as empty.
  */
 export function useOpenCounts() {
   const lists = useListsStore()
@@ -31,6 +33,7 @@ export function useOpenCounts() {
 
   /** Sum of open items across all active lists of a household, or null while unknown. */
   function openInGroup(groupId: string): number | null {
+    if (!lists.knows(groupId)) return null
     if (lists.statusOf(groupId) !== 'ready' && lists.listsOf(groupId).length === 0) {
       return null
     }

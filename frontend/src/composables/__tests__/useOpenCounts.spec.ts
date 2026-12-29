@@ -135,6 +135,31 @@ describe('useOpenCounts', () => {
     expect(openInGroup('g1')).toBe(4)
   })
 
+  // The same for the lists of a household (#595).
+  it('gives no sum for a household that could not be loaded but has a list', async () => {
+    const lists = useListsStore()
+    const items = useItemsStore()
+    const { openInList, openInGroup } = useOpenCounts()
+    const sum = computed(() => openInGroup('g1'))
+    listsService.list.mockRejectedValueOnce(new ApiError('NETWORK'))
+    await lists.load('g1')
+
+    events.emit({
+      type: 'listChanged',
+      payload: { actorId: 'u2', list: list('l2', 'g1') },
+    })
+    itemsService.list.mockImplementation(async (listId) => [item(`i-${listId}`, listId)])
+    await items.load('l2')
+    expect(openInList('l2')).toBe(1)
+    expect(sum.value).toBeNull()
+
+    // The next load brings the rest.
+    await items.load('l1')
+    listsService.list.mockResolvedValue([list('l1', 'g1'), list('l2', 'g1')])
+    await lists.load('g1')
+    expect(sum.value).toBe(2)
+  })
+
   it('gives no number for a list stored as empty until it is loaded', async () => {
     const items = useItemsStore()
     const { openInList } = useOpenCounts()
