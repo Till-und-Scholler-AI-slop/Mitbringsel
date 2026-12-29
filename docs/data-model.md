@@ -51,7 +51,7 @@ Tests: `backend/internal/item/lock_order_test.go`, `lock_order_delete_test.go` u
 
 ## Rezepte
 
-Seit Migration `00014` ([#285](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/285), [ADR 0016](adr/0016-rezepte-neben-den-haushalten.md)), seit v0.7.0 auf Production. Rezepte gehören einem Nutzer, nicht einer Gruppe. Punkte mit „An…“ sind die Annahmen aus dem ADR, der noch den Status „vorgeschlagen“ hat.
+Seit Migration `00014` ([#285](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/285), [ADR 0016](adr/0016-rezepte-neben-den-haushalten.md)), seit v0.7.0 auf Production. Rezepte gehören einem Nutzer, nicht einer Gruppe. „An…“ verweist auf die nummerierten Punkte im ADR.
 
 | Tabelle | Wichtige Spalten | Hinweise |
 | --- | --- | --- |

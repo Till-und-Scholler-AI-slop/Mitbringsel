@@ -196,8 +196,7 @@ export function normalizeRecipeContent(c: RecipeContent): Required<RecipeContent
     durationMinutes: c.durationMinutes ?? null,
     sourceUrl: optionalText(c.sourceUrl),
     course: c.course ?? null,
-    // Assumption of the concept (#285, An4), as on the server: "vegan"
-    // includes "vegetarian".
+    // As on the server (ADR 0016, An4): "vegan" includes "vegetarian".
     diets: inOrder(diets.includes('vegan') ? [...diets, 'vegetarian'] : diets, DIET_ORDER),
     difficulty: c.difficulty ?? null,
     seasons: inOrder(c.seasons ?? [], SEASON_ORDER),

@@ -84,7 +84,7 @@
     { "name": "duration of 1440 minutes", "in": { "durationMinutes": 1440 }, "want": { "durationMinutes": 1440 } },
     { "name": "null fields are empty", "in": { "description": null, "durationMinutes": null, "sourceUrl": null, "course": null, "difficulty": null, "cuisine": null }, "want": { "description": null, "durationMinutes": null, "sourceUrl": null, "course": null, "difficulty": null, "cuisine": null } },
     { "name": "course, difficulty and cuisine", "in": { "course": "dessert", "difficulty": "elaborate", "cuisine": "middleEastern" }, "want": { "course": "dessert", "difficulty": "elaborate", "cuisine": "middleEastern" } },
-    { "name": "vegan adds vegetarian (assumption of the concept)", "in": { "diets": ["vegan"] }, "want": { "diets": ["vegetarian", "vegan"] } },
+    { "name": "vegan adds vegetarian", "in": { "diets": ["vegan"] }, "want": { "diets": ["vegetarian", "vegan"] } },
     { "name": "vegetarian alone stays", "in": { "diets": ["vegetarian"] }, "want": { "diets": ["vegetarian"] } },
     { "name": "diets in fixed order", "in": { "diets": ["lactoseFree", "glutenFree", "vegetarian"] }, "want": { "diets": ["vegetarian", "glutenFree", "lactoseFree"] } },
     { "name": "duplicate diets drop out", "in": { "diets": ["glutenFree", "glutenFree"] }, "want": { "diets": ["glutenFree"] } },
@@ -93,7 +93,7 @@
     { "name": "steps are trimmed", "in": { "steps": ["  Teig rühren. ", "\tBacken.\n"] }, "want": { "steps": ["Teig rühren.", "Backen."] } },
     { "name": "50 steps", "in": { "steps": { "repeatList": "Rühren.", "times": 50 } }, "want": { "steps": { "repeatList": "Rühren.", "times": 50 } } },
     { "name": "step of 2000 characters", "in": { "steps": [{ "repeat": "ä", "times": 2000 }] }, "want": { "steps": [{ "repeat": "ä", "times": 2000 }] } },
-    { "name": "no ingredients (assumption of the concept: only the title is required)", "in": { "ingredients": [] }, "want": { "ingredients": [] } },
+    { "name": "no ingredients", "in": { "ingredients": [] }, "want": { "ingredients": [] } },
     { "name": "100 ingredients", "in": { "ingredients": { "repeatList": { "name": "Mehl" }, "times": 100 } }, "want": {} },
     {
       "name": "ingredient text is trimmed, blank is none",
