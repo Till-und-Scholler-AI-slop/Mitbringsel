@@ -399,6 +399,66 @@ describe('localData', () => {
     expect(await data.readItems(ANNA, 'gone')).toBeNull()
   })
 
+  describe('updateLists', () => {
+    const createdAt = (day: number) => `2026-01-0${day}T10:00:00Z`
+    const first = { ...list('First'), id: 'first', createdAt: createdAt(1), serverSeq: 5 }
+    const third = { ...list('Third'), id: 'third', createdAt: createdAt(3), serverSeq: 5 }
+
+    beforeEach(async () => {
+      await data.claim(me(ANNA))
+      await data.writeLists(ANNA, GROUP, [first, third])
+      await data.writeItems(ANNA, 'first', [{ ...item('Milk'), listId: 'first' }])
+      await data.writeItems(ANNA, 'third', [{ ...item('Soap'), listId: 'third' }])
+    })
+
+    it('changes and adds lists in their order, and keeps the others with their items', async () => {
+      const renamed = { ...third, name: 'Third renamed', serverSeq: 6 }
+      const second = { ...list('Second'), id: 'second', createdAt: createdAt(2) }
+
+      await data.updateLists(ANNA, GROUP, reactive([renamed, second]), [])
+
+      expect(await data.readLists(ANNA, GROUP)).toEqual([first, second, renamed])
+      expect(await data.readItems(ANNA, 'first')).toHaveLength(1)
+      expect(await data.readItems(ANNA, 'third')).toHaveLength(1)
+    })
+
+    it('removes a list with its items, and ignores one that is not stored', async () => {
+      await data.updateLists(ANNA, GROUP, [], ['third', 'unknown'])
+
+      expect(await data.readLists(ANNA, GROUP)).toEqual([first])
+      expect(await data.readItems(ANNA, 'first')).toHaveLength(1)
+      expect(await data.readItems(ANNA, 'third')).toBeNull()
+    })
+
+    it('keeps the state with the greater serverSeq', async () => {
+      await data.updateLists(ANNA, GROUP, [{ ...first, name: 'Older', serverSeq: 4 }], [])
+
+      expect(await data.readLists(ANNA, GROUP)).toEqual([first, third])
+    })
+
+    it('stores nothing for a household without stored lists', async () => {
+      await data.updateLists(ANNA, 'other-group', [{ ...first, groupId: 'other-group' }], [])
+
+      expect(await data.readLists(ANNA, 'other-group')).toBeNull()
+    })
+
+    it('adds to a household that was stored without lists', async () => {
+      await data.writeLists(ANNA, 'other-group', [])
+      const work = { ...first, id: 'work', groupId: 'other-group' }
+
+      await data.updateLists(ANNA, 'other-group', [work], [])
+
+      expect(await data.readLists(ANNA, 'other-group')).toEqual([work])
+    })
+
+    it('changes nothing for a user who is not the owner', async () => {
+      await data.updateLists(BEN, GROUP, [{ ...first, name: 'Ben', serverSeq: 9 }], ['third'])
+
+      expect(await data.readLists(ANNA, GROUP)).toEqual([first, third])
+      expect(await data.readItems(ANNA, 'third')).toHaveLength(1)
+    })
+  })
+
   it('stores reactive state as plain data', async () => {
     await data.claim(me(ANNA))
     const state = reactive({ items: [item('Milk')] })

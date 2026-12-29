@@ -63,11 +63,12 @@ interface GroupLists {
  * the groups store: the first load of a group reads them next to the
  * request, they only fill what the store does not hold, the status stays
  * `loading` until the server answers, and the store writes the lists of a
- * group it knows() back whenever a state from the server changed them.
+ * group it knows() back whenever a state from the server changed them: all
+ * of them after a load, only the changed ones after an event or an answer.
  */
 
 /** The part of the local storage the lists store uses. */
-export type ListsLocal = Pick<LocalData, 'readLists' | 'writeLists' | 'removeLists'>
+export type ListsLocal = Pick<LocalData, 'readLists' | 'writeLists' | 'updateLists' | 'removeLists'>
 
 export function defineListsStore(
   service: ListsService,
@@ -107,6 +108,10 @@ export function defineListsStore(
 
     // Writes to the local storage, coalesced (see persistQueue).
     const persistQueue = createPersistQueue()
+    // What the next write of a group covers: the IDs of the lists that
+    // changed, or all of its lists. Kept for a group not known yet, too: once
+    // its stored lists were read, what arrived before that is written.
+    const unwritten = new Map<string, Set<string> | 'all'>()
     // Groups of which the server or the device told us the lists; see knows().
     // Only these are written to the device, see persist(). Reactive, because
     // the sidebar shows a number only for them (useOpenCounts).
@@ -121,31 +126,51 @@ export function defineListsStore(
       deletions.clear()
       selfDeleting.clear()
       knownGroups.clear()
+      unwritten.clear()
       persistQueue.clear()
     }
 
     watch(currentUserId, reset)
 
-    // Writes the lists of the group to the device once the current code is
-    // done. The user is taken now: the storage ignores writes for another
-    // owner. A group dropped meanwhile is not written (forgetGroup removed it).
+    // Writes lists of the group to the device once the current code is done.
+    // The user is taken now: the storage ignores writes for another owner. A
+    // group dropped meanwhile is not written (forgetGroup removed it).
+    //
+    // With 'all' the lists replace what is stored. Only the answer of a load
+    // may do that. After an event or the answer to an own write only that
+    // list is written: another tab may have stored lists this one has not
+    // heard of yet, e.g. because it was offline (#605).
     //
     // Only a group the store knows: of any other it has just the lists that
     // arrived by an event or answer, and the next start would take this part
-    // for all of them (#595). It could also replace the full state on the
-    // device, and writeLists deletes the items of every list that is missing:
-    // before the stored lists were read, if the database opened too late for
-    // that, or if another tab stored them since.
-    function persist(groupId: string) {
+    // for all of them (#595).
+    function persist(groupId: string, changed: { listId: string } | 'all') {
+      const waiting = unwritten.get(groupId) ?? new Set<string>()
+      unwritten.set(
+        groupId,
+        changed === 'all' || waiting === 'all' ? 'all' : waiting.add(changed.listId),
+      )
+      scheduleWrite(groupId)
+    }
+
+    function scheduleWrite(groupId: string) {
       const userId = currentUserId()
       if (!knownGroups.has(groupId) || !userId) {
         return
       }
       persistQueue.schedule(groupId, () => {
+        const changes = unwritten.get(groupId)
+        unwritten.delete(groupId)
         const entry = byGroup.value[groupId]
-        if (entry) {
+        if (!entry || !changes) {
+          return
+        }
+        if (changes === 'all') {
           return storage.writeLists(userId, groupId, entry.lists)
         }
+        const put = entry.lists.filter((list) => changes.has(list.id))
+        const removeIds = [...changes].filter((id) => tombstones.has(id))
+        return storage.updateLists(userId, groupId, put, removeIds)
       })
     }
 
@@ -166,6 +191,9 @@ export function defineListsStore(
       if (stored) {
         knownGroups.add(groupId)
         mergeStored(entry, stored)
+        if (unwritten.has(groupId)) {
+          scheduleWrite(groupId)
+        }
       }
     }
 
@@ -254,7 +282,7 @@ export function defineListsStore(
         return
       }
       touchedAt.set(list.id, ++clock)
-      persist(list.groupId)
+      persist(list.groupId, { listId: list.id })
 
       if (local) {
         entry.lists[index] = list
@@ -274,8 +302,11 @@ export function defineListsStore(
         if (target) {
           deletions.set(listId, { name: target.name, cause })
           entry.lists = entry.lists.filter((list) => list.id !== listId)
-          persist(target.groupId)
         }
+      }
+      if (groupId !== undefined) {
+        // Also if we never held it: another tab may have stored it.
+        persist(groupId, { listId })
       }
       forgetItems(listId)
     }
@@ -290,6 +321,7 @@ export function defineListsStore(
       // Also when the group was never loaded: the device may still hold its
       // lists from an earlier visit.
       knownGroups.delete(groupId)
+      unwritten.delete(groupId)
       const userId = currentUserId()
       if (userId) {
         persistQueue.schedule(groupId, () => storage.removeLists(userId, groupId))
@@ -376,7 +408,7 @@ export function defineListsStore(
         // the store take a part of them for all.
         if (byGroup.value[groupId] === entry) {
           knownGroups.add(groupId)
-          persist(groupId)
+          persist(groupId, 'all')
         }
         entry.status = 'ready'
       } catch (err) {
