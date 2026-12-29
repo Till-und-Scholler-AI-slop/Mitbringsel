@@ -4,6 +4,7 @@ import { createAppI18n } from '@/i18n'
 import { seededRandom } from '@/test/random'
 import type { IngredientUnit, Unit } from '@/types/api'
 
+import { readIngredientLines } from '../ingredientLine'
 import { ITEM_NOTE_MAX_LENGTH, ITEM_QUANTITY_MAX, UNITS, validateItemName } from '../itemForm'
 import { nameLength } from '../names'
 import {
@@ -547,6 +548,65 @@ describe('needsOf', () => {
   it('writes the end of a range in the language of the app', () => {
     const ingredients = [ing('Öl', 1, 'tbsp', { note: '1–1,2' })]
     expect(needsOf(ingredients, same, en, 'de')).toMatchObject([{ rest: '1.2 tbsp' }])
+  })
+})
+
+// Lines as recipe pages write them (#457), read by the editor and put on a
+// list. Units and endings that it knows let the same ingredient add up.
+describe('needsOf lines pasted from a recipe page', () => {
+  function pasted(text: string, format: MergeText, servings = same, locale: 'de' | 'en' = 'de') {
+    const lines = readIngredientLines(text, format.decimalSeparator).map((read) => read.fields)
+    return needsOf(lines, servings, format, locale).map((n) => [n.name, n.quantity, n.unit, n.rest])
+  }
+
+  it.each<{ name: string; text: string; servings?: typeof same; want: unknown[] }>([
+    {
+      name: '"ca." is only a note',
+      text: '▢ ca. 200 g Feta\n▢ 100 g Feta',
+      want: [['Feta', 300, 'g', null]],
+    },
+    {
+      name: 'of a range with "ca." the end counts, scaled too',
+      text: 'ca. 2-3 Zwiebel(n)',
+      servings: { from: 4, to: 8 },
+      want: [['Zwiebeln', 6, 'piece', null]],
+    },
+    {
+      name: 'packs in every spelling, no heading',
+      text: 'Für den Teig\n1 Pkt. Vanillezucker\nFür den Belag\n2 Packung(en) Vanillezucker',
+      want: [['Vanillezucker', 3, 'pack', null]],
+    },
+    {
+      name: 'open endings of counted words and units',
+      text: '2 Zwiebel(n)\n3 Zwiebel/n\n3 Zehe/n Knoblauch\n1 Zehe(n) Knoblauch',
+      want: [
+        ['Zwiebeln', 5, 'piece', null],
+        ['Knoblauch', null, null, '4 Zehen'],
+      ],
+    },
+    {
+      name: 'thirds and eighths',
+      text: '⅓ TL Muskat\n⅔ TL Muskat\n⅛ l Milch\n⅛ l Milch',
+      want: [
+        ['Muskat', null, null, '1 TL'],
+        ['Milch', 0.25, 'l', null],
+      ],
+    },
+  ])('$name', ({ text, servings, want }) => {
+    expect(pasted(text, de, servings)).toEqual(want)
+  })
+
+  it('counts "1-1/2" as 1½ in English', () => {
+    expect(pasted('1-1/2 tsp salt\n1/2 tsp salt', en)).toEqual([['salt', null, null, '2 tsp']])
+  })
+
+  it('buys as much whatever language the recipe is saved in (#497)', () => {
+    for (const locale of ['de', 'en'] as const) {
+      expect(pasted('1–1,250 kg Mehl\n500–1.000 g Zucker', de, same, locale)).toEqual([
+        ['Mehl', 1.25, 'kg', null],
+        ['Zucker', 1000, 'g', null],
+      ])
+    }
   })
 })
 

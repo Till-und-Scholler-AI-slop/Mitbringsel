@@ -4,7 +4,7 @@
 // itself is never saved with them.
 //
 // ⅓ and ⅔ are written here and not in formatQuantity: the editor uses that
-// one too, and its parser does not read them back.
+// one too, and shows them as decimals (docs/design.md).
 
 import type { IngredientUnit, Recipe, RecipeIngredientInput } from '@/types/api'
 

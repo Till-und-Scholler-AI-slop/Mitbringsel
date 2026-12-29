@@ -643,6 +643,15 @@ describe('RecipeEditor, source', () => {
     expect(missingRows()).toEqual([])
   })
 
+  it('asks before a new recipe with only a source is left', async () => {
+    const { router } = await atEnd({})
+    await typeSource('beispiel.de')
+
+    void router.push('/')
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBeNull())
+    expect(router.currentRoute.value.name).toBe('recipe-edit')
+  })
+
   it('has no source once the field is empty', async () => {
     const { draft } = await atEnd({ ...CURRY, sourceUrl: 'https://beispiel.de' })
     expect(sourceField().value).toBe('https://beispiel.de')
