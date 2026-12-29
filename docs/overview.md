@@ -52,7 +52,7 @@ Die Hierarchie ist: Nutzer gehören zu Gruppen, Gruppen haben mehrere Listen, Li
 
 - Ein Rezept gehört dem Nutzer, der es anlegt (Autor), nicht einem Haushalt. Nur der Autor bearbeitet und löscht es.
 - Sichtbarkeit pro Rezept: privat, für alle Haushalte des Autors (Vorauswahl) oder später öffentlich (nur geplant). „Meine Haushalte“ heißt alle Haushalte, in denen der Autor gerade Mitglied ist; wer keinen Haushalt mehr mit dem Autor teilt, sieht dessen Rezepte nicht mehr.
-- Inhalt: Titel, Portionen, Zutaten mit Menge und Einheit, Schritte, freiwillig Beschreibung, eine Dauer, Quell-Link und eine Einordnung (Menüart, Ernährung, Schwierigkeit, Saison, Küche). Dazu ein freiwilliges Bild pro Rezept ([ADR 0018](adr/0018-bilder-fuer-rezepte.md); gebaut, aber noch in keinem Release).
+- Inhalt: Titel, Portionen, Zutaten mit Menge und Einheit, Schritte, freiwillig Beschreibung, eine Dauer, Quell-Link und eine Einordnung (Menüart, Ernährung, Schwierigkeit, Saison, Küche). Dazu ein freiwilliges Bild pro Rezept (seit v0.11.0, [ADR 0018](adr/0018-bilder-fuer-rezepte.md)).
 - Fremde Rezepte merken oder als eigene Kopie übernehmen.
 - Eine Sammlung aus eigenen, gemerkten und den Rezepten der Mitbewohner, mit Suchen, Sortieren und Filtern.
 - „Auf die Liste“: Zutaten für eine gewählte Portionenzahl auf eine Einkaufsliste übernehmen; gleiche Artikel werden zusammengeführt.
