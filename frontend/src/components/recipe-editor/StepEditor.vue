@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
+import { isKeyClick } from '@/composables/useUnreadPause'
 import {
   moveStep,
   removeIngredient,
@@ -85,9 +86,10 @@ function move(offset: -1 | 1) {
 
 let undoToast: number | null = null
 
-// `event.detail` is 0 for Enter or Space: then the focus moves to "Undo",
-// as a keyboard user would have to search for it.
+// After a key the focus moves to "Undo", as a keyboard user would have to search
+// for it; after a finger or a mouse to the text of the step that is open now.
 async function remove(event: MouseEvent) {
+  const fromKeyboard = isKeyClick(event)
   const removed = stepToRemove(draft.content.value, props.index)
   let back: number | null = null
   draft.change(removeStep(draft.content.value, props.index))
@@ -97,12 +99,13 @@ async function remove(event: MouseEvent) {
     icon: 'trash',
     text: t('recipes.editor.step.removed', { n: removed.index + 1 }),
     actionLabel: t('recipes.editor.step.undo'),
-    focusAction: event.detail === 0,
+    focusAction: fromKeyboard,
     focusAfterAction: () => rowOf(back),
     onEnd: (reason) => {
       if (reason === 'action') back = undoRemove(removed)
     },
   })
+  if (fromKeyboard) return
   await nextTick()
   textarea.value?.focus()
 }

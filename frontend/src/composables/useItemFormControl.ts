@@ -159,8 +159,9 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   }
 
   // In the card the focus goes back to where the form was opened from, if
-  // that is still there (a deleted item takes its row along).
-  async function close() {
+  // that is still there (a deleted item takes its row along). `undoHasFocus`:
+  // it goes to "Undo" in the toast instead.
+  async function close({ undoHasFocus = false } = {}) {
     newItemOpen.value = false
     editingId.value = null
     newItemName.value = ''
@@ -171,6 +172,7 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
     if (!columnMode.value) return focusAfterDialog()
     const target = opener
     opener = null
+    if (undoHasFocus) return
     await nextTick()
     // Saving may have moved the row to another group of the grouped view.
     const back = target && rowControlNow(target)
@@ -195,7 +197,7 @@ function createItemFormControl(list: () => List | undefined, hasOverview: () => 
   // Deleting closes the form; the list offers undo in a toast.
   function removeEditing(fromKeyboard: boolean) {
     const id = editingId.value
-    void close()
+    void close({ undoHasFocus: fromKeyboard })
     if (id) removeItem(id, fromKeyboard)
   }
 

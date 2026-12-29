@@ -9,6 +9,7 @@ import {
   type Router,
 } from 'vue-router'
 
+import AppToasts from '@/components/layout/AppToasts.vue'
 import { DRAFT_SAVE_DELAY_MS } from '@/composables/useRecipeDraft'
 import { createAppI18n } from '@/i18n'
 import { START_BEHIND } from '@/router/overlayReturn'
@@ -260,10 +261,29 @@ describe('RecipeEditor, steps', () => {
 
     expect(wrapper.get('.step h2').text()).toBe('Schritt 1')
     expect(rowNames(wrapper)).toEqual(['a'])
-    expect(document.activeElement).toBe(wrapper.get('textarea').element)
     expect(toasts().toasts).toMatchObject([
       { text: 'Schritt 2 gelöscht', actionLabel: 'Rückgängig' },
     ])
+  })
+
+  it.each([
+    ['a key', 0, () => document.querySelector('.toast .action')],
+    ['a finger or a mouse', 1, () => document.querySelector('.step textarea')],
+  ])('has the focus in the right place after deleting a step with %s', async (_, detail, place) => {
+    const wrapper = await mountEditor(
+      storedDraft({ steps: ['A', 'B', 'C'] }, { v: 1, screen: 'steps', active: 2, line: '' }),
+    )
+    mount(AppToasts, {
+      global: { plugins: [createAppI18n(['de'], null), fake.pinia] },
+      attachTo: document.body,
+    })
+    const remove = button(wrapper, 'Schritt löschen').element as HTMLElement
+    remove.focus()
+    remove.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
+    await flushPromises()
+
+    expect(place()).not.toBeNull()
+    expect(document.activeElement).toBe(place())
   })
 
   it('puts a deleted step back by undo, keeping what was written since', async () => {

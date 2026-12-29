@@ -17,6 +17,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   document.body.innerHTML = ''
 })
 
@@ -368,6 +369,131 @@ describe('AppToasts, the focus after an action', () => {
     window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter' }))
     expect(enter(false)).toBe(false)
     expect(enter(true)).toBe(false)
+  })
+})
+
+// × goes away with its toast too (#621).
+describe('AppToasts, the focus after a toast is gone', () => {
+  const KEY = 0
+  const FINGER = 1
+
+  async function setup({ teleportTo = null as HTMLElement | null, texts = ['A', 'B', 'C'] } = {}) {
+    const main = document.createElement('main')
+    main.innerHTML = '<h1>List</h1><button class="start">Milk</button>'
+    document.body.appendChild(main)
+    const start = main.querySelector<HTMLElement>('.start')!
+    mountToasts({ teleportTo })
+    const store = useToastsStore()
+    start.focus()
+    for (const text of texts) store.show({ kind: 'info', text })
+    await nextTick()
+    const closeOf = (text: string) =>
+      [...document.querySelectorAll('.toast')]
+        .find((toast) => toast.querySelector('.text')?.textContent === text)!
+        .querySelector<HTMLElement>('.close')!
+    const settle = async () => {
+      await nextTick()
+      await nextTick()
+    }
+    const close = async (text: string, detail = KEY) => {
+      const button = closeOf(text)
+      button.focus()
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
+      await settle()
+    }
+    return { main, start, store, closeOf, close, settle }
+  }
+
+  it('goes to × of the next toast, then of the one before, then back to the start', async () => {
+    const { start, store, closeOf, close } = await setup()
+
+    await close('B')
+    expect(document.activeElement).toBe(closeOf('C'))
+    expect(store.paused).toBe(true)
+
+    await close('C')
+    expect(document.activeElement).toBe(closeOf('A'))
+
+    await close('A')
+    expect(document.activeElement).toBe(start)
+    expect(store.paused).toBe(false)
+  })
+
+  it('goes to a hint, which has no ×', async () => {
+    const { store, close } = await setup({ texts: ['A'] })
+    store.show({ kind: 'hint', text: 'Butter', actionLabel: 'Show' })
+    await nextTick()
+
+    await close('A')
+
+    expect(document.activeElement).toBe(document.querySelector('.hint'))
+  })
+
+  it('goes to the heading of the page if the start is gone', async () => {
+    const { main, start, close } = await setup({ texts: ['A'] })
+    start.remove()
+
+    await close('A')
+
+    expect(document.activeElement).toBe(main.querySelector('h1'))
+  })
+
+  it('goes to the open dialog if the start is behind it', async () => {
+    const dialog = document.createElement('dialog')
+    dialog.setAttribute('open', '')
+    dialog.innerHTML = '<h2>Settings</h2>'
+    document.body.appendChild(dialog)
+    const { start, close } = await setup({ teleportTo: dialog, texts: ['A'] })
+    // jsdom does not know inert.
+    vi.spyOn(start, 'focus').mockImplementation(() => {})
+
+    await close('A')
+
+    expect(document.activeElement).toBe(dialog.querySelector('h2'))
+  })
+
+  it('stays away after a finger or a mouse', async () => {
+    const { close } = await setup()
+
+    await close('B', FINGER)
+
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  // The focus pauses the time only while the window is in front.
+  it.each([
+    ['is back at the start if the toast ran out while the user was in another window', false],
+    ['stays away if a newer toast took it away in front of the user', true],
+  ])('%s', async (_, inFront) => {
+    const { start, store, closeOf, settle } = await setup({ texts: ['A'] })
+    closeOf('A').focus()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(inFront)
+
+    if (inFront) for (const text of ['B', 'C', 'D']) store.show({ kind: 'info', text })
+    else {
+      // What the browser sends: the button is still the active element.
+      closeOf('A').dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+      await nextTick()
+      vi.advanceTimersByTime(TOAST_DURATION_MS)
+    }
+    await settle()
+
+    expect(store.toasts.map((toast) => toast.text)).toEqual(inFront ? ['B', 'C', 'D'] : [])
+    expect(document.activeElement).toBe(inFront ? document.body : start)
+  })
+
+  it('does not press "Undo" with the Enter that removed something', async () => {
+    const { store } = await setup({ texts: [] })
+    store.show({ kind: 'success', text: 'Gone', actionLabel: 'Undo', focusAction: true })
+    await nextTick()
+    const undo = document.querySelector<HTMLElement>('.toast .action')!
+    expect(document.activeElement).toBe(undo)
+
+    const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true })
+    undo.dispatchEvent(held)
+
+    // The browser clicks the button only if nobody prevents the key.
+    expect(held.defaultPrevented).toBe(true)
   })
 })
 
