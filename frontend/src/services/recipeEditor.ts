@@ -191,12 +191,18 @@ export function addIngredients(
   if (lines.length === 0 || lines.length > ingredientRoom(content)) return content
   const step = index + 1
   const added = lines.map((l) => ({ ...l, section: null, step }))
-  const ingredients = [...content.ingredients]
-  // After the last ingredient of this step or an earlier one, so the list
-  // stays sorted by step.
-  const at = ingredients.filter((i) => i.step != null && i.step <= step).length
-  ingredients.splice(at, 0, ...added)
-  return { ...content, ingredients }
+  return { ...content, ingredients: insertAtStep(content.ingredients, step, added) }
+}
+
+// The ingredients with `added` after the last one of `step` (1-based) or an
+// earlier step, so the list stays sorted by step.
+function insertAtStep(
+  ingredients: RecipeIngredientInput[],
+  step: number,
+  added: RecipeIngredientInput[],
+): RecipeIngredientInput[] {
+  const at = ingredients.filter((i) => (i.step ?? 0) <= step).length
+  return [...ingredients.slice(0, at), ...added, ...ingredients.slice(at)]
 }
 
 /**
@@ -215,6 +221,20 @@ export function replaceIngredient(
   const ingredients = [...content.ingredients]
   ingredients[index] = { ...fields, section: old.section ?? null, step: old.step ?? null }
   return { ...content, ingredients }
+}
+
+/**
+ * Moves the ingredient at `index` in `content.ingredients` to the end of the
+ * step at `to` (0-based). Its own step, or one that is not there, leaves the
+ * content as it is.
+ */
+export function moveIngredient(content: RecipeContent, index: number, to: number): RecipeContent {
+  const moved = content.ingredients[index]
+  const step = to + 1
+  const isThere = to >= 0 && to < (content.steps ?? []).length
+  if (index < 0 || !moved || !isThere || moved.step === step) return content
+  const rest = content.ingredients.filter((_, i) => i !== index)
+  return { ...content, ingredients: insertAtStep(rest, step, [{ ...moved, step }]) }
 }
 
 /** Removes the ingredient at `index` in `content.ingredients`. */

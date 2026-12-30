@@ -5,7 +5,11 @@ import { useI18n } from 'vue-i18n'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useIngredientLines } from '@/composables/useIngredientLines'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
-import { ingredientLine, parseIngredientLine } from '@/services/ingredientLine'
+import {
+  ingredientLine,
+  parseIngredientLine,
+  type IngredientLineFields,
+} from '@/services/ingredientLine'
 import { trimSpace } from '@/services/recipeContent'
 import { addIngredients, replaceIngredient } from '@/services/recipeEditor'
 import type { RecipeIngredientInput } from '@/types/api'
@@ -58,15 +62,19 @@ const line = computed({
   },
 })
 
+// Whether the line of the correction says something else than its ingredient.
+const corrected = computed(() => {
+  const running = draft.correction.value
+  return (
+    running !== null &&
+    trimSpace(running.line) !== trimSpace(ingredientLine(running.ingredient, format.value))
+  )
+})
+
 // A correction that says something else is a change the stored draft does
 // not hold: leaving asks about it (useRecipeDraft, `correcting`). It stays
 // set while the field is gone for a change of layout.
-watchEffect(() => {
-  const running = draft.correction.value
-  draft.correcting.value =
-    running !== null &&
-    trimSpace(running.line) !== trimSpace(ingredientLine(running.ingredient, format.value))
-})
+watchEffect(() => (draft.correcting.value = corrected.value))
 
 // Another step: a correction of this one ends.
 watch(
@@ -77,6 +85,22 @@ watch(
   },
 )
 
+// Where the ingredient being corrected is in the content; -1 without one.
+const correctedAt = () =>
+  correcting.value ? draft.content.value.ingredients.indexOf(correcting.value) : -1
+
+// The ingredient the line names; null, with the message and the focus in the
+// field, if it names none, is too long or, as a new one, does not fit.
+function readLine(isNew: boolean): IngredientLineFields | null {
+  const fields = parseIngredientLine(line.value, format.value.decimalSeparator)
+  error.value = fields
+    ? (problemText(fields) ?? (isNew ? roomText(1) : null))
+    : t('recipes.editor.ingredient.unreadable')
+  if (!error.value) return fields
+  input.value?.focus()
+  return null
+}
+
 /**
  * Adds the typed line to the step, or puts a corrected one in its place, as
  * + does. False if the line stays in the field with a message; an empty
@@ -84,18 +108,9 @@ watch(
  */
 function commitLine(): boolean {
   if (trimSpace(line.value) === '') return true
-  const fields = parseIngredientLine(line.value, format.value.decimalSeparator)
-  if (!fields) {
-    error.value = t('recipes.editor.ingredient.unreadable')
-    input.value?.focus()
-    return false
-  }
-  const at = correcting.value ? draft.content.value.ingredients.indexOf(correcting.value) : -1
-  error.value = problemText(fields) ?? (at < 0 ? roomText(1) : null)
-  if (error.value) {
-    input.value?.focus()
-    return false
-  }
+  const at = correctedAt()
+  const fields = readLine(at < 0)
+  if (!fields) return false
   if (at >= 0) {
     draft.change(replaceIngredient(draft.content.value, at, fields))
     void announce(t('recipes.editor.ingredient.corrected', { name: fields.name }))
@@ -106,6 +121,25 @@ function commitLine(): boolean {
   draft.correction.value = null
   line.value = ''
   return true
+}
+
+/**
+ * Ends the running correction because its ingredient moves to another step: a
+ * line that says something else is taken over first, without a word, as the
+ * caller says what happened. Returns where the ingredient is in the content;
+ * null if there is none, or the line stays in the field with a message.
+ */
+function takeCorrection(): number | null {
+  const at = correctedAt()
+  if (at < 0) return null
+  if (corrected.value) {
+    const fields = readLine(false)
+    if (!fields) return null
+    draft.change(replaceIngredient(draft.content.value, at, fields))
+  }
+  error.value = null
+  draft.correction.value = null
+  return at
 }
 
 // Several lines go in as several ingredients at once; one line is typed
@@ -125,6 +159,7 @@ function cancelCorrection() {
   if (!correcting.value) return
   draft.correction.value = null
   line.value = ''
+  input.value?.focus()
 }
 
 /**
@@ -145,6 +180,8 @@ function focus() {
 defineExpose({
   correct,
   commitLine,
+  takeCorrection,
+  cancelCorrection,
   focus,
   hasFocus: () => document.activeElement === input.value,
   correcting,

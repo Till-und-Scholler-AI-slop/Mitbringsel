@@ -15,8 +15,9 @@ import { addIngredients } from '@/services/recipeEditor'
 // reads, and "An Schritt 2 legen" as the only way (the slip alone comes
 // with the suggestions). Nothing is added if one line does not fit; the
 // message names that line. The text stays when the sheet closes, until its
-// ingredients were added.
-const props = defineProps<{ index: number }>()
+// ingredients were added. `concealed` takes only the button away, for a time
+// when something else stands there: without this component the text is gone.
+const props = defineProps<{ index: number; concealed?: boolean }>()
 const emit = defineEmits<{ added: [count: number] }>()
 
 const { t } = useI18n()
@@ -59,7 +60,7 @@ function add() {
 </script>
 
 <template>
-  <button type="button" class="open" aria-haspopup="dialog" @click="show">
+  <button v-show="!concealed" type="button" class="open" aria-haspopup="dialog" @click="show">
     <BaseIcon name="clipboard" :size="18" :stroke-width="2.5" />
     {{ t('recipes.editor.paste.open') }}
   </button>
