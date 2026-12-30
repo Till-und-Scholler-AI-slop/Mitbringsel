@@ -28,6 +28,7 @@ function lasagne(overrides: Partial<Recipe> = {}): Recipe {
     title: 'Lasagne',
     servings: 4,
     visibility: 'households',
+    sourceUrl: 'https://example.com/lasagne',
     steps: ['Schichten.'],
     ingredients: [
       {
@@ -357,7 +358,11 @@ describe('leaving a copy', () => {
     expect(fake.services.recipes.create).toHaveBeenCalledWith({
       id,
       copiedFromId: 'r1',
-      recipe: expect.objectContaining({ title: 'Lasagne mit Spinat', visibility: 'private' }),
+      recipe: expect.objectContaining({
+        title: 'Lasagne mit Spinat',
+        visibility: 'private',
+        sourceUrl: 'https://example.com/lasagne',
+      }),
     })
     expect(router.currentRoute.value.fullPath).toBe(`/recipes/${id}`)
     expect(wrapper.get('h1').text()).toBe('Lasagne mit Spinat')

@@ -1020,6 +1020,8 @@
       "copy": "Kopieren und anpassen",
       "copyDetail": "Wird dein eigenes, privates Rezept",
       "duration": "Dauer:",
+      "source": "Quelle:",
+      "newTab": "(öffnet einen neuen Tab)",
       "tags": "Einordnung",
       "ingredients": "Zutaten",
       "steps": "Zubereitung",
@@ -1343,6 +1345,8 @@
         "nameFix": "Eintragen",
         "ingredients": "Mindestens eine Zutat",
         "stepText": "Schritt {n} braucht noch einen Text",
+        "source": "Der Link zur Quelle stimmt noch nicht",
+        "sourceFix": "Ändern",
         "toStep": "Zu Schritt {n}"
       },
       "image": {
@@ -1411,6 +1415,13 @@
         "minutes": "{minutes}\u00a0Min.",
         "hours": "{hours}\u00a0Std.",
         "hoursMinutes": "{hours}\u00a0Std. {minutes}\u00a0Min."
+      },
+      "source": {
+        "label": "Quelle",
+        "optional": "Freiwillig",
+        "placeholder": "Link einfügen",
+        "invalid": "Das ist kein Link zu einer Webseite.",
+        "tooLong": "Der Link ist zu lang, höchstens 2000 Zeichen."
       },
       "classify": {
         "title": "Einordnen",

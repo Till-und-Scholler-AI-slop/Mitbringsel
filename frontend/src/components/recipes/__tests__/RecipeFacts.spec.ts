@@ -48,6 +48,29 @@ describe('RecipeFacts', () => {
     expect(wrapper.get('.visibility').text()).toBe('Private')
   })
 
+  it.each([true, false])('links to the site a recipe comes from, own: %s', (own) => {
+    const wrapper = mountFacts({ sourceUrl: 'https://good.example@evil.example/linsen' }, own)
+    const link = wrapper.get('a')
+
+    // The site the browser goes to, not the one in front of the @.
+    expect(link.text().replace(/\s+/g, ' ')).toBe('Quelle: evil.example (öffnet einen neuen Tab)')
+    expect(link.attributes()).toMatchObject({
+      href: 'https://good.example@evil.example/linsen',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    })
+  })
+
+  it.each([null, 'javascript:alert(1)', 'data:text/html,x', 'ftp://example.com', 'Kochbuch'])(
+    'shows no link for %j, also if it is stored',
+    (sourceUrl) => {
+      const wrapper = mountFacts({ sourceUrl }, true)
+
+      expect(wrapper.find('a').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Quelle')
+    },
+  )
+
   it.each([
     { diets: ['vegetarian', 'vegan', 'glutenFree'], want: ['Vegan', 'Glutenfrei'] },
     { diets: ['vegetarian', 'glutenFree'], want: ['Vegetarisch', 'Glutenfrei'] },

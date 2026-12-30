@@ -8,12 +8,13 @@ import type { IconName } from '@/components/base/icons'
 import { useDurationText } from '@/composables/useDurationText'
 import { classificationsOf, isClassified } from '@/services/recipeClassify'
 import { contentOf } from '@/services/recipeContent'
+import { sourceLink } from '@/services/recipeSource'
 import type { Recipe, RecipeVisibility } from '@/types/api'
 
 // What stands under the title of a recipe (boards "rezepte-ansicht-d-*"):
 // who wrote someone else's recipe, or who sees an own one and whose recipe
-// it is a copy of; how long it takes; the tags. The tiles say the same in
-// small (RecipeMarks).
+// it is a copy of; how long it takes; the site it comes from (#648); the
+// tags. The tiles say the same in small (RecipeMarks), without the source.
 const props = defineProps<{ recipe: Recipe; own: boolean }>()
 
 const { t } = useI18n()
@@ -25,6 +26,8 @@ const VISIBILITY_ICON: Record<RecipeVisibility, IconName> = {
   public: 'globe',
 }
 const AVATAR_SIZE = 20
+
+const source = computed(() => sourceLink(props.recipe.sourceUrl))
 
 // "Vegan" says "Vegetarisch" too, which is stored with it.
 const tags = computed(() => {
@@ -57,6 +60,14 @@ const tags = computed(() => {
         <span class="sr-only">{{ t('recipes.read.duration') }}</span>
         {{ durationText(recipe.durationMinutes) }}
       </span>
+      <!-- The whole site, also a long one: cut short it could pass for another. -->
+      <a v-if="source" class="source" :href="source.href" target="_blank" rel="noopener noreferrer">
+        <BaseIcon name="link" :size="15" :stroke-width="2.75" />
+        <span>
+          {{ t('recipes.read.source') }} <span class="site">{{ source.site }}</span>
+          <span class="sr-only">{{ ` ${t('recipes.read.newTab')}` }}</span>
+        </span>
+      </a>
     </div>
     <ul v-if="tags.length > 0" class="tags" :aria-label="t('recipes.read.tags')">
       <li v-for="tag in tags" :key="`${tag.key}.${tag.value}`" class="pill tag">
@@ -139,6 +150,35 @@ const tags = computed(() => {
   align-items: center;
   gap: 5px;
   color: var(--color-text-muted);
+}
+
+.source {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 1.75rem;
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+
+/* As high as a finger needs, without moving the lines apart. */
+.source::after {
+  content: '';
+  position: absolute;
+  inset: calc((1.75rem - var(--size-touch)) / 2) 0;
+}
+
+.source svg {
+  flex: none;
+}
+
+.site {
+  color: var(--color-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
 }
 
 .tags {

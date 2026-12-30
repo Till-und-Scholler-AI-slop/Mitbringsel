@@ -72,7 +72,7 @@ export interface RecipeDraftControl {
   /** The recipe as the editor shows it; change it only through change(). */
   content: ShallowRef<RecipeContent>
   editor: ShallowRef<EditorState>
-  /** Whether there is anything: a title, a step text, an ingredient, a typed line or an image. */
+  /** Whether there is anything: a title, a step text, an ingredient, a source, a typed line or an image. */
   hasInput: ComputedRef<boolean>
   /**
    * The correction running in the ingredient field. Only in memory, not in
@@ -227,6 +227,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
       trimSpace(c.title) !== '' ||
       (c.steps ?? []).some((s) => trimSpace(s) !== '') ||
       c.ingredients.length > 0 ||
+      trimSpace(c.sourceUrl ?? '') !== '' ||
       trimSpace(editor.value.line) !== '' ||
       changesImage()
     )

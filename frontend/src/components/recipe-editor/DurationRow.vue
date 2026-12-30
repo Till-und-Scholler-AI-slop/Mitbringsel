@@ -2,9 +2,10 @@
 import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useDurationText } from '@/composables/useDurationText'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
+
+import OptionalRow from './OptionalRow.vue'
 
 // How long the recipe takes, optional (design "Dauer-Zeile", proposal D
 // "Minuten eintippen", #391): a small field for the minutes. Below "Dauer"
@@ -70,94 +71,34 @@ function onSettle(event: Event) {
 </script>
 
 <template>
-  <div class="duration">
-    <span class="text">
-      <BaseIcon class="clock" name="clock" :size="22" />
-      <span class="words">
-        <label :for="id" class="label">{{ t('recipes.editor.duration.label') }}</label>
-        <span :id="`${id}-hint`" class="note">{{ hint }}</span>
-      </span>
-    </span>
-    <span class="entry">
-      <!-- The unit first: "Dauer, 90, Min., = 1 Std. 30 Min." -->
-      <input
-        :id="id"
-        :value="shown"
-        type="text"
-        inputmode="numeric"
-        pattern="[0-9]*"
-        :maxlength="MAX_DIGITS"
-        autocomplete="off"
-        :placeholder="t('recipes.editor.duration.placeholder')"
-        :aria-describedby="`${id}-unit ${id}-hint ${id}-empty`"
-        @input="onInput"
-        @change="onSettle"
-        @blur="onSettle"
-      />
-      <span :id="`${id}-unit`" class="unit">{{ t('recipes.editor.duration.unit') }}</span>
-      <span :id="`${id}-empty`" class="sr-only">{{ t('recipes.editor.duration.empty') }}</span>
-    </span>
-  </div>
+  <OptionalRow
+    class="duration"
+    icon="clock"
+    :label="t('recipes.editor.duration.label')"
+    :note="hint"
+    :field-id="id"
+  >
+    <!-- The unit first: "Dauer, 90, Min., = 1 Std. 30 Min." -->
+    <input
+      :id="id"
+      :value="shown"
+      type="text"
+      inputmode="numeric"
+      pattern="[0-9]*"
+      :maxlength="MAX_DIGITS"
+      autocomplete="off"
+      :placeholder="t('recipes.editor.duration.placeholder')"
+      :aria-describedby="`${id}-unit ${id}-hint ${id}-empty`"
+      @input="onInput"
+      @change="onSettle"
+      @blur="onSettle"
+    />
+    <span :id="`${id}-unit`" class="unit">{{ t('recipes.editor.duration.unit') }}</span>
+    <span :id="`${id}-empty`" class="sr-only">{{ t('recipes.editor.duration.empty') }}</span>
+  </OptionalRow>
 </template>
 
 <style scoped>
-.duration {
-  /* For the query below: the field goes under "Dauer" once both do not
-     fit side by side (large fonts), but not on a 320 px phone at 100 %. */
-  container-type: inline-size;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) 0.625rem;
-  min-height: 4rem;
-  box-sizing: border-box;
-  padding: var(--space-2) 0.625rem var(--space-2) var(--space-3);
-  border: var(--border-width-md) dashed var(--color-text-muted);
-  border-radius: var(--radius-lg);
-}
-
-.text {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-}
-
-.clock {
-  flex: none;
-  color: var(--color-text-muted);
-}
-
-.words {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.label {
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-black);
-  cursor: pointer;
-}
-
-.note {
-  color: var(--color-text-muted);
-  font-size: 0.8125rem;
-  font-weight: var(--font-weight-bold);
-}
-
-.entry {
-  /* May shrink, so "Min." wraps under the field rather than out of the
-     frame (320 px at 200 %). */
-  flex: 0 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1-5);
-}
-
 input {
   width: 4.25rem;
   height: var(--size-touch);
@@ -181,12 +122,5 @@ input::placeholder {
 .unit {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-heavy);
-}
-
-/* Under "Dauer", in line with it: past the clock (22 px) and its gap. */
-@container (width < 16rem) {
-  .entry {
-    margin-left: calc(22px + 0.625rem);
-  }
 }
 </style>

@@ -175,6 +175,35 @@ describe('RecipeEditor, saved on another device meanwhile', () => {
     ])
   })
 
+  describe('with another source in both versions', () => {
+    async function savedBoth() {
+      const { draft } = await atEnd({ ...CURRY, sourceUrl: 'hier.example' })
+      fake.services.recipes.create.mockResolvedValue(
+        otherVersion(draft.id, { sourceUrl: 'https://dort.example' }),
+      )
+      serverTakes(8)
+      await click(saveButton())
+    }
+    const sentSource = () => fake.services.recipes.replace.mock.calls[0]![2].sourceUrl
+
+    it('saves the one of this version', async () => {
+      await savedBoth()
+      await click(choice('Diese Fassung speichern'))
+
+      expect(sentSource()).toBe('https://hier.example')
+    })
+
+    it('goes on with the one of the other version', async () => {
+      await savedBoth()
+      await click(choice('Verwerfen und neu laden'))
+
+      const field = document.querySelector<HTMLInputElement>('.source input')!
+      expect(field.value).toBe('https://dort.example')
+      await click(saveButton())
+      expect(sentSource()).toBe('https://dort.example')
+    })
+  })
+
   it('asks again if the other version changed once more', async () => {
     const { draft } = await atEnd()
     fake.services.recipes.create.mockResolvedValue(otherVersion(draft.id))

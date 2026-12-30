@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
@@ -10,6 +10,7 @@ import DeleteRecipeButton from './DeleteRecipeButton.vue'
 import DurationRow from './DurationRow.vue'
 import EditorPicture from './EditorPicture.vue'
 import IngredientSlip from './IngredientSlip.vue'
+import SourceRow from './SourceRow.vue'
 import VisibilityPicker from './VisibilityPicker.vue'
 
 // The right column of the two (designs "rezepte-weg3b-d6", "d7"): what
@@ -25,6 +26,9 @@ defineEmits<{ image: []; change: [step: number]; delete: [] }>()
 const { t } = useI18n()
 const draft = useRecipeDraft()
 const headingId = useId()
+const source = useTemplateRef<InstanceType<typeof SourceRow>>('source')
+
+defineExpose({ focusSource: () => source.value?.focus() })
 </script>
 
 <template>
@@ -40,6 +44,7 @@ const headingId = useId()
       @change="$emit('change', $event)"
     />
     <DurationRow />
+    <SourceRow ref="source" />
     <ClassifyCard />
     <VisibilityPicker />
     <p :class="['hint', { 'hint--alert': alert }]" aria-live="polite">
