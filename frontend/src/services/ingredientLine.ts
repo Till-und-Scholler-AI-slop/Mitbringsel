@@ -83,13 +83,17 @@ const GLYPHS: Record<string, number> = {
   '⅞': 7 / 8,
 }
 const GLYPH = `[${Object.keys(GLYPHS).join('')}]`
-// The glyph a fractional part is written with; other parts stay decimals,
-// also those of ⅓ and ⅛ (docs/design.md, the field shows "0,333 l").
+// The glyph a fractional part is written with; other parts stay decimals. The
+// thirds are as valueOf rounds them, so a glyph reads back as the same number.
 const GLYPH_OF = new Map<number, string>([
   [0.5, '½'],
   [0.25, '¼'],
   [0.75, '¾'],
+  [0.333, '⅓'],
+  [0.667, '⅔'],
 ])
+// Only the editor writes it, and only alone, not "1⅛" (quantityText).
+const EIGHTH = 0.125
 
 // A plain number: digits, optionally with one decimal or thousands sign.
 const PLAIN = String.raw`\d+(?:[.,]\d+)?`
@@ -305,8 +309,7 @@ function valueOf(text: string, sep: DecimalSeparator): number | null {
     value = plainValue(t, sep)
   }
   if (value === null || !Number.isFinite(value)) return null
-  const factor = 10 ** QUANTITY_DECIMALS
-  return Math.round(value * factor) / factor
+  return roundToItem(value)
 }
 
 // A plain number. The language's decimal sign is a decimal sign. The other
@@ -364,24 +367,30 @@ export function noteRange(
   return null
 }
 
+// `value` with the decimals an item takes.
+function roundToItem(value: number): number {
+  const factor = 10 ** QUANTITY_DECIMALS
+  return Math.round(value * factor) / factor
+}
+
 /**
- * A quantity as the editor writes it: halves and quarters as ½ ¼ ¾ ("1½"),
- * otherwise with up to the decimals an item takes and the language's
+ * A quantity as a recipe writes it: halves, quarters and thirds as ½ ¼ ¾ ⅓ ⅔
+ * ("1½"), otherwise with up to the decimals an item takes and the language's
  * decimal sign, without thousands separators.
  */
 export function formatQuantity(quantity: number, decimalSeparator: DecimalSeparator): string {
-  const factor = 10 ** QUANTITY_DECIMALS
-  const rounded = Math.round(quantity * factor) / factor
+  const rounded = roundToItem(quantity)
   const whole = Math.floor(rounded)
-  const part = Math.round((rounded - whole) * factor) / factor
+  const part = roundToItem(rounded - whole)
   const glyph = GLYPH_OF.get(part)
   if (glyph) return `${whole === 0 ? '' : whole}${glyph}`
   return String(rounded).replace('.', decimalSeparator)
 }
 
 /**
- * The quantity with its unit word ("2 EL", "1 Dose", "½ Dose"), the number
- * alone for pieces and a quantity without a unit, or "" without a quantity.
+ * The quantity as the editor shows it, with its unit word ("2 EL", "1 Dose",
+ * "½ Dose", "⅛ l"), the number alone for pieces and a quantity without a
+ * unit, or "" without a quantity.
  */
 export function quantityText(
   ingredient: Pick<RecipeIngredientInput, 'quantity' | 'unit'>,
@@ -389,7 +398,9 @@ export function quantityText(
 ): string {
   const { quantity, unit } = ingredient
   if (quantity === null || quantity === undefined) return ''
-  return withUnitWord(formatQuantity(quantity, format.decimalSeparator), quantity, unit, format)
+  const number =
+    roundToItem(quantity) === EIGHTH ? '⅛' : formatQuantity(quantity, format.decimalSeparator)
+  return withUnitWord(number, quantity, unit, format)
 }
 
 /**

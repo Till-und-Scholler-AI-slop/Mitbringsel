@@ -3,8 +3,9 @@
 // reading a recipe and for putting it on a list (recipeMerge.ts); the recipe
 // itself is never saved with them.
 //
-// ⅓ and ⅔ are written here and not in formatQuantity: the editor uses that
-// one too, and shows them as decimals (docs/design.md).
+// The thirds of a scaled quantity are written here and not in formatQuantity,
+// which only sees the rounded number: 0.33 is no third, 1 / 3 is one. An
+// eighth stays "0,125" here, unlike in the editor (docs/design.md).
 
 import type { IngredientUnit, Recipe, RecipeIngredientInput } from '@/types/api'
 
