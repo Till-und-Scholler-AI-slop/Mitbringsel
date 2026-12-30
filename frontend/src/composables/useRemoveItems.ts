@@ -1,6 +1,6 @@
 import { useI18n } from 'vue-i18n'
 
-import { controlAt, formButtonOf, listRest, rowPlaceOf } from '@/services/rowControl'
+import { controlAt, formButtonOf, listRest, neighbourAt, rowPlaceOf } from '@/services/rowControl'
 import { useItemsStore, type PendingRemoval } from '@/stores/items'
 import { useToastsStore } from '@/stores/toasts'
 
@@ -25,11 +25,12 @@ export function useRemoveItems() {
 
   // `fromKeyboard` moves the focus to "Undo" in the toast, as a keyboard
   // user would otherwise have to search for it; `focusAfterUndo` from there to
-  // what came back.
+  // what came back, `focusAfterClose` to what is left.
   function offerUndo(
     removal: PendingRemoval,
     fromKeyboard: boolean,
     focusAfterUndo: () => HTMLElement | null,
+    focusAfterClose?: () => HTMLElement | null,
   ) {
     const [only] = removal.items
     const count = removal.items.length
@@ -44,6 +45,7 @@ export function useRemoveItems() {
       actionLabel: t('list.done.undo'),
       focusAction: fromKeyboard,
       focusAfterAction: focusAfterUndo,
+      focusAfterClose,
       onEnd: (reason) => (reason === 'action' ? removal.undo() : void removal.commit()),
     })
   }
@@ -61,13 +63,20 @@ export function useRemoveItems() {
   /**
    * Removes one item, open or checked; nothing happens if it is gone. After
    * "Undo" the focus is on its row, or on a neighbour if someone else deleted it
-   * meanwhile.
+   * meanwhile. After × it is on the row that took its place, or on the one
+   * before (#628).
    */
   function removeItem(itemId: string, fromKeyboard = false) {
     const button = formButtonOf(itemId)
     const place = button && rowPlaceOf(button)
     const removal = items.startRemovingItem(itemId)
-    if (removal) offerUndo(removal, fromKeyboard, () => place && controlAt(place))
+    if (!removal) return
+    offerUndo(
+      removal,
+      fromKeyboard,
+      () => place && controlAt(place),
+      () => place && neighbourAt(place),
+    )
   }
 
   return { removeChecked, removeItem }

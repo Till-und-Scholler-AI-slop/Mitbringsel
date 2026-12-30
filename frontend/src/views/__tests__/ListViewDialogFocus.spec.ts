@@ -5,6 +5,7 @@ import { RouterView } from 'vue-router'
 
 import AppToasts from '@/components/layout/AppToasts.vue'
 import { provideAppFrameLayout } from '@/composables/useAppFrameLayout'
+import { UNREAD_MS } from '@/composables/useUnreadPause'
 import { createAppI18n } from '@/i18n'
 import { rememberGrouped } from '@/services/groupedLists'
 import { formatHLC } from '@/services/sync/hlc'
@@ -17,8 +18,8 @@ import type { Item } from '@/types/api'
 import ListView from '../ListView.vue'
 
 // Where the keyboard focus is after the item form closed as a dialog, and after
-// the switch "Nach Kategorien" went away (#532), and after "Rückgängig" in a
-// toast (#583). jsdom does not give the focus back when a dialog closes, so what
+// the switch "Nach Kategorien" went away (#532), and after "Rückgängig" (#583)
+// and × (#621, #628) in a toast. jsdom does not give the focus back when a dialog closes, so what
 // the browser does by itself (× and Escape while the button is still there) is
 // not seen here.
 
@@ -82,15 +83,16 @@ async function setup({ grouped = false, items = ITEMS } = {}) {
     {
       setup() {
         provideAppFrameLayout()
-        return () => h('div', [h(RouterView), h(AppToasts)])
+        return () => h('div', [h('main', [h(RouterView)]), h(AppToasts)])
       },
     },
     { global: { plugins: [createAppI18n(['de'], null), router] }, attachTo: document.body },
   )
   await flushPromises()
 
+  // The last button of the row, next to the card `.open`.
   const editButton = (id: string) =>
-    document.querySelector<HTMLElement>(`[data-sort-id="${id}"] .edit`)
+    document.querySelector<HTMLElement>(`[data-sort-id="${id}"] :is(.edit, .open)`)
   const form = () => wrapper.get('dialog[open]')
   // With the focus in the name, as the browser puts it there.
   const openForm = async (id: string) => {
@@ -387,6 +389,99 @@ describe('the focus after "Rückgängig" for a category', () => {
 
     expect(groupOf()).toBe(before)
     expect(document.activeElement).toBe(editButton('eggs'))
+  })
+})
+
+// The row the form was opened from is gone (#628).
+describe.each([
+  ['flat', false],
+  ['grouped', true],
+])('the focus after × on the toast of a removed item, %s list', (_, grouped) => {
+  async function remove(id: string, options: { items?: Item[]; column?: boolean } = {}) {
+    if (options.column) {
+      vi.stubGlobal('matchMedia', () => ({
+        matches: true,
+        addEventListener() {},
+        removeEventListener() {},
+      }))
+    }
+    const view = await setup({ grouped, items: options.items })
+    if (options.column) {
+      view.editButton(id)!.focus()
+      view.editButton(id)!.click()
+      await flushPromises()
+    } else await view.openForm(id)
+    const button = document.querySelector<HTMLElement>('form .remove, dialog[open] .remove')!
+    button.focus()
+    button.click()
+    await flushPromises()
+    expect(view.editButton(id)).toBeNull()
+    return view
+  }
+  async function close(detail = 0) {
+    const button = document.querySelector<HTMLElement>('.toast .close')!
+    button.focus()
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
+    await flushPromises()
+  }
+
+  it.each([
+    ['the row that took its place', 'eggs', 'x', false],
+    ['the row before, after the last one', 'x', 'eggs', false],
+    ['the row that took its place, from the card', 'eggs', 'x', true],
+  ])('is on %s', async (_, removed, neighbour, column) => {
+    const { editButton } = await remove(removed, { column })
+
+    await close()
+
+    expect(document.activeElement).toBe(editButton(neighbour))
+  })
+
+  it.each([
+    ['without an open item', ONE_AND_DONE],
+    ['without any item', ONE],
+  ])('is on the heading %s', async (_, items) => {
+    const { wrapper } = await remove('milk', { items })
+
+    await close()
+
+    expect(document.activeElement).toBe(wrapper.get('main h1, main h2').element)
+  })
+
+  it('is there too after × on another toast in between', async () => {
+    const { editButton } = await remove('eggs')
+    useToastsStore().show({ kind: 'info', text: 'Hallo' })
+    await flushPromises()
+
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    await close()
+    expect(document.activeElement).toBe(document.querySelector('.toast .close'))
+    // Later than a key pressed twice.
+    vi.advanceTimersByTime(UNREAD_MS)
+    vi.useRealTimers()
+    await close()
+
+    expect(document.activeElement).toBe(editButton('x'))
+  })
+
+  it('does not open the form of the row with a second Enter', async () => {
+    const { editButton } = await remove('eggs')
+    await close()
+
+    editButton('x')!.click()
+    await flushPromises()
+
+    expect(document.querySelector('dialog[open]')).toBeNull()
+  })
+
+  it('moves nothing after a finger or a mouse', async () => {
+    const { wrapper } = await remove('eggs')
+    focus.mockClear()
+
+    await close(1)
+
+    expect(wrapper.find('.toast').exists()).toBe(false)
+    expect(document.activeElement).toBe(document.body)
   })
 })
 
