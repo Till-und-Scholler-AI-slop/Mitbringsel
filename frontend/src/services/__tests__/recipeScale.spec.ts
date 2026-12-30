@@ -6,6 +6,7 @@ import type { IngredientUnit } from '@/types/api'
 import { type LineFormat, parseIngredientLine } from '../ingredientLine'
 import {
   exactQuantity,
+  rangeText,
   readQuantityText,
   scaledAmount,
   scaledQuantityText,
@@ -54,6 +55,7 @@ describe('readQuantityText', () => {
     '2 Stück',
     '2 Becher',
     '0,5 kg',
+    '⅛ kg',
     '1.5 kg',
     '1.2 kg',
     '1,20 kg',
@@ -153,6 +155,9 @@ describe('scaledQuantityText', () => {
     { name: 'a stored third', quantity: 0.333, unit: 'tsp', from: 1, to: 4, want: '1⅓ TL' },
     { name: 'a stored third halved', quantity: 0.667, unit: 'tsp', from: 2, to: 1, want: '⅓ TL' },
     { name: '0.33 is no third', quantity: 0.11, unit: 'kg', from: 1, to: 3, want: '0,33 kg' },
+    // For the notes on the list, unlike scaledAmount.
+    { name: 'an eighth', quantity: 0.125, unit: 'l', from: 4, to: 4, want: '0,125 l' },
+    { name: 'half of a quarter', quantity: 0.25, unit: 'l', from: 4, to: 2, want: '0,13 l' },
     { name: 'sixths stay decimal', quantity: 1, unit: 'can', from: 6, to: 1, want: '0,17 Dose' },
     { name: 'g below 10', quantity: 10, unit: 'g', from: 3, to: 1, want: '3⅓ g' },
     { name: 'g just below 10', quantity: 19.992, unit: 'g', from: 2, to: 1, want: '10 g' },
@@ -476,6 +481,47 @@ describe('scaledAmount', () => {
     },
   )
 
+  it.each<{
+    name: string
+    format?: LineFormat
+    quantity: number
+    unit?: IngredientUnit | null
+    note?: string
+    from?: number
+    to?: number
+    want: string
+  }>([
+    { name: 'as entered', quantity: 0.125, want: '⅛ l' },
+    { name: 'in English', format: en, quantity: 0.125, unit: 'can', want: '⅛ can' },
+    { name: 'the singular', quantity: 0.125, unit: 'can', want: '⅛ Dose' },
+    { name: 'without a unit', quantity: 0.125, unit: null, want: '⅛' },
+    { name: 'more decimals than shown', quantity: 0.1254, want: '⅛ l' },
+    { name: 'half of ¼', quantity: 0.25, to: 2, want: '⅛ l' },
+    { name: 'a third of a stored ⅜', quantity: 0.375, from: 3, to: 1, want: '⅛ l' },
+    { name: '⅜ of a stored ⅓', quantity: 0.333, from: 8, to: 3, want: '⅛ l' },
+    { name: '¾ of a stored sixth', quantity: 0.167, to: 3, want: '⅛ l' },
+    { name: 'below 10 g', quantity: 1, unit: 'g', from: 8, to: 1, want: '⅛ g' },
+    { name: 'not 0.13', quantity: 0.13, want: '0,13 l' },
+    { name: 'not 0.126', quantity: 0.126, want: '0,126 l' },
+    { name: 'not a scaled 0.13', quantity: 0.26, to: 2, want: '0,13 l' },
+    { name: 'twice is ¼', quantity: 0.125, to: 8, want: '¼ l' },
+    { name: 'not above one', quantity: 1.125, want: '1,125 l' },
+    { name: 'not above one, scaled', quantity: 2.25, to: 2, want: '1,13 l' },
+    { name: 'not ⅜', quantity: 0.375, want: '0,375 l' },
+    { name: 'not ⅝', quantity: 0.625, want: '0,625 l' },
+    { name: 'not ⅞', quantity: 0.875, want: '0,875 l' },
+    { name: 'the start of a range', quantity: 0.125, note: '⅛–¼', want: '⅛–¼ l' },
+    { name: 'the end of a range', quantity: 0.1, note: '0,1–1/8', want: '0,1–⅛ l' },
+    { name: 'a scaled range', quantity: 0.25, note: '¼–½', to: 2, want: '⅛–¼ l' },
+    { name: 'a range of cans', quantity: 0.25, unit: 'can', note: '¼–3', to: 2, want: '⅛–2 Dosen' },
+  ])(
+    'writes a single eighth as a fraction: $name (#668)',
+    ({ format = de, quantity, unit = 'l', note = null, from = 4, to = 4, want }) => {
+      const { text } = scaledAmount({ quantity, unit, note }, from, to, format, 'de')
+      expect(text).toBe(want)
+    },
+  )
+
   it.each<IngredientUnit>(['piece', 'clove', 'slice', 'can', 'pack', 'bunch', 'pinch'])(
     'rounds only a range of %s to whole numbers',
     (unit) => {
@@ -509,5 +555,17 @@ describe('scaledAmount', () => {
     ['1/2-3/4 TL Salz', 2, '¼–0,38 TL'],
   ])('shows "%s", written for 4, for %i as "%s"', (line, to, text) => {
     expect(scaledAmount(parseIngredientLine(line, ',')!, 4, to, de, 'de').text).toBe(text)
+  })
+})
+
+describe('rangeText', () => {
+  it.each<{ start: number; end: number; unit: IngredientUnit | null; want: string }>([
+    { start: 0.125, end: 0.25, unit: 'l', want: '⅛–¼ l' },
+    { start: 0.1, end: 0.125, unit: 'l', want: '0,1–⅛ l' },
+    { start: 0.125, end: 0.125, unit: 'can', want: '⅛ Dose' },
+    { start: 2, end: 2, unit: 'can', want: '2 Dosen' },
+    { start: 1.125, end: 1.375, unit: 'l', want: '1,125–1,375 l' },
+  ])('$start to $end is "$want"', ({ start, end, unit, want }) => {
+    expect(rangeText(start, end, unit, de)).toBe(want)
   })
 })

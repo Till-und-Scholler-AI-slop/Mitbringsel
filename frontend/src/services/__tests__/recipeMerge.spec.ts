@@ -917,6 +917,22 @@ describe('mergeNeeds', () => {
           ingredients: [ing('Mehl', 0.667, 'kg')],
           to: '1 kg für Quiche',
         },
+        // The recipe view says "⅛" here, the notes do not (#668).
+        {
+          note: '0,125 kg für Quiche',
+          ingredients: [ing('Mehl', 1, 'kg')],
+          to: '1,125 kg für Quiche',
+        },
+        {
+          note: '0,1 kg für Quiche',
+          ingredients: [ing('Mehl', 0.025, 'kg')],
+          to: '0,125 kg für Quiche',
+        },
+        {
+          note: '100 g + 0,125 TL für Quiche',
+          ingredients: [ing('Mehl', 150, 'g'), ing('Mehl', 0.5, 'tsp')],
+          to: '250 g + 0,625 TL für Quiche',
+        },
         // Different spoons side by side, singular to plural.
         {
           note: '150 g + 1 TL für Quiche',
