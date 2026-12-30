@@ -1,22 +1,40 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import RecipeStepNeeds from '@/components/recipes/RecipeStepNeeds.vue'
 import ScreenOnSwitch from '@/components/recipes/ScreenOnSwitch.vue'
+import { useScaledIngredients } from '@/composables/useScaledIngredients'
 import { canKeepScreenOn } from '@/composables/useWakeLock'
+import type { Recipe } from '@/types/api'
 
-// "Zubereitung" of the recipe view (boards "rezepte-ansicht-d-*"): the
-// steps with their numbers, which the slip names too ("Schritt 2"), and the
-// switch that keeps the screen on while one cooks.
-defineProps<{
-  steps: string[]
-  /** The language of the recipe, for screen readers. */
-  lang: string
-}>()
+// "Zubereitung" of the recipe view (boards "rezepte-ansicht-d-*" and
+// "rezepte-kochen-mengen-a-*"): the steps with their numbers, which the slip
+// names too ("Schritt 2"), below each what it needs for the chosen servings
+// (#649), and the switch that keeps the screen on while one cooks.
+const props = defineProps<{ recipe: Recipe; servings: number }>()
 
 const { t } = useI18n()
 const headingId = useId()
 const canStayOn = canKeepScreenOn()
+
+const groups = useScaledIngredients(
+  () => props.recipe,
+  () => props.servings,
+)
+// By the number of the step. With all ingredients at one step (or none) the
+// lines would only repeat the slip.
+const needs = computed(() => {
+  const ofSteps = groups.value.filter((group) => group.step !== null)
+  return new Map(ofSteps.length > 1 ? ofSteps.map((group) => [group.step, group.ingredients]) : [])
+})
+// The lines follow the chosen servings, a number in the text of a step does
+// not. `count` picks singular or plural, as on the slip.
+const scaledText = computed(() =>
+  needs.value.size > 0 && props.servings !== props.recipe.servings
+    ? t('recipes.read.stepAmounts', { chosen: props.servings, count: props.recipe.servings })
+    : null,
+)
 </script>
 
 <template>
@@ -25,11 +43,20 @@ const canStayOn = canKeepScreenOn()
       <h2 :id="headingId" class="title">{{ t('recipes.read.steps') }}</h2>
       <ScreenOnSwitch v-if="canStayOn" />
     </div>
+    <!-- On a line of its own, so the switch stays where it is when it comes. -->
+    <p v-if="scaledText" class="scaled">{{ scaledText }}</p>
     <!-- role: Safari drops the list without its own numbers otherwise. -->
     <ol class="steps" role="list">
-      <li v-for="(text, i) in steps" :key="i" class="step">
+      <li v-for="(text, i) in recipe.steps" :key="i" class="step">
         <span class="number">{{ i + 1 }}</span>
-        <p class="text" :lang="lang">{{ text }}</p>
+        <div class="body">
+          <p class="text" :lang="recipe.locale">{{ text }}</p>
+          <RecipeStepNeeds
+            v-if="needs.has(i + 1)"
+            :ingredients="needs.get(i + 1)!"
+            :lang="recipe.locale"
+          />
+        </div>
       </li>
     </ol>
   </section>
@@ -62,6 +89,15 @@ const canStayOn = canKeepScreenOn()
   hyphens: auto;
 }
 
+.scaled {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  line-height: 1.125rem;
+  overflow-wrap: break-word;
+}
+
 .steps {
   margin: 0;
   padding: 0;
@@ -92,8 +128,13 @@ const canStayOn = canKeepScreenOn()
   text-align: center;
 }
 
-.text {
+/* relative: the hidden text of the needs stays inside. */
+.body {
+  position: relative;
   min-width: 0;
+}
+
+.text {
   margin: 0;
   padding-top: 2px;
   font-size: 1.0625rem;

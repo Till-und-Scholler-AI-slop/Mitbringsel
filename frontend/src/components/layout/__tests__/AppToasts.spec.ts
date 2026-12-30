@@ -4,9 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 
 import { createAppI18n } from '@/i18n'
-import { TOAST_DURATION_MS, type ToastEnd, useToastsStore } from '@/stores/toasts'
+import { TOAST_DURATION_MS, type ToastEnd, type ToastKind, useToastsStore } from '@/stores/toasts'
 
 import { openAnchoredPopovers } from '@/composables/useTopLayerOrder'
+import { UNREAD_MS } from '@/composables/useUnreadPause'
 
 import AppToasts from '../AppToasts.vue'
 
@@ -395,7 +396,9 @@ describe('AppToasts, the focus after a toast is gone', () => {
       await nextTick()
       await nextTick()
     }
+    // Not a second press right after the last one, which counts for nothing.
     const close = async (text: string, detail = KEY) => {
+      vi.advanceTimersByTime(UNREAD_MS)
       const button = closeOf(text)
       button.focus()
       button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
@@ -463,13 +466,13 @@ describe('AppToasts, the focus after a toast is gone', () => {
   // The focus pauses the time only while the window is in front.
   it.each([
     ['is back at the start if the toast ran out while the user was in another window', false],
-    ['stays away if a newer toast took it away in front of the user', true],
+    ['stays away if the app took the toast away in front of the user', true],
   ])('%s', async (_, inFront) => {
     const { start, store, closeOf, settle } = await setup({ texts: ['A'] })
     closeOf('A').focus()
     vi.spyOn(document, 'hasFocus').mockReturnValue(inFront)
 
-    if (inFront) for (const text of ['B', 'C', 'D']) store.show({ kind: 'info', text })
+    if (inFront) store.close(store.toasts[0]!.id)
     else {
       // What the browser sends: the button is still the active element.
       closeOf('A').dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
@@ -478,8 +481,37 @@ describe('AppToasts, the focus after a toast is gone', () => {
     }
     await settle()
 
-    expect(store.toasts.map((toast) => toast.text)).toEqual(inFront ? ['B', 'C', 'D'] : [])
+    expect(store.toasts).toEqual([])
     expect(document.activeElement).toBe(inFront ? document.body : start)
+  })
+
+  // A key pressed twice: the first one closed the toast.
+  it('takes no second press right away, neither on the next × nor on the start', async () => {
+    const { start, store, closeOf, close } = await setup({ texts: ['A', 'B'] })
+    const pressed = vi.fn()
+    start.addEventListener('click', pressed)
+    const enter = () => {
+      const down = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
+      document.activeElement!.dispatchEvent(down)
+      return down.defaultPrevented
+    }
+
+    await close('A')
+    closeOf('B').click()
+    expect(enter()).toBe(true)
+    expect(store.toasts).toHaveLength(1)
+    vi.advanceTimersByTime(UNREAD_MS)
+    expect(enter()).toBe(false)
+
+    await close('B')
+    start.click()
+    expect(pressed).not.toHaveBeenCalled()
+    // A finger may.
+    start.dispatchEvent(new MouseEvent('click', { detail: FINGER }))
+    expect(pressed).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(UNREAD_MS)
+    start.click()
+    expect(pressed).toHaveBeenCalledTimes(2)
   })
 
   it('does not press "Undo" with the Enter that removed something', async () => {
@@ -494,6 +526,39 @@ describe('AppToasts, the focus after a toast is gone', () => {
 
     // The browser clicks the button only if nobody prevents the key.
     expect(held.defaultPrevented).toBe(true)
+  })
+})
+
+describe('AppToasts, a new toast in a full stack', () => {
+  function setup(kinds: ToastKind[]) {
+    mountToasts()
+    const store = useToastsStore()
+    const show = (kind: ToastKind, text: string) =>
+      store.show({ kind, text, actionLabel: 'Undo', onEnd: () => gone.push(text) })
+    const gone: string[] = []
+    kinds.forEach((kind, i) => show(kind, 'ABC'[i]!))
+    return { store, show, gone }
+  }
+
+  it.each<[string, ToastKind[], number, ToastKind, string[]]>([
+    ['the oldest', ['info', 'info', 'info'], -1, 'info', ['A']],
+    ['the oldest without the focus', ['info', 'info', 'info'], 0, 'info', ['B']],
+    ['the oldest, with the focus on another', ['info', 'info', 'info'], 1, 'info', ['A']],
+    ['a hint', ['info', 'hint', 'info'], 0, 'info', ['B']],
+    ['the oldest, with the focus on the hint', ['info', 'hint', 'info'], 1, 'info', ['A']],
+    ['itself as a hint, with the focus on another', ['info', 'info', 'info'], 0, 'hint', ['D']],
+  ])('pushes out %s', async (_, kinds, focused, kind, expected) => {
+    const { store, show, gone } = setup(kinds)
+    await nextTick()
+    const focus = document.querySelectorAll<HTMLElement>('.toast .action, .hint')[focused]
+    focus?.focus()
+
+    show(kind, 'D')
+    await nextTick()
+
+    expect(gone).toEqual(expected)
+    expect(store.toasts).toHaveLength(3)
+    expect(document.activeElement).toBe(focus ?? document.body)
   })
 })
 

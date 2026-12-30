@@ -59,6 +59,35 @@ describe('RecipeSlip', () => {
     expect(wrapper.get('.total').text()).toMatch(/^Summe\s+3 Zutaten$/)
   })
 
+  it('is one list without headings when the recipe has a single step', () => {
+    const wrapper = mountSlip({
+      steps: ['Rühren.'],
+      ingredients: [ing('Gurke', { step: 1, quantity: 1 }), ing('Brot'), ing('Dill', { step: 1 })],
+    })
+
+    expect(wrapper.find('h3').exists()).toBe(false)
+    expect(wrapper.findAll('ul')).toHaveLength(1)
+    expect(spoken(wrapper)).toEqual(['Brot', 'Gurke, 1', 'Dill'])
+    expect(wrapper.get('.total').text()).toMatch(/3 Zutaten$/)
+  })
+
+  it('keeps the heading when all ingredients belong to one of several steps', () => {
+    const wrapper = mountSlip({
+      steps: ['Vorheizen.', 'Rühren.'],
+      ingredients: [ing('Mehl', { step: 2 })],
+    })
+
+    expect(wrapper.findAll('h3').map((h) => h.text())).toEqual(['Schritt 2'])
+  })
+
+  it('has no empty list for a single step without ingredients', () => {
+    expect(
+      mountSlip({ steps: ['Rühren.'] })
+        .find('ul')
+        .exists(),
+    ).toBe(false)
+  })
+
   it('reads name, notes and amount in one go, the parts and the dots are only for the eye', () => {
     const wrapper = mountSlip({
       ingredients: [
@@ -226,7 +255,7 @@ describe('RecipeSlip', () => {
     const wrapper = mountSlip(
       {
         servings: 2,
-        steps: ['Mix.'],
+        steps: ['Mix.', 'Bake.'],
         ingredients: [ing('Milk', { quantity: 1.2, unit: 'l', step: 1 })],
       },
       'en',
