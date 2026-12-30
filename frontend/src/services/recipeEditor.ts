@@ -70,6 +70,7 @@ export function addStep(content: RecipeContent): RecipeContent {
 /** Sets the text of the step at `index` (0-based). */
 export function setStepText(content: RecipeContent, index: number, text: string): RecipeContent {
   const steps = [...(content.steps ?? [])]
+  if (steps[index] === text) return content
   steps[index] = text
   return { ...content, steps }
 }
@@ -165,10 +166,21 @@ export function dropEmptySteps(content: RecipeContent): RecipeContent {
 }
 
 const LINE_BREAK = /\r\n?|\u2028|\u2029/g
-// The number of a step at the start of a line: "1.", "1)", "Schritt 1:", or a
-// line of only "1" or "Schritt 1". Not "180 Grad", nor "1.5 l".
-const STEP_NUMBER =
-  /^\s*(?:(?:schritt|step)\s+(\d{1,2})(?:\s*[.):–-]|\s*$)|(\d{1,2})(?:[.)](?=\s|\p{L}|$)|\s*$))/iu
+// The number of a step at the start of a line: "1.", "1)", "1.)", "1:", "1 -",
+// "Schritt 1:", "Schritt 1 Ofen vorheizen", or a line of only "1" or "Schritt 1".
+// Not "180 Grad", "1.5 l", "1 - 2 Eier", nor "Schritt 1-2 Stunden vorher".
+const STEP_NUMBER = new RegExp(
+  '^\\s*(?:' +
+    '(?:[Ss]chritt|SCHRITT|[Ss]tep|STEP)\\s+(\\d{1,2})' +
+    '(?:\\s*(?:\\.?\\)|[.:]|[–-](?!\\d))|\\s*$|(?=\\s+\\p{Lu}))|' +
+    '(\\d{1,2})' +
+    '(?:(?:\\.?\\)|\\.)(?=\\s|\\p{L}|$)|:(?=\\s|$)|\\s*[–-](?=\\s+[^\\s\\d])|\\s*$)' +
+    ')',
+  'u',
+)
+// What the number before it belongs to: "1. Tag", "2. Mai".
+const COUNTED =
+  /^\s*(?:tag|woche|stunde|januar|jänner|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)(?!\p{L})/iu
 // The end of a sentence, also inside quotes or brackets.
 const SENTENCE_END = /[.!?][)\]"'“”’»«]*$/
 
@@ -183,8 +195,8 @@ export function withPlainBreaks(text: string): string {
  * line ends a sentence, as a list copied from a web page does. One part, the
  * whole text, if none fits.
  *
- * The numbers go, but only if they count from 1 without a gap and each starts
- * a part. Nothing else is left out but white space around the parts.
+ * The numbers go, but only if they count from 1 without a gap, each starts a
+ * part and none belongs to the word after it ("1. Tag"). Nothing else is left out but white space around the parts.
  */
 export function splitText(text: string): string[] {
   const whole = [trimSpace(text)]
@@ -195,10 +207,11 @@ export function splitText(text: string): string[] {
     return match ? [{ at, length: match[0].length, n: Number(match[1] ?? match[2]) }] : []
   })
   const isCount = numbered.length > 1 && numbered.every(({ n }, i) => n === i + 1)
+  const isCounted = numbered.some(({ at, length }) => COUNTED.test(lines[at]!.slice(length)))
 
   // The parts that begin at these lines.
   const partsFrom = (starts: number[]): string[] => {
-    const drops = isCount && numbered.every(({ at }) => starts.includes(at))
+    const drops = isCount && !isCounted && numbered.every(({ at }) => starts.includes(at))
     return starts
       .map((start, i) => {
         const part = lines.slice(start, starts[i + 1])

@@ -28,6 +28,14 @@ describe('splitText', () => {
     // Numbers.
     ['1.', '1. a\n2. b', ['a', 'b']],
     ['1)', '1) a\n2) b', ['a', 'b']],
+    ['1.)', '1.) a\n2.) b', ['a', 'b']],
+    ['1:', '1: a\n2: b', ['a', 'b']],
+    ['1 -', '1 - a\n2 – b', ['a', 'b']],
+    [
+      'Schritt 1 and a capital',
+      'Schritt 1 Ofen heizen\nSchritt 2 Backen',
+      ['Ofen heizen', 'Backen'],
+    ],
     ['no space after it', '1.Zwiebeln\n2.Linsen', ['Zwiebeln', 'Linsen']],
     ['Schritt 1:', 'Schritt 1: a\nSchritt 2: b', ['a', 'b']],
     ['Step 1', 'Step 1\na\nStep 2\nb', ['a', 'b']],
@@ -44,6 +52,14 @@ describe('splitText', () => {
       '180 Grad vorheizen.\n20 Minuten backen.',
       ['180 Grad vorheizen.', '20 Minuten backen.'],
     ],
+    ['1. Tag', '1. Tag: Ansetzen\n2. Tag: Backen', ['1. Tag: Ansetzen', '2. Tag: Backen']],
+    ['1. Mai', '1. Mai: ansetzen\n\n2. Mai: backen', ['1. Mai: ansetzen', '2. Mai: backen']],
+    ['a word that only begins so', '1. Tagliatelle\n2. Maibowle', ['Tagliatelle', 'Maibowle']],
+    [
+      'Schritt 1-2 Stunden',
+      'Schritt 1-2 Stunden vorher: Teig\n\nSchritt 2-3 Stunden: gehen',
+      ['Schritt 1-2 Stunden vorher: Teig', 'Schritt 2-3 Stunden: gehen'],
+    ],
     ['a number only in front of some parts', '1. a\n2. b\n\nc', ['1. a\n2. b', 'c']],
     [
       'numbers inside a paragraph',
@@ -58,6 +74,9 @@ describe('splitText', () => {
     ['one paragraph', ' Linsen waschen. '],
     ['lines that are no sentences', 'Linsen\nwaschen.'],
     ['a line with a quantity', '1.5 l Wasser\n2.5 l Milch'],
+    ['a range', '1 - 2 Eier\n2 - 3 EL Mehl'],
+    ['a ratio', '1:2 Saft und Wasser\n2:1 Mehl und Zucker'],
+    ['a sentence on the steps', 'Schritt 1 ist der Teig,\nSchritt 2 ist die Soße'],
     ['a single number', '1. Linsen waschen'],
     ['only numbers', '1\n2'],
     ['nothing', ''],
@@ -71,6 +90,16 @@ describe('assignByText', () => {
     const texts = ['Die Butter und das Öl erhitzen.', 'Olivenöl und Butter zugeben.']
 
     expect(assignByText(['Butter', 'Olivenöl', 'Zimt'], texts)).toEqual([0, 1, null])
+  })
+
+  it('takes the noun before a verb that looks like it', () => {
+    const texts = [
+      'Die Zwiebel schälen und hacken.',
+      'Das Hack in der Pfanne braten und salzen.',
+      'Den Braten in den Ofen geben.',
+    ]
+
+    expect(assignByText(['Hack', 'Braten', 'Salz'], texts)).toEqual([1, 2, 1])
   })
 
   it('finds nothing without a text', () => {

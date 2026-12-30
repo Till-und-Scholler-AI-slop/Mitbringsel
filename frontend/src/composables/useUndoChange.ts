@@ -71,14 +71,20 @@ export function useUndoChange() {
     if (stays) end()
   }
 
+  // Ctrl+Z after the change says "input" even if it finds nothing to undo. If
+  // it does change something, the content tells.
+  function onInput(event: Event) {
+    if (!(event as InputEvent).inputType?.startsWith('history')) endIfStaying()
+  }
+
   // sync: the message is gone before anything can press its button.
   watch(draft.content, end, { flush: 'sync' })
   watch(draft.correction, (running) => running && end(), { flush: 'sync' })
   watch(draft.saving, (saving) => saving && end(), { flush: 'sync' })
   watch(() => draft.editor.value.active, endIfStaying)
-  document.addEventListener('input', endIfStaying)
+  document.addEventListener('input', onInput)
   onScopeDispose(() => {
-    document.removeEventListener('input', endIfStaying)
+    document.removeEventListener('input', onInput)
     end()
   })
 

@@ -33,6 +33,10 @@ describe('namedIn', () => {
     ['Paprikapulver edelsüß', 'Das Paprikapulver zugeben.', NAMED_BY_NOUN],
     ['Eier Größe M', 'Die Eier trennen.', NAMED_BY_NOUN],
     ['Basilikum Blätter', 'Mit Basilikum bestreuen.', NAMED_BY_NOUN],
+    // A verb counts one less than the noun, an adjective does not.
+    ['Hack', 'Die Zwiebel schälen und hacken.', NAMED_BY_NOUN],
+    ['Meersalz oder Salz', 'Das Wasser salzen.', NAMED_BY_COMPOUND],
+    ['Rote Linsen', 'Mit den roten Linsen mischen.', NAMED_IN_FULL],
     // The end of a compound, on either side.
     ['Gemüsebrühe', 'Die Brühe zugeben.', NAMED_BY_COMPOUND],
     ['Olivenöl', 'Im Öl glasig dünsten.', NAMED_BY_COMPOUND],

@@ -21,7 +21,10 @@ export interface TextWords {
   nounsAreCapital: boolean
 }
 
-/** How clearly a text names an ingredient, from not at all to with its whole name. */
+/**
+ * How clearly a text names an ingredient, from not at all to with its whole
+ * name. A verb that looks like the noun counts one less.
+ */
 export const NOT_NAMED = 0
 export const NAMED_BY_COMPOUND = 1
 export const NAMED_BY_NOUN = 2
@@ -180,12 +183,19 @@ export function namedIn(text: TextWords, ingredient: string): number {
   const name = withoutBrackets(ingredient)
   const full = wordsIn(name)
   const same = (a: Word | undefined, b: Word) => a !== undefined && isSameWord(a, b, english)
+  // "hacken" is hardly the "Hack", but "salzen" may well be the "Salz": a noun
+  // in small letters counts one less.
+  const isVerb = (word: Word, noun: Word) => nounsAreCapital && noun.capital && !word.capital
   if (full.length === 0) return NOT_NAMED
-  if (words.some((_, at) => full.every((word, i) => same(words[at + i], word)))) {
-    return NAMED_IN_FULL
-  }
+  const last = full.length - 1
+  const ends = words.slice(last).filter((_, at) => full.every((w, i) => same(words[at + i], w)))
+  if (ends.some((word) => !isVerb(word, full[last]!))) return NAMED_IN_FULL
   const nouns = nounsOf(name, english)
-  if (nouns.some((noun) => words.some((word) => same(word, noun)))) return NAMED_BY_NOUN
+  const named = nouns.flatMap((noun) =>
+    words.filter((word) => same(word, noun)).map((word) => isVerb(word, noun)),
+  )
+  if (ends.length > 0 || named.includes(false)) return NAMED_BY_NOUN
+  if (named.length > 0) return NAMED_BY_COMPOUND
   const things = nounsAreCapital ? words.filter((word) => word.capital) : words
   const compound = nouns.some((noun) =>
     things.some((word) => isTailOf(word, noun, english) || isTailOf(noun, word, english)),

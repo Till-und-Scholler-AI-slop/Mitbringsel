@@ -79,7 +79,7 @@ const text = computed({
 })
 
 const pasting = usePastedSteps(() => props.index, text)
-const { pasted } = pasting
+const { pasted, offers } = pasting
 
 // What a try to save found missing here: a text for this step, or any ingredient.
 const textMissing = computed(
@@ -176,26 +176,23 @@ watch(
   { flush: 'post' },
 )
 
-// Said and in view once it is there; the focus stays in the text.
-watch(
-  pasted,
-  (now, before) => {
-    if (now && !before) void announce(splitCard.value?.spoken ?? '')
-  },
-  { flush: 'post' },
-)
-watch(
-  [() => pasted.value !== null, keyboardOpen],
-  ([shown]) => {
-    if (shown) splitCard.value?.scrollIntoView()
-  },
-  { flush: 'post' },
-)
+// Said and in view after each paste, as it may say something else then; the
+// focus stays in the text.
+watch(offers, () => void announce(splitCard.value?.spoken ?? ''), { flush: 'post' })
+// A task later: after a paste the browser scrolls to the cursor, which can be
+// far above the card.
+watch([offers, keyboardOpen], () => setTimeout(() => splitCard.value?.scrollIntoView()), {
+  flush: 'post',
+})
 
 // Each part of the pasted text gets a step of its own, and the ingredients go
 // along. The first one is open then. A finger or a mouse gets the focus on its
 // heading, as the text would open the keyboard; after a key it goes to "Undo".
 async function split(event: MouseEvent) {
+  // A word being put together goes into the text first: a button does not take
+  // the focus in every browser, and the word would bring the whole text back.
+  textarea.value?.blur()
+  await nextTick()
   if (!pasted.value) return
   // New steps make new entries of the ingredients: a correction would lose its
   // own. One that names no ingredient stays in the field with its message.

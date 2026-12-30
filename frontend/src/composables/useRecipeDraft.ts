@@ -42,6 +42,16 @@ export interface IngredientCorrection {
   line: string
 }
 
+/** What is known of a step text that a full text field cut (usePastedSteps, #650). */
+export interface CutText {
+  /** The text with its end; null if it is not known for sure any more. */
+  whole: string | null
+  /** What stands right before the missing end: a text that still has it lacks the end. */
+  edge: string
+  /** The text before the paste, which the undo of the browser brings back. */
+  before: string
+}
+
 /** The draft as the parts of the editor share it. */
 export interface RecipeDraftControl {
   id: string
@@ -128,6 +138,11 @@ export interface RecipeDraftControl {
    * clears it.
    */
   rejected: Ref<string | null>
+  /**
+   * The step texts that were cut, by what the field holds of them. Only in
+   * memory; here, as another step can be opened in between.
+   */
+  cutTexts: Map<string, CutText>
   /** Whether the draft is being sent (useRecipeSave): a change now would not go with it. */
   saving: Ref<boolean>
   /** Takes new content (from the functions in recipeEditor.ts) and stores it soon. */
@@ -304,6 +319,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     gone,
     tried,
     rejected,
+    cutTexts: new Map(),
     saving,
     change,
     setEditor,

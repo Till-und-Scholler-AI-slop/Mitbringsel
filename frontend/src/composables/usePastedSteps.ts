@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, shallowRef, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 
 import { splitText, STEP_TEXT_MAX, stepRoom, withPlainBreaks } from '@/services/recipeEditor'
 
@@ -29,11 +29,17 @@ interface Offer {
 // What is about to go into the field, noted before the browser cuts it.
 interface Insertion {
   data: string
+  /** The text of the field, and what of it stays before and after the data. */
+  before: string
   head: string
   tail: string
+  /** All of the text with the data; null if some of it is not known. */
+  whole: string | null
 }
 
 const MORE_THAN_A_WORD = /\S\s+\S/
+/** How much of a cut text says that it still ends there. */
+const EDGE = 30
 
 /**
  * Notices a text with several steps, or one too long, that is pasted into the
@@ -42,11 +48,15 @@ const MORE_THAN_A_WORD = /\S\s+\S/
  *
  * `text` is the text of the step at `index`. The offer follows it, and ends
  * once there is nothing to split; one for a cut text ends with the first
- * change, as nobody can tell what the end belongs to then.
+ * change, as nobody can tell what the end belongs to then. That an end is
+ * missing stays known (`cutTexts`): the next offer never promises that all
+ * fits while a part of the text is lost.
  */
 export function usePastedSteps(index: () => number, text: Readonly<Ref<string>>) {
   const draft = useRecipeDraft()
   const offer = shallowRef<Offer | null>(null)
+  /** Goes up with each paste that brings an offer, also over one that is there. */
+  const offers = ref(0)
   let insertion: Insertion | null = null
   let isHistory = false
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -63,19 +73,37 @@ export function usePastedSteps(index: () => number, text: Readonly<Ref<string>>)
     return { kind: fits ? 'cut' : 'cutFull', parts }
   })
 
-  function note(field: HTMLTextAreaElement, data: string) {
-    insertion = {
-      data: withPlainBreaks(data),
-      head: field.value.slice(0, field.selectionStart),
-      tail: field.value.slice(field.selectionEnd),
-    }
+  function note(field: HTMLTextAreaElement, pastedText: string) {
+    const before = field.value
+    const data = withPlainBreaks(pastedText)
+    const head = before.slice(0, field.selectionStart)
+    const tail = before.slice(field.selectionEnd)
+    insertion = { data, before, head, tail, whole: wholeWith(data, before, head, tail) }
     // A full field takes nothing, and then no input event comes.
     clearTimeout(timer)
     timer = setTimeout(() => insertion && offerCut(insertion, field.value))
   }
 
+  // All of the text once `data` is in it, also what the field holds no more.
+  function wholeWith(data: string, before: string, head: string, tail: string): string | null {
+    if (head + tail === '') return data
+    const cut = draft.cutTexts.get(before)
+    // A full field may have been cut before the page was loaded.
+    if (!cut) return before.length < STEP_TEXT_MAX ? head + data + tail : null
+    // Only at the end it is clear where the missing end belongs.
+    if (cut.whole === null || head !== before) return null
+    // The same text once more, to get its end back.
+    const isAgain =
+      cut.whole.startsWith(withPlainBreaks(before)) &&
+      cut.whole.endsWith(data) &&
+      cut.whole.length - data.length <= before.length
+    return isAgain ? cut.whole : cut.whole + data
+  }
+
   function onPaste(event: ClipboardEvent) {
-    note(event.target as HTMLTextAreaElement, event.clipboardData?.getData('text/plain') ?? '')
+    insertion = null
+    const data = event.clipboardData?.getData('text/plain')
+    if (data) note(event.target as HTMLTextAreaElement, data)
   }
 
   function onBeforeInput(event: InputEvent) {
@@ -94,24 +122,62 @@ export function usePastedSteps(index: () => number, text: Readonly<Ref<string>>)
   /** The field changed the text of the step from `before` to `now`. */
   function onChange(before: string, now: string) {
     const known = insertion
+    const wasHistory = isHistory
     insertion = null
-    if (isHistory) return void (isHistory = false)
+    isHistory = false
     if (known && offerCut(known, now)) return
     const added = known?.data ?? insertedText(before, now)
+    const isNew = known ? known.head + known.tail === '' : added === now
+    followCut(before, now, isNew, wasHistory)
+    if (wasHistory) return
+    // Nobody said what was to go in, and it filled the field: hardly by chance.
+    if (!known && now.length >= STEP_TEXT_MAX && MORE_THAN_A_WORD.test(added)) {
+      draft.cutTexts.set(now, { whole: null, edge: added.slice(-EDGE), before })
+      show({ text: now, cut: true, whole: null })
+      return
+    }
     if (!added.includes('\n') || splitText(added).length < 2) return
-    if (splitText(now).length > 1) offer.value = { text: now, cut: false, whole: null }
+    const cut = draft.cutTexts.get(now)
+    if (cut && now.includes(cut.edge)) show({ text: now, cut: true, whole: null })
+    else if (splitText(now).length > 1) show({ text: now, cut: false, whole: null })
   }
 
   // Whether the field `now` holds less than was pasted.
-  function offerCut({ data, head, tail }: Insertion, now: string): boolean {
-    const whole = head + data + tail
-    if (whole.length <= STEP_TEXT_MAX || whole === now) return false
+  function offerCut(inserted: Insertion, now: string): boolean {
+    const { data, before, head, tail } = inserted
+    const all = withPlainBreaks(head + data + tail)
+    // White space at the end is no loss.
+    if (all.length <= STEP_TEXT_MAX || all.trimEnd() === withPlainBreaks(now).trimEnd())
+      return false
     insertion = null
     // A text that was dropped may go elsewhere than where the cursor was.
     const taken = now.slice(head.length, now.length - tail.length)
-    const isKnown = now === head + taken + tail && data.startsWith(taken)
-    offer.value = { text: now, cut: true, whole: isKnown ? whole : null }
+    const isKnown = now === head + taken + tail && data.startsWith(withPlainBreaks(taken))
+    const whole = isKnown ? inserted.whole : null
+    const cut = draft.cutTexts.get(now)
+    if (taken !== '') {
+      draft.cutTexts.set(now, { whole, edge: (head + taken).slice(-EDGE), before })
+    } else if (cut) {
+      draft.cutTexts.set(now, { ...cut, whole })
+    }
+    show({ text: now, cut: true, whole })
     return true
+  }
+
+  // A cut text that is changed still lacks its end, but where that belongs is
+  // no longer known; not once it `isNew` from start to end.
+  function followCut(before: string, now: string, isNew: boolean, wasHistory: boolean) {
+    if (before === now) return
+    if (isNew) return void draft.cutTexts.delete(now)
+    const cut = draft.cutTexts.get(before)
+    if (!cut || (wasHistory && now === cut.before)) return
+    if (!draft.cutTexts.has(now)) draft.cutTexts.set(now, { ...cut, whole: null })
+    if (cut.whole === null) draft.cutTexts.delete(before)
+  }
+
+  function show(next: Offer) {
+    offer.value = next
+    offers.value++
   }
 
   function end() {
@@ -126,7 +192,7 @@ export function usePastedSteps(index: () => number, text: Readonly<Ref<string>>)
   })
   onScopeDispose(() => clearTimeout(timer))
 
-  return { pasted, onPaste, onBeforeInput, onChange, end }
+  return { pasted, offers, onPaste, onBeforeInput, onChange, end }
 }
 
 /** What `now` has in the middle that `before` does not. */

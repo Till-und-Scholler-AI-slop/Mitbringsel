@@ -75,10 +75,10 @@ function insert(el: HTMLTextAreaElement, data: string) {
   el.dispatchEvent(event('input', { inputType: 'insertText' }))
 }
 
-async function paste(w: Mounted, data: string) {
+async function paste(w: Mounted, data: string, clipboard = data) {
   const el = field(w)
   el.focus()
-  el.dispatchEvent(event('paste', { clipboardData: { getData: () => data } }))
+  el.dispatchEvent(event('paste', { clipboardData: { getData: () => clipboard } }))
   el.dispatchEvent(event('beforeinput', { inputType: 'insertFromPaste', data }))
   insert(el, data)
   await settle()
@@ -366,6 +366,177 @@ describe('RecipeEditor, pasting more than a step holds', () => {
   })
 })
 
+describe('RecipeEditor, pasting into a text that lacks its end', () => {
+  // Every word is another one, as the place of the cut is known by its words.
+  const words = (n: number) => Array.from({ length: 170 }, (_, i) => `w${n}${100 + i}`).join(' ')
+  const LONG = [1, 2, 3].map((n) => `Teil ${n} ${words(n)}`.slice(0, 860))
+  const ALL = LONG.join('\n\n')
+  const ENDS_MISSING = [
+    'Zu lang für einen Schritt',
+    'Hier fehlt das Ende. Ein Schritt hat höchstens 2000 Zeichen.',
+  ]
+
+  async function mountCut(content: Partial<RecipeContent> = { title: 'x', steps: ['', 'Ende'] }) {
+    const wrapper = await mountSteps(content)
+    await paste(wrapper, ALL)
+    expect(field(wrapper).value).toHaveLength(STEP_TEXT_MAX)
+    return wrapper
+  }
+
+  it('keeps the missing end when more is pasted after it', async () => {
+    const wrapper = await mountCut()
+
+    await paste(wrapper, '\n\nZweiter A\n\nZweiter B')
+    expect(says(wrapper)[1]).toBe('Hier fehlt das Ende. In 5 Schritte geteilt passt alles.')
+    await paste(wrapper, '\n\nDritter')
+
+    await pressIn(wrapper, 'In 6 Schritte teilen')
+    expect((await stored(wrapper)).steps).toEqual([
+      ...LONG,
+      'Zweiter A',
+      'Zweiter B',
+      'Dritter',
+      'Ende',
+    ])
+  })
+
+  it.each<[string, (w: Mounted) => Promise<unknown> | void]>([
+    ['at once', () => {}],
+    ['after "So lassen"', (w) => pressIn(w, 'So lassen')],
+    [
+      'after "Rückgängig"',
+      async (w) => {
+        await pressIn(w, 'In 3 Schritte teilen')
+        await press(undoButton(w)!.element)
+      },
+    ],
+    [
+      'after another step was open',
+      async (w) => {
+        await w.get('.steps button').trigger('click')
+        await flushPromises()
+        await w.get('.steps button').trigger('click')
+        await flushPromises()
+      },
+    ],
+  ])('takes the same text once more as the same text, %s', async (_, act) => {
+    const wrapper = await mountCut()
+    await act(wrapper)
+    const el = field(wrapper)
+    el.setSelectionRange(el.value.length, el.value.length)
+
+    await paste(wrapper, ALL)
+
+    await pressIn(wrapper, 'In 3 Schritte teilen')
+    expect((await stored(wrapper)).steps).toEqual([...LONG, 'Ende'])
+  })
+
+  it.each<[string, (el: HTMLTextAreaElement, w: Mounted) => Promise<void> | void, string]>([
+    ['over a selection', (el) => el.setSelectionRange(0, 4), 'a\n\nb\n\n'],
+    ['at the start', (el) => el.setSelectionRange(0, 0), 'a\n\nb'],
+    ['after the first change', (el, w) => type(w, el.value.slice(0, -1)), '\n\na\n\nb'],
+    // It fits, but the end is still not there.
+    ['over a longer selection', (el) => el.setSelectionRange(0, 400), 'a\n\nb\n\n'],
+  ])('says that the end is missing when pasting %s', async (_, prepare, data) => {
+    const wrapper = await mountCut()
+    await prepare(field(wrapper), wrapper)
+
+    await paste(wrapper, data)
+
+    expect(says(wrapper)).toEqual(ENDS_MISSING)
+    expect(buttons(wrapper)).toEqual(['OK'])
+  })
+
+  it('says it again, and in view, if the card was there already', async () => {
+    const wrapper = await mountCut()
+    // The first paste has scrolled by then.
+    await settle()
+    const scroll = vi.fn()
+    card(wrapper).element.scrollIntoView = scroll
+    field(wrapper).setSelectionRange(0, 4)
+
+    await paste(wrapper, 'Der erste Teil')
+
+    expect(wrapper.get('.step p.sr-only[aria-live]').text()).toBe(ENDS_MISSING.join('. '))
+    await settle()
+    expect(scroll).toHaveBeenCalledOnce()
+  })
+
+  it('does not promise the end of a full text from before it was opened', async () => {
+    const wrapper = await mountSteps({ title: 'x', steps: [ALL.slice(0, STEP_TEXT_MAX)] })
+    await paste(wrapper, '\n\na\n\nb')
+    expect(says(wrapper)).toEqual(ENDS_MISSING)
+  })
+
+  it('forgets the end once all of the text is replaced, or the browser took the paste back', async () => {
+    const wrapper = await mountCut({ title: 'x', steps: ['Anfang\n\n'] })
+    field(wrapper).select()
+    await paste(wrapper, TEXT)
+    expect(says(wrapper)[0]).toBe('3 Absätze eingefügt')
+
+    await type(wrapper, 'Anfang\n\n')
+    await paste(wrapper, ALL)
+    field(wrapper).dispatchEvent(event('beforeinput', { inputType: 'historyUndo', data: null }))
+    await type(wrapper, 'Anfang\n\n')
+    await paste(wrapper, ALL)
+    expect(buttons(wrapper)[0]).toBe('In 4 Schritte teilen')
+  })
+
+  it('offers to split again once the place of the cut was changed by hand', async () => {
+    const wrapper = await mountCut()
+    await type(wrapper, `${LONG[0]}\n\n`)
+    await paste(wrapper, 'a\n\nb')
+    expect(buttons(wrapper)[0]).toBe('In 3 Schritte teilen')
+  })
+
+  it('says it for a word in progress that becomes a long text', async () => {
+    const wrapper = await mountSteps()
+    const el = field(wrapper)
+    await type(wrapper, 'Lin')
+    el.dispatchEvent(event('beforeinput', { inputType: 'insertCompositionText', data: ALL }))
+    await type(wrapper, ALL.slice(0, STEP_TEXT_MAX))
+    expect(says(wrapper)).toEqual(ENDS_MISSING)
+
+    // And it stays known, also for a text that fits.
+    el.setSelectionRange(0, 400)
+    await paste(wrapper, 'a\n\nb\n\n')
+    expect(says(wrapper)).toEqual(ENDS_MISSING)
+  })
+
+  it('takes the text from the input if the clipboard tells nothing', async () => {
+    const wrapper = await mountSteps()
+    await paste(wrapper, ALL, '')
+    expect(buttons(wrapper)[0]).toBe('In 3 Schritte teilen')
+  })
+
+  it('says that the end is missing if neither tells anything', async () => {
+    const wrapper = await mountSteps()
+    const el = field(wrapper)
+    el.dispatchEvent(event('paste', { clipboardData: { getData: () => '' } }))
+    el.dispatchEvent(event('beforeinput', { inputType: 'insertFromPaste', data: null }))
+    insert(el, ALL)
+    await settle()
+    expect(says(wrapper)).toEqual(ENDS_MISSING)
+  })
+
+  it('does not count white space at the end as missing', async () => {
+    const wrapper = await mountSteps({ title: 'x', steps: [''] })
+    const text = `a\n\n${'x'.repeat(STEP_TEXT_MAX - 4)}`
+    await paste(wrapper, `${text}\n\n`)
+    expect(says(wrapper)).toEqual(['2 Absätze eingefügt'])
+    await pressIn(wrapper, 'So lassen')
+    await paste(wrapper, '\n')
+    expect(card(wrapper).exists()).toBe(false)
+  })
+
+  it('knows the end of a text with other line breaks', async () => {
+    const wrapper = await mountSteps({ title: 'x', steps: ['', 'Ende'] })
+    await paste(wrapper, LONG.join('\u2028\u2028'))
+    await pressIn(wrapper, 'In 3 Schritte teilen')
+    expect((await stored(wrapper)).steps).toEqual([...LONG, 'Ende'])
+  })
+})
+
 describe('RecipeEditor, splitting without enough room', () => {
   const steps = (count: number) => ['', ...Array<string>(count - 1).fill('x')]
 
@@ -434,6 +605,37 @@ describe('RecipeEditor, the message after splitting', () => {
     await act(wrapper)
     await flushPromises()
     expect(toasts().filter((toast) => toast.text === 'In 3 Schritte geteilt')).toEqual([])
+  })
+
+  it('stays when Ctrl+Z finds nothing to undo', async () => {
+    const wrapper = await split()
+    const el = field(wrapper)
+    el.dispatchEvent(event('beforeinput', { inputType: 'historyUndo', data: null }))
+    el.dispatchEvent(event('input', { inputType: 'historyUndo' }))
+    await flushPromises()
+    expect(toasts()).toHaveLength(1)
+
+    el.value = 'was anderes'
+    el.dispatchEvent(event('input', { inputType: 'historyUndo' }))
+    await flushPromises()
+    expect(toasts()).toEqual([])
+  })
+
+  it('takes a word in progress along when the button does not take the focus', async () => {
+    const wrapper = await mountSteps()
+    await paste(wrapper, TEXT)
+    const el = field(wrapper)
+    el.addEventListener('blur', () => el.dispatchEvent(event('compositionend')), { once: true })
+    el.dispatchEvent(event('compositionstart'))
+    el.value = `${TEXT}n`
+
+    card(wrapper)
+      .get('button')
+      .element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    await flushPromises()
+
+    expect((await stored(wrapper)).steps).toEqual([PARTS[0], PARTS[1], `${PARTS[2]}n`, 'Backen'])
+    expect(toasts()).toHaveLength(1)
   })
 
   it('ends when the editor is left', async () => {
