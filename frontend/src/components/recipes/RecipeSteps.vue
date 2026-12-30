@@ -2,8 +2,12 @@
 import { useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import ScreenOnSwitch from '@/components/recipes/ScreenOnSwitch.vue'
+import { canKeepScreenOn } from '@/composables/useWakeLock'
+
 // "Zubereitung" of the recipe view (boards "rezepte-ansicht-d-*"): the
-// steps with their numbers, which the slip names too ("Schritt 2").
+// steps with their numbers, which the slip names too ("Schritt 2"), and the
+// switch that keeps the screen on while one cooks.
 defineProps<{
   steps: string[]
   /** The language of the recipe, for screen readers. */
@@ -12,11 +16,15 @@ defineProps<{
 
 const { t } = useI18n()
 const headingId = useId()
+const canStayOn = canKeepScreenOn()
 </script>
 
 <template>
   <section class="method" :aria-labelledby="headingId">
-    <h2 :id="headingId" class="title">{{ t('recipes.read.steps') }}</h2>
+    <div class="head">
+      <h2 :id="headingId" class="title">{{ t('recipes.read.steps') }}</h2>
+      <ScreenOnSwitch v-if="canStayOn" />
+    </div>
     <!-- role: Safari drops the list without its own numbers otherwise. -->
     <ol class="steps" role="list">
       <li v-for="(text, i) in steps" :key="i" class="step">
@@ -35,7 +43,16 @@ const headingId = useId()
   padding: 0 var(--space-1);
 }
 
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+}
+
 .title {
+  min-width: 0;
   margin: 0;
   font-size: 1.375rem;
   font-weight: var(--font-weight-black);

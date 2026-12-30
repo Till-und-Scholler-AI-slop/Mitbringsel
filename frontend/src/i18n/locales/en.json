@@ -1023,6 +1023,10 @@
       "tags": "Categories",
       "ingredients": "Ingredients",
       "steps": "Method",
+      "screenOn": {
+        "label": "Keep screen on",
+        "refused": "That has not worked yet. Tap the page once to keep the screen on."
+      },
       "step": "Step {n}",
       "scaledServings": "serves {chosen} instead of {count}",
       "total": "Total"
