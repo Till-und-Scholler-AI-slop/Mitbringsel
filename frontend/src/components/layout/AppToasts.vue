@@ -5,9 +5,10 @@ import BaseToast from '@/components/base/BaseToast.vue'
 import BaseToastHint from '@/components/base/BaseToastHint.vue'
 import { supportsPopover } from '@/composables/useAnchoredPopover'
 import { openAnchoredPopovers } from '@/composables/useTopLayerOrder'
-import { isKeyClick } from '@/composables/useUnreadPause'
-import { ignoreHeldEnter } from '@/services/heldEnter'
+import { isKeyClick, UNREAD_MS } from '@/composables/useUnreadPause'
+import { ignoreEarlyPress, ignoreHeldEnter } from '@/services/heldEnter'
 import { rowControlNow } from '@/services/rowControl'
+import { focusedToastId } from '@/services/toastFocus'
 import { type Toast, TOAST_DURATION_MS, useToastsStore } from '@/stores/toasts'
 
 // The stack of toasts, newest at the bottom, near the thumb. A mouse over it
@@ -107,9 +108,14 @@ function onFocusOut(event: FocusEvent) {
 
 // Where the focus was before it went into the stack.
 let outside: HTMLElement | null = null
+// Where the last closed toast that knows a place sends it if `outside` is gone.
+// Kept while the focus goes on to × of another toast.
+let afterClose: Toast['focusAfterClose'] = null
 function rememberOutside(event: FocusEvent) {
   const target = event.target
-  if (target instanceof HTMLElement && !stack.value?.contains(target)) outside = target
+  if (!(target instanceof HTMLElement) || stack.value?.contains(target)) return
+  outside = target
+  afterClose = null
 }
 onMounted(() => document.addEventListener('focusin', rememberOutside))
 onBeforeUnmount(() => document.removeEventListener('focusin', rememberOutside))
@@ -123,39 +129,55 @@ function runAction(toast: Toast, event: MouseEvent) {
   if (focusAfterAction && isKeyClick(event)) void giveFocus(() => [focusAfterAction()])
 }
 
-// The same for × (#621), where the focus stays near.
+// The same for × (#621), where the focus stays near. Pressing it twice must not
+// close the next toast, which makes a removal final, nor open the form of a row.
 function close(toast: Toast, event: MouseEvent) {
   const index = toasts.toasts.indexOf(toast)
   toasts.close(toast.id)
-  if (isKeyClick(event)) void giveFocus(() => placesNear(index))
+  if (!isKeyClick(event)) return
+  void giveFocus(
+    () => placesNear(toast, index),
+    (place) => ignoreEarlyPress(place, UNREAD_MS),
+  )
 }
 
 // The focus pauses the time, but not while the user is in another window or
 // tab: there the toast with the focus can run out. They come back to a place
-// near it. With the window in front only a newer toast takes it away, and then
-// the focus stays off: an Enter meant for "Undo" must not press something else.
+// near it. With the window in front only the app itself takes such a toast away,
+// e.g. as there is nothing left to undo, and then the focus stays off: an Enter
+// meant for "Undo" must not press something else.
 watch(
-  () => toasts.toasts.map((toast) => toast.id),
+  () => [...toasts.toasts],
   (now, before) => {
-    const active = document.activeElement
-    if (document.hasFocus() || !active || !stack.value?.contains(active)) return
-    const id = Number(active.closest<HTMLElement>('[data-toast]')?.dataset.toast)
-    if (!now.includes(id)) void giveFocus(() => placesNear(before.indexOf(id)))
+    if (document.hasFocus()) return
+    const id = focusedToastId()
+    const index = before.findIndex((toast) => toast.id === id)
+    const gone = before[index]
+    if (gone && !now.includes(gone)) void giveFocus(() => placesNear(gone, index))
   },
 )
 
 // Once the toast at `index` is gone: the next one, else the one before, on its ×
 // (a hint is one button); else where the focus was before the stack, in the
-// grouped view perhaps in a new row.
-function placesNear(index: number) {
+// grouped view perhaps in a new row; else where the toast says.
+function placesNear(gone: Toast, index: number) {
+  afterClose = gone.focusAfterClose ?? afterClose
   const next = toasts.toasts[index] ?? toasts.toasts.at(-1)
   const toast = next && stack.value?.querySelector<HTMLElement>(`[data-toast="${next.id}"]`)
-  return [toast?.querySelector<HTMLElement>('.close') ?? toast, outside && rowControlNow(outside)]
+  return [
+    toast?.querySelector<HTMLElement>('.close') ?? toast,
+    outside && rowControlNow(outside),
+    afterClose?.(),
+  ]
 }
 
 // Moves the focus from a toast that is gone to the first of `places` that takes
-// it. They are asked for once the page shows what happened.
-async function giveFocus(places: () => (HTMLElement | null | undefined)[]) {
+// it. They are asked for once the page shows what happened. `protect` keeps the
+// key that did it from pressing there too.
+async function giveFocus(
+  places: () => (HTMLElement | null | undefined)[],
+  protect: (place: HTMLElement) => void = ignoreHeldEnter,
+) {
   await nextTick()
   const now = document.activeElement
   // The leaving toast is still in the page while it fades out.
@@ -168,7 +190,7 @@ async function giveFocus(places: () => (HTMLElement | null | undefined)[]) {
     // -1 without the attribute: the browser would not focus it.
     if (place.tabIndex < 0) place.tabIndex = -1
     place.focus()
-    if (document.activeElement === place) return ignoreHeldEnter(place)
+    if (document.activeElement === place) return protect(place)
   }
 }
 </script>
