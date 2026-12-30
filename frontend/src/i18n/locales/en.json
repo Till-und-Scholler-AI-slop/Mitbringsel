@@ -1031,6 +1031,8 @@
       },
       "step": "Step {n}",
       "scaledServings": "serves {chosen} instead of {count}",
+      "stepNeeds": "For this step: {list}",
+      "stepAmounts": "Amounts for {chosen} instead of {count} serving | Amounts for {chosen} instead of {count} servings",
       "total": "Total"
     },
     "bookmark": {

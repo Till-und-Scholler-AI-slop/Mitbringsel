@@ -3,9 +3,8 @@ import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseStepper from '@/components/base/BaseStepper.vue'
-import { useLineFormat } from '@/composables/useLineFormat'
+import { type ScaledIngredient, useScaledIngredients } from '@/composables/useScaledIngredients'
 import { SERVINGS_MAX, SERVINGS_MIN } from '@/services/recipeEditor'
-import { scaledAmount } from '@/services/recipeScale'
 import type { Recipe } from '@/types/api'
 
 import SlipPaper from './SlipPaper.vue'
@@ -17,7 +16,6 @@ const props = defineProps<{ recipe: Recipe }>()
 const servings = defineModel<number>('servings', { required: true })
 
 const { t } = useI18n()
-const format = useLineFormat()
 const headingId = useId()
 
 const servingsText = computed(() => {
@@ -29,39 +27,29 @@ const servingsText = computed(() => {
     : t('recipes.read.scaledServings', { chosen, count: from })
 })
 
-const rows = computed(() =>
-  props.recipe.ingredients.map((ingredient) => {
-    const { text, note } = scaledAmount(
-      ingredient,
-      props.recipe.servings,
-      servings.value,
-      format.value,
-      props.recipe.locale,
-    )
-    const optional = ingredient.optional ? t('recipes.editor.ingredient.optional') : null
-    return {
-      step: ingredient.step ?? null,
-      name: ingredient.name,
-      note,
-      optional,
-      amount: text,
-      // Name, notes and amount in one go; the look splits them up. The first
-      // part is in the language of the recipe, the second in that of the app.
-      spokenName: [ingredient.name, note].filter(Boolean).join(', '),
-      spokenRest: [optional, text]
-        .filter(Boolean)
-        .map((part) => `, ${part}`)
-        .join(''),
-    }
-  }),
+const steps = useScaledIngredients(
+  () => props.recipe,
+  () => servings.value,
 )
-
-// Those of no step first.
+// With a single step there is nothing to tell apart: one list, no heading.
 const groups = computed(() =>
-  [null, ...props.recipe.steps.map((_, i) => i + 1)]
-    .map((step) => ({ step, rows: rows.value.filter((row) => row.step === step) }))
-    .filter((group) => group.rows.length > 0),
+  props.recipe.steps.length === 1 && steps.value.length > 0
+    ? [{ step: null, ingredients: steps.value.flatMap((group) => group.ingredients) }]
+    : steps.value,
 )
+const count = computed(() => groups.value.reduce((sum, group) => sum + group.ingredients.length, 0))
+
+// Name, notes and amount in one go; the look splits them up. The first part
+// is in the language of the recipe, the second in that of the app.
+function spokenName({ name, note }: ScaledIngredient): string {
+  return [name, note].filter(Boolean).join(', ')
+}
+function spokenRest({ optional, amount }: ScaledIngredient): string {
+  return [optional && t('recipes.editor.ingredient.optional'), amount]
+    .filter(Boolean)
+    .map((part) => `, ${part}`)
+    .join('')
+}
 </script>
 
 <template>
@@ -72,7 +60,7 @@ const groups = computed(() =>
         <p class="servings">{{ servingsText }}</p>
       </div>
       <BaseStepper
-        v-if="rows.length > 0"
+        v-if="count > 0"
         v-model="servings"
         :label="t('recipes.editor.servings.label')"
         :decrease-label="t('recipes.editor.servings.less')"
@@ -89,15 +77,17 @@ const groups = computed(() =>
       </h3>
       <!-- role: Safari drops the list without its bullets otherwise. -->
       <ul class="rows" role="list">
-        <li v-for="(row, i) in group.rows" :key="i" class="row">
+        <li v-for="(row, i) in group.ingredients" :key="i" class="row">
           <span class="sr-only spoken"
-            ><span :lang="recipe.locale">{{ row.spokenName }}</span
-            >{{ row.spokenRest }}</span
+            ><span :lang="recipe.locale">{{ spokenName(row) }}</span
+            >{{ spokenRest(row) }}</span
           >
           <span class="what" aria-hidden="true">
             <span class="name" :lang="recipe.locale">{{ row.name }}</span>
             <span v-if="row.note" class="note" :lang="recipe.locale">{{ row.note }}</span>
-            <span v-if="row.optional" class="optional">{{ row.optional }}</span>
+            <span v-if="row.optional" class="optional">{{
+              t('recipes.editor.ingredient.optional')
+            }}</span>
           </span>
           <span v-if="row.amount" class="amount" aria-hidden="true">
             <span class="dots" />
@@ -107,11 +97,11 @@ const groups = computed(() =>
       </ul>
     </template>
 
-    <div v-if="rows.length > 0" class="rule rule--total" aria-hidden="true" />
+    <div v-if="count > 0" class="rule rule--total" aria-hidden="true" />
     <p class="total">
       <span class="total-label">{{ t('recipes.read.total') }}</span>
       {{ ' ' }}
-      <span class="total-count">{{ t('recipes.list.ingredients', rows.length) }}</span>
+      <span class="total-count">{{ t('recipes.list.ingredients', count) }}</span>
     </p>
   </SlipPaper>
 </template>
