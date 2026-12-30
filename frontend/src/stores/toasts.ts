@@ -2,16 +2,21 @@ import { ref } from 'vue'
 import { defineStore } from 'pinia'
 
 import type { IconName } from '@/components/base/icons'
+import { focusedToastId } from '@/services/toastFocus'
 
 /** How long a toast stays, unless it is an error or the stack is paused. */
 export const TOAST_DURATION_MS = 5000
-/** At most this many toasts are shown; a new one pushes out a hint, else the oldest. */
+/**
+ * At most this many toasts are shown; a new one pushes out a hint, else the
+ * oldest, but never the one with the focus.
+ */
 export const MAX_TOASTS = 3
 
 /**
  * hint: a small message that can be missed, one button as a whole
  * (BaseToastHint). It needs an actionLabel, and it goes first when the stack
- * is full, even if it is the newest: so it never pushes out an "Undo".
+ * is full, even if it is the newest: so it never pushes out an "Undo". Only
+ * with the focus on it does it stay.
  */
 export type ToastKind = 'success' | 'info' | 'error' | 'hint'
 
@@ -45,6 +50,11 @@ export interface ToastOptions {
    * page shows what the action did; null if there is nothing to focus.
    */
   focusAfterAction?: () => HTMLElement | null
+  /**
+   * Where the focus goes when the toast was closed with a key and the place it
+   * came from is gone, e.g. next to a removed row. Called like focusAfterAction.
+   */
+  focusAfterClose?: () => HTMLElement | null
   /** Called once when the toast goes away, with the reason. */
   onEnd?: (reason: ToastEnd) => void
 }
@@ -60,6 +70,7 @@ export interface Toast {
   actionIcon: IconName | null
   focusAction: boolean
   focusAfterAction: (() => HTMLElement | null) | null
+  focusAfterClose: (() => HTMLElement | null) | null
   /** False for errors and `stays`: they stay until closed. */
   timed: boolean
 }
@@ -124,6 +135,7 @@ export const useToastsStore = defineStore('toasts', () => {
       actionIcon: options.actionIcon ?? null,
       focusAction: options.focusAction ?? false,
       focusAfterAction: options.focusAfterAction ?? null,
+      focusAfterClose: options.focusAfterClose ?? null,
       timed,
     })
     if (options.onEnd) {
@@ -137,7 +149,11 @@ export const useToastsStore = defineStore('toasts', () => {
       }
     }
     if (toasts.value.length > MAX_TOASTS) {
-      const first = toasts.value.find((toast) => toast.kind === 'hint') ?? toasts.value[0]!
+      // Someone may be about to press "Undo" there (#628). At most one toast has
+      // the focus, so there is always another one to push out.
+      const focusedId = focusedToastId()
+      const others = toasts.value.filter((toast) => toast.id !== focusedId)
+      const first = others.find((toast) => toast.kind === 'hint') ?? others[0]!
       end(first.id, 'replaced')
     }
     return id

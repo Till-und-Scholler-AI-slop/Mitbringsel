@@ -60,12 +60,20 @@ export function formButtonOf(itemId: string): HTMLElement | null {
  * list. Without an open item it is what is left of the list.
  */
 export function controlAt(place: RowPlace): HTMLElement | null {
-  const rows = openRows()
-  const byId = new Map(rows.map((row) => [row.dataset.sortId, row]))
-  const nearest = place.itemIds.find((id) => byId.has(id))
-  const row = byId.get(nearest) ?? rows[0]
-  return row ? (row.querySelectorAll('button')[place.buttonIndex] ?? null) : listRest()
+  const [first] = openRows()
+  if (!first) return listRest()
+  return neighbourAt(place) ?? buttonOf(first, place)
 }
+
+/** The same, but null if the page shows none of these rows any more. */
+export function neighbourAt(place: RowPlace): HTMLElement | null {
+  const byId = new Map(openRows().map((row) => [row.dataset.sortId, row]))
+  const row = byId.get(place.itemIds.find((id) => byId.has(id)))
+  return row ? buttonOf(row, place) : null
+}
+
+const buttonOf = (row: HTMLElement, place: RowPlace) =>
+  row.querySelectorAll('button')[place.buttonIndex] ?? null
 
 /**
  * Takes the focus in the grouped view when "Zuordnen" is done or gone: the

@@ -9,7 +9,7 @@ import { useRecipeDraft } from './useRecipeDraft'
 export interface UndoMessage {
   text: string
   detail?: string
-  /** Where the focus goes after "Undo" with a key. */
+  /** Where the focus goes after "Undo" or × with a key; after × only if it cannot go back. */
   focusAfter: () => HTMLElement | null
   /** Whether the focus goes to "Undo": for a change made with a key. */
   focusAction?: boolean
@@ -55,6 +55,7 @@ export function useUndoChange() {
       focusAction: message.focusAction,
       actionLabel: t('recipes.editor.step.undo'),
       focusAfterAction: message.focusAfter,
+      focusAfterClose: message.focusAfter,
       onEnd: (reason) => {
         if (shown === id) shown = null
         if (reason !== 'action') return

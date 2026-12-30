@@ -198,6 +198,17 @@ describe('RecipeEditor, splitting a pasted text', () => {
     expect(document.activeElement).toBe(detail === 0 ? field(wrapper) : heading(wrapper))
   })
 
+  it('gives the focus to the text when the message is closed with a key', async () => {
+    const wrapper = await mountSteps()
+    await paste(wrapper, TEXT)
+    await pressIn(wrapper, 'In 3 Schritte teilen', 0)
+
+    await press(wrapper.get<HTMLElement>('.toast .close').element, 0)
+
+    expect(toasts()).toEqual([])
+    expect(document.activeElement).toBe(field(wrapper))
+  })
+
   it('leaves the text with "So lassen"', async () => {
     const wrapper = await mountSteps()
     await paste(wrapper, TEXT)
