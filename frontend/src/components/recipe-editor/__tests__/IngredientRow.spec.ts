@@ -39,4 +39,15 @@ describe('IngredientRow', () => {
     expect(wrapper.get('.quantity').text()).toBe('400 ml')
     expect(nameText(wrapper)).toBe(want)
   })
+
+  it.each([
+    [0.333, 'tsp', '⅓ TL'],
+    [1.333, 'can', '1⅓ Dosen'],
+    [0.125, 'l', '⅛ l'],
+  ] as const)('shows %d %s as "%s", also to a screen reader', (quantity, unit, want) => {
+    const wrapper = mountRow({ quantity, unit })
+
+    expect(wrapper.get('.quantity').text()).toBe(want)
+    expect(wrapper.get('.edit').attributes('aria-label')).toContain(`${want} Gemüsebrühe`)
+  })
 })

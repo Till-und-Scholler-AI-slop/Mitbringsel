@@ -14,6 +14,7 @@ import {
   quantityText,
   readIngredientLines,
 } from '../ingredientLine'
+import { ITEM_QUANTITY_MAX } from '../itemForm'
 import type { DecimalSeparator } from '../quickAdd'
 
 const ALL_UNITS: Record<IngredientUnit, true> = {
@@ -605,7 +606,14 @@ describe('formatQuantity', () => {
     { quantity: 2.5, sep: '.', want: '2½' },
     { quantity: 1.2, sep: ',', want: '1,2' },
     { quantity: 1.2, sep: '.', want: '1.2' },
-    { quantity: 0.333, sep: ',', want: '0,333' },
+    { quantity: 0.333, sep: ',', want: '⅓' },
+    { quantity: 0.667, sep: '.', want: '⅔' },
+    { quantity: 1.333, sep: ',', want: '1⅓' },
+    // Near a third, but not what "1/3" is stored as.
+    { quantity: 0.334, sep: ',', want: '0,334' },
+    { quantity: 0.33, sep: '.', want: '0.33' },
+    // The recipe and the slip keep the decimals of an eighth (docs/design.md).
+    { quantity: 0.125, sep: ',', want: '0,125' },
     { quantity: 1000, sep: ',', want: '1000' },
     { quantity: 0.9999, sep: ',', want: '1' },
   ])('$quantity with "$sep" is $want', ({ quantity, sep, want }) => {
@@ -629,6 +637,13 @@ describe('quantityText', () => {
     { name: 'half takes the singular', format: de, quantity: 0.5, unit: 'can', want: '½ Dose' },
     { name: 'German short unit', format: de, quantity: 2, unit: 'tbsp', want: '2 EL' },
     { name: 'English plural', format: en, quantity: 1.5, unit: 'clove', want: '1½ cloves' },
+    { name: 'a third', format: de, quantity: 0.333, unit: 'tsp', want: '⅓ TL' },
+    { name: 'more than one, a third', format: de, quantity: 1.333, unit: 'can', want: '1⅓ Dosen' },
+    { name: 'two thirds in English', format: en, quantity: 0.667, unit: 'can', want: '⅔ can' },
+    { name: 'an eighth', format: de, quantity: 0.125, unit: 'l', want: '⅛ l' },
+    { name: 'an eighth in English', format: en, quantity: 0.125, unit: null, want: '⅛' },
+    { name: 'an eighth above one', format: de, quantity: 1.125, unit: 'l', want: '1,125 l' },
+    { name: 'three eighths', format: de, quantity: 0.375, unit: 'l', want: '0,375 l' },
   ])('$name', ({ format, quantity, unit, want }) => {
     expect(quantityText({ quantity, unit }, format)).toBe(want)
   })
@@ -660,12 +675,17 @@ describe('ingredientLine', () => {
     { locale: 'de', line: '2 Zwiebeln, 2–3' },
     { locale: 'de', line: '1½ Dosen Mais, 1½–2½' },
     { locale: 'de', line: '½ TL Salz, 1/2–3/4, fein' },
-    { locale: 'de', line: '0,333 l Sahne' },
+    { locale: 'de', line: '⅓ l Sahne' },
+    { locale: 'de', line: '1⅔ Dosen Mais, 1⅔–2, optional' },
+    { locale: 'de', line: '⅛ l Milch' },
+    { locale: 'de', line: '1,125 l Milch' },
     { locale: 'de', line: 'Pfeffer' },
     { locale: 'en', line: '2.4 kg potatoes' },
     { locale: 'en', line: '3 cloves garlic, crushed' },
     { locale: 'en', line: '1 pinch salt, optional' },
     { locale: 'en', line: '¾ cup milk' },
+    { locale: 'en', line: '⅛ tsp nutmeg' },
+    { locale: 'en', line: '1.125 l milk' },
   ])('round trip in $locale: $line', ({ locale, line }) => {
     const format = locale === 'de' ? de : en
     const first = parseIngredientLine(line, format.decimalSeparator)
@@ -676,6 +696,37 @@ describe('ingredientLine', () => {
 
     expect(written).toBe(line)
     expect(second).toEqual(first)
+  })
+})
+
+describe('ingredientLine for every quantity the app stores', () => {
+  // Three decimals, up to ITEM_QUANTITY_MAX. The text is the whole number and
+  // then its part, so each part next to numbers of every length stands for all.
+  const WHOLES = [0, 1, 2, 9, 10, 99, 999, 1000, 12_345, ITEM_QUANTITY_MAX - 1]
+
+  it.each([
+    ['German', de],
+    ['English', en],
+  ])('reads back as the same quantity in %s', (_, format) => {
+    const wrong: string[] = []
+    const check = (quantity: number, unit: IngredientUnit) => {
+      const line = ingredientLine({ name: 'Salz', quantity, unit }, format)
+      const read = parseIngredientLine(line, format.decimalSeparator)
+      if (read?.quantity !== quantity || read.unit !== unit || read.name !== 'Salz') {
+        wrong.push(`${quantity}: ${line}`)
+      }
+    }
+
+    for (const whole of WHOLES) {
+      for (let part = whole === 0 ? 1 : 0; part < 1000; part++) {
+        const quantity = (whole * 1000 + part) / 1000
+        check(quantity, 'l')
+        check(quantity, 'piece')
+      }
+    }
+    check(ITEM_QUANTITY_MAX, 'l')
+
+    expect(wrong).toEqual([])
   })
 })
 
