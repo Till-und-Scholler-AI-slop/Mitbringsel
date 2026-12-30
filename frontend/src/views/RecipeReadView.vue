@@ -287,8 +287,8 @@ function toList() {
             <RecipeSteps
               v-if="recipe.steps.length > 0"
               class="steps-area"
-              :steps="recipe.steps"
-              :lang="recipe.locale"
+              :recipe="recipe"
+              :servings="servings"
             />
           </template>
 

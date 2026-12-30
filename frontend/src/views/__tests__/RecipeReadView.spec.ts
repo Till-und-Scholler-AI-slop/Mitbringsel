@@ -132,13 +132,29 @@ describe('RecipeReadView', () => {
       'Zwiebel, 1',
       'Rote Linsen, gewaschen, optional, 250 g',
     ])
-    expect(wrapper.findAll('.steps li').map((li) => li.findAll('*').map((x) => x.text()))).toEqual([
-      ['1', 'Zwiebel schneiden.'],
-      ['2', 'Köcheln lassen.'],
+    // Each with what it needs, as the slip says it.
+    expect(
+      wrapper
+        .findAll('.steps li')
+        .map((li) => li.findAll('.number, .text, .line').map((x) => x.text())),
+    ).toEqual([
+      ['1', 'Zwiebel schneiden.', '1 Zwiebel'],
+      ['2', 'Köcheln lassen.', '250 g Rote Linsen (optional)'],
     ])
     expect(wrapper.findAll('h1')).toHaveLength(1)
     expect(wrapper.get('a.edit').attributes('href')).toBe('/recipes/r1/edit')
     expect(wrapper.find('.draft').exists()).toBe(false)
+  })
+
+  it('shows the amounts of slip and steps for the same chosen servings', async () => {
+    fake.services.recipes.get.mockResolvedValue(curry())
+    const { wrapper } = await mountView()
+
+    await wrapper.get('[aria-label="Eine Portion mehr"]').trigger('click')
+
+    expect(wrapper.findAll('.slip .quantity').map((q) => q.text())).toEqual(['1¼', '313 g'])
+    expect(wrapper.findAll('.steps .line b').map((b) => b.text())).toEqual(['1¼', '313 g'])
+    expect(wrapper.get('.scaled').text()).toBe('Mengen für 5 statt 4 Portionen')
   })
 
   it('shows the image of the recipe, in a higher frame', async () => {
