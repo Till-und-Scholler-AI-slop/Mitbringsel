@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useKeyboardOpen } from '@/composables/useKeyboardInset'
+import { usePastedSteps } from '@/composables/usePastedSteps'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
 import { useUndoChange } from '@/composables/useUndoChange'
 import { isKeyClick } from '@/composables/useUnreadPause'
@@ -15,8 +16,10 @@ import {
   removeStep,
   restoreStep,
   setStepText,
+  splitStep,
   STEP_TEXT_MAX,
   stepIngredients,
+  stepRoom,
   stepToRemove,
   type RemovedStep,
 } from '@/services/recipeEditor'
@@ -26,6 +29,7 @@ import IngredientInput from './IngredientInput.vue'
 import IngredientRow from './IngredientRow.vue'
 import MoveTargets from './MoveTargets.vue'
 import PasteLinesDialog from './PasteLinesDialog.vue'
+import SplitCard from './SplitCard.vue'
 import StepBadge from './StepBadge.vue'
 
 // The open step: its text, its ingredients and the field for more. From two
@@ -33,6 +37,7 @@ import StepBadge from './StepBadge.vue'
 // arrow and a live region says where the step is now. A deleted step can
 // come back by "Undo" in a toast, until the steps view closes. While an
 // ingredient is corrected, the numbers of the other steps move it there (#651).
+// A pasted text with several steps can be split into them (#650).
 const props = defineProps<{ index: number }>()
 
 const { t } = useI18n()
@@ -42,6 +47,8 @@ const section = useTemplateRef<HTMLElement>('section')
 const textarea = useTemplateRef<HTMLTextAreaElement>('textarea')
 const lineInput = useTemplateRef<InstanceType<typeof IngredientInput>>('lineInput')
 const entry = useTemplateRef<HTMLElement>('entry')
+const heading = useTemplateRef<HTMLElement>('heading')
+const splitCard = useTemplateRef<InstanceType<typeof SplitCard>>('splitCard')
 const announcement = ref('')
 const undoable = useUndoChange()
 const textErrorId = useId()
@@ -64,8 +71,15 @@ const isLast = computed(() => props.index === steps.value.length - 1)
 
 const text = computed({
   get: () => steps.value[props.index] ?? '',
-  set: (value: string) => draft.change(setStepText(draft.content.value, props.index, value)),
+  set: (value: string) => {
+    const before = text.value
+    draft.change(setStepText(draft.content.value, props.index, value))
+    pasting.onChange(before, value)
+  },
 })
+
+const pasting = usePastedSteps(() => props.index, text)
+const { pasted } = pasting
 
 // What a try to save found missing here: a text for this step, or any ingredient.
 const textMissing = computed(
@@ -146,11 +160,10 @@ function removeAt(index: number) {
 }
 
 // Not for one deleted while its line is in the field: nothing is left to move.
-const moving = computed(
-  () =>
-    hasTools.value &&
-    ingredients.value.some((e) => e.ingredient === draft.correction.value?.ingredient),
+const correctsHere = computed(() =>
+  ingredients.value.some((e) => e.ingredient === draft.correction.value?.ingredient),
 )
+const moving = computed(() => hasTools.value && correctsHere.value)
 
 // The field and the numbers come into view together, also once the keyboard
 // has taken its half of the screen.
@@ -162,6 +175,69 @@ watch(
   },
   { flush: 'post' },
 )
+
+// Said and in view once it is there; the focus stays in the text.
+watch(
+  pasted,
+  (now, before) => {
+    if (now && !before) void announce(splitCard.value?.spoken ?? '')
+  },
+  { flush: 'post' },
+)
+watch(
+  [() => pasted.value !== null, keyboardOpen],
+  ([shown]) => {
+    if (shown) splitCard.value?.scrollIntoView()
+  },
+  { flush: 'post' },
+)
+
+// Each part of the pasted text gets a step of its own, and the ingredients go
+// along. The first one is open then. A finger or a mouse gets the focus on its
+// heading, as the text would open the keyboard; after a key it goes to "Undo".
+async function split(event: MouseEvent) {
+  if (!pasted.value) return
+  // New steps make new entries of the ingredients: a correction would lose its
+  // own. One that names no ingredient stays in the field with its message.
+  if (correctsHere.value && lineInput.value?.takeCorrection() === null) return
+  const { parts } = pasted.value
+  const count = ingredients.value.length
+  const { content, unnamed } = splitStep(draft.content.value, props.index, parts)
+  pasting.end()
+  undoable.change(content, {
+    text: t('recipes.editor.split.done', { count: parts.length }),
+    detail: splitDetail(count, unnamed),
+    stays: true,
+    focusAction: isKeyClick(event),
+    onUndone: () => void focusAfterUndo(),
+    focusAfter: () => textarea.value,
+  })
+  if (!isKeyClick(event)) await focusHeading()
+}
+
+function splitDetail(count: number, unnamed: number): string | undefined {
+  if (count === 0) return undefined
+  if (unnamed === 0) return t('recipes.editor.split.doneAll')
+  return t('recipes.editor.split.doneSome', { count: unnamed, n: props.index + 1 }, unnamed)
+}
+
+async function focusHeading() {
+  await nextTick()
+  heading.value?.focus()
+}
+
+// After a key the toasts give the focus to the text (`focusAfter`), one tick
+// after the undo; they leave it alone if it is somewhere else by then.
+async function focusAfterUndo() {
+  await nextTick()
+  await nextTick()
+  if (document.activeElement !== textarea.value) heading.value?.focus()
+}
+
+function keepText() {
+  pasting.end()
+  focusText()
+}
 
 // The row of the ingredient at `index` in the content: here, or the folded row
 // of its step.
@@ -218,7 +294,9 @@ defineExpose({
   <section ref="section" class="step">
     <div class="head">
       <StepBadge :index="index" large />
-      <h2 class="heading">{{ t('recipes.editor.step.heading', { n: index + 1 }) }}</h2>
+      <h2 ref="heading" class="heading" tabindex="-1">
+        {{ t('recipes.editor.step.heading', { n: index + 1 }) }}
+      </h2>
       <span v-if="hasTools" class="tools">
         <button
           type="button"
@@ -264,12 +342,25 @@ defineExpose({
         :maxlength="STEP_TEXT_MAX"
         :aria-invalid="textMissing || undefined"
         :aria-describedby="textMissing ? textErrorId : undefined"
+        @paste="pasting.onPaste"
+        @beforeinput="pasting.onBeforeInput($event as InputEvent)"
       />
     </label>
     <p v-if="textMissing" :id="textErrorId" class="error">
       <BaseIcon name="alert" :size="18" />
       <span>{{ t('recipes.editor.step.textMissing') }}</span>
     </p>
+
+    <SplitCard
+      v-if="pasted"
+      ref="splitCard"
+      :kind="pasted.kind"
+      :count="pasted.parts.length"
+      :free="stepRoom(draft.content.value)"
+      :with-ingredients="ingredients.length > 0"
+      @split="split"
+      @keep="keepText"
+    />
 
     <h3 class="need">
       {{
@@ -434,8 +525,13 @@ defineExpose({
 }
 
 /* Scrolled into view as a whole, clear of the head and the bar of the editor. */
+.heading,
+.offer,
 .entry {
   scroll-margin-block: 5rem 6rem;
+}
+
+.entry {
   display: flex;
   flex-direction: column;
   gap: 0.625rem;
@@ -443,6 +539,8 @@ defineExpose({
 
 /* The bar has two rows with a large font (EditorFooter). */
 @media (width < 18rem) {
+  .heading,
+  .offer,
   .entry {
     scroll-margin-bottom: 9.75rem;
   }
@@ -450,6 +548,8 @@ defineExpose({
 
 /* The head does not stay in a low window (EditorHeader). */
 @media (height < 32rem) {
+  .heading,
+  .offer,
   .entry {
     scroll-margin-top: var(--space-2);
   }

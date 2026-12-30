@@ -30,6 +30,8 @@ export interface ToastOptions {
   icon?: IconName
   /** The label of a button next to the text, e.g. "Undo". */
   actionLabel?: string
+  /** Stays until it is closed, as an error does: for something to check first. */
+  stays?: boolean
   /** A symbol after the label; only a hint shows it. */
   actionIcon?: IconName
   /**
@@ -58,7 +60,7 @@ export interface Toast {
   actionIcon: IconName | null
   focusAction: boolean
   focusAfterAction: (() => HTMLElement | null) | null
-  /** False for errors: they stay until closed. */
+  /** False for errors and `stays`: they stay until closed. */
   timed: boolean
 }
 
@@ -111,7 +113,7 @@ export const useToastsStore = defineStore('toasts', () => {
   /** Shows a toast and returns its ID. A hint is gone at once if the stack is full. */
   function show(options: ToastOptions): number {
     const id = ++nextId
-    const timed = options.kind !== 'error'
+    const timed = options.kind !== 'error' && !options.stays
     toasts.value.push({
       id,
       kind: options.kind,

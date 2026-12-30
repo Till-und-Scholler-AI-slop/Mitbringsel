@@ -6,10 +6,21 @@ import type { RecipeContent } from '@/types/api'
 
 import { useRecipeDraft } from './useRecipeDraft'
 
-/** What the message says, and where the focus goes after "Undo" with a key. */
 export interface UndoMessage {
   text: string
+  detail?: string
+  /** Where the focus goes after "Undo" with a key. */
   focusAfter: () => HTMLElement | null
+  /** Whether the focus goes to "Undo": for a change made with a key. */
+  focusAction?: boolean
+  /**
+   * Stays without an end of its own, for a change the user should look over.
+   * Then it also ends once they type in a field or open another step: it
+   * would lie over the keyboard.
+   */
+  stays?: boolean
+  /** Called after "Undo", with the content as it was before. */
+  onUndone?: () => void
 }
 
 /**
@@ -18,13 +29,14 @@ export interface UndoMessage {
  * that it never takes back anything newer, the message ends with the next
  * change, and once another ingredient is corrected: the correction would lose
  * its ingredient, and the message would lie over the numbers of the steps.
- * It also ends with the component.
+ * It also ends with the component, and when the draft is sent.
  */
 export function useUndoChange() {
   const { t } = useI18n()
   const draft = useRecipeDraft()
   const toasts = useToastsStore()
   let shown: number | null = null
+  let stays = false
 
   function end() {
     if (shown !== null) toasts.close(shown)
@@ -38,20 +50,36 @@ export function useUndoChange() {
     const id = toasts.show({
       kind: 'success',
       text: message.text,
+      detail: message.detail,
+      stays: message.stays,
+      focusAction: message.focusAction,
       actionLabel: t('recipes.editor.step.undo'),
       focusAfterAction: message.focusAfter,
       onEnd: (reason) => {
         if (shown === id) shown = null
-        if (reason === 'action') draft.change(before)
+        if (reason !== 'action') return
+        draft.change(before)
+        message.onUndone?.()
       },
     })
     shown = id
+    stays = message.stays ?? false
+  }
+
+  function endIfStaying() {
+    if (stays) end()
   }
 
   // sync: the message is gone before anything can press its button.
   watch(draft.content, end, { flush: 'sync' })
   watch(draft.correction, (running) => running && end(), { flush: 'sync' })
-  onScopeDispose(end)
+  watch(draft.saving, (saving) => saving && end(), { flush: 'sync' })
+  watch(() => draft.editor.value.active, endIfStaying)
+  document.addEventListener('input', endIfStaying)
+  onScopeDispose(() => {
+    document.removeEventListener('input', endIfStaying)
+    end()
+  })
 
   return { change }
 }

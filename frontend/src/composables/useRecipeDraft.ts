@@ -128,6 +128,8 @@ export interface RecipeDraftControl {
    * clears it.
    */
   rejected: Ref<string | null>
+  /** Whether the draft is being sent (useRecipeSave): a change now would not go with it. */
+  saving: Ref<boolean>
   /** Takes new content (from the functions in recipeEditor.ts) and stores it soon. */
   change(next: RecipeContent): void
   /** Changes the editor state; a new screen is stored at once, the rest soon. */
@@ -181,6 +183,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
   const correction = shallowRef<IngredientCorrection | null>(null)
   const correcting = ref(false)
   const rejected = ref<string | null>(null)
+  const saving = ref(false)
   let pending = false
   // A ref, so `unchanged` turns false with it.
   const closed = ref(false)
@@ -301,6 +304,7 @@ export function provideRecipeDraft(draft: RecipeDraft): RecipeDraftControl {
     gone,
     tried,
     rejected,
+    saving,
     change,
     setEditor,
     flush,

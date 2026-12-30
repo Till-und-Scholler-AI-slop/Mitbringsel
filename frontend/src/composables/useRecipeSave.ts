@@ -87,7 +87,7 @@ export function useRecipeSave(draft: RecipeDraftControl, targets: SaveTargets) {
   const errorText = useErrorText()
   const groups = useGroupsStore()
   const toRecipes = useBackToRecipes()
-  const saving = ref(false)
+  const { saving } = draft
   /** The newest version after a conflict, while its sheet is open. */
   const conflict = shallowRef<Recipe | null>(null)
   /** Whether the sheet for a recipe deleted elsewhere is open. */
