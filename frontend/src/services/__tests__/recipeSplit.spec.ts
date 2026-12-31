@@ -43,7 +43,7 @@ describe('splitText', () => {
     ['more lines below a number', '1. a\nmehr\n2. b', ['a\nmehr', 'b']],
     // Numbers from 1 win over blank lines: both split.
     ['a blank line after the numbers', '1. a\n2. b\n\nc', ['a', 'b', 'c']],
-    ['a blank line before the numbers', 'Zubereitung:\n\n1. a\n2. b', ['Zubereitung:', 'a', 'b']],
+    ['a blank line before the numbers', 'Vorher\n\n1. a\n2. b', ['Vorher', 'a', 'b']],
     ['a blank line among the numbers', '1. a\n2. b\n\n3. c\n4. d', ['a', 'b', 'c', 'd']],
     ['a line before the numbers', 'Vorher\n1. a\n2. b\n\nNachher', ['Vorher', 'a', 'b', 'Nachher']],
     ['a paragraph below a number', '1. a.\nmehr\n\nTipp\n\n2. b.', ['a.\nmehr', 'Tipp', 'b.']],
@@ -73,6 +73,55 @@ describe('splitText', () => {
       '1. Teig kneten.\n\nMit Mehl.\n\n2. Backen.\n\nBei 180 Grad.',
       ['Teig kneten.', 'Mit Mehl.', 'Backen.', 'Bei 180 Grad.'],
     ],
+    // A line with ":" above the first number goes with it (#674).
+    ['a heading above the numbers', 'Zubereitung:\n1. a\n2. b', ['Zubereitung:\na', 'b']],
+    ['one with a blank line below', 'Zubereitung: \n \n1. a\n2. b', ['Zubereitung:\n\na', 'b']],
+    [
+      'only the last of the lines above',
+      'Für 4:\n\nGut.\nZubereitung:\n1. a\n2. b',
+      ['Für 4:', 'Gut.', 'Zubereitung:\na', 'b'],
+    ],
+    [
+      'a heading above numbers on a line of their own',
+      'Zubereitung:\n\n1\n\na\n\n2\n\nb',
+      ['Zubereitung:\n\na', 'b'],
+    ],
+    [
+      'a heading above numbered headings',
+      'Zubereitung:\n\n1. Teig\n\na\n\n2. Soße\n\nb',
+      ['Zubereitung:\n\nTeig\n\na', 'Soße\n\nb'],
+    ],
+    [
+      'a heading above a number that stays',
+      'Zubereitung:\n1. Tag: a\n2. Tag: b',
+      ['Zubereitung:\n1. Tag: a', '2. Tag: b'],
+    ],
+    ['a heading above a number without a text', 'Oje:\n1.\n2. a\n3. b', ['Oje:', 'a', 'b']],
+    // Above a later number only as a paragraph: else it may belong to the step before.
+    [
+      'a heading among the numbers',
+      '1. a\n2. b\n\nFür die Soße:\n\n3. c\n4. d',
+      ['a', 'b', 'Für die Soße:\n\nc', 'd'],
+    ],
+    ['a last line with ":"', '1. a\nSo geht es:\n2. b', ['a\nSo geht es:', 'b']],
+    ['a step that ends with ":"', '1. a:\n\n2. b', ['a:', 'b']],
+    [
+      'a paragraph with ":" below a numbered heading',
+      '1. Teig\n\nMischen:\n\n2. Soße\n\nKochen.',
+      ['Teig\n\nMischen:', 'Soße\n\nKochen.'],
+    ],
+    ['a heading that is not above a number', '1. a\n2. b\n\nTipp:\n\nc', ['a', 'b', 'Tipp:', 'c']],
+    // Without numbers a heading goes with the paragraph below it.
+    ['a heading above paragraphs', 'Zubereitung:\n\na\n\nb', ['Zubereitung:\n\na', 'b']],
+    [
+      'headings above each other',
+      'Zubereitung:\n\nTeig:\n\na\n\nSoße:\n\nb',
+      ['Zubereitung:\n\nTeig:\n\na', 'Soße:\n\nb'],
+    ],
+    ['a paragraph that ends with ":"', 'a\nb:\n\nc\n\nd', ['a\nb:', 'c', 'd']],
+    ['a heading at the end', 'a\n\nb\n\nTipp:', ['a', 'b', 'Tipp:']],
+    ['a line above numbers from 2', 'a\nb:\n2. c\n\n3. d', ['a\nb:\n2. c', '3. d']],
+    ['numbers from 2 with ":"', '2. a:\n\n3. b', ['2. a:', '3. b']],
     // Not every number has a text below, so none is a heading.
     ['steps with a last word', '1. a\n\n2. b\n\n3. c\n\nEnde', ['a', 'b', 'c', 'Ende']],
     [
@@ -113,6 +162,8 @@ describe('splitText', () => {
     ['a ratio', '1:2 Saft und Wasser\n2:1 Mehl und Zucker'],
     ['a sentence on the steps', 'Schritt 1 ist der Teig,\nSchritt 2 ist die Soße'],
     ['a single number', '1. Linsen waschen'],
+    ['a heading and one number', 'Zubereitung:\n1. Linsen waschen'],
+    ['a heading and one paragraph', 'Zubereitung:\n\nLinsen waschen'],
     ['only numbers', '1\n2'],
     ['nothing', ''],
   ])('leaves %s in one piece', (_, text) => {
@@ -194,6 +245,18 @@ describe('splitStep', () => {
     expect(before.steps).toHaveLength(3)
   })
 
+  it('keeps what no step names with the text of the first one, not with its heading alone', () => {
+    const parts = splitText('Zubereitung:\n\n1. Linsen waschen\n2. Tomaten zugeben')
+    const { content: after } = splitStep(before, 1, parts)
+
+    expect(after.steps?.slice(1, 3)).toEqual(['Zubereitung:\n\nLinsen waschen', 'Tomaten zugeben'])
+    expect(after.ingredients.filter((i) => i.step === 2).map((i) => i.name)).toEqual([
+      'Zimt',
+      'rote Linsen',
+      'Tomatenmark',
+    ])
+  })
+
   it('splits only as a whole', () => {
     const almostFull = content(Array<string>(STEPS_MAX - 1).fill('x'), [ing('Salz', 1)])
 
@@ -232,6 +295,8 @@ describe('splitting random texts', () => {
     '🍅',
     'Zwiebeln?',
     '\u00a0',
+    '\nZubereitung:\n',
+    'Für die Soße: \n\n',
   ]
   const NAMES = ['Linsen', 'Tomaten', 'Gemüsebrühe', 'Zwiebel', 'Zimt', '???']
   const written = (text: string) => text.replace(/\s/g, '')
@@ -239,13 +304,15 @@ describe('splitting random texts', () => {
   it('loses no text but the numbers, and no ingredient', () => {
     const next = random(650)
     let split = 0
+    let headed = 0
     for (let run = 0; run < 3000; run++) {
       const text = Array.from({ length: 1 + next(14) }, () => PIECES[next(PIECES.length)]!).join('')
       const parts = splitText(text)
       const numbers = /^\s*(?:1\.|2[.)]|Schritt3:)/
-      // Each part goes on where the one before ended; only numbers may be between.
+      // Each part goes on where the one before ended; only numbers may be
+      // between, also between a heading and its text.
       let rest = written(text)
-      for (const part of parts) {
+      for (const part of parts.flatMap((part) => part.split(/(?<=:)\n+/))) {
         while (!rest.startsWith(written(part)) && numbers.test(rest)) {
           rest = rest.replace(numbers, '')
         }
@@ -256,6 +323,7 @@ describe('splitting random texts', () => {
       expect([text, rest]).toEqual([text, ''])
       if (parts.length < 2) continue
       split++
+      if (/^[^\n]*:\n+[^\n]/.test(parts[0]!)) headed++
       expect(parts.every((part) => part !== '' && part === part.trim())).toBe(true)
 
       const start = content(
@@ -282,5 +350,6 @@ describe('splitting random texts', () => {
       expect(setStepText(after, 0, 'Vorher').ingredients).toEqual(after.ingredients)
     }
     expect(split).toBeGreaterThan(500)
+    expect(headed).toBeGreaterThan(100)
   })
 })
