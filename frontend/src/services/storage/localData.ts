@@ -5,6 +5,7 @@ import { withImageDefaults } from '@/services/recipeImage'
 import type { ImageEntry } from '@/services/recipeImageChange'
 import type { RecipeTitle } from '@/services/recipeOrigin'
 import {
+  isNewer,
   reconciled,
   renewed,
   type SavedCopy,
@@ -137,17 +138,30 @@ export interface LocalData {
   // The recipes of others the user saved (#652), also those that wait to be
   // loaded, in no particular order.
   readSavedRecipes(userId: string): Promise<SavedPlace[] | null>
-  // Brings them to what the server named (`wanted`, all of them): removes the
-  // others, takes over what changed without the text, and makes a place for
-  // new ones. In one transaction on what is stored, so it does not matter
-  // what this tab knew. Answers the places after it.
-  syncSavedRecipes(userId: string, wanted: WantedCopy[]): Promise<SavedPlace[] | null>
+  // Brings them to what the server named when asked at `askedTime` (`wanted`,
+  // all of them): removes the others, takes over what changed without the
+  // text, and makes a place for new ones. In one transaction on what is
+  // stored, so it does not matter what this tab knew. Places newer than the
+  // question stay (isNewer). Answers the places after it, null if they could
+  // not be written, e.g. on a full device: the others are removed even then.
+  syncSavedRecipes(
+    userId: string,
+    wanted: WantedCopy[],
+    askedTime: number,
+  ): Promise<SavedPlace[] | null>
   // Stores a recipe the user just saved, whether it had a place or not.
   addSavedRecipe(userId: string, copy: SavedCopy): Promise<void>
-  // Stores loaded recipes that still have a place. Answers those: the others
-  // were removed since they were asked for, maybe by another tab.
-  renewSavedRecipes(userId: string, loaded: Recipe[]): Promise<SavedCopy[] | null>
-  removeSavedRecipes(userId: string, ids: string[] | 'all'): Promise<void>
+  // Stores recipes loaded with a request sent at `askedTime`, where they still
+  // have a place without a newer text. Answers the places they have after it:
+  // the others were removed since they were asked for, maybe by another tab.
+  renewSavedRecipes(
+    userId: string,
+    loaded: Recipe[],
+    askedTime: number,
+  ): Promise<SavedPlace[] | null>
+  // With `askedTime` because of an answer to a question from then: newer
+  // places stay. Without it (the user did it) they go in any case.
+  removeSavedRecipes(userId: string, ids: string[] | 'all', askedTime?: number): Promise<void>
 
   // The changes of recipe images not sent yet, one entry per recipe.
   readRecipeImages(userId: string, options?: ReadOptions): Promise<ImageEntry[] | null>
@@ -621,6 +635,31 @@ export function createLocalData(
     return safely(action, fallback, run, options)
   }
 
+  // Removes the saved recipes that `goes` picks, except those newer than the
+  // question (`askedTime`) whose answer says so. Without a question, all.
+  function removeSaved(
+    userId: string,
+    goes: (id: string) => boolean,
+    askedTime = Infinity,
+  ): Promise<void> {
+    return onRecipeStore(
+      'savedRecipes',
+      'remove saved recipes',
+      userId,
+      'readwrite',
+      undefined,
+      async (target) => {
+        const ids = (await target.getAllKeys()).filter(goes)
+        await Promise.all(
+          ids.map(async (id) => {
+            const place = await target.get(id)
+            if (place && !isNewer(place, askedTime)) await target.delete(id)
+          }),
+        )
+      },
+    )
+  }
+
   return {
     readMe: (options) =>
       safely('read me', null, async (d) => (await d.get('meta', ME_KEY)) ?? null, options),
@@ -772,9 +811,9 @@ export function createLocalData(
       onRecipeStore('savedRecipes', 'read saved recipes', userId, 'readonly', null, (target) =>
         target.getAll(),
       ),
-    syncSavedRecipes(userId, wanted) {
+    async syncSavedRecipes(userId, wanted, askedTime) {
       const copies = plain(wanted)
-      return onRecipeStore<'savedRecipes', SavedPlace[] | null, 'readwrite'>(
+      const places = await onRecipeStore<'savedRecipes', SavedPlace[] | null, 'readwrite'>(
         'savedRecipes',
         'sync saved recipes',
         userId,
@@ -782,10 +821,10 @@ export function createLocalData(
         null,
         async (target) => {
           const stored = new Map((await target.getAll()).map((place) => [place.id, place]))
-          const places = reconciled([...stored.values()], copies)
-          const kept = new Set(places.map(({ id }) => id))
+          const next = reconciled([...stored.values()], copies, askedTime)
+          const kept = new Set(next.map(({ id }) => id))
           // Most syncs change nothing: only what differs is written.
-          const changed = places.filter((place) => {
+          const changed = next.filter((place) => {
             const before = stored.get(place.id)
             return !before || !sameDetails(before, place)
           })
@@ -793,9 +832,16 @@ export function createLocalData(
             ...[...stored.keys()].filter((id) => !kept.has(id)).map((id) => target.delete(id)),
             ...changed.map((place) => target.put(place)),
           ])
-          return places
+          return next
         },
       )
+      if (places) return places
+      // If a full device refuses what is new, the whole transaction is undone,
+      // the removals too. A recipe the user may no longer read goes all the
+      // same, so once more without writing anything.
+      const named = new Set(copies.map(({ id }) => id))
+      await removeSaved(userId, (id) => !named.has(id), askedTime)
+      return null
     },
     addSavedRecipe(userId, saved) {
       const copy = plain(saved)
@@ -810,36 +856,27 @@ export function createLocalData(
         },
       )
     },
-    renewSavedRecipes(userId, loaded) {
+    renewSavedRecipes(userId, loaded, askedTime) {
       const recipes = plain(loaded)
-      return onRecipeStore<'savedRecipes', SavedCopy[] | null, 'readwrite'>(
+      return onRecipeStore<'savedRecipes', SavedPlace[] | null, 'readwrite'>(
         'savedRecipes',
         'renew saved recipes',
         userId,
         'readwrite',
         null,
         async (target) => {
-          const places = await Promise.all(recipes.map(({ id }) => target.get(id)))
-          const copies = renewed(
-            places.filter((place) => place !== undefined),
-            recipes,
+          const found = await Promise.all(recipes.map(({ id }) => target.get(id)))
+          const before = found.filter((place) => place !== undefined)
+          const places = renewed(before, recipes, askedTime)
+          await Promise.all(
+            places.filter((place) => !before.includes(place)).map((place) => target.put(place)),
           )
-          await Promise.all(copies.map((copy) => target.put(copy)))
-          return copies
+          return places
         },
       )
     },
-    removeSavedRecipes: (userId, ids) =>
-      onRecipeStore(
-        'savedRecipes',
-        'remove saved recipes',
-        userId,
-        'readwrite',
-        undefined,
-        async (target) => {
-          await (ids === 'all' ? target.clear() : Promise.all(ids.map((id) => target.delete(id))))
-        },
-      ),
+    removeSavedRecipes: (userId, ids, askedTime) =>
+      removeSaved(userId, (id) => ids === 'all' || ids.includes(id), askedTime),
 
     readRecipeImages: (userId, options) =>
       onRecipeStore(
