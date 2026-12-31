@@ -888,7 +888,7 @@ describe('localData', () => {
           ...args: Parameters<typeof put>
         ) {
           const request = put.apply(this, args)
-          this.transaction.abort()
+          request.addEventListener('success', () => this.transaction.abort())
           return request
         })
         vi.spyOn(console, 'warn').mockImplementation(() => {})
