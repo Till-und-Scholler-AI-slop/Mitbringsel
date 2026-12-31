@@ -190,13 +190,17 @@ export function withPlainBreaks(text: string): string {
 }
 
 /**
- * The steps a pasted text consists of, by the first rule that fits: blank
- * lines between them; numbers at the start of lines, counting from 1; every
- * line ends a sentence, as a list copied from a web page does. One part, the
- * whole text, if none fits.
+ * The steps a pasted text consists of, by the first rule that fits: numbers at
+ * the start of lines that count from 1 without a gap, where blank lines split
+ * as well; blank lines alone; every line ends a sentence, as a list copied
+ * from a web page does. One part, the whole text, if none fits.
  *
- * The numbers go, but only if they count from 1 without a gap, each starts a
- * part and none belongs to the word after it ("1. Tag"). Nothing else is left out but white space around the parts.
+ * Behind such numbers can be headings ("1. Teig", a blank line, "Mehl
+ * mischen."): then each keeps the paragraph below it.
+ *
+ * The numbers go, but only if they count like that and none belongs to the
+ * word after it ("1. Tag"). Nothing else is left out but white space around
+ * the parts.
  */
 export function splitText(text: string): string[] {
   const whole = [trimSpace(text)]
@@ -206,12 +210,13 @@ export function splitText(text: string): string[] {
     const match = STEP_NUMBER.exec(line)
     return match ? [{ at, length: match[0].length, n: Number(match[1] ?? match[2]) }] : []
   })
+  const hasNumber = new Set(numbered.map(({ at }) => at))
   const isCount = numbered.length > 1 && numbered.every(({ n }, i) => n === i + 1)
   const isCounted = numbered.some(({ at, length }) => COUNTED.test(lines[at]!.slice(length)))
+  const drops = isCount && !isCounted
 
   // The parts that begin at these lines.
   const partsFrom = (starts: number[]): string[] => {
-    const drops = isCount && !isCounted && numbered.every(({ at }) => starts.includes(at))
     return starts
       .map((start, i) => {
         const part = lines.slice(start, starts[i + 1])
@@ -223,10 +228,32 @@ export function splitText(text: string): string[] {
 
   const written = lines.flatMap((line, at) => (isBlank(line) ? [] : [at]))
   const paragraphs = written.filter((at) => at === 0 || isBlank(lines[at - 1]!))
+
+  // The paragraphs below the headings behind the numbers. Only if every number
+  // has one: in "3. Backen", a blank line, "Guten Appetit" the last step is no
+  // heading, and the numbers before it show that.
+  const belowHeadings = (): number[] => {
+    const below = numbered.map(({ at, length }) => {
+      const heading = lines[at]!.slice(length)
+      const next = written[written.indexOf(at) + 1]
+      const isHeading = !SENTENCE_END.test(trimSpace(heading))
+      const isText = next !== undefined && paragraphs.includes(next) && !hasNumber.has(next)
+      return isHeading && isText ? [next] : []
+    })
+    return below.every((found) => found.length > 0) ? below.flat() : []
+  }
+
   let starts = paragraphs
-  if (paragraphs.length < 2) {
-    if (isCount && numbered[0]!.at === written[0]) starts = numbered.map(({ at }) => at)
-    else if (written.every((at) => SENTENCE_END.test(trimSpace(lines[at]!)))) starts = written
+  if (isCount) {
+    const below = belowHeadings()
+    starts = written.filter(
+      (at) => hasNumber.has(at) || (paragraphs.includes(at) && !below.includes(at)),
+    )
+  } else if (
+    paragraphs.length < 2 &&
+    written.every((at) => SENTENCE_END.test(trimSpace(lines[at]!)))
+  ) {
+    starts = written
   }
   const parts = partsFrom(starts)
   return parts.length > 1 ? parts : whole

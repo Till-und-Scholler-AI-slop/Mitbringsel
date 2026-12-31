@@ -41,12 +41,53 @@ describe('splitText', () => {
     ['Step 1', 'Step 1\na\nStep 2\nb', ['a', 'b']],
     ['only the number on a line', '1\na\n2\nb', ['a', 'b']],
     ['more lines below a number', '1. a\nmehr\n2. b', ['a\nmehr', 'b']],
+    // Numbers from 1 win over blank lines: both split.
+    ['a blank line after the numbers', '1. a\n2. b\n\nc', ['a', 'b', 'c']],
+    ['a blank line before the numbers', 'Zubereitung:\n\n1. a\n2. b', ['Zubereitung:', 'a', 'b']],
+    ['a blank line among the numbers', '1. a\n2. b\n\n3. c\n4. d', ['a', 'b', 'c', 'd']],
+    ['a line before the numbers', 'Vorher\n1. a\n2. b\n\nNachher', ['Vorher', 'a', 'b', 'Nachher']],
+    ['a paragraph below a number', '1. a.\nmehr\n\nTipp\n\n2. b.', ['a.\nmehr', 'Tipp', 'b.']],
+    [
+      '1. Tag and a blank line',
+      '1. Tag: a\n2. Tag: b\n\nGuten Appetit',
+      ['1. Tag: a', '2. Tag: b', 'Guten Appetit'],
+    ],
+    // A heading behind every number keeps its text.
+    [
+      'numbered headings',
+      '1. Teig\n\nMehl mischen.\n\n2. Soße:\n\nTomaten kochen.',
+      ['Teig\n\nMehl mischen.', 'Soße:\n\nTomaten kochen.'],
+    ],
+    [
+      'numbered headings with more than one paragraph',
+      'Vorher\n\n1. Teig\n\na\n\nb\n\n2. Soße\n\nc\nd\n\nGuten Appetit',
+      ['Vorher', 'Teig\n\na', 'b', 'Soße\n\nc\nd', 'Guten Appetit'],
+    ],
+    [
+      'headings with a number that belongs to them',
+      '1. Tag\n\nAnsetzen\n\n2. Tag\n\nBacken',
+      ['1. Tag\n\nAnsetzen', '2. Tag\n\nBacken'],
+    ],
+    [
+      'numbered sentences with a paragraph each',
+      '1. Teig kneten.\n\nMit Mehl.\n\n2. Backen.\n\nBei 180 Grad.',
+      ['Teig kneten.', 'Mit Mehl.', 'Backen.', 'Bei 180 Grad.'],
+    ],
+    // Not every number has a text below, so none is a heading.
+    ['steps with a last word', '1. a\n\n2. b\n\n3. c\n\nEnde', ['a', 'b', 'c', 'Ende']],
+    [
+      'steps of two lines with a last word',
+      '1. a\nmehr\n2. b\nmehr\n3. c\n\nEnde',
+      ['a\nmehr', 'b\nmehr', 'c', 'Ende'],
+    ],
     // Every line is a sentence.
     ['sentences', 'Linsen waschen.\nFertig!\nOder?', ['Linsen waschen.', 'Fertig!', 'Oder?']],
     ['a quote or bracket at the end', 'Sag „ja.“\n(Oder nicht.)', ['Sag „ja.“', '(Oder nicht.)']],
     // Numbers that do not count from 1 stay.
     ['a gap', '1. a.\n3. b.', ['1. a.', '3. b.']],
     ['from 2', '2. a\n\n3. b', ['2. a', '3. b']],
+    ['a gap and a blank line', '1. a\n3. b\n\nc', ['1. a\n3. b', 'c']],
+    ['numbers that start again', '1. a\n2. b\n\n1. c\n2. d', ['1. a\n2. b', '1. c\n2. d']],
     [
       '180 Grad',
       '180 Grad vorheizen.\n20 Minuten backen.',
@@ -59,12 +100,6 @@ describe('splitText', () => {
       'Schritt 1-2 Stunden',
       'Schritt 1-2 Stunden vorher: Teig\n\nSchritt 2-3 Stunden: gehen',
       ['Schritt 1-2 Stunden vorher: Teig', 'Schritt 2-3 Stunden: gehen'],
-    ],
-    ['a number only in front of some parts', '1. a\n2. b\n\nc', ['1. a\n2. b', 'c']],
-    [
-      'numbers inside a paragraph',
-      'Vorher\n1. a\n2. b\n\nNachher',
-      ['Vorher\n1. a\n2. b', 'Nachher'],
     ],
   ])('splits at %s', (_, text, want) => {
     expect(splitText(text)).toEqual(want)
@@ -181,6 +216,8 @@ describe('splitting random texts', () => {
   const PIECES = [
     'Linsen waschen.',
     'Die Tomaten',
+    '\n\n1. ',
+    '\n2. ',
     '180 Grad vorheizen',
     '1.',
     '2) ',
@@ -205,7 +242,7 @@ describe('splitting random texts', () => {
     for (let run = 0; run < 3000; run++) {
       const text = Array.from({ length: 1 + next(14) }, () => PIECES[next(PIECES.length)]!).join('')
       const parts = splitText(text)
-      const numbers = /^\s*(?:1\.|2\)|Schritt3:)/
+      const numbers = /^\s*(?:1\.|2[.)]|Schritt3:)/
       // Each part goes on where the one before ended; only numbers may be between.
       let rest = written(text)
       for (const part of parts) {
