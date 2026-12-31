@@ -146,7 +146,13 @@ describe('IngredientSlip', () => {
     { name: 'without a unit', lines: [{ quantity: 0.333 }], want: '⅓' },
     { name: 'in English', locale: 'en', lines: [{ quantity: 0.333, unit: 'can' }], want: '⅓ can' },
     { name: 'but not 0.33', lines: [{ quantity: 0.33, unit: 'l' }], want: '0,33 l' },
-  ])('writes thirds as the recipe view does: $name (#601)', ({ locale, lines, want }) => {
+    { name: 'an eighth (#668)', lines: [{ quantity: 0.125, unit: 'l' }], want: '⅛ l' },
+    {
+      name: 'an eighth in a range (#668)',
+      lines: [{ quantity: 0.125, unit: 'l', note: '⅛–¼' }],
+      want: '⅛–¼ l',
+    },
+  ])('writes fractions as the recipe view does: $name (#601)', ({ locale, lines, want }) => {
     const wrapper = mountSlip(
       {
         steps: lines.map(() => 'A'),

@@ -92,8 +92,11 @@ const GLYPH_OF = new Map<number, string>([
   [0.333, '⅓'],
   [0.667, '⅔'],
 ])
-// Only the editor writes it, and only alone, not "1⅛" (quantityText).
-const EIGHTH = 0.125
+// Written only alone, not "1⅛", and only in the recipe: by the editor
+// (quantityText), the recipe view and the slip (recipeScale.ts). In the notes
+// on the shopping list it stays "0,125", so formatQuantity leaves it out.
+export const EIGHTH = 0.125
+export const EIGHTH_GLYPH = '⅛'
 
 // A plain number: digits, optionally with one decimal or thousands sign.
 const PLAIN = String.raw`\d+(?:[.,]\d+)?`
@@ -399,7 +402,9 @@ export function quantityText(
   const { quantity, unit } = ingredient
   if (quantity === null || quantity === undefined) return ''
   const number =
-    roundToItem(quantity) === EIGHTH ? '⅛' : formatQuantity(quantity, format.decimalSeparator)
+    roundToItem(quantity) === EIGHTH
+      ? EIGHTH_GLYPH
+      : formatQuantity(quantity, format.decimalSeparator)
   return withUnitWord(number, quantity, unit, format)
 }
 

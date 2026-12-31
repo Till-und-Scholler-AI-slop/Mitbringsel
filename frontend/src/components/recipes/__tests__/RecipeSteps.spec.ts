@@ -222,6 +222,18 @@ describe('RecipeSteps, what each step needs', () => {
     expect(wrapper.find('.scaled').exists()).toBe(false)
   })
 
+  it('writes an eighth as a fraction, also one that the servings make (#668)', async () => {
+    const milk = [
+      ing('Milch', 1, { quantity: 0.125, unit: 'l' }),
+      ing('Sahne', 2, { quantity: 0.25, unit: 'l' }),
+    ]
+    await mountSteps('de', { servings: 4, steps: ['Verrühren.', 'Kühlen.'], ingredients: milk })
+    expect(lines()).toEqual(['⅛ l Milch', '¼ l Sahne'])
+
+    await wrapper.setProps({ servings: 2 })
+    expect(lines()).toEqual(['0,06 l Milch', '⅛ l Sahne'])
+  })
+
   it.each([
     ['de', 1, 3, 'Mengen für 3 statt 1 Portion'],
     ['de', 3, 1, 'Mengen für 1 statt 3 Portionen'],
