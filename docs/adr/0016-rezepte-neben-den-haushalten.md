@@ -32,7 +32,7 @@ Randbedingungen:
 | N1 Einstieg | Karte in der heutigen `StartView`, nicht auf #230 warten | 2026-12-15 |
 | N2 Konto löschen | alle Rezepte des Nutzers werden gelöscht, auch öffentliche | 2026-12-15 |
 | N3 Vorauswahl | neue Rezepte starten mit „Meine Haushalte“ | 2026-12-15 |
-| N4 Gerät | nur die **eigenen** Rezepte liegen auf dem Gerät; alles andere braucht Netz | 2026-12-15 |
+| N4 Gerät | nur die **eigenen** Rezepte liegen auf dem Gerät; alles andere braucht Netz. Geändert am 2026-12-30: auch gemerkte, ohne Bilder ([Nachtrag #652](#nachtrag-652-gemerkte-rezepte-ohne-netz)) | 2026-12-15 |
 | N5 Live-Events | keine für Rezepte; Abgleich an festen Punkten | 2026-12-15 |
 | N6 Übernehmen | Merken und Kopieren; eine Kopie darf wieder öffentlich werden, mit Herkunftszeile | 2026-12-15 |
 | N7–N12 (Phase B) | ein Anzeigename, Bewertung als Schnitt (Phase C), Melden mit Automatik ab 3 Meldungen, Katalog nur mit Login, Suche per `tsvector`, Sprache am Rezept | 2026-12-15 |
@@ -94,3 +94,90 @@ Verworfene Alternativen:
 - **Die Oberfläche bleibt frei:** Ein anderer Editor-Weg, eine andere Bereichs-Variante oder Ansicht ändert weder Schema noch API; das Feld `step` bleibt dann leer.
 - **Konto löschen** entfernt per `ON DELETE CASCADE` alle Rezepte des Nutzers samt Zutaten und Merk-Einträgen; Kopien anderer verlieren nur ihren Verweis (`copied_from_id` wird `NULL`).
 - **Neue Fehlercodes** (`RECIPE_*`, `TOO_MANY_RECIPES`, `TOO_MANY_RECIPE_SAVES`) brauchen Texte in `de.json` und `en.json`.
+
+## Nachtrag #652: Gemerkte Rezepte ohne Netz
+
+Status: akzeptiert (2026-12-31)
+
+Der Owner hat am 2026-12-30 entschieden: „Merken“ heißt auch, dass das Rezept ohne Netz da ist, ohne seine Bilder ([#652](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/652)). Das ändert N4. Wie das geht, hat er am 2026-12-31 angenommen, mit den Antworten [am Ende](#antworten-des-owners). Bis zur Umsetzung gilt der Text oben.
+
+### Entscheidung
+
+1. **Was auf dem Gerät liegt:** von jedem gemerkten, lesbaren Rezept der ganze Text, dazu wann es gemerkt wurde. Vom Bild nur die Angaben (ID, Maße, Ausschnitt), keine Datei: Eine offline begonnene Kopie braucht sie, damit der Server das Bild beim Speichern mitkopiert ([ADR 0018](0018-bilder-fuer-rezepte.md)). `copiedFrom` wird nicht gespeichert, weil darin der Name einer dritten Person steht und die Ansicht ihn bei fremden Rezepten nicht zeigt. Nicht gemerkte Rezepte der Haushalte brauchen weiter Netz.
+2. **Der Server bleibt die einzige Stelle, die entscheidet, wer lesen darf.** `GET /me/recipes` nennt alle Rezepte, die der Nutzer jetzt sehen darf. Was dort nicht mehr als gemerkt steht, löscht das Gerät. Das Gerät erfährt den Grund nicht: Gelöscht, privat gestellt und „kein gemeinsamer Haushalt mehr“ sehen gleich aus, wie bei `404`.
+3. **Teil des vorhandenen Abgleichs**, nach den eigenen Rezepten: Er läuft nach jedem `ready`, beim Öffnen des Bereichs, nach Haushalts-Events und nach „Merken“. Zuerst löscht er, dann lädt er Fehlendes und Geändertes. Neu geladen wird bei einer **anderen** `serverSeq`, nicht nur bei einer höheren, denn an der Kopie ändert hier niemand etwas. Name und Avatar des Autors, die Angaben zum Bild und der Zeitpunkt des Merkens kommen bei jedem Abgleich aus der Sammlung. So bleibt kein alter Name liegen wie bei eigenen Kopien ([#454](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/454)).
+4. **Laden in kleinen Paketen:** nacheinander, je 20 Rezepte, das zuletzt gemerkte zuerst, jedes Paket gleich gespeichert. Scheitert eines, macht der nächste Abgleich dort weiter. Der Abgleich der eigenen Rezepte gilt trotzdem als gelungen.
+5. **Eigener Object Store** `savedRecipes`, ein Eintrag pro Rezept; die Datenbank auf dem Gerät steigt von Version 8 auf 9. Was fehlt oder zu viel ist, entscheidet der Stand **auf dem Gerät**, nicht der im Speicher des Tabs, in einer Transaktion. Damit kommen sich zwei Tabs nicht in die Quere, und eine spät geöffnete Datenbank holt der nächste Abgleich nach (die Lücke aus [#637](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/637) entsteht hier nicht).
+
+### Was mit der Kopie geschieht
+
+| Fall | Auf diesem Gerät | Auf anderen Geräten |
+| --- | --- | --- |
+| Autor löscht das Rezept oder sein Konto | weg beim nächsten Abgleich | ebenso |
+| Autor stellt es auf „Privat“ | weg beim nächsten Abgleich; der Merk-Eintrag bleibt auf dem Server, und das Rezept kommt zurück, wenn es wieder lesbar ist | ebenso |
+| Autor ändert es | neue Fassung beim nächsten Abgleich oder Öffnen | ebenso |
+| Autor verlässt den letzten gemeinsamen Haushalt | `groupChanged` stößt den Abgleich an, danach weg | ebenso |
+| Nutzer verlässt einen Haushalt oder wird entfernt | bei `groupRemoved` alle Kopien sofort weg, noch vor dem Abgleich; der lädt die weiter lesbaren neu | mit Verbindung ebenso, sonst beim nächsten Abgleich |
+| Nutzer merkt es nicht mehr | sofort weg | beim nächsten Abgleich |
+| Öffnen ergibt `404` | sofort weg | beim nächsten Abgleich |
+| Abmelden, eigenes Konto löschen, anderer Nutzer meldet sich an | sofort weg, mit allem anderen; keine Nachfrage, denn es geht nichts verloren | unberührt; nach dem Löschen des Kontos wie heute bei allen Daten |
+| Sitzung läuft ab | bleibt unsichtbar liegen, wie alle Daten heute | unberührt |
+| Gerät ist wochenlang ohne Netz | bleibt lesbar, bis es wieder Verbindung hat | – |
+
+Bei `groupRemoved` löscht der Client schon heute die Namen fremder Rezepte sofort. Er könnte auch selbst ausrechnen, welche Kopien bleiben dürfen, dann stünde die Leseregel aber ein zweites Mal im Client. Alles zu löschen kostet einmal Nachladen, und Haushalte verlässt man selten.
+
+**Was der Autor erwarten darf:** Löscht er ein Rezept oder nimmt es zurück, verschwindet es auf jedem anderen Gerät, sobald die App dort wieder mit dem Server abgleicht. Vorher nicht: Ein Gerät ohne Netz oder mit geschlossener App kann das nicht erfahren. Ohne Live-Events (N5) kann es auch auf einem verbundenen Gerät bis zum nächsten Abgleich dauern. Technisch verhindern lässt sich das Behalten ohnehin nicht, denn wer lesen darf, darf auch kopieren (N6).
+
+Damit stimmen zwei Texte der App nicht mehr ganz: Beim Löschen eines Rezepts steht „Auch weg für alle in …, auch wenn sie es gemerkt haben“, beim Löschen des Kontos etwas Ähnliches ([ADR 0012](0012-kontoloeschung.md)). Beide sollen sagen, dass das auf Geräten ohne Verbindung erst mit der nächsten Verbindung gilt.
+
+### Zahl und Größe
+
+Der Server erlaubt 500 lesbare Merk-Einträge; eine eigene Grenze auf dem Gerät braucht es nicht. Gerechnet mit erzeugten Rezepten, als JSON ohne Kompression:
+
+| Rezept | eines | 30 gemerkte | Paket mit 20 | 500 gemerkte |
+| --- | --- | --- | --- | --- |
+| üblich (12 Zutaten, 6 Schritte) | 3,5 KiB | 0,1 MiB | 70 KiB | 1,7 MiB |
+| lang (25 Zutaten, 12 Schritte) | 10 KiB | 0,3 MiB | 200 KiB | 4,8 MiB |
+| an jeder Grenze | 154 KiB | 4,5 MiB | 3 MiB | 75 MiB |
+
+Die letzte Zeile ist nur theoretisch, erklärt aber die Pakete zu 20: Ein Paket mit 50 solchen Rezepten wäre 7,5 MiB groß, und der Client bricht nach 15 Sekunden ab. Nach dem Update lädt jedes Gerät die schon gemerkten Rezepte einmal.
+
+**Der Browser darf den Speicher leeren.** Safari löscht nach sieben Tagen Nutzung ohne Interaktion mit der Seite alles, was Skripte gespeichert haben; eine Web-App auf dem Home-Bildschirm zählt ihre Tage selbst ([WebKit, 2020](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/)). Auch bei knappem Platz darf ein Browser löschen, solange die Seite nicht um dauerhaften Speicher gebeten hat ([WebKit, 2023](https://webkit.org/blog/14403/updates-to-storage-policy/), [Storage Standard](https://storage.spec.whatwg.org/#storage-pressure)). Das gilt heute schon für eigene Rezepte und Listen. „Ohne Netz da“ ist also der Normalfall, keine Garantie. Dauerhaften Speicher anzufragen ist ein eigenes Thema ([#671](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/671)).
+
+### Was der Nutzer sieht
+
+- **Öffnen:** Die Kopie steht sofort da, auch mit langsamem Netz; die frische Fassung ersetzt sie. Statt des Bildes steht offline die Farbfläche, statt des Avatars stehen die Initialen.
+- **Portionen, Mengen am Schritt, „Auf die Liste“:** wie bei einem eigenen Rezept; die Zutaten warten in der Outbox. Darf der Nutzer das Rezept beim Senden nicht mehr lesen, legt der Server die Artikel trotzdem an, nur ohne Verweis ([ADR 0017](0017-auf-die-liste.md), Punkt 7).
+- **„Kopieren und anpassen“:** geht offline, und der Editor führt danach zum Original zurück, wenn es auf dem Gerät liegt.
+- **Bereich „Gemerkt“:** offline die Kacheln der Rezepte auf dem Gerät mit Farbfläche; Suchen, Sortieren und Filtern gehen. Die Karte „Gemerktes braucht Netz“ bleibt nur, wenn nichts Gemerktes auf dem Gerät liegt. „Haushalte“ braucht weiter Netz. Merken und Entmerken gehen weiter nur online.
+- **Rezept ist beim Zurückkommen weg:** Es fehlt in „Gemerkt“, ohne Meldung. Ist es gerade offen, bleibt es bis zum Verlassen der Seite stehen, mit dem Hinweis, dass es nicht mehr geteilt ist; auf dem Gerät ist es da schon gelöscht. Heute verschwindet ein online geöffnetes fremdes Rezept auch nicht vom Bildschirm.
+- **Nie geladenes Rezept:** weiter „Dieses Rezept ist nicht auf diesem Gerät. Mit Verbindung lädt es.“ Das trifft Rezepte, die nicht gemerkt sind, und selten ein gemerktes, dessen Paket noch fehlte. Wer online auf „Merken“ tippt, hat die geöffnete Fassung sofort auf dem Gerät.
+
+### #453
+
+[#453](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/453) (leere Seite nach „Zurück“ zu einem fremden Rezept ohne Netz) löst sich damit nur für gemerkte Rezepte. Für die übrigen reicht ein kleiner Zusatz an derselben Stelle: Der Store hält die zuletzt geöffneten fremden Rezepte (höchstens 10) nur im Speicher des Tabs. Sie gehen bei `404`, `groupRemoved`, Abmelden und wenn die Sammlung sie nicht mehr nennt. Nach einem Neuladen ohne Netz sind sie weg.
+
+### Was sich ändert
+
+- **API-Vertrag, Server und PostgreSQL:** nichts. `GET /me/recipes` und `GET /recipes?ids=…` reichen. Es gibt keine inkompatible Änderung.
+- **Gerät:** Version 9 mit dem neuen Object Store. Vorhandene Daten bleiben. Wie bei jeder neuen Version kommt ein noch offener alter Tab nicht mehr an die Datenbank, und nach einem Rollback der App läuft die ältere Version nur online ([Offline](../sync/offline.md)). So lange räumt auch niemand die Kopien auf; Abmelden löscht sie trotzdem.
+- **Datenschutzerklärung ([#97](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/97)):** Texte und Namen anderer liegen auf dem Gerät. Rechtlich geprüft ist das hier nicht.
+- **Öffentliche Rezepte (Phase B):** Der Abgleich gilt unverändert, auch für ausgeblendete. ADR 0019 muss prüfen, ob die Verzögerung nach dem Melden reicht. Die Regel aus #453 muss dann neu gefasst werden, weil die Sammlung nicht jedes lesbare Rezept nennt.
+
+### Verworfen
+
+- **Gemerkte in den Store `recipes` legen:** spart die neue Version, aber der Code hält alles darin für eigene Rezepte („Meine“, Bearbeiten, Löschen).
+- **Eigener Abgleich nur für Gemerktes:** eine zweite Anfrage für dasselbe Ergebnis und eine zweite Stelle, die über Löschen entscheidet.
+- **Liste der entfernten Rezepte oder Delta ab einer Nummer:** Die Sammlung ist ohnehin vollständig, und ein Delta ist nicht sicher ([ADR 0006](0006-offline-phase-6.md)).
+- **Live-Event „nicht mehr lesbar“:** widerspricht N5 und erreicht ein Gerät ohne Netz auch nicht.
+- **Alle Rezepte der Haushalte aufs Gerät:** mehr fremde Texte, die niemand ausgewählt hat. Entschieden sind nur die gemerkten.
+- **Antworten der API im Service Worker speichern:** verstößt gegen [ADR 0006](0006-offline-phase-6.md), und das Löschen wäre schwerer zu steuern.
+
+### Antworten des Owners
+
+Alle vom 2026-12-31:
+
+1. **Gerät lange ohne Netz:** Kopien bleiben ohne Frist. Eine Frist (überlegt waren 30 Tage ohne Abgleich) wirkte nur, wenn jemand die App öffnet, und nach der Uhr des Geräts. Listen und Artikel haben auch keine.
+2. **Offenes Rezept, das inzwischen weg ist:** Es bleibt bis zum Verlassen der Seite stehen, mit Hinweis.
+3. **Texte beim Löschen** von Rezept und Konto sagen dazu, dass es auf Geräten ohne Verbindung erst mit der nächsten Verbindung gilt.
+4. **#453** wird ganz gelöst, auch für nicht gemerkte Rezepte, mit den zuletzt geöffneten im Speicher.
