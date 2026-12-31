@@ -97,11 +97,11 @@ Verworfene Alternativen:
 
 ## Nachtrag #652: Gemerkte Rezepte ohne Netz
 
-Status: vorgeschlagen
+Status: akzeptiert (2026-12-31)
 
-Der Owner hat am 2026-12-30 entschieden: „Merken“ heißt auch, dass das Rezept ohne Netz da ist, ohne seine Bilder ([#652](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/652)). Das ändert N4. **Wie** das geht, ist ein Vorschlag; offene Punkte stehen [am Ende](#offen-für-den-owner). Bis zur Umsetzung gilt der Text oben.
+Der Owner hat am 2026-12-30 entschieden: „Merken“ heißt auch, dass das Rezept ohne Netz da ist, ohne seine Bilder ([#652](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/652)). Das ändert N4. Wie das geht, hat er am 2026-12-31 angenommen, mit den Antworten [am Ende](#antworten-des-owners). Bis zur Umsetzung gilt der Text oben.
 
-### Vorschlag
+### Entscheidung
 
 1. **Was auf dem Gerät liegt:** von jedem gemerkten, lesbaren Rezept der ganze Text, dazu wann es gemerkt wurde. Vom Bild nur die Angaben (ID, Maße, Ausschnitt), keine Datei: Eine offline begonnene Kopie braucht sie, damit der Server das Bild beim Speichern mitkopiert ([ADR 0018](0018-bilder-fuer-rezepte.md)). `copiedFrom` wird nicht gespeichert, weil darin der Name einer dritten Person steht und die Ansicht ihn bei fremden Rezepten nicht zeigt. Nicht gemerkte Rezepte der Haushalte brauchen weiter Netz.
 2. **Der Server bleibt die einzige Stelle, die entscheidet, wer lesen darf.** `GET /me/recipes` nennt alle Rezepte, die der Nutzer jetzt sehen darf. Was dort nicht mehr als gemerkt steht, löscht das Gerät. Das Gerät erfährt den Grund nicht: Gelöscht, privat gestellt und „kein gemeinsamer Haushalt mehr“ sehen gleich aus, wie bei `404`.
@@ -155,7 +155,7 @@ Die letzte Zeile ist nur theoretisch, erklärt aber die Pakete zu 20: Ein Paket 
 
 ### #453
 
-[#453](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/453) (leere Seite nach „Zurück“ zu einem fremden Rezept ohne Netz) löst sich damit nur für gemerkte Rezepte. Für die übrigen reicht ein kleiner Zusatz an derselben Stelle: Der Store hält die zuletzt geöffneten fremden Rezepte (Vorschlag: 10) nur im Speicher des Tabs. Sie gehen bei `404`, `groupRemoved`, Abmelden und wenn die Sammlung sie nicht mehr nennt. Nach einem Neuladen ohne Netz sind sie weg.
+[#453](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/453) (leere Seite nach „Zurück“ zu einem fremden Rezept ohne Netz) löst sich damit nur für gemerkte Rezepte. Für die übrigen reicht ein kleiner Zusatz an derselben Stelle: Der Store hält die zuletzt geöffneten fremden Rezepte (höchstens 10) nur im Speicher des Tabs. Sie gehen bei `404`, `groupRemoved`, Abmelden und wenn die Sammlung sie nicht mehr nennt. Nach einem Neuladen ohne Netz sind sie weg.
 
 ### Was sich ändert
 
@@ -173,9 +173,11 @@ Die letzte Zeile ist nur theoretisch, erklärt aber die Pakete zu 20: Ein Paket 
 - **Alle Rezepte der Haushalte aufs Gerät:** mehr fremde Texte, die niemand ausgewählt hat. Entschieden sind nur die gemerkten.
 - **Antworten der API im Service Worker speichern:** verstößt gegen [ADR 0006](0006-offline-phase-6.md), und das Löschen wäre schwerer zu steuern.
 
-### Offen für den Owner
+### Antworten des Owners
 
-1. **Gerät lange ohne Netz:** Kopien ohne Frist behalten (Empfehlung) oder nach 30 Tagen ohne Abgleich löschen? Eine Frist wirkt nur, wenn jemand die App öffnet, und nach der Uhr des Geräts. Listen und Artikel haben auch keine.
-2. **Offenes Rezept, das inzwischen weg ist:** bis zum Verlassen stehen lassen, mit Hinweis (Empfehlung), oder sofort durch „Dieses Rezept gibt es nicht mehr“ ersetzen?
-3. **Texte beim Löschen** von Rezept und Konto um den Hinweis auf Geräte ohne Verbindung ergänzen (Empfehlung) oder lassen?
-4. **#453** gleich ganz lösen, mit den zuletzt geöffneten Rezepten im Speicher (Empfehlung), oder nur für gemerkte?
+Alle vom 2026-12-31:
+
+1. **Gerät lange ohne Netz:** Kopien bleiben ohne Frist. Eine Frist (überlegt waren 30 Tage ohne Abgleich) wirkte nur, wenn jemand die App öffnet, und nach der Uhr des Geräts. Listen und Artikel haben auch keine.
+2. **Offenes Rezept, das inzwischen weg ist:** Es bleibt bis zum Verlassen der Seite stehen, mit Hinweis.
+3. **Texte beim Löschen** von Rezept und Konto sagen dazu, dass es auf Geräten ohne Verbindung erst mit der nächsten Verbindung gilt.
+4. **#453** wird ganz gelöst, auch für nicht gemerkte Rezepte, mit den zuletzt geöffneten im Speicher.
