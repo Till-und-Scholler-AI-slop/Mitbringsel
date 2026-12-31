@@ -1287,7 +1287,7 @@
         "heading": "Schritt {n}",
         "open": "Schritt {n} öffnen",
         "empty": "Noch leer",
-        "ingredients": "ohne Zutaten | {count} Zutat | {count} Zutaten",
+        "ingredients": "ohne Zutaten | {count} Zutat: {names} | {count} Zutaten: {names}",
         "text": "Text von Schritt {n}",
         "firstPlaceholder": "Was machst du zuerst?",
         "nextPlaceholder": "Und dann?",
@@ -1303,6 +1303,11 @@
         "tooMany": "Mehr als {max} Schritte hat ein Rezept nicht.",
         "textMissing": "Dieser Schritt braucht noch einen Text.",
         "addLast": "Neuer Schritt am Ende"
+      },
+      "move": {
+        "label": "In einen anderen Schritt",
+        "to": "Zu Schritt {n}",
+        "done": "{name}: jetzt bei Schritt {n}"
       },
       "ingredient": {
         "label": "Zutat als Zeile eingeben",

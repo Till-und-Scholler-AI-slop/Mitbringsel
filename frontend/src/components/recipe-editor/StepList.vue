@@ -16,6 +16,8 @@ const stepEditor = useTemplateRef<InstanceType<typeof StepEditor>>('stepEditor')
 
 const steps = computed(() => draft.content.value.steps ?? [])
 const active = computed(() => draft.editor.value.active)
+const namesAt = (index: number) =>
+  stepIngredients(draft.content.value, index).map((entry) => entry.ingredient.name)
 
 defineExpose({
   focusText: () => stepEditor.value?.focusText(),
@@ -28,12 +30,7 @@ defineExpose({
 <template>
   <ol class="steps">
     <li v-for="(text, i) in steps.slice(0, active)" :key="`before-${i}`">
-      <StepRow
-        :index="i"
-        :text="text"
-        :ingredient-count="stepIngredients(draft.content.value, i).length"
-        @open="$emit('open', i)"
-      />
+      <StepRow :index="i" :text="text" :ingredients="namesAt(i)" @open="$emit('open', i)" />
     </li>
     <li>
       <StepEditor ref="stepEditor" :index="active" />
@@ -42,7 +39,7 @@ defineExpose({
       <StepRow
         :index="active + 1 + i"
         :text="text"
-        :ingredient-count="stepIngredients(draft.content.value, active + 1 + i).length"
+        :ingredients="namesAt(active + 1 + i)"
         @open="$emit('open', active + 1 + i)"
       />
     </li>

@@ -1287,7 +1287,7 @@
         "heading": "Step {n}",
         "open": "Open step {n}",
         "empty": "Still empty",
-        "ingredients": "no ingredients | {count} ingredient | {count} ingredients",
+        "ingredients": "no ingredients | {count} ingredient: {names} | {count} ingredients: {names}",
         "text": "Text of step {n}",
         "firstPlaceholder": "What do you do first?",
         "nextPlaceholder": "And then?",
@@ -1303,6 +1303,11 @@
         "tooMany": "A recipe has at most {max} steps.",
         "textMissing": "This step still needs a text.",
         "addLast": "New step at the end"
+      },
+      "move": {
+        "label": "To another step",
+        "to": "To step {n}",
+        "done": "{name}: now at step {n}"
       },
       "ingredient": {
         "label": "Type an ingredient as a line",

@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, useId, useTemplateRef } from 'vue'
+import { computed, nextTick, onUnmounted, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseIcon from '@/components/base/BaseIcon.vue'
+import { useKeyboardOpen } from '@/composables/useKeyboardInset'
 import { useRecipeDraft } from '@/composables/useRecipeDraft'
+import { useUndoChange } from '@/composables/useUndoChange'
 import { isKeyClick } from '@/composables/useUnreadPause'
+import { ignoreHeldEnter } from '@/services/heldEnter'
 import {
+  moveIngredient,
   moveStep,
   removeIngredient,
   removeStep,
@@ -20,13 +24,15 @@ import { useToastsStore } from '@/stores/toasts'
 
 import IngredientInput from './IngredientInput.vue'
 import IngredientRow from './IngredientRow.vue'
+import MoveTargets from './MoveTargets.vue'
 import PasteLinesDialog from './PasteLinesDialog.vue'
 import StepBadge from './StepBadge.vue'
 
 // The open step: its text, its ingredients and the field for more. From two
 // steps on it can move up and down and be deleted; the focus stays on the
 // arrow and a live region says where the step is now. A deleted step can
-// come back by "Undo" in a toast, until the steps view closes.
+// come back by "Undo" in a toast, until the steps view closes. While an
+// ingredient is corrected, the numbers of the other steps move it there (#651).
 const props = defineProps<{ index: number }>()
 
 const { t } = useI18n()
@@ -35,7 +41,9 @@ const toasts = useToastsStore()
 const section = useTemplateRef<HTMLElement>('section')
 const textarea = useTemplateRef<HTMLTextAreaElement>('textarea')
 const lineInput = useTemplateRef<InstanceType<typeof IngredientInput>>('lineInput')
+const entry = useTemplateRef<HTMLElement>('entry')
 const announcement = ref('')
+const undoable = useUndoChange()
 const textErrorId = useId()
 
 // A screen reader only speaks a change: the same text again (two pastes of
@@ -137,6 +145,56 @@ function removeAt(index: number) {
   draft.change(removeIngredient(draft.content.value, index))
 }
 
+// Not for one deleted while its line is in the field: nothing is left to move.
+const moving = computed(
+  () =>
+    hasTools.value &&
+    ingredients.value.some((e) => e.ingredient === draft.correction.value?.ingredient),
+)
+
+// The field and the numbers come into view together, also once the keyboard
+// has taken its half of the screen.
+const keyboardOpen = useKeyboardOpen()
+watch(
+  [moving, keyboardOpen],
+  () => {
+    if (moving.value) entry.value?.scrollIntoView?.({ block: 'nearest' })
+  },
+  { flush: 'post' },
+)
+
+// The row of the ingredient at `index` in the content: here, or the folded row
+// of its step.
+function rowOfIngredient(index: number): HTMLElement | null {
+  const at = ingredients.value.findIndex((e) => e.index === index)
+  if (at >= 0) return rowAt(at)
+  const step = draft.content.value.ingredients[index]?.step
+  return rowOf(step ? step - 1 : null)
+}
+
+function rowAt(at: number): HTMLElement | null {
+  return section.value?.querySelectorAll<HTMLElement>('.ingredients .edit')[at] ?? null
+}
+
+// The ingredient being corrected goes to the step at `to`, with what the field
+// says. Its row goes away with the numbers, so the focus takes the row that is
+// in its place now, else the one before, else the field.
+async function moveTo(to: number, event: MouseEvent) {
+  const index = lineInput.value?.takeCorrection() ?? null
+  if (index === null) return
+  const content = draft.content.value
+  const at = ingredients.value.findIndex((e) => e.index === index)
+  undoable.change(moveIngredient(content, index, to), {
+    text: t('recipes.editor.move.done', { name: content.ingredients[index]!.name, n: to + 1 }),
+    focusAfter: () => rowOfIngredient(index),
+  })
+  await nextTick()
+  const row = rowAt(Math.min(at, ingredients.value.length - 1))
+  if (!row) return lineInput.value?.focus()
+  row.focus()
+  if (isKeyClick(event)) ignoreHeldEnter(row)
+}
+
 function focusText() {
   textarea.value?.focus()
 }
@@ -230,14 +288,24 @@ defineExpose({
         @remove="removeAt(entry.index)"
       />
     </ul>
-    <IngredientInput
-      ref="lineInput"
-      :index="index"
-      :placeholder="linePlaceholder"
-      :missing="ingredientsMissing ? t('recipes.editor.ingredient.missing') : null"
-    />
+    <div ref="entry" class="entry">
+      <IngredientInput
+        ref="lineInput"
+        :index="index"
+        :placeholder="linePlaceholder"
+        :missing="ingredientsMissing ? t('recipes.editor.ingredient.missing') : null"
+      />
+      <MoveTargets
+        v-if="moving"
+        :index="index"
+        :step-count="steps.length"
+        @move="moveTo"
+        @cancel="lineInput?.cancelCorrection()"
+      />
+    </div>
     <PasteLinesDialog
       :index="index"
+      :concealed="moving"
       @added="announce(t('recipes.editor.ingredient.addedMany', $event))"
     />
   </section>
@@ -363,6 +431,28 @@ defineExpose({
   letter-spacing: 0.08em;
   line-height: 1.125rem;
   text-transform: uppercase;
+}
+
+/* Scrolled into view as a whole, clear of the head and the bar of the editor. */
+.entry {
+  scroll-margin-block: 5rem 6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+/* The bar has two rows with a large font (EditorFooter). */
+@media (width < 18rem) {
+  .entry {
+    scroll-margin-bottom: 9.75rem;
+  }
+}
+
+/* The head does not stay in a low window (EditorHeader). */
+@media (height < 32rem) {
+  .entry {
+    scroll-margin-top: var(--space-2);
+  }
 }
 
 /* Columns for quantity, name and ×: the quantity column is as wide as the
