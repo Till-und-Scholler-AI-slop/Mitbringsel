@@ -634,7 +634,7 @@ describe('RecipeReadView', () => {
 
       expect(textOf(dialog()?.querySelector('h2'))).toBe('„Linsencurry“ löschen?')
       expect(textOf(dialog()?.querySelector('.message-text'))).toBe(
-        'Auch weg für alle in WG Kaiserstraße und Familie, auch wenn sie es gemerkt haben. Kopien von anderen bleiben. Das lässt sich nicht rückgängig machen.',
+        'Auch weg für alle in WG Kaiserstraße und Familie, auch wenn sie es gemerkt haben. Auf Geräten ohne Verbindung verschwindet es erst mit der nächsten Verbindung. Kopien von anderen bleiben. Das lässt sich nicht rückgängig machen.',
       )
 
       dialog()!.querySelector<HTMLButtonElement>('.confirm')!.click()

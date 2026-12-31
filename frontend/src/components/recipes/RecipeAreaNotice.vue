@@ -16,8 +16,9 @@ import { recipeAreaLocation, type RecipeArea } from './recipeAreas'
 //   ("Eigene da · Haushalte laden …", households and saved only);
 // - empty, with the way on: emptyAll (no recipe anywhere), emptyMine (none
 //   of the user's own), noHousehold, emptyHouseholds, emptySaved;
-// - unreachable: households and saved while offline, with the way to the
-//   own recipes, which are on the device (board "rezepte-bereich2-a-offline").
+// - unreachable: households while offline, and saved if no saved recipe is on
+//   the device, with the way to the own recipes, which are there (board
+//   "rezepte-bereich2-a-offline").
 // A failed load is the view's BaseLoadError: it needs the retry.
 export type RecipeAreaState =
   | 'loading'
@@ -125,7 +126,7 @@ const empty = computed<Empty | null>(() => {
   <div v-else-if="state === 'unreachable'" class="unreachable" role="status">
     <span class="badge"><BaseIcon name="cloudOff" :size="16" /> {{ t('offline.badge') }}</span>
     <p class="unreachable-title">{{ t(`recipes.area.unreachable.${otherArea}`) }}</p>
-    <p class="unreachable-text">{{ t('recipes.area.unreachable.text') }}</p>
+    <p class="unreachable-text">{{ t(`recipes.area.unreachable.${otherArea}Text`) }}</p>
     <RouterLink class="to-mine press-sticker" :to="recipeAreaLocation('mine')" replace>
       {{ t('recipes.area.unreachable.toMine') }}
       <BaseIcon name="chevronRight" :size="18" :stroke-width="2.75" />

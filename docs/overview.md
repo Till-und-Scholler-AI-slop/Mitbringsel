@@ -1,6 +1,6 @@
 # Projektüberblick und Funktionsumfang
 
-Stand: 29.12.2026
+Stand: 31.12.2026
 
 ## Überblick
 
@@ -21,7 +21,7 @@ Die Hierarchie ist: Nutzer gehören zu Gruppen, Gruppen haben mehrere Listen, Li
 
 - Anmeldung ausschließlich über Google Login
 - Profil mit Name und Avatar aus dem Google-Konto, Sprache (de/en) und Theme (hell/dunkel/System) einstellbar
-- Account löschen ([ADR 0012](adr/0012-kontoloeschung.md)): Für jeden Haushalt, den der Nutzer besitzt und mit anderen teilt, wählt er einen Nachfolger, der Owner wird (vorgeschlagen: der älteste Admin, sonst das älteste Mitglied). Haushalte, die nur ihm gehören, werden samt Listen und Artikeln gelöscht, aus allen anderen tritt er aus. Seine Artikel, Aktivitäten und Einladungen in weiterbestehenden Haushalten bleiben als „Gelöschtes Konto“ erhalten. Seine Rezepte werden gelöscht, auch für alle, die sie sehen konnten oder gemerkt haben; Kopien, die andere davon gemacht haben, bleiben.
+- Account löschen ([ADR 0012](adr/0012-kontoloeschung.md)): Für jeden Haushalt, den der Nutzer besitzt und mit anderen teilt, wählt er einen Nachfolger, der Owner wird (vorgeschlagen: der älteste Admin, sonst das älteste Mitglied). Haushalte, die nur ihm gehören, werden samt Listen und Artikeln gelöscht, aus allen anderen tritt er aus. Seine Artikel, Aktivitäten und Einladungen in weiterbestehenden Haushalten bleiben als „Gelöschtes Konto“ erhalten. Seine Rezepte werden gelöscht, auch für alle, die sie sehen konnten oder gemerkt haben, auf Geräten ohne Verbindung erst mit deren nächster; Kopien, die andere davon gemacht haben, bleiben.
 
 **Gruppen**
 
@@ -56,7 +56,7 @@ Die Hierarchie ist: Nutzer gehören zu Gruppen, Gruppen haben mehrere Listen, Li
 - Fremde Rezepte merken oder als eigene Kopie übernehmen.
 - Eine Sammlung aus eigenen, gemerkten und den Rezepten der Mitbewohner, mit Suchen, Sortieren und Filtern.
 - „Auf die Liste“: Zutaten für eine gewählte Portionenzahl auf eine Einkaufsliste übernehmen; gleiche Artikel werden zusammengeführt.
-- Speichern nur online. Ohne Netz sind nur die eigenen Rezepte lesbar, und was man schreibt, bleibt als Entwurf auf dem Gerät; keine Live-Synchronisation für Rezepte.
+- Speichern nur online. Ohne Netz sind die eigenen und die gemerkten Rezepte da, soweit sie auf dem Gerät liegen; gemerkte ohne Bild ([#652](https://github.com/Till-und-Scholler-AI-slop/Mitbringsel/issues/652), noch nicht veröffentlicht). Was man schreibt, bleibt als Entwurf auf dem Gerät; keine Live-Synchronisation für Rezepte.
 - Konto löschen löscht alle eigenen Rezepte (später auch die öffentlichen).
 - Nur geplant (Phase B): öffentlicher Katalog „Entdecken“ mit Melden und Ausblenden.
 

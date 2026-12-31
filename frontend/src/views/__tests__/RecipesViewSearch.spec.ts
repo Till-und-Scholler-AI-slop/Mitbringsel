@@ -6,6 +6,7 @@ import { RouterView, type Router } from 'vue-router'
 import { recipesViewProps } from '@/components/recipes/recipeAreas'
 import { RECIPE_SORTS_STORAGE_KEY, SEARCH_ADDRESS_DELAY_MS } from '@/composables/useRecipeArea'
 import { createAppI18n } from '@/i18n'
+import { asCopy } from '@/services/savedRecipes'
 import { makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
@@ -423,6 +424,35 @@ describe('RecipesView search', () => {
       expect(w.find('.others').exists()).toBe(false)
     })
 
+    it('offline leads to the saved recipes on this device, and searches them', async () => {
+      const copy = recipe({
+        id: 's1',
+        title: 'Spätzle mit Linsen',
+        ingredients: ingredients('Mehl', 'Berglinsen'),
+      })
+      fake.storage.readSavedRecipes.mockResolvedValue([
+        { id: 's1', savedAt: '2026-01-06T10:00:00Z', recipe: asCopy(copy) },
+        {
+          id: 's2',
+          savedAt: '2026-01-07T10:00:00Z',
+          recipe: asCopy(recipe({ id: 's2', title: 'Bananenbrot' })),
+        },
+      ])
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      const w = await mountView('/recipes?q=spätzle')
+
+      const others = w.findAll('.others a')
+      expect(others.map((a) => a.text())).toEqual(['In „Gemerkt“: 1 Treffer'])
+      await others[0]!.trigger('click')
+      await flushPromises()
+
+      expect(titles(w)).toEqual(['Spätzle mit Linsen'])
+      expect(w.get('.total').text()).toBe('1 Treffer in „Gemerkt“')
+      await type(w, 'berglinsen')
+      expect(titles(w)).toEqual(['Spätzle mit Linsen'])
+      expect(marks(w)).toEqual(['Berglinsen'])
+    })
+
     it('speaks English', async () => {
       const w = await mountView('/recipes?q=sp%C3%A4tzle', 'en')
       await flushPromises()
@@ -613,6 +643,26 @@ describe('RecipesView sort', () => {
 
     expect(sortButton(w).attributes('aria-label')).toBe('Sortieren: Neueste zuerst')
     expect(titles(w)[0]).toBe('Linsencurry')
+  })
+
+  it('sorts the saved recipes on this device offline', async () => {
+    const copy = (id: string, title: string, durationMinutes: number, savedAt: string) => ({
+      id,
+      savedAt,
+      recipe: asCopy(recipe({ id, title, durationMinutes })),
+    })
+    fake.storage.readSavedRecipes.mockResolvedValue([
+      copy('s1', 'Zimtschnecken', 90, '2026-01-06T10:00:00Z'),
+      copy('s2', 'Bananenbrot', 60, '2026-01-07T10:00:00Z'),
+      copy('s3', 'Rührei', 10, '2026-01-05T10:00:00Z'),
+    ])
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const w = await mountView('/recipes?area=saved')
+    expect(titles(w)).toEqual(['Bananenbrot', 'Zimtschnecken', 'Rührei'])
+
+    await choose(w, 'Schnellste zuerst')
+
+    expect(titles(w)).toEqual(['Rührei', 'Bananenbrot', 'Zimtschnecken'])
   })
 
   it('sorts without localStorage, for this visit only', async () => {

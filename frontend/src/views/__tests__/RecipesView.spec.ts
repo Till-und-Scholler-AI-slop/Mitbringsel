@@ -6,6 +6,7 @@ import { RouterView, type Router } from 'vue-router'
 import { recipesViewProps } from '@/components/recipes/recipeAreas'
 import { createAppI18n } from '@/i18n'
 import { contentOf, emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
+import { asCopy, type SavedCopy } from '@/services/savedRecipes'
 import { makeGroup, makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter, deferred } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
@@ -65,6 +66,16 @@ function othersRecipe(overrides: Partial<Recipe> = {}): Recipe {
     author: { id: 'u2', displayName: 'Sophie', avatarUrl: null },
     ...overrides,
   })
+}
+
+// A saved recipe as this device keeps it (#652).
+function savedCopy(overrides: Partial<Recipe> = {}, savedAt = '2026-01-05T10:00:00Z'): SavedCopy {
+  const full = othersRecipe(overrides)
+  return { id: full.id, savedAt, recipe: asCopy(full) }
+}
+
+function savedSummary(copy: SavedCopy): RecipeSummary {
+  return { ...summary(copy.recipe, ['saved']), saved: true, savedAt: copy.savedAt }
 }
 
 function content(overrides: Partial<RecipeContent>): RecipeContent {
@@ -593,7 +604,8 @@ describe('RecipesView', () => {
       expect(titles(w)).toEqual(['Bananenbrot', 'Apfelkuchen'])
       expect(tiles(w).map((t) => t.get('.bookmark').text())).toEqual(['saved', 'saved'])
       expect(w.get('.note').text()).toBe(
-        'Saved recipes follow the original: when the author changes it, it changes here too.',
+        'Saved recipes follow the original: when the author changes it, it changes here too. ' +
+          'Without a connection, you see what was last loaded onto this device, without pictures.',
       )
     })
 
@@ -744,7 +756,8 @@ describe('RecipesView', () => {
       const empty = w.get('.empty-state')
       expect(empty.get('h2').text()).toBe('Noch nichts gemerkt')
       expect(empty.text()).toContain(
-        'Öffne ein Rezept aus deinen Haushalten und tippe auf das Lesezeichen.',
+        'Öffne ein Rezept aus deinen Haushalten und tippe auf das Lesezeichen. ' +
+          'Dann hast du es in der Regel auch ohne Netz da.',
       )
       expect(empty.find('a').exists()).toBe(false)
       expect(w.find('.total').exists()).toBe(false)
@@ -815,6 +828,57 @@ describe('RecipesView', () => {
     })
   })
 
+  // Until the collection is known, the copies on this device stand in (#652).
+  describe('copies of saved recipes, online', () => {
+    const bread = savedCopy({ id: 'r8', title: 'Bananenbrot' }, '2026-01-09T10:00:00Z')
+    const cake = savedCopy({ id: 'r9', title: 'Apfelkuchen' }, '2026-01-05T10:00:00Z')
+
+    beforeEach(async () => {
+      fake.storage.readSavedRecipes.mockResolvedValue([cake, bread])
+      await signIn()
+    })
+
+    it('shows them at once and then what the collection names', async () => {
+      const collection = deferred<RecipeSummary[]>()
+      fake.services.recipes.collection.mockReturnValueOnce(collection.promise)
+
+      const w = await mountView('en', '/recipes?area=saved')
+
+      expect(titles(w)).toEqual(['Bananenbrot', 'Apfelkuchen'])
+      expect(status(w).exists()).toBe(false)
+      expect(w.get('.total').text()).toBe('2 recipes')
+      expect(barCounts(w)).toEqual(['0', null, '2'])
+
+      // One was taken back, another one saved on another device.
+      const soup = savedCopy({ id: 'r7', title: 'Suppe' }, '2026-01-10T10:00:00Z')
+      collection.resolve([savedSummary(bread), savedSummary(soup)])
+      await flushPromises()
+
+      expect(titles(w)).toEqual(['Suppe', 'Bananenbrot'])
+      expect(barCounts(w)).toEqual(['0', '0', '2'])
+    })
+
+    it('shows them below the error when the collection does not load', async () => {
+      fake.services.recipes.collection.mockRejectedValue(new Error('boom'))
+
+      const w = await mountView('en', '/recipes?area=saved')
+
+      expect(w.get('[role="alert"]').text()).toContain('The saved recipes could not be loaded.')
+      expect(titles(w)).toEqual(['Bananenbrot', 'Apfelkuchen'])
+      expect(w.find('.unreachable').exists()).toBe(false)
+    })
+
+    it('says that nothing is saved once the collection says so', async () => {
+      fake.services.recipes.collection.mockResolvedValue([])
+
+      const w = await mountView('en', '/recipes?area=saved')
+
+      expect(tiles(w)).toHaveLength(0)
+      expect(w.get('.empty-state h2').text()).toBe('Nothing saved yet')
+      expect(barCounts(w)).toEqual(['0', '0', '0'])
+    })
+  })
+
   describe('offline', () => {
     beforeEach(() => {
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
@@ -830,7 +894,8 @@ describe('RecipesView', () => {
       expect(w.get('.note').text()).toBe(
         'Deine eigenen Rezepte liegen auch offline auf diesem Gerät.',
       )
-      // Dimmed but still links, described as offline; only "Meine" counts.
+      // Dimmed but still links, described as offline; only "Meine" counts:
+      // no saved recipe is on this device.
       expect(barLink(w, 'Haushalte').classes()).toContain('entry--offline')
       expect(barLink(w, 'Gemerkt').classes()).toContain('entry--offline')
       expect(barLink(w, 'Meine').classes()).not.toContain('entry--offline')
@@ -848,18 +913,20 @@ describe('RecipesView', () => {
     })
 
     it.each([
-      ['households', 'Haushalts-Rezepte brauchen Netz'],
-      ['saved', 'Gemerktes braucht Netz'],
-    ])('says %s need a connection and leads to the own recipes', async (area, title) => {
+      [
+        'households',
+        'Haushalts-Rezepte brauchen Netz',
+        'Ohne Verbindung siehst du deine eigenen Rezepte und die gemerkten, die auf diesem Gerät liegen.',
+      ],
+      ['saved', 'Gemerktes braucht Netz', 'Auf diesem Gerät liegt kein gemerktes Rezept.'],
+    ])('says %s need a connection and leads to the own recipes', async (area, title, text) => {
       const w = await mountView('de', `/recipes?area=${area}`)
 
       const card = w.get('.unreachable')
       expect(card.attributes('role')).toBe('status')
       expect(card.text()).toContain('Offline')
       expect(card.get('.unreachable-title').text()).toBe(title)
-      expect(card.text()).toContain(
-        'Ohne Verbindung liegen nur deine eigenen Rezepte auf diesem Gerät.',
-      )
+      expect(card.get('.unreachable-text').text()).toContain(text)
       const link = card.get('a')
       expect(link.text()).toBe('Zu meinen Rezepten')
       expect(link.attributes('href')).toBe('/recipes')
@@ -881,6 +948,90 @@ describe('RecipesView', () => {
 
       expect(tiles(w)).toHaveLength(0)
       expect(w.get('.unreachable-title').text()).toBe('Household recipes need a connection')
+    })
+
+    it('shows the saved recipes on this device, counted, last saved first', async () => {
+      fake.storage.readSavedRecipes.mockResolvedValue([
+        savedCopy({ id: 'r9', title: 'Apfelkuchen' }, '2026-01-05T10:00:00Z'),
+        savedCopy({ id: 'r8', title: 'Bananenbrot' }, '2026-01-09T10:00:00Z'),
+      ])
+
+      const w = await mountView('de', '/recipes?area=saved')
+
+      expect(titles(w)).toEqual(['Bananenbrot', 'Apfelkuchen'])
+      expect(tiles(w).map((t) => t.get('.author-name').text())).toEqual(['Sophie', 'Sophie'])
+      expect(tiles(w).map((t) => t.get('.bookmark').text())).toEqual(['gemerkt', 'gemerkt'])
+      expect(w.find('.unreachable').exists()).toBe(false)
+      expect(w.find('[role="alert"]').exists()).toBe(false)
+      expect(w.get('.total').text()).toBe('2 Rezepte')
+      expect(w.get('.note').text()).toContain(
+        'Ohne Netz siehst du, was zuletzt auf dieses Gerät geladen wurde, ohne Bilder.',
+      )
+      // Not dimmed: it opens, as "Meine" does.
+      expect(barLink(w, 'Gemerkt').classes()).not.toContain('entry--offline')
+      expect(barLink(w, 'Gemerkt').attributes('aria-describedby')).toBeUndefined()
+      expect(barLink(w, 'Haushalte').classes()).toContain('entry--offline')
+      expect(barCounts(w)).toEqual(['0', null, '2'])
+    })
+
+    it('loads, without "needs a connection", until this device was read', async () => {
+      const read = deferred<SavedCopy[] | null>()
+      fake.storage.readSavedRecipes.mockReturnValueOnce(read.promise)
+
+      const w = await mountView('de', '/recipes?area=saved')
+
+      expect(status(w).text()).toContain('Rezepte laden …')
+      expect(w.find('.unreachable').exists()).toBe(false)
+      expect(barLink(w, 'Gemerkt').attributes('aria-describedby')).toBeUndefined()
+
+      read.resolve([savedCopy({ title: 'Bananenbrot' })])
+      await flushPromises()
+
+      expect(titles(w)).toEqual(['Bananenbrot'])
+    })
+
+    it('shows of a collection in memory only what is on this device, and all of it back online', async () => {
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+      await signIn()
+      const here = savedCopy({ id: 'r8', title: 'Bananenbrot' })
+      const missing = savedCopy({ id: 'r9', title: 'Apfelkuchen' })
+      fake.services.recipes.collection.mockResolvedValue([
+        savedSummary(here),
+        savedSummary(missing),
+      ])
+      // The text of the other one does not load.
+      fake.storage.readSavedRecipes.mockResolvedValue([here])
+      fake.services.recipes.getMany.mockRejectedValue(new Error('boom'))
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const w = await mountView('en', '/recipes?area=saved')
+      expect(titles(w)).toEqual(['Apfelkuchen', 'Bananenbrot'])
+
+      onLine.mockReturnValue(false)
+      window.dispatchEvent(new Event('offline'))
+      await flushPromises()
+
+      expect(titles(w)).toEqual(['Bananenbrot'])
+      expect(barCounts(w)).toEqual(['0', null, '1'])
+
+      onLine.mockReturnValue(true)
+      window.dispatchEvent(new Event('online'))
+      await flushPromises()
+
+      expect(titles(w)).toEqual(['Apfelkuchen', 'Bananenbrot'])
+    })
+
+    it('does not say "no recipes" in "Mine" when a saved one has no copy here', async () => {
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+      await signIn()
+      fake.services.recipes.collection.mockResolvedValue([savedSummary(savedCopy())])
+      fake.services.recipes.getMany.mockRejectedValue(new Error('boom'))
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await fake.stores.recipes.sync()
+      onLine.mockReturnValue(false)
+
+      const w = await mountView('de')
+
+      expect(w.get('.empty-state h2').text()).toBe('Noch kein eigenes Rezept')
     })
   })
 })

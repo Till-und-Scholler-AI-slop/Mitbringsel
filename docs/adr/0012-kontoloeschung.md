@@ -50,6 +50,8 @@ Steht der Rezeptname im Verlauf des Haushalts, bleibt er dort wie andere Einträ
 - **Verworfen: alle Einträge nach ID sperren.** Schnell genug, müsste aber an jeder Stelle stehen, die viele Einträge ändert (Konto, Haushalt, Liste, Aufräum-Jobs).
 - **Verworfen: bei einem Deadlock automatisch wiederholen.** Der zweite Versuch gelingt zwar, aber erst nach etwa einer Sekunde. Vor allem fiele eine falsche Sperrreihenfolge nicht mehr auf: Die Tests wären grün, obwohl PostgreSQL einen Deadlock auflösen musste.
 
+**Nachtrag #652 ([ADR 0016](0016-rezepte-neben-den-haushalten.md#nachtrag-652-gemerkte-rezepte-ohne-netz)):** Gemerkte Rezepte liegen jetzt als Kopie auf den Geräten der anderen. Auf dem Server sind sie mit dem Konto sofort weg, auf einem Gerät mit dem nächsten Abgleich. Ein Gerät ohne Netz oder mit geschlossener App zeigt sie bis dahin weiter, ohne Frist. Der Dialog sagt das: „Auf Geräten ohne Verbindung verschwinden sie erst mit der nächsten Verbindung.“ Auf dem Gerät, auf dem das Konto gelöscht wird, gehen die gemerkten Rezepte anderer sofort, wie alle lokalen Daten.
+
 ## Konsequenzen
 
 - **Backups:** Dumps sind bis zu 14 Tage alt ([ADR 0010](0010-offsite-backups-und-alerting.md)). Das Konto ist danach in der Produktivdatenbank sofort weg, in älteren Dumps noch bis zu 14 Tage vorhanden; ein Restore aus einem Dump bringt gelöschte Konten zurück ([Deployment](../deployment.md)). Der Hinweis für die Datenschutzerklärung folgt in #97.

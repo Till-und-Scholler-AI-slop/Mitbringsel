@@ -6,6 +6,7 @@ import { RouterView, type Router } from 'vue-router'
 import { recipesViewProps } from '@/components/recipes/recipeAreas'
 import { SEARCH_ADDRESS_DELAY_MS } from '@/composables/useRecipeArea'
 import { createAppI18n } from '@/i18n'
+import { asCopy } from '@/services/savedRecipes'
 import { makeRecipe, makeUser } from '@/test/fixtures'
 import { createTestRouter } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
@@ -534,6 +535,21 @@ describe('RecipesView filter', () => {
       expect(address()).toBe('/recipes?diet=vegan')
       expect(titles(w)).toEqual(['Linsencurry', 'Kürbissuppe'])
     })
+  })
+
+  it('filters the saved recipes on this device offline', async () => {
+    const copy = (r: Recipe) => ({ id: r.id, savedAt: '2026-01-06T10:00:00Z', recipe: asCopy(r) })
+    fake.storage.readSavedRecipes.mockResolvedValue([
+      copy(recipe({ id: 's1', title: 'Menemen', diets: ['vegetarian'] })),
+      copy(recipe({ id: 's2', title: 'Porridge', diets: ['vegetarian', 'vegan'] })),
+      copy(recipe({ id: 's3', title: 'Gulasch' })),
+    ])
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+    const w = await mountView('/recipes?area=saved&diet=vegan')
+
+    expect(titles(w)).toEqual(['Porridge'])
+    expect(w.get('.total').text()).toBe('1 Treffer in „Gemerkt“, gefiltert')
   })
 
   it('reads the number of filtered hits out 1 s after the last change', async () => {

@@ -42,14 +42,17 @@ import { useGroupsStore } from '@/stores/groups'
 import { useRecipesStore } from '@/stores/recipes'
 
 // The recipes area (#285, PLAN "Rezepte-Bereich"): the areas "Meine"
-// (own recipes and drafts of this device), "Haushalte" and "Gemerkt" (the
-// collection, in memory only) as tiles, with the area bar, the search and
+// (own recipes and drafts of this device), "Haushalte" (the collection, in
+// memory only) and "Gemerkt" as tiles, with the area bar, the search and
 // the sort and the filter (useRecipeArea). Area, search and filter are in
 // the address (`?area=`, `?q=`, `?diet=` …), so reloading and coming back
 // from a recipe keep them; the sort is remembered per area on this device.
-// "Meine" shows what is stored here at once and never a network error; the
-// other two need the server: offline they say so, and a failed sync shows
-// the last collection known with the error, or the error alone. Opening the
+// "Meine" shows what is stored here at once and never a network error.
+// "Haushalte" needs the server and says so offline. "Gemerkt" shows the
+// collection too, but offline and until it is known the copies on this
+// device (#652); offline it only says that it needs the server if there are
+// none. A failed sync shows both with the error above what is known, or the
+// error alone. Opening the
 // page or another area syncs in the background (online, where the server
 // serves recipes, at most once a minute, always after a failed sync).
 //
@@ -110,8 +113,25 @@ onMounted(async () => {
 // does, e.g. after a failed sync.
 watch(area, syncIfStale)
 
+// The collection was answered at least once: it is held in memory only, so
+// before that (offline, first start) households are not known, and of the
+// saved ones only the copies on this device.
+const collectionKnown = computed(
+  () => recipes.collectionStatus === 'ready' || recipes.collection.length > 0,
+)
+
+// Offline also with a collection in memory: only the copies open then.
+const savedCopies = computed(() =>
+  online.value && collectionKnown.value ? null : recipes.savedOnDevice,
+)
+
 const areas = computed(() =>
-  collectionAreas({ mine: recipes.mine, collection: recipes.collection, draftChanges }),
+  collectionAreas({
+    mine: recipes.mine,
+    collection: recipes.collection,
+    savedCopies: savedCopies.value,
+    draftChanges,
+  }),
 )
 const counts = computed(() => areaCounts(areas.value))
 // The area's entries before the search: they decide its notices.
@@ -174,23 +194,26 @@ const sortMenuOptions = computed<SortMenuOption<RecipeSort>[]>(() =>
   }),
 )
 
-// The collection was answered at least once: it is held in memory only, so
-// before that (offline, first start) households and saved are not known.
-const collectionKnown = computed(
-  () => recipes.collectionStatus === 'ready' || recipes.collection.length > 0,
-)
+/**
+ * What is out of reach offline: households, and saved if this device was read
+ * and has no copy.
+ */
+const unreachable = computed<RecipeArea[]>(() => {
+  if (online.value) return []
+  const noCopies = loaded.value && counts.value.saved === 0
+  return noCopies ? ['households', 'saved'] : ['households']
+})
 
-/** Households and saved need the server; offline they are out of reach. */
-const unreachable = computed<RecipeArea[]>(() => (online.value ? [] : ['households', 'saved']))
-
-/** The counts of the bar (desktop): only what is known and can be opened. */
+/**
+ * The counts of the bar (desktop): only what is known and can be opened. As
+ * long as "saved" shows the copies, their number, but no 0: that would say
+ * that nothing is saved.
+ */
 const barCounts = computed(() => {
   const known: Partial<Record<RecipeArea, number>> = {}
   if (loaded.value || counts.value.mine > 0) known.mine = counts.value.mine
-  if (online.value && collectionKnown.value) {
-    known.households = counts.value.households
-    known.saved = counts.value.saved
-  }
+  if (online.value && collectionKnown.value) known.households = counts.value.households
+  if (!savedCopies.value || counts.value.saved > 0) known.saved = counts.value.saved
   return known
 })
 
@@ -201,15 +224,21 @@ const barCounts = computed(() => {
 function mineNotice(): RecipeAreaState | null {
   if (entries.value.length > 0) return null
   if (!loaded.value || recipes.status === 'loading') return 'loading'
-  const { households, saved } = counts.value
-  return recipes.collectionStatus === 'ready' && households + saved === 0 ? 'emptyAll' : 'emptyMine'
+  // Not the counts: offline a saved recipe may have no copy here.
+  const others = recipes.collection.some((s) => !s.relations.includes('mine'))
+  return recipes.collectionStatus === 'ready' && !others ? 'emptyAll' : 'emptyMine'
 }
 
-// Households and saved: offline out of reach, even with entries in memory
-// (their read pages do not open offline). Loading while the collection is
-// not known yet, empty once it is. A failure is `failed`, not a notice.
+// Households: offline out of reach, even with entries in memory (their read
+// pages do not open offline). Saved: only without a copy on this device.
+// Loading while the collection is not known yet, empty once it is. A failure
+// is `failed`, not a notice.
 function otherNotice(other: 'households' | 'saved'): RecipeAreaState | null {
-  if (!online.value) return 'unreachable'
+  if (!online.value) {
+    if (other === 'households') return 'unreachable'
+    if (entries.value.length > 0) return null
+    return loaded.value ? 'unreachable' : 'loading'
+  }
   if (entries.value.length > 0 || recipes.collectionStatus === 'error') return null
   if (!collectionKnown.value) return counts.value.mine > 0 ? 'loadingOthers' : 'loading'
   if (other === 'saved') return 'emptySaved'
@@ -231,8 +260,8 @@ const EMPTY_STATES: readonly RecipeAreaState[] = [
 const empty = computed(() => notice.value !== null && EMPTY_STATES.includes(notice.value))
 
 // The last sync failed: households and saved show the error with "Retry"
-// (above the last collection known, if there is one). "Meine" shows the
-// device's state without an error.
+// (above the last collection known or the copies of the saved ones, if there
+// are any). "Meine" shows the device's state without an error.
 const failed = computed(
   () => area.value !== 'mine' && online.value && recipes.collectionStatus === 'error',
 )
@@ -255,7 +284,7 @@ const totalText = computed(() => {
 })
 
 // No hits here: the other areas with hits for the same search and filter,
-// only those that can be opened now (offline only "Meine").
+// only those that can be opened now (`unreachable`).
 const otherHits = computed(() =>
   narrowed.value && results.value.length === 0
     ? otherAreasWithHits(areas.value, area.value, searchTerm.value, matches.value).filter(

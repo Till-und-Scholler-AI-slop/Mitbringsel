@@ -1,14 +1,19 @@
 // The recipe collection as tiles (#285, PLAN "Rezepte-Bereich"): the
 // entries of the three areas, built from the own recipes and drafts of the
-// recipes store and the summaries of the collection (GET /me/recipes);
-// search in titles and ingredient names with the part to highlight; the
-// sorts. Pure functions: no Vue, no i18n. They return keys and values, the
-// components translate them.
+// recipes store, the summaries of the collection (GET /me/recipes) and the
+// copies of saved recipes on this device; search in titles and ingredient
+// names with the part to highlight; the sorts. Pure functions: no Vue, no
+// i18n. They return keys and values, the components translate them.
 //
 // A view is meant to call them like this:
 //
 //   const areas = computed(() =>
-//     collectionAreas({ mine: store.mine, collection: store.collection, draftChanges }),
+//     collectionAreas({
+//       mine: store.mine,
+//       collection: store.collection,
+//       savedCopies: offline ? store.savedOnDevice : null,
+//       draftChanges,
+//     }),
 //   )
 //   const sorted = computed(() => sortEntries(areas.value[area], sort, locale))
 //   const matches = computed(() => matcherFor(filter))
@@ -25,6 +30,7 @@
 // only runs when the sort or the entries change.
 
 import { trimSpace, type RecipeDraft } from './recipeContent'
+import type { SavedCopy } from './savedRecipes'
 import { matchRange, normalizeForSearch, type MatchRange } from './suggestions'
 import type { MineEntry } from '@/stores/recipes'
 import type {
@@ -92,6 +98,12 @@ export interface CollectionSources {
   /** The summaries of the collection (GET /me/recipes); empty until loaded. */
   collection: readonly RecipeSummary[]
   /**
+   * The copies of saved recipes on this device (recipes store,
+   * `savedOnDevice`), if "saved" is to show these: offline, and until the
+   * collection is known. Without them it comes from the collection.
+   */
+  savedCopies?: readonly SavedCopy[] | null
+  /**
    * Whether a draft changes its saved recipe (`draftChanges` of
    * recipeEditor.ts); passed in, so tests can use a fake.
    */
@@ -147,11 +159,18 @@ function ownEntry(
       folded: folded(title, ingredientNames),
     }
   }
-  if (!recipe) return null
+  return recipe && recipeEntry(recipe, { mine: true, bookmarkedAt: null })
+}
+
+// A recipe this device holds in full: an own one, or the copy of a saved one.
+function recipeEntry(
+  recipe: Recipe,
+  { mine, bookmarkedAt }: Pick<CollectionEntry, 'mine' | 'bookmarkedAt'>,
+): CollectionEntry {
   const ingredientNames = recipe.ingredients.map((i) => i.name)
   return {
-    id,
-    mine: true,
+    id: recipe.id,
+    mine,
     draft: false,
     opensEditor: false,
     title: recipe.title,
@@ -162,7 +181,7 @@ function ownEntry(
     author: recipe.author,
     copiedFrom: recipe.copiedFrom?.authorName ?? null,
     saved: recipe.saved,
-    bookmarkedAt: null,
+    bookmarkedAt,
     createdAt: recipe.createdAt,
     course: recipe.course,
     diets: recipe.diets,
@@ -205,16 +224,19 @@ function summaryEntry(s: RecipeSummary): CollectionEntry {
  * The entries of each area, unsorted: "mine" holds the own recipes and
  * drafts of the store (one tile per recipe, the draft if it changes
  * something), "households" the summaries of household members that are not
- * the user's own, "saved" the saved summaries. A recipe can be in
- * "households" and "saved" at once.
+ * the user's own, "saved" the saved summaries, or the copies on this device
+ * if given (savedCopies). A recipe can be in "households" and "saved" at once.
  */
 export function collectionAreas(sources: CollectionSources): CollectionAreas {
   const mine = sources.mine.flatMap((e) => ownEntry(e, sources.draftChanges) ?? [])
   const households: CollectionEntry[] = []
-  const saved: CollectionEntry[] = []
+  const { savedCopies } = sources
+  const saved = (savedCopies ?? []).map(({ recipe, savedAt }) =>
+    recipeEntry(recipe, { mine: false, bookmarkedAt: savedAt }),
+  )
   for (const s of sources.collection) {
     const inHouseholds = s.relations.includes('household') && !s.relations.includes('mine')
-    const inSaved = s.relations.includes('saved')
+    const inSaved = !savedCopies && s.relations.includes('saved')
     if (!inHouseholds && !inSaved) continue
     const e = summaryEntry(s)
     if (inHouseholds) households.push(e)

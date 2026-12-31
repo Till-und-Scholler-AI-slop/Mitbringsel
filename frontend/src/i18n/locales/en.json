@@ -958,7 +958,7 @@
       "note": {
         "mine": "Your own recipes are on this device, also offline.",
         "households": "From everyone you currently share a household with. To keep one: copy it.",
-        "saved": "Saved recipes follow the original: when the author changes it, it changes here too."
+        "saved": "Saved recipes follow the original: when the author changes it, it changes here too. Without a connection, you see what was last loaded onto this device, without pictures."
       },
       "empty": {
         "all": "No recipes yet",
@@ -971,7 +971,7 @@
         "households": "No recipes from your households yet",
         "householdsText": "When someone in your households shares a recipe, it shows up here.",
         "saved": "Nothing saved yet",
-        "savedText": "Open a recipe from your households and tap the bookmark."
+        "savedText": "Open a recipe from your households and tap the bookmark. It is then usually there without a connection too."
       },
       "loadingOthers": {
         "households": "Yours are here · loading households …",
@@ -980,7 +980,8 @@
       "unreachable": {
         "households": "Household recipes need a connection",
         "saved": "Saved recipes need a connection",
-        "text": "Without a connection, only your own recipes are on this device. Everything else is back as soon as you are online.",
+        "householdsText": "Without a connection, you see your own recipes and the saved ones that are on this device. Everything else is back as soon as you are online.",
+        "savedText": "There is no saved recipe on this device. As soon as you are online, you will see here what you saved.",
         "toMine": "To my recipes"
       },
       "loadFailed": {
@@ -1235,7 +1236,7 @@
     },
     "delete": {
       "title": "Delete “{title}”?",
-      "households": "It will also be gone for everyone in {names}, even if they saved it. Copies others made will stay. This cannot be undone.",
+      "households": "It will also be gone for everyone in {names}, even if they saved it. On devices without a connection, it only disappears with the next connection. Copies others made will stay. This cannot be undone.",
       "final": "This cannot be undone.",
       "keep": "Keep",
       "confirm": "Delete",
@@ -1627,7 +1628,7 @@
       "accountOnly": "Your account and your profile are deleted.",
       "leaveAll": "You leave all households.",
       "activity": "Your items, check marks and activity in the lists stay visible to the others, but appear as “Deleted account”.",
-      "recipes": "Your recipes are deleted, including for everyone who can see them or has saved them. Copies that others made of them remain.",
+      "recipes": "Your recipes are deleted, including for everyone who can see them or has saved them. On devices without a connection, they only disappear with the next connection. Copies that others made of them remain.",
       "irreversible": "This cannot be undone. If you sign in with Google again later, you get a new, empty account."
     },
     "transfers": {
