@@ -403,7 +403,10 @@ export function createLocalData(
       // Runs for a new database (oldVersion 0) and for one of an older app
       // version. Each step adds what its version brought, so an upgrade
       // keeps the data of the steps before.
-      upgrade(database, oldVersion) {
+      upgrade(database, oldVersion, _newVersion, transaction) {
+        // An aborted upgrade rejects openDB. Unhandled here, it would be an
+        // uncaught error on top of that.
+        transaction.done.catch(() => {})
         if (oldVersion < 1) {
           database.createObjectStore('meta')
           database.createObjectStore('groups')
