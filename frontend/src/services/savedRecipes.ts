@@ -10,6 +10,11 @@ export interface SavedCopy {
   id: string
   /** When the user saved it. */
   savedAt: string
+  /**
+   * How recent this is, by the clock of the device: when the server was asked
+   * for it, or when the user saved it here (isNewer).
+   */
+  asOf?: number
   recipe: Recipe
 }
 
@@ -39,16 +44,38 @@ export function asCopy(recipe: Recipe): Recipe {
 }
 
 /**
- * The places after the server named every recipe the user saved and may read
- * (`wanted`). All others go. What can change without a new serverSeq comes
- * from `wanted`. An outdated text stays until the new one is loaded.
+ * Whether the device learned of this place only after the server was asked
+ * (`askedTime`), e.g. in another tab: that older answer neither removes nor
+ * replaces it. A time in the future comes from a clock that was set back since.
+ * It says nothing, or a copy could stay until the clock gets there.
  */
-export function reconciled(places: readonly SavedPlace[], wanted: WantedCopy[]): SavedPlace[] {
-  const held = new Map(places.map((place) => [place.id, place.recipe]))
-  return wanted.map(({ id, savedAt, author, image, imageSeq }) => {
-    const recipe = held.get(id)
-    return { id, savedAt, recipe: recipe ? { ...recipe, author, image, imageSeq } : null }
+export function isNewer({ asOf }: SavedPlace, askedTime: number): boolean {
+  return asOf !== undefined && asOf > askedTime && asOf <= Date.now()
+}
+
+/**
+ * The places after the server, asked at `askedTime`, named every recipe the
+ * user saved and may read (`wanted`). All others go, unless they are newer.
+ * What can change without a new serverSeq comes from `wanted`. An outdated
+ * text stays until the new one is loaded.
+ */
+export function reconciled(
+  places: readonly SavedPlace[],
+  wanted: WantedCopy[],
+  askedTime: number,
+): SavedPlace[] {
+  const held = new Map(places.map((place) => [place.id, place]))
+  const named = wanted.map(({ id, savedAt, author, image, imageSeq }): SavedPlace => {
+    const place = held.get(id)
+    if (!place) return { id, savedAt, asOf: askedTime, recipe: null }
+    return {
+      ...place,
+      savedAt,
+      recipe: place.recipe && { ...place.recipe, author, image, imageSeq },
+    }
   })
+  const ids = new Set(wanted.map(({ id }) => id))
+  return [...named, ...places.filter((place) => !ids.has(place.id) && isNewer(place, askedTime))]
 }
 
 /**
@@ -64,11 +91,22 @@ export function missingFrom(places: readonly SavedPlace[], wanted: WantedCopy[])
     .map(({ id }) => id)
 }
 
-/** The copies that take their place with these loaded recipes; the others have none (SavedPlace). */
-export function renewed(places: readonly SavedPlace[], loaded: Recipe[]): SavedCopy[] {
-  const savedAt = new Map(places.map((place) => [place.id, place.savedAt]))
+/**
+ * The places of these recipes, loaded with a request sent at `askedTime`:
+ * each takes its text, unless it has a newer one. One without a place has none
+ * in the answer either (SavedPlace).
+ */
+export function renewed(
+  places: readonly SavedPlace[],
+  loaded: Recipe[],
+  askedTime: number,
+): SavedPlace[] {
+  const held = new Map(places.map((place) => [place.id, place]))
   return loaded.flatMap((recipe) => {
-    const at = savedAt.get(recipe.id)
-    return at === undefined ? [] : [{ id: recipe.id, savedAt: at, recipe: asCopy(recipe) }]
+    const place = held.get(recipe.id)
+    if (!place) return []
+    return place.recipe && isNewer(place, askedTime)
+      ? [place]
+      : [{ ...place, asOf: askedTime, recipe: asCopy(recipe) }]
   })
 }
