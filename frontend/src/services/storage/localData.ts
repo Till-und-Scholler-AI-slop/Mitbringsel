@@ -4,6 +4,13 @@ import type { RecipeDraft } from '@/services/recipeContent'
 import { withImageDefaults } from '@/services/recipeImage'
 import type { ImageEntry } from '@/services/recipeImageChange'
 import type { RecipeTitle } from '@/services/recipeOrigin'
+import {
+  reconciled,
+  renewed,
+  type SavedCopy,
+  type SavedPlace,
+  type WantedCopy,
+} from '@/services/savedRecipes'
 import { keyBetween } from '@/services/sortKey'
 import {
   addPendingWipe,
@@ -38,7 +45,9 @@ import type {
  * one by one (updateLists), as another tab may know more of them. Next to
  * them it keeps the outbox: the item changes not sent yet, in the order they
  * were made. The user's own recipes and their drafts are kept one entry per
- * recipe instead, so saving one recipe does not write all of them again.
+ * recipe instead, so saving one recipe does not write all of them again. So
+ * are the recipes of others the user saved, in a store of their own: what is
+ * in `recipes` counts as the user's own.
  *
  * Like the signed-in marker, it never throws: without IndexedDB (blocked
  * site data, some private windows) the app keeps working online, it just
@@ -125,6 +134,21 @@ export interface LocalData {
   readRecipeTitles(userId: string): Promise<RecipeTitle[] | null>
   writeRecipeTitles(userId: string, titles: RecipeTitle[]): Promise<void>
 
+  // The recipes of others the user saved (#652), also those that wait to be
+  // loaded, in no particular order.
+  readSavedRecipes(userId: string): Promise<SavedPlace[] | null>
+  // Brings them to what the server named (`wanted`, all of them): removes the
+  // others, takes over what changed without the text, and makes a place for
+  // new ones. In one transaction on what is stored, so it does not matter
+  // what this tab knew. Answers the places after it.
+  syncSavedRecipes(userId: string, wanted: WantedCopy[]): Promise<SavedPlace[] | null>
+  // Stores a recipe the user just saved, whether it had a place or not.
+  addSavedRecipe(userId: string, copy: SavedCopy): Promise<void>
+  // Stores loaded recipes that still have a place. Answers those: the others
+  // were removed since they were asked for, maybe by another tab.
+  renewSavedRecipes(userId: string, loaded: Recipe[]): Promise<SavedCopy[] | null>
+  removeSavedRecipes(userId: string, ids: string[] | 'all'): Promise<void>
+
   // The changes of recipe images not sent yet, one entry per recipe.
   readRecipeImages(userId: string, options?: ReadOptions): Promise<ImageEntry[] | null>
   // Replaces the entry of a recipe with what `change` makes of it (undefined:
@@ -169,7 +193,8 @@ export const LOCAL_DATA_DB_NAME = 'mitbringsel'
 // 6: no new store either: the outbox may hold a setCategory (ADR 0020).
 // 7: added the recipeImages store.
 // 8: added the recipeTitles store.
-export const LOCAL_DATA_DB_VERSION = 8
+// 9: added the savedRecipes store.
+export const LOCAL_DATA_DB_VERSION = 9
 // How long a call waits for the database to open. Opening takes a few
 // milliseconds; only if another tab blocks an upgrade, or holds a transaction
 // that does not end, it may take for ever.
@@ -198,6 +223,7 @@ interface Schema extends DBSchema {
   recipeDrafts: { key: string; value: RecipeDraft } // by recipe ID
   recipeImages: { key: string; value: ImageEntry } // by recipe ID
   recipeTitles: { key: typeof TITLES_KEY; value: RecipeTitle[] }
+  savedRecipes: { key: string; value: SavedPlace } // by recipe ID
 }
 
 // An item as stored on the device: older app versions lacked updatedBy and
@@ -252,7 +278,7 @@ type StoredChange = Omit<OutboxEntry, 'seq'>
 type DataStore =
   'groups' | 'lists' | 'items' | 'outbox' | 'suggestions' | 'recipeTitles' | RecipeStore
 // The stores with one value per recipe.
-type RecipeStore = 'recipes' | 'recipeDrafts' | 'recipeImages'
+type RecipeStore = 'recipes' | 'recipeDrafts' | 'recipeImages' | 'savedRecipes'
 
 type DB = IDBPDatabase<Schema>
 type OutboxStore<Mode extends 'readonly' | 'readwrite'> = IDBPObjectStore<
@@ -282,6 +308,13 @@ function warn(action: string, err: unknown) {
 // proxies (DataCloneError); the data came as JSON, so JSON copies it fully.
 function plain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
+}
+
+// Whether nothing changed but maybe the text, which only comes loaded.
+function sameDetails(a: SavedPlace, b: SavedPlace): boolean {
+  const details = ({ savedAt, recipe }: SavedPlace) =>
+    JSON.stringify([savedAt, recipe?.author, recipe?.image, recipe?.imageSeq])
+  return details(a) === details(b)
 }
 
 // Settles like p, but rejects if that takes longer than ms or giveUp() is
@@ -379,6 +412,9 @@ export function createLocalData(
         }
         if (oldVersion < 8 && version >= 8) {
           database.createObjectStore('recipeTitles')
+        }
+        if (oldVersion < 9 && version >= 9) {
+          database.createObjectStore('savedRecipes', { keyPath: 'id' })
         }
       },
       // Another tab was asked to close its connection and did not. Our own
@@ -731,6 +767,79 @@ export function createLocalData(
 
     readRecipeTitles: (userId) => read('recipeTitles', userId, TITLES_KEY),
     writeRecipeTitles: (userId, titles) => write('recipeTitles', userId, TITLES_KEY, titles),
+
+    readSavedRecipes: (userId) =>
+      onRecipeStore('savedRecipes', 'read saved recipes', userId, 'readonly', null, (target) =>
+        target.getAll(),
+      ),
+    syncSavedRecipes(userId, wanted) {
+      const copies = plain(wanted)
+      return onRecipeStore<'savedRecipes', SavedPlace[] | null, 'readwrite'>(
+        'savedRecipes',
+        'sync saved recipes',
+        userId,
+        'readwrite',
+        null,
+        async (target) => {
+          const stored = new Map((await target.getAll()).map((place) => [place.id, place]))
+          const places = reconciled([...stored.values()], copies)
+          const kept = new Set(places.map(({ id }) => id))
+          // Most syncs change nothing: only what differs is written.
+          const changed = places.filter((place) => {
+            const before = stored.get(place.id)
+            return !before || !sameDetails(before, place)
+          })
+          await Promise.all([
+            ...[...stored.keys()].filter((id) => !kept.has(id)).map((id) => target.delete(id)),
+            ...changed.map((place) => target.put(place)),
+          ])
+          return places
+        },
+      )
+    },
+    addSavedRecipe(userId, saved) {
+      const copy = plain(saved)
+      return onRecipeStore(
+        'savedRecipes',
+        'add saved recipe',
+        userId,
+        'readwrite',
+        undefined,
+        async (target) => {
+          await target.put(copy)
+        },
+      )
+    },
+    renewSavedRecipes(userId, loaded) {
+      const recipes = plain(loaded)
+      return onRecipeStore<'savedRecipes', SavedCopy[] | null, 'readwrite'>(
+        'savedRecipes',
+        'renew saved recipes',
+        userId,
+        'readwrite',
+        null,
+        async (target) => {
+          const places = await Promise.all(recipes.map(({ id }) => target.get(id)))
+          const copies = renewed(
+            places.filter((place) => place !== undefined),
+            recipes,
+          )
+          await Promise.all(copies.map((copy) => target.put(copy)))
+          return copies
+        },
+      )
+    },
+    removeSavedRecipes: (userId, ids) =>
+      onRecipeStore(
+        'savedRecipes',
+        'remove saved recipes',
+        userId,
+        'readwrite',
+        undefined,
+        async (target) => {
+          await (ids === 'all' ? target.clear() : Promise.all(ids.map((id) => target.delete(id))))
+        },
+      ),
 
     readRecipeImages: (userId, options) =>
       onRecipeStore(

@@ -20,6 +20,7 @@ import type { Group, Item, ItemSuggestion, List, MeResponse, Recipe } from '@/ty
 import { emptyRecipeContent, type RecipeDraft } from '@/services/recipeContent'
 
 import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
+import { asCopy, type SavedCopy, type WantedCopy } from '@/services/savedRecipes'
 import { createOutbox, type Outbox, type OutboxChange } from '@/services/sync/outbox'
 import type { ImageEntry } from '@/services/recipeImageChange'
 import { readUnsentData } from '@/services/unsentData'
@@ -97,6 +98,22 @@ function draft(id: string, title: string): RecipeDraft {
     createdAt: '2026-01-01T10:00:00Z',
     updatedAt: '2026-01-01T10:05:00Z',
   }
+}
+
+// Someone else's recipe that Anna saved, as the device keeps it.
+function savedCopy(id: string, title: string, overrides: Partial<Recipe> = {}): SavedCopy {
+  const author = { id: BEN, displayName: 'Ben', avatarUrl: null }
+  return {
+    id,
+    savedAt: '2026-01-05T10:00:00Z',
+    recipe: asCopy(makeRecipe({ id, title, author, ...overrides })),
+  }
+}
+
+// What the server says about it as long as nothing changed.
+function wantedCopy({ id, savedAt, recipe }: SavedCopy): WantedCopy {
+  const { serverSeq, author, image, imageSeq } = recipe
+  return { id, savedAt, serverSeq, author, image, imageSeq }
 }
 
 function imageEntry(id: string): ImageEntry {
@@ -717,6 +734,141 @@ describe('localData', () => {
     expect(await data.readRecipeImages(ANNA)).toEqual([imageEntry(RECIPE)])
   })
 
+  it('upgrades a database of version 8 and keeps its data', async () => {
+    const current = data
+    data = createLocalData(LOCAL_DATA_DB_NAME, 8)
+    await fillForAnna()
+    await data.writeRecipeTitles(ANNA, [{ id: OTHER_RECIPE, title: 'Lasagne' }])
+    await data.updateRecipeImage(ANNA, RECIPE, () => imageEntry(RECIPE))
+    data = current
+
+    expect(await data.readSavedRecipes(ANNA)).toEqual([])
+    expect(await data.readMe()).toEqual(me(ANNA))
+    expect(await data.readGroups(ANNA)).toEqual([group('Home')])
+    expect(await data.readLists(ANNA, GROUP)).toEqual([list('Weekly')])
+    expect(await data.readItems(ANNA, LIST)).toEqual([item('Milk')])
+    expect(await data.readSuggestions(ANNA, GROUP)).toEqual([suggestion('Milk')])
+    expect((await data.readOutbox(ANNA))?.map((e) => e.change)).toEqual([removal('a')])
+    expect(await data.readRecipes(ANNA)).toEqual([recipe(RECIPE, 'Pancakes')])
+    expect(await data.readRecipeDrafts(ANNA)).toEqual([draft(OTHER_RECIPE, 'Soup')])
+    expect(await data.readRecipeTitles(ANNA)).toEqual([{ id: OTHER_RECIPE, title: 'Lasagne' }])
+    expect(await data.readRecipeImages(ANNA)).toEqual([imageEntry(RECIPE)])
+
+    const lasagne = savedCopy(OTHER_RECIPE, 'Lasagne')
+    await data.addSavedRecipe(ANNA, lasagne)
+    expect(await data.readSavedRecipes(ANNA)).toEqual([lasagne])
+  })
+
+  describe('saved recipes', () => {
+    const lasagne = savedCopy(RECIPE, 'Lasagne')
+    const quiche = savedCopy(OTHER_RECIPE, 'Quiche')
+    const place = ({ id, savedAt }: SavedCopy) => ({ id, savedAt, recipe: null })
+
+    beforeEach(() => data.claim(me(ANNA)))
+
+    it('makes places for new ones, stores what is loaded for them, and removes the others', async () => {
+      const wanted = [wantedCopy(lasagne), wantedCopy(quiche)]
+      const places = [place(lasagne), place(quiche)]
+      expect(await data.syncSavedRecipes(ANNA, wanted)).toEqual(places)
+      expect(await data.readSavedRecipes(ANNA)).toEqual(places)
+
+      const loaded = [lasagne.recipe, quiche.recipe]
+      expect(await data.renewSavedRecipes(ANNA, loaded)).toEqual([lasagne, quiche])
+      expect(byId(await data.readSavedRecipes(ANNA))).toEqual([lasagne, quiche])
+
+      expect(await data.syncSavedRecipes(ANNA, [wantedCopy(quiche)])).toEqual([quiche])
+      expect(await data.readSavedRecipes(ANNA)).toEqual([quiche])
+    })
+
+    it('takes over author, image and time without the text', async () => {
+      await data.addSavedRecipe(ANNA, lasagne)
+      const changed: WantedCopy = {
+        ...wantedCopy(lasagne),
+        savedAt: '2026-01-06T10:00:00Z',
+        serverSeq: lasagne.recipe.serverSeq + 1,
+        author: { id: BEN, displayName: 'Benno', avatarUrl: 'https://example.com/b.png' },
+        image: { id: 'i1', width: 4, height: 3, focusX: 0.5, focusY: 0.5, zoom: 1 },
+        imageSeq: 7,
+      }
+
+      await data.syncSavedRecipes(ANNA, [changed])
+
+      const { savedAt, author, image, imageSeq } = changed
+      // Still the old text and its number, until the new one is loaded.
+      expect(await data.readSavedRecipes(ANNA)).toEqual([
+        { id: RECIPE, savedAt, recipe: { ...lasagne.recipe, author, image, imageSeq } },
+      ])
+    })
+
+    it('does not store a late answer for a recipe another tab removed', async () => {
+      const otherTab = createLocalData()
+      await data.syncSavedRecipes(ANNA, [wantedCopy(lasagne), wantedCopy(quiche)])
+      await otherTab.removeSavedRecipes(ANNA, [RECIPE])
+
+      expect(await data.renewSavedRecipes(ANNA, [lasagne.recipe, quiche.recipe])).toEqual([quiche])
+      expect(await otherTab.readSavedRecipes(ANNA)).toEqual([quiche])
+
+      await otherTab.removeSavedRecipes(ANNA, 'all')
+      expect(await data.renewSavedRecipes(ANNA, [quiche.recipe])).toEqual([])
+      expect(await otherTab.readSavedRecipes(ANNA)).toEqual([])
+    })
+
+    it('decides by what another tab stored, not by what this one knew', async () => {
+      const otherTab = createLocalData()
+      expect(await data.syncSavedRecipes(ANNA, [])).toEqual([])
+      await otherTab.addSavedRecipe(ANNA, lasagne)
+
+      const wanted = [wantedCopy(lasagne)]
+      expect(await data.syncSavedRecipes(ANNA, wanted)).toEqual([lasagne])
+      expect(await data.syncSavedRecipes(ANNA, [])).toEqual([])
+      expect(await otherTab.readSavedRecipes(ANNA)).toEqual([])
+    })
+
+    it("stays out of the user's own recipes, in both directions", async () => {
+      const own = recipe(RECIPE, 'Pancakes')
+      await data.writeRecipes(ANNA, [own], [])
+      await data.addSavedRecipe(ANNA, quiche)
+
+      expect(await data.readRecipes(ANNA)).toEqual([own])
+      await data.writeRecipes(ANNA, [], [OTHER_RECIPE])
+      expect(await data.readSavedRecipes(ANNA)).toEqual([quiche])
+      await data.removeSavedRecipes(ANNA, 'all')
+      expect(await data.readRecipes(ANNA)).toEqual([own])
+    })
+
+    it('neither shows nor changes those of another user', async () => {
+      await data.addSavedRecipe(ANNA, lasagne)
+
+      expect(await data.readSavedRecipes(BEN)).toBeNull()
+      expect(await data.syncSavedRecipes(BEN, [])).toBeNull()
+      expect(await data.renewSavedRecipes(BEN, [{ ...lasagne.recipe, title: 'X' }])).toBeNull()
+      await data.addSavedRecipe(BEN, quiche)
+      await data.removeSavedRecipes(BEN, 'all')
+
+      expect(await data.readSavedRecipes(ANNA)).toEqual([lasagne])
+    })
+
+    it('are gone when another user signs in, and after signing out', async () => {
+      await data.addSavedRecipe(ANNA, lasagne)
+      await data.claim(me(BEN))
+      expect(await data.readSavedRecipes(BEN)).toEqual([])
+
+      await data.addSavedRecipe(BEN, lasagne)
+      await data.clear()
+      await data.claim(me(BEN))
+      expect(await data.readSavedRecipes(BEN)).toEqual([])
+    })
+
+    it('stores reactive recipes as plain data', async () => {
+      const state = reactive({ copy: lasagne, wanted: [wantedCopy(lasagne)] })
+      await data.addSavedRecipe(ANNA, state.copy)
+      await data.syncSavedRecipes(ANNA, state.wanted)
+      await data.renewSavedRecipes(ANNA, [state.copy.recipe])
+
+      expect(await data.readSavedRecipes(ANNA)).toEqual([lasagne])
+    })
+  })
+
   describe('recipe images', () => {
     beforeEach(() => data.claim(me(ANNA)))
 
@@ -871,6 +1023,7 @@ describe('localData', () => {
       await fillForAnna()
       await data.updateRecipeImage(ANNA, RECIPE, () => imageEntry(RECIPE))
       await data.writeRecipeTitles(ANNA, [{ id: OTHER_RECIPE, title: 'Soup' }])
+      await data.addSavedRecipe(ANNA, savedCopy(OTHER_RECIPE, 'Soup'))
       const req = indexedDB.open(LOCAL_DATA_DB_NAME, NEWER_VERSION)
       req.onupgradeneeded = () => {
         req.result.createObjectStore('future').put('secret', 'key')
@@ -1346,6 +1499,9 @@ describe('localData', () => {
       await expect(data.writeRecipeDraft(ANNA, draft(RECIPE, 'Soup'))).resolves.toBeUndefined()
       expect(await data.readRecipes(ANNA)).toBeNull()
       expect(await data.readRecipeDrafts(ANNA)).toBeNull()
+      expect(await data.readSavedRecipes(ANNA)).toBeNull()
+      expect(await data.syncSavedRecipes(ANNA, [])).toBeNull()
+      expect(await data.renewSavedRecipes(ANNA, [])).toBeNull()
       expect(warn).not.toHaveBeenCalled()
     })
 
