@@ -1050,7 +1050,7 @@ describe('RecipeEditor, opening again', () => {
         .split(' ')
         .map((id) => document.getElementById(id)?.textContent)
 
-    expect(described('Schritt 1 öffnen')).toEqual(['Zwiebeln würfeln', '1 Zutat'])
+    expect(described('Schritt 1 öffnen')).toEqual(['Zwiebeln würfeln', '1 Zutat: a'])
     expect(described('Name und Portionen ändern')).toEqual(['Linsencurry', 'für 4 Portionen'])
   })
 })

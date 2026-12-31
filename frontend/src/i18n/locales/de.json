@@ -1287,7 +1287,7 @@
         "heading": "Schritt {n}",
         "open": "Schritt {n} öffnen",
         "empty": "Noch leer",
-        "ingredients": "ohne Zutaten | {count} Zutat | {count} Zutaten",
+        "ingredients": "ohne Zutaten | {count} Zutat: {names} | {count} Zutaten: {names}",
         "text": "Text von Schritt {n}",
         "firstPlaceholder": "Was machst du zuerst?",
         "nextPlaceholder": "Und dann?",
@@ -1303,6 +1303,27 @@
         "tooMany": "Mehr als {max} Schritte hat ein Rezept nicht.",
         "textMissing": "Dieser Schritt braucht noch einen Text.",
         "addLast": "Neuer Schritt am Ende"
+      },
+      "split": {
+        "count": "{count} Absätze eingefügt",
+        "hint": "Zutaten kommen zu dem Schritt, der sie nennt.",
+        "action": "In {count} Schritte teilen",
+        "keep": "So lassen",
+        "ok": "OK",
+        "cutTitle": "Zu lang für einen Schritt",
+        "cutText": "Hier fehlt das Ende. In {count} Schritte geteilt passt alles.",
+        "cutFullText": "Hier fehlt das Ende. Zum Teilen ist zu wenig Platz: Ein Rezept hat höchstens {max} Schritte.",
+        "cutLongText": "Hier fehlt das Ende. Ein Schritt hat höchstens {max} Zeichen.",
+        "full": "{count} Absätze, aber zu wenig Platz",
+        "fullText": "Ein Rezept hat höchstens {max} Schritte. Der Text bleibt zusammen. | Ein Rezept hat höchstens {max} Schritte, {free} ist noch frei. Der Text bleibt zusammen. | Ein Rezept hat höchstens {max} Schritte, {free} sind noch frei. Der Text bleibt zusammen.",
+        "done": "In {count} Schritte geteilt",
+        "doneAll": "Schau kurz, ob die Zutaten stimmen.",
+        "doneSome": "1 Zutat kommt im Text nicht vor, sie steht bei Schritt {n}. | {count} Zutaten kommen im Text nicht vor, sie stehen bei Schritt {n}."
+      },
+      "move": {
+        "label": "In einen anderen Schritt",
+        "to": "Zu Schritt {n}",
+        "done": "{name}: jetzt bei Schritt {n}"
       },
       "ingredient": {
         "label": "Zutat als Zeile eingeben",

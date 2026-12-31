@@ -56,6 +56,16 @@ describe('toasts store', () => {
     expect(ends).toEqual(['timeout'])
   })
 
+  it('keeps a toast that stays until it is closed', () => {
+    const store = useToastsStore()
+    const id = store.show({ kind: 'success', text: 'In 3 Schritte geteilt', stays: true })
+
+    vi.advanceTimersByTime(TOAST_DURATION_MS * 10)
+    expect(store.toasts).toMatchObject([{ timed: false, icon: 'check' }])
+    store.close(id)
+    expect(store.toasts).toHaveLength(0)
+  })
+
   it('keeps an error until it is closed', () => {
     const { store, id, ends } = showRecorded('error')
 

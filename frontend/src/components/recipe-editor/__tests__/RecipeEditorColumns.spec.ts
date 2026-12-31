@@ -366,6 +366,21 @@ describe('RecipeEditor in two columns, saving', () => {
     expect(fake.services.recipes.create).not.toHaveBeenCalled()
   })
 
+  // The message lies outside of what is locked: "Undo" would change a draft
+  // that is on its way (#650).
+  it('ends the message after splitting a text once it saves', async () => {
+    await writing({ title: 'x', steps: [''], ingredients: [ing('Mehl', 1)] })
+    fake.services.recipes.create.mockReturnValue(new Promise(() => {}))
+    await typeInto('.step textarea', 'Linsen\n\nTomaten')
+    await click(byText('In 2 Schritte teilen'))
+    expect(toasts()).toHaveLength(1)
+
+    await click(saveButton())
+
+    expect(fake.services.recipes.create).toHaveBeenCalled()
+    expect(toasts()).toEqual([])
+  })
+
   it('locks all but "Speichern" while saving', async () => {
     await writing()
     let done = () => {}

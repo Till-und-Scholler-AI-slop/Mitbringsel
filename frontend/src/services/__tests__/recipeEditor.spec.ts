@@ -16,6 +16,7 @@ import {
   INGREDIENTS_MAX,
   ingredientRoom,
   missingForSave,
+  moveIngredient,
   moveStep,
   removeIngredient,
   removeStep,
@@ -380,6 +381,52 @@ describe('ingredients', () => {
     expect(ingredientRoom(c)).toBe(1)
     expect(addIngredients(c, 0, [line('x'), line('y')])).toBe(c)
     expect(addIngredients(c, 0, [line('x')]).ingredients).toHaveLength(INGREDIENTS_MAX)
+  })
+})
+
+describe('moveIngredient', () => {
+  const steps = ['A', 'B', 'C']
+  const start = content(steps, [
+    ing('Linsen', 1),
+    ing('Butter', 1, { quantity: 50, unit: 'g', note: 'weich', optional: true, section: 'Soße' }),
+    ing('Tomaten', 2),
+    ing('Mehl', 3),
+  ])
+
+  it.each([
+    ['to the end of a later step', 1, 1, ['Linsen 1', 'Tomaten 2', 'Butter 2', 'Mehl 3']],
+    ['to the end of the last step', 0, 2, ['Butter 1', 'Tomaten 2', 'Mehl 3', 'Linsen 3']],
+    ['to the end of an earlier step', 3, 0, ['Linsen 1', 'Butter 1', 'Mehl 1', 'Tomaten 2']],
+  ])('goes %s', (_, index, to, want) => {
+    const next = moveIngredient(start, index, to)
+
+    expect(next.ingredients.map((i) => `${i.name} ${i.step}`)).toEqual(want)
+    expect(next.steps).toEqual(steps)
+  })
+
+  it('goes to a step without ingredients', () => {
+    const next = moveIngredient(content(steps, [ing('Linsen', 1), ing('Mehl', 3)]), 0, 1)
+
+    expect(next.ingredients.map((i) => `${i.name} ${i.step}`)).toEqual(['Linsen 2', 'Mehl 3'])
+  })
+
+  it('changes nothing but the step, and leaves its input alone', () => {
+    const before = structuredClone(start)
+
+    const next = moveIngredient(start, 1, 2)
+
+    expect(next.ingredients.at(-1)).toEqual({ ...before.ingredients[1], step: 3 })
+    expect(start).toEqual(before)
+  })
+
+  it.each([
+    ['its own step', 1, 0],
+    ['a step that is not there', 1, 3],
+    ['a step before the first', 1, -1],
+    ['no ingredient', 4, 1],
+    ['no ingredient before the first', -1, 1],
+  ])('leaves the content as it is for %s', (_, index, to) => {
+    expect(moveIngredient(start, index, to)).toBe(start)
   })
 })
 
