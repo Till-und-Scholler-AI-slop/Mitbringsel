@@ -1010,6 +1010,10 @@
       "loading": "Loading recipe …",
       "gone": "This recipe no longer exists",
       "unavailable": "This recipe is not on this device. It loads with a connection.",
+      "noLongerShared": {
+        "title": "No longer shared with you",
+        "text": "The recipe stays here until you leave this page."
+      },
       "loadFailed": "The recipe could not be loaded.",
       "toList": "To recipes",
       "draft": "Unsaved changes on this device",
