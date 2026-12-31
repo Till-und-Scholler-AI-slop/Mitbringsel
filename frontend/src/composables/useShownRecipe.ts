@@ -8,7 +8,8 @@ import type { Recipe } from '@/types/api'
 /**
  * The recipe a page shows, and where it comes from (#652). An own one follows
  * the store. Someone else's is what the server answered or, before that and
- * offline, its copy on this device.
+ * offline, what the store still has of it: the copy of a saved one on this
+ * device, or one opened a while ago in this tab (#453).
  *
  * The page holds that version itself: the store drops a copy as soon as the
  * recipe is not for this user any more, but a recipe that is open stays until
@@ -23,15 +24,15 @@ export function useShownRecipe(id: () => string) {
 
   /** The last recipe the server answered, own or not. */
   const fetched = shallowRef<Recipe | null>(null)
-  /** The last copy of it this device had. */
-  const copy = shallowRef(recipes.savedRecipe(id()))
+  /** The last version the store had of it, if it is someone else's. */
+  const copy = shallowRef(recipes.heldRecipe(id()))
   /** The server said that the recipe does not exist (for this user). */
   const gone = ref(false)
   const done = ref(false)
   const failedCode = ref<string | null>(null)
 
   watch(
-    () => recipes.savedRecipe(id()),
+    () => recipes.heldRecipe(id()),
     (current) => {
       if (current) copy.value = current
     },
@@ -40,7 +41,7 @@ export function useShownRecipe(id: () => string) {
   /** Forgets all of it, for another ID. */
   function reset() {
     fetched.value = null
-    copy.value = recipes.savedRecipe(id())
+    copy.value = recipes.heldRecipe(id())
     gone.value = false
     done.value = false
     failedCode.value = null

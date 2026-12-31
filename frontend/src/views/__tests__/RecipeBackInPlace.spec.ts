@@ -216,7 +216,25 @@ describe.each([
   })
 })
 
-describe("back to someone else's recipe", () => {
+it("has the position at once without a connection, also in someone else's recipe", async () => {
+  onServer = { r1: recipeBy('u2', 'r1') }
+  await start()
+  await push('/recipes')
+  await push('/recipes/r1')
+  await more(2)
+  scrolledTo(900)
+  await push(LIST)
+  fake.services.recipes.get.mockRejectedValue(new ApiError(ERROR_CODE_NETWORK, 0))
+  setNavigatorOnline(false)
+  window.dispatchEvent(new Event('offline'))
+
+  await go(-1, '/recipes/r1')
+
+  expect(servings()).toBe('für 6 statt 4 Portionen')
+  expect(scrollTo).toHaveBeenLastCalledWith(at(900))
+})
+
+describe('back to a recipe that has to load first', () => {
   beforeEach(async () => {
     onServer = { r1: recipeBy('u2', 'r1') }
     await start()
@@ -225,6 +243,8 @@ describe("back to someone else's recipe", () => {
     await more(2)
     scrolledTo(900)
     await push(LIST)
+    // Not among the last ones opened any more (#453).
+    fake.stores.recipes.reset()
   })
 
   function loading() {

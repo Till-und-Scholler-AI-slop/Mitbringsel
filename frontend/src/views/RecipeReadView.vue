@@ -45,8 +45,8 @@ import type { Recipe } from '@/types/api'
 // sidebar; from 68.75rem (1100px) on the slip stands right of the rest.
 // Every part exists once in all of them, so the chosen servings survive a
 // change of the window's width. It loads the recipe fresh and shows the copy
-// on this device meanwhile and offline, of an own or a saved one. Someone
-// else's that is taken back while it is open stays until the page is left,
+// on this device meanwhile and offline, of an own or a saved one, or someone
+// else's opened before in this tab (#453). Someone else's that is taken back while it is open stays until the page is left,
 // with a hint (useShownRecipe, #652). A draft that was never saved has no
 // page: it opens in the editor. The ID comes as a prop, not from useRoute(),
 // as the page may stay behind a window (App.vue). The router keeps this page
@@ -117,7 +117,7 @@ watch(online, (now) => {
 // recipe again starts from what the recipe says (#538).
 const servings = useChosenServings(() => props.id, recipe)
 // Back to where the page was: only once there is a recipe to scroll. One
-// that is not on this device loads first, any after a reload.
+// the store does not have yet loads first, any after a reload.
 useScrollRestore(
   () => props.id,
   () => recipe.value !== null,

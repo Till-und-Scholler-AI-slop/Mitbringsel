@@ -327,14 +327,49 @@ describe('leaving a copy', () => {
     expect(drafts()).toHaveLength(1)
   })
 
-  // Not saved, so not on this device: its page would be empty.
   it.each([
     ['Als Entwurf behalten', 1],
     ['Entwurf verwerfen', 0],
-  ])('closes to the list offline, not to the original (%s)', async (choice, left) => {
+  ])('closes to an original opened just now, also offline (%s)', async (choice, left) => {
+    const { wrapper, router } = await open('/recipes', '/recipes/r1')
+    fake.services.recipes.get.mockRejectedValue(new ApiError(ERROR_CODE_NETWORK))
+    await goOffline()
+    await copy(wrapper)
+
+    await click('Schließen')
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    await click(choice)
+
+    await isAt(router, '/recipes/r1')
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Lasagne')
+    expect(drafts()).toHaveLength(left)
+  })
+
+  it("shows the original offline after the browser's back too", async () => {
+    const { wrapper, router } = await open('/recipes', '/recipes/r1')
+    fake.services.recipes.get.mockRejectedValue(new ApiError(ERROR_CODE_NETWORK))
+    await goOffline()
+    await copy(wrapper)
+
+    router.back()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    await click('Als Entwurf behalten')
+
+    await isAt(router, '/recipes/r1')
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Lasagne')
+  })
+
+  // Not saved, and the store has forgotten it: its page would be empty.
+  it.each([
+    ['Als Entwurf behalten', 1],
+    ['Entwurf verwerfen', 0],
+  ])('closes to the list offline after a reload (%s)', async (choice, left) => {
     const { wrapper, router } = await open('/recipes', '/recipes/r1')
     await goOffline()
     await copy(wrapper)
+    vi.spyOn(fake.stores.recipes, 'heldRecipe').mockReturnValue(null)
 
     await click('Schließen')
     await vi.waitFor(() => expect(dialog()).not.toBeNull())
