@@ -144,7 +144,7 @@ describe('RecipeEditor, moving an ingredient to another step', () => {
     expect(wrapper.find('.move').exists()).toBe(false)
     expect(lineField(wrapper).element.value).toBe('')
     expect(toasts().toasts).toMatchObject([
-      { text: 'Butter ist jetzt bei Schritt 2', actionLabel: 'Rückgängig', timed: true },
+      { text: 'Butter: jetzt bei Schritt 2', actionLabel: 'Rückgängig', timed: true },
     ])
     expect(wrapper.text()).not.toContain('korrigiert')
     await store(wrapper)
@@ -165,7 +165,16 @@ describe('RecipeEditor, moving an ingredient to another step', () => {
       unit: 'g',
       step: 3,
     })
-    expect(toasts().toasts[0]!.text).toBe('braune Butter ist jetzt bei Schritt 3')
+    expect(toasts().toasts[0]!.text).toBe('braune Butter: jetzt bei Schritt 3')
+  })
+
+  it('says it in English, also right for a plural', async () => {
+    const wrapper = await mountSteps(LASAGNE, { locale: 'en' })
+    await correct(wrapper, 'Zwiebeln')
+
+    await targets(wrapper)[0]!.trigger('click')
+
+    expect(toasts().toasts[0]!.text).toBe('Zwiebeln: now at step 2')
   })
 
   it('moves an ingredient as it is if its line was not touched', async () => {
@@ -278,7 +287,7 @@ describe('RecipeEditor, moving an ingredient to another step', () => {
     await correct(wrapper, 'Linsen')
     await moveTo(wrapper, 3)
 
-    expect(toasts().toasts.map((toast) => toast.text)).toEqual(['Linsen ist jetzt bei Schritt 3'])
+    expect(toasts().toasts.map((toast) => toast.text)).toEqual(['Linsen: jetzt bei Schritt 3'])
     toasts().runAction(toasts().toasts[0]!.id)
     await store(wrapper)
     expect(steps()).toEqual(['Linsen 1', 'Zwiebeln 1', 'Tomaten 2', 'Butter 2'])

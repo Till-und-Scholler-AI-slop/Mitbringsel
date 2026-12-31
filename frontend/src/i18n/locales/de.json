@@ -1307,7 +1307,7 @@
       "move": {
         "label": "In einen anderen Schritt",
         "to": "Zu Schritt {n}",
-        "done": "{name} ist jetzt bei Schritt {n}"
+        "done": "{name}: jetzt bei Schritt {n}"
       },
       "ingredient": {
         "label": "Zutat als Zeile eingeben",
