@@ -1323,7 +1323,7 @@
       "move": {
         "label": "To another step",
         "to": "To step {n}",
-        "done": "{name} is now at step {n}"
+        "done": "{name}: now at step {n}"
       },
       "ingredient": {
         "label": "Type an ingredient as a line",

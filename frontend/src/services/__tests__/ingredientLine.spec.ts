@@ -612,7 +612,7 @@ describe('formatQuantity', () => {
     // Near a third, but not what "1/3" is stored as.
     { quantity: 0.334, sep: ',', want: '0,334' },
     { quantity: 0.33, sep: '.', want: '0.33' },
-    // The recipe and the slip keep the decimals of an eighth (docs/design.md).
+    // The shopping list keeps the decimals of an eighth (docs/design.md).
     { quantity: 0.125, sep: ',', want: '0,125' },
     { quantity: 1000, sep: ',', want: '1000' },
     { quantity: 0.9999, sep: ',', want: '1' },

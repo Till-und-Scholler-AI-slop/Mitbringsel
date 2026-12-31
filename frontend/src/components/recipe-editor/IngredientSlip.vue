@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseIcon from '@/components/base/BaseIcon.vue'
 import { useLineFormat } from '@/composables/useLineFormat'
 import { slipCount, slipOf, type SlipRow } from '@/services/recipeEditor'
-import { rangeText, scaledQuantityText } from '@/services/recipeScale'
+import { rangeText } from '@/services/recipeScale'
 import type { Recipe, RecipeContent } from '@/types/api'
 
 // The ingredient slip (design board "rezepte-weg3b-a4"): every ingredient
@@ -14,8 +14,7 @@ import type { Recipe, RecipeContent } from '@/types/api'
 // the slip names itself (h3) and its steps are h4; in the sheet the sheet's
 // title (h2) names it and the steps are h3. A range is read in the language
 // of the recipe and written in that of the app, as on the reading page.
-// Thirds are written as there too ("⅓ l"), not as in the ingredient field
-// ("0,333 l"): the parser has to read that one back, the slip is only read.
+// Thirds and an eighth are written as there too ("⅓ l", "⅛ l").
 const props = withDefaults(
   defineProps<{ content: RecipeContent; recipeLocale: Recipe['locale']; heading?: boolean }>(),
   { heading: false },
@@ -40,10 +39,8 @@ const summaryLabel = computed(() =>
 const stepTag = computed(() => (props.heading ? 'h4' : 'h3'))
 
 function amountOf(row: SlipRow): string {
-  // The slip is for the servings the recipe is written for, so 1 to 1.
-  return row.quantity === null || row.rangeEnd === null
-    ? scaledQuantityText(row, 1, 1, format.value)
-    : rangeText(row.quantity, row.rangeEnd, row.unit, format.value)
+  if (row.quantity === null) return ''
+  return rangeText(row.quantity, row.rangeEnd ?? row.quantity, row.unit, format.value)
 }
 
 // "heiß, optional" after the name, joined as on the reading page.
