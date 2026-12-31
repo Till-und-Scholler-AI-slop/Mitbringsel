@@ -183,6 +183,8 @@ const COUNTED =
   /^\s*(?:tag|woche|stunde|januar|jänner|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)(?!\p{L})/iu
 // The end of a sentence, also inside quotes or brackets.
 const SENTENCE_END = /[.!?][)\]"'“”’»«]*$/
+// The end of a line that belongs to what is below it: "Zubereitung:".
+const HEADING_END = /:$/
 
 /** The text with "\n" as its only line break, as a text field holds it. */
 export function withPlainBreaks(text: string): string {
@@ -197,6 +199,11 @@ export function withPlainBreaks(text: string): string {
  *
  * Behind such numbers can be headings ("1. Teig", a blank line, "Mehl
  * mischen."): then each keeps the paragraph below it.
+ *
+ * A line that ends with ":" right above the first number ("Zubereitung:")
+ * begins that step instead of a step that says nothing. As a paragraph of its
+ * own it also does so above a later number and, in a text without such numbers,
+ * above the next paragraph.
  *
  * The numbers go, but only if they count like that and none belongs to the
  * word after it ("1. Tag"). Nothing else is left out but white space around
@@ -215,15 +222,23 @@ export function splitText(text: string): string[] {
   const isCounted = numbered.some(({ at, length }) => COUNTED.test(lines[at]!.slice(length)))
   const drops = isCount && !isCounted
 
-  // The parts that begin at these lines.
-  const partsFrom = (starts: number[]): string[] => {
-    return starts
-      .map((start, i) => {
-        const part = lines.slice(start, starts[i + 1])
-        const number = drops ? numbered.find(({ at }) => at === start) : undefined
-        return trimSpace([part[0]!.slice(number?.length ?? 0), ...part.slice(1)].join('\n'))
-      })
-      .filter((part) => part !== '')
+  // The parts that begin at these lines; a line in `headings` is one part with
+  // the next, with the blank lines between them.
+  const partsFrom = (starts: number[], headings: Set<number>): string[] => {
+    const parts: string[] = []
+    starts.forEach((start, i) => {
+      const [first = '', ...more] = lines.slice(start, starts[i + 1])
+      const number = drops ? numbered.find(({ at }) => at === start) : undefined
+      const part = trimSpace([first.slice(number?.length ?? 0), ...more].join('\n'))
+      if (part === '') return
+      const above = starts[i - 1]
+      if (above !== undefined && headings.has(above)) {
+        parts.push(parts.pop() + '\n'.repeat(start - above) + part)
+      } else {
+        parts.push(part)
+      }
+    })
+    return parts
   }
 
   const written = lines.flatMap((line, at) => (isBlank(line) ? [] : [at]))
@@ -255,7 +270,18 @@ export function splitText(text: string): string[] {
   ) {
     starts = written
   }
-  const parts = partsFrom(starts)
+
+  // The lines with ":" that go with the start below them. Only above the first
+  // number may one end a paragraph; elsewhere it may belong to what is above it.
+  const headings = written.filter((at, i) => {
+    const next = written[i + 1]
+    if (next === undefined || hasNumber.has(at)) return false
+    if (!HEADING_END.test(trimSpace(lines[at]!))) return false
+    if (isCount && next === numbered[0]!.at) return true
+    return starts.includes(at) && (isCount ? hasNumber.has(next) : starts.includes(next))
+  })
+  const all = written.filter((at) => starts.includes(at) || headings.includes(at))
+  const parts = partsFrom(all, new Set(headings))
   return parts.length > 1 ? parts : whole
 }
 
