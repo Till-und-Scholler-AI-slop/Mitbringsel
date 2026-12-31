@@ -41,11 +41,16 @@ interface Entry {
   readable: boolean
 }
 
+// Two of the seed, 25 more, and the one the server fails for.
+const COUNT_WITH_BROKEN = SAVED_RECIPES_PER_GET + 8
+
 type Request = 'collection' | 'getMany' | 'get' | 'save' | 'unsave'
 
 function fakeServer() {
   const entries = new Map<string, Entry>()
   const log: string[] = []
+  // The server fails whenever it is asked for one of these.
+  const broken = new Set<string>()
   // What happens to the next request of a kind: it fails, or its answer, as
   // it is when asked, comes late.
   const plans: { request: Request; error?: unknown; gate?: Promise<void> }[] = []
@@ -87,7 +92,10 @@ function fakeServer() {
     getMany: async (ids: string[]) =>
       ids.length === 0
         ? []
-        : answer('getMany', ids.join(), () => ids.flatMap((id) => readable(id) ?? []).map(whole)),
+        : answer('getMany', ids.join(), () => {
+            if (ids.some((id) => broken.has(id))) throw new ApiError('INTERNAL', 500)
+            return ids.flatMap((id) => readable(id) ?? []).map(whole)
+          }),
     get: (id: string) => answer('get', id, () => whole(found(id))),
     save: (id: string) =>
       answer('save', id, () => void (found(id).savedAt = '2026-02-01T10:00:00Z')),
@@ -101,6 +109,7 @@ function fakeServer() {
   return {
     service,
     log,
+    broken,
     entries,
     add(
       id: string,
@@ -177,6 +186,9 @@ const everywhere = (...ids: string[]) => ({ here: ids, stored: ids, reloaded: id
 
 beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory())
+  // Two moments are never the same one, so it is clear what came first.
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => ++now)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   server = fakeServer()
   server.add(OWN, { author: { ...BEN, id: ME } }, null)
@@ -283,6 +295,48 @@ describe('loading the saved recipes', () => {
     })
   })
 
+  describe('when the server fails for one recipe, every time', () => {
+    const others = Array.from({ length: SAVED_RECIPES_PER_GET + 5 }, (_, i) => `r${i}`)
+
+    beforeEach(() => {
+      for (const id of others) server.add(id, {}, '2026-01-04T10:00:00Z')
+      server.add('broken', {}, '2026-01-06T10:00:00Z')
+      server.broken.add('broken')
+    })
+
+    it('the others come all the same, and no sync asks more often than before', async () => {
+      const tab = openTab()
+      await tab.store.sync()
+      await vi.waitFor(() => expect(server.asked('getMany')).toHaveLength(2))
+      await settle()
+      expect(tab.shown()).toEqual([])
+
+      await tab.synced()
+      // All but those asked for together with the broken one.
+      const missing = COUNT_WITH_BROKEN - SAVED_RECIPES_PER_GET
+      await vi.waitFor(() => expect(tab.shown()).toHaveLength(missing))
+      await settle()
+      expect(await idsOnDevice()).toHaveLength(missing)
+
+      server.log.length = 0
+      await tab.synced()
+      expect(server.asked('getMany')).toHaveLength(1)
+    })
+
+    it('one that failed only once does not wait behind it for ever', async () => {
+      const tab = openTab()
+      await tab.synced()
+      // The first of the others fails now, so both have failed before.
+      server.fail('getMany', new ApiError('INTERNAL', 500))
+      await tab.synced()
+      // The broken one is first again, then the others.
+      await tab.synced()
+      await tab.synced()
+      await settle()
+      expect(tab.shown()).toHaveLength(COUNT_WITH_BROKEN - SAVED_RECIPES_PER_GET)
+    })
+  })
+
   it('ends when a newer sync begins its own', async () => {
     for (let i = 0; i < SAVED_RECIPES_PER_GET; i++) server.add(`r${i}`)
     const tab = openTab()
@@ -312,6 +366,73 @@ describe('loading the saved recipes', () => {
 
     server.entries.get(A)!.readable = true
     await tab.synced()
+    loading.resolve()
+    await settle()
+    expect(await savedIn(tab)).toEqual(everywhere(A, B))
+  })
+
+  it('uses a batch that a newer sync has overtaken', async () => {
+    const tab = await syncedTab()
+    server.edit(A, 'New')
+    const loading = server.hold('getMany')
+    await tab.synced()
+    const next = server.hold('getMany')
+    await tab.synced()
+    expect(tab.store.savedRecipe(A)?.title).toBe(A)
+
+    loading.resolve()
+    await settle()
+    expect(tab.store.savedRecipe(A)?.title).toBe('New')
+    expect((await onDevice())[0]?.title).toBe('New')
+    next.resolve()
+  })
+
+  it('does not bring back with such a batch what the newer sync removed', async () => {
+    const tab = await syncedTab()
+    server.edit(A, 'New')
+    const loading = server.hold('getMany')
+    await tab.synced()
+    server.entries.get(A)!.readable = false
+    await tab.synced()
+
+    loading.resolve()
+    await settle()
+    expect(await savedIn(tab)).toEqual(everywhere(B))
+  })
+
+  it.each([
+    ['on the device', true],
+    ['without IndexedDB', false],
+  ])('does not put an older text over one opened meanwhile, %s', async (_, hasDatabase) => {
+    if (!hasDatabase) vi.stubGlobal('indexedDB', undefined)
+    const tab = await syncedTab()
+    server.edit(A, 'New')
+    const loading = server.hold('getMany')
+    await tab.synced()
+    server.edit(A, 'Newer')
+    await tab.store.fetch(A)
+    await settle()
+
+    loading.resolve()
+    await settle()
+    expect(tab.store.savedRecipe(A)?.title).toBe('Newer')
+    expect((await onDevice()).map(({ title }) => title)).toEqual(hasDatabase ? ['Newer', B] : [])
+  })
+
+  it('does not lose a copy opened meanwhile to a batch without it', async () => {
+    const tab = await syncedTab()
+    server.edit(A, 'New')
+    const collection = server.hold('collection')
+    const syncing = tab.store.sync()
+    server.entries.get(A)!.readable = false
+    const loading = server.hold('getMany')
+    collection.resolve()
+    await syncing
+    await settle()
+    server.entries.get(A)!.readable = true
+    await tab.store.fetch(A)
+    await settle()
+
     loading.resolve()
     await settle()
     expect(await savedIn(tab)).toEqual(everywhere(A, B))
@@ -434,6 +555,18 @@ describe('a copy the user may no longer have', () => {
     await tab.synced()
     expect(tab.store.status).toBe('error')
     expect(await savedIn(tab)).toEqual(everywhere(A, B))
+  })
+
+  it('goes even if the own recipes do not load', async () => {
+    const tab = await syncedTab()
+    server.entries.get(A)!.readable = false
+    server.entries.get(B)!.savedAt = null
+    server.edit(OWN, 'New')
+    server.fail('getMany')
+    await tab.synced()
+    expect(tab.store.status).toBe('error')
+    expect(await savedIn(tab)).toEqual(everywhere())
+    expect((await device.readRecipes(ME))?.map(({ id }) => id)).toEqual([OWN])
   })
 
   it('stays when loading a new text fails', async () => {
@@ -710,6 +843,43 @@ describe('two tabs', () => {
     expect(await savedIn(tab)).toEqual(everywhere())
   })
 
+  it('an older collection of one does not remove what the user saved in the other', async () => {
+    server.add('c', {}, null)
+    const tab = await syncedTab()
+    const other = await syncedTab()
+    const collection = server.hold('collection')
+    const syncing = tab.store.sync()
+    await settle()
+    server.fail('collection')
+    await other.store.setSaved(server.copy('c'), true)
+    await settle()
+
+    collection.resolve()
+    await syncing
+    await settle()
+    expect(await savedIn(tab)).toEqual(everywhere(A, B, 'c'))
+    // It is not kept for ever: the next collection knows it.
+    server.entries.get('c')!.savedAt = null
+    await tab.synced()
+    expect(await savedIn(tab)).toEqual(everywhere(A, B))
+  })
+
+  it('an older batch of one does not replace what the other opened', async () => {
+    const tab = await syncedTab()
+    const other = await syncedTab()
+    server.edit(A, 'New')
+    const loading = server.hold('getMany')
+    await tab.synced()
+    server.edit(A, 'Newer')
+    await other.store.fetch(A)
+    await settle()
+
+    loading.resolve()
+    await settle()
+    expect((await onDevice())[0]?.title).toBe('Newer')
+    expect(tab.store.savedRecipe(A)?.title).toBe('Newer')
+  })
+
   it('one takes over what the other stored, without loading it', async () => {
     const tab = await syncedTab()
     const other = await syncedTab()
@@ -737,6 +907,81 @@ describe('another user', () => {
     await settle()
     expect(tab.shown()).toEqual([])
     expect(await device.readSavedRecipes('u3')).toEqual([])
+  })
+})
+
+it('the same user gets nothing asked for before they signed out', async () => {
+  const user = ref<string | null>(ME)
+  const tab = openTab({ user: () => user.value })
+  await tab.synced()
+  server.add('c', {}, null)
+  server.edit(A, 'New')
+  const answers = [server.hold('getMany'), server.hold('get'), server.hold('save')]
+  await tab.synced()
+  const fetching = tab.store.fetch(B)
+  const saving = tab.store.setSaved(server.copy('c'), true)
+  await settle()
+  answers.push(server.hold('collection'))
+  void tab.store.sync()
+  await settle()
+
+  user.value = null
+  await device.clear()
+  await settle()
+  user.value = ME
+  await device.claim(makeUser({ id: ME }))
+  for (const answer of answers) answer.resolve()
+  await Promise.all([fetching, saving])
+  await settle()
+  expect(await savedIn(tab)).toEqual(everywhere())
+})
+
+describe('on a full device', () => {
+  // Nothing fits any more: the browser undoes the whole transaction.
+  function fill() {
+    const put = IDBObjectStore.prototype.put
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<typeof put>
+    ) {
+      const request = put.apply(this, args)
+      if (this.name === 'savedRecipes') {
+        request.addEventListener('success', () => this.transaction.abort())
+      }
+      return request
+    })
+  }
+
+  it.each([
+    ['another one is new', () => server.add('c')],
+    [
+      'another one has a new name',
+      () => server.change(B, { author: { ...BEN, displayName: 'X' } }),
+    ],
+  ])('a copy the user may no longer have goes: %s', async (_, happens) => {
+    const tab = await syncedTab()
+    fill()
+    server.entries.get(A)!.readable = false
+    happens()
+    await tab.synced()
+    expect(tab.shown()).not.toContain(A)
+    expect(await idsOnDevice()).toEqual([B])
+  })
+
+  it('has them in memory, and opening one asks for nothing else', async () => {
+    fill()
+    const tab = openTab()
+    await tab.synced()
+    expect(tab.shown()).toEqual([A, B])
+    expect(await idsOnDevice()).toEqual([])
+
+    server.log.length = 0
+    server.edit(A, 'New')
+    await tab.store.fetch(A)
+    await settle()
+    expect(server.log).toEqual([`get ${A}`])
+    expect(tab.store.savedRecipe(A)?.title).toBe('New')
+    expect(tab.shown()).toEqual([A, B])
   })
 })
 

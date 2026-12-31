@@ -812,8 +812,7 @@ export function defineRecipesStore(
     async function runSync() {
       const started = generation
       const startedAt = ++clock
-      const asked: Asked = { at: startedAt, userId: currentUserId() }
-      const startedTime = Date.now()
+      const asked: Asked = { at: startedAt, time: Date.now(), userId: currentUserId() }
       const withImages = images.ids()
       const restored = loadLocal()
       if (status.value !== 'ready') status.value = 'loading'
@@ -826,6 +825,9 @@ export function defineRecipesStore(
         await restored
         if (started !== generation) return
         const own = new Set(summaries.filter((s) => s.relations.includes('mine')).map((s) => s.id))
+        // At once: what the user may no longer have goes even if loading the
+        // own recipes fails below.
+        savedCopies.adopt(summaries, asked)
         const outdated = summaries.filter((s) => {
           const held = recipes.value[s.id]
           return own.has(s.id) && (!held || held.serverSeq < s.serverSeq)
@@ -891,13 +893,13 @@ export function defineRecipesStore(
         collection.value = current
         storedTitles.value = null
         titlesAskedAt = startedAt
-        titlesAskedTime = startedTime
+        titlesAskedTime = asked.time
         awaitingTitles.value = false
         persistTitles()
         status.value = 'ready'
         collectionStatus.value = 'ready'
         syncedAt = Date.now()
-        void savedCopies.update(current, asked)
+        void savedCopies.load()
       } catch (err) {
         await restored
         if (started !== generation) return
@@ -973,7 +975,7 @@ export function defineRecipesStore(
       const started = generation
       const restored = loadLocal()
       if (bookmarking.has(id)) await bookmarking.get(id)
-      const asked: Asked = { at: ++clock, userId: currentUserId() }
+      const asked: Asked = { at: ++clock, time: Date.now(), userId: currentUserId() }
       try {
         const recipe = await service.get(id)
         // The stored state first, as in sync(): judged without it, a draft
@@ -1021,12 +1023,13 @@ export function defineRecipesStore(
     async function setSaved(recipe: Recipe, saved: boolean): Promise<boolean> {
       const { id } = recipe
       const started = generation
-      const asked: Asked = { at: 0, userId: currentUserId() }
+      const asked: Asked = { at: 0, time: 0, userId: currentUserId() }
       const previous = bookmarking.get(id)
       const request = (async () => {
         await previous
         if (started !== generation) return
         asked.at = ++clock
+        asked.time = Date.now()
         await (saved ? service.save(id) : service.unsave(id))
       })()
       const done = request.catch(() => {})
@@ -1056,7 +1059,7 @@ export function defineRecipesStore(
       bookmarks.set(id, bookmark)
       collection.value = withBookmark(collection.value, id, bookmark)
       if (saved) savedCopies.add(recipe, bookmark.savedAt, asked)
-      else savedCopies.drop([id])
+      else savedCopies.drop(id)
       syncAfterChange()
       return true
     }
@@ -1593,7 +1596,11 @@ export function defineRecipesStore(
       mine,
       get,
       savedRecipe,
-      /** The saved recipes on this device, last saved first. */
+      /**
+       * The saved recipes this tab can show without a connection, last saved
+       * first. Some may only be in its memory and gone after a reload: when
+       * the device is full, its database blocked, or there is none.
+       */
       savedOnDevice: savedCopies.copies,
       draft,
       wasDeletedElsewhere,

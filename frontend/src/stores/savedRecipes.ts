@@ -3,6 +3,7 @@ import { computed, shallowRef } from 'vue'
 import type { RecipesService } from '@/services/api/recipes'
 import {
   asCopy,
+  isNewer,
   missingFrom,
   reconciled,
   renewed,
@@ -29,9 +30,12 @@ export type SavedRecipesLocal = Pick<
   | 'removeSavedRecipes'
 >
 
-/** When the server was asked for something (clock value), and for whom. */
+/** When the server was asked for something, and for whom. */
 export interface Asked {
+  /** The clock of the store: in this tab, what came first is certain. */
   at: number
+  /** The clock of the device, which all tabs share (isNewer). */
+  time: number
   userId: string | null
 }
 
@@ -58,7 +62,7 @@ function byId<T extends { id: string }>(values: readonly T[]): Map<string, T> {
  *
  * Only the server decides who may read a recipe. So a copy goes as soon as
  * anything says that it should: the collection no longer names it as saved
- * (update), opening it finds it gone or not saved (gone, opened), the user
+ * (adopt), opening it finds it gone or not saved (gone, opened), the user
  * takes the bookmark away (drop) or leaves a household (clear). A failed
  * request says nothing, so nothing goes then.
  *
@@ -79,21 +83,36 @@ export function createSavedRecipes(
   const touched = new Map<string, number>()
   // When the user last left a household (clock value, 0: never).
   let clearedAt = 0
-  // Bumped by whatever replaces all places: what still runs for the ones
-  // before (loading, reading the device) ends.
+  // Bumped by whatever replaces all places: reading the device or loading
+  // for the ones before ends.
   let round = 0
-  // The last collection taken over, to do it again when the database opens late.
-  let latest: { summaries: RecipeSummary[]; asked: Asked } | null = null
+  // Bumped when all copies go (reset, clear): no answer from before counts.
+  let era = 0
+  // The last collection taken over, to do it again when the database opens
+  // late, and what is to be loaded for it, known once the device has answered.
+  let latest: {
+    summaries: RecipeSummary[]
+    asked: Asked
+    missing: Promise<string[]>
+  } | null = null
+  // Whether the device took the last collection. If not, e.g. because it is
+  // full, a place missing there does not mean that another tab removed it.
+  let deviceFollows = true
+  // The batches that could not be loaded, the one that failed last at the end.
+  let failed: string[][] = []
 
   const outdated = (id: string, asked: Asked) =>
     asked.at < clearedAt || (touched.get(id) ?? 0) > asked.at
 
   function reset() {
     round++
+    era++
     places.value = new Map()
     touched.clear()
     clearedAt = 0
     latest = null
+    deviceFollows = true
+    failed = []
   }
 
   /** Reads what the device has. It only fills in what is not known here. */
@@ -125,37 +144,47 @@ export function createSavedRecipes(
   }
 
   /**
-   * Takes over the collection the server answered: first the copies it no
-   * longer names as saved go, then what is missing or changed is loaded, in
-   * the background. A newer one ends the loading of the one before; what a
-   * failure leaves out comes with the next one.
+   * Takes over the collection the server answered: the copies it no longer
+   * names as saved go. load() brings what is missing or changed.
    */
-  async function update(summaries: RecipeSummary[], asked: Asked) {
-    const { userId } = asked
+  function adopt(summaries: RecipeSummary[], asked: Asked) {
+    const { userId, time } = asked
     if (!userId || asked.at < clearedAt) return
-    latest = { summaries, asked }
     for (const [id, at] of touched) if (at <= asked.at) touched.delete(id)
     const mine = ++round
     const startedAt = host.tick()
     const wanted = wantedNow(summaries, asked)
-    places.value = byId(reconciled([...places.value.values()], wanted))
-    const stored = await storage.syncSavedRecipes(userId, wanted)
-    if (mine !== round) return
-    if (stored) followDevice(stored, wanted, startedAt)
-    await load(missingFrom(stored ?? [...places.value.values()], wanted), userId, mine)
+    places.value = byId(reconciled([...places.value.values()], wanted, time))
+    const missing = storage.syncSavedRecipes(userId, wanted, time).then((stored) => {
+      if (mine !== round) return []
+      deviceFollows = stored !== null
+      if (stored) followDevice(stored, wanted, startedAt, time)
+      // What only this tab has is loaded again, to store it.
+      return missingFrom(stored ?? [...places.value.values()], wanted)
+    })
+    latest = { summaries, asked, missing }
   }
 
   // The places as the device has them. A text that is only here stays (the
   // device could not store it), and so does what changed here since.
-  function followDevice(stored: SavedPlace[], wanted: WantedCopy[], startedAt: number) {
+  function followDevice(
+    stored: SavedPlace[],
+    wanted: WantedCopy[],
+    startedAt: number,
+    askedTime: number,
+  ) {
     const serverSeqs = new Map(wanted.map(({ id, serverSeq }) => [id, serverSeq]))
-    const next = byId(
-      stored.map((place) => {
-        const here = places.value.get(place.id)?.recipe ?? null
-        const current = [here, place.recipe].find((r) => r?.serverSeq === serverSeqs.get(place.id))
-        return { ...place, recipe: current ?? here ?? place.recipe }
-      }),
-    )
+    // Which text: one newer than the collection, or else the one it names.
+    const best = (place: SavedPlace): SavedPlace => {
+      const loaded = [place, places.value.get(place.id)].filter((p) => p?.recipe)
+      const { asOf, recipe } =
+        loaded.find((p) => p && isNewer(p, askedTime)) ??
+        loaded.find((p) => p?.recipe?.serverSeq === serverSeqs.get(place.id)) ??
+        loaded[0] ??
+        place
+      return { ...place, asOf, recipe }
+    }
+    const next = byId(stored.map(best))
     for (const [id, at] of touched) {
       if (at <= startedAt) continue
       const place = places.value.get(id)
@@ -165,55 +194,92 @@ export function createSavedRecipes(
     places.value = next
   }
 
-  // One batch after the other, each stored at once.
-  async function load(ids: string[], userId: string, mine: number) {
-    try {
-      for (let i = 0; i < ids.length; i += SAVED_RECIPES_PER_GET) {
-        const batch = ids.slice(i, i + SAVED_RECIPES_PER_GET).filter((id) => places.value.has(id))
-        if (batch.length === 0) continue
-        const asked = { at: host.tick(), userId }
+  // What to ask for, last saved first. What failed before comes last and
+  // apart from the others: loading ends at the first failure, so a request
+  // that always fails would otherwise keep back all the rest.
+  function batchesOf(ids: string[]): string[][] {
+    const missing = new Set(ids)
+    const again = failed.map((batch) => batch.filter((id) => missing.has(id)))
+    const before = new Set(failed.flat())
+    const fresh = ids.filter((id) => !before.has(id))
+    const batches: string[][] = []
+    for (let i = 0; i < fresh.length; i += SAVED_RECIPES_PER_GET) {
+      batches.push(fresh.slice(i, i + SAVED_RECIPES_PER_GET))
+    }
+    return [...batches, ...again]
+  }
+
+  // `batch` is loaded or failed: takes it off the failed ones.
+  function settled(batch: string[]) {
+    const ids = new Set(batch)
+    failed = failed.map((b) => b.filter((id) => !ids.has(id))).filter((b) => b.length > 0)
+  }
+
+  /**
+   * Loads what the last collection wants and is missing or changed here, in
+   * the background: one batch after the other, each stored at once. A newer
+   * collection ends it, what a failure leaves out comes with the next one.
+   */
+  async function load() {
+    if (!latest) return
+    const { missing, asked: collected } = latest
+    // Only once, also if the database opens late in between (openedLate).
+    latest.missing = Promise.resolve([])
+    const mine = round
+    const startEra = era
+    for (const ids of batchesOf(await missing)) {
+      if (mine !== round) return
+      const batch = ids.filter((id) => places.value.has(id))
+      if (batch.length === 0) continue
+      const asked = { at: host.tick(), time: Date.now(), userId: collected.userId }
+      try {
         const loaded = await service.getMany(batch)
-        if (mine !== round) return
+        if (startEra !== era) return
         const saved = loaded.filter((recipe) => recipe.saved && !outdated(recipe.id, asked))
-        // Not answered or not saved: that changed since the collection.
+        // Not answered or not saved: that changed since the collection. A
+        // newer collection knows better.
         const kept = byId(saved)
-        drop(
-          batch.filter((id) => !kept.has(id) && !outdated(id, asked)),
-          userId,
-        )
-        await renew(saved, userId)
-        if (mine !== round) return
+        const others = batch.filter((id) => !kept.has(id))
+        if (mine === round) dropFor(asked, others)
+        settled(batch)
+        await renew(saved, asked)
+      } catch (err) {
+        if (startEra !== era) return
+        settled(batch)
+        failed.push(batch)
+        console.warn('recipes: could not load all saved recipes', err)
+        return
       }
-    } catch (err) {
-      if (mine === round) console.warn('recipes: could not load all saved recipes', err)
     }
   }
 
   // Stores loaded recipes where they still have a place, here and on the
-  // device. Answers whether all had one.
-  async function renew(loaded: Recipe[], userId: string): Promise<boolean> {
-    if (loaded.length === 0) return true
+  // device, unless there is a newer text. Answers whether all had a place.
+  async function renew(loaded: Recipe[], { userId, time }: Asked): Promise<boolean> {
+    if (loaded.length === 0 || !userId) return true
     const mine = round
+    const startEra = era
     const startedAt = host.tick()
-    const stored = await storage.renewSavedRecipes(userId, loaded)
-    const kept = stored ?? renewed([...places.value.values()], loaded)
-    const allKept = kept.length === loaded.length
-    // Whatever began meanwhile sees what was stored.
-    if (mine !== round) return allKept
-    const copies = byId(kept)
+    const stored = await storage.renewSavedRecipes(userId, loaded, time)
+    if (startEra !== era) return true
+    const copies = byId(
+      stored && deviceFollows ? [] : renewed([...places.value.values()], loaded, time),
+    )
+    for (const place of stored ?? []) copies.set(place.id, place)
     const next = new Map(places.value)
     for (const { id } of loaded) {
       if ((touched.get(id) ?? 0) > startedAt) continue
+      // A collection taken over meanwhile has removed it.
+      if (mine !== round && !next.has(id)) continue
       const copy = copies.get(id)
       if (copy) next.set(id, copy)
       else next.delete(id)
     }
     places.value = next
-    return allKept
+    return copies.size === loaded.length
   }
 
-  function drop(ids: string[], userId = host.currentUserId()) {
-    if (ids.length === 0) return
+  function forget(ids: string[]) {
     const next = new Map(places.value)
     const at = host.tick()
     for (const id of ids) {
@@ -221,7 +287,24 @@ export function createSavedRecipes(
       touched.set(id, at)
     }
     places.value = next
-    if (userId) void storage.removeSavedRecipes(userId, ids)
+  }
+
+  /** The user took the bookmark away. */
+  function drop(id: string) {
+    const userId = host.currentUserId()
+    forget([id])
+    if (userId) void storage.removeSavedRecipes(userId, [id])
+  }
+
+  // The server did not answer these, or not as saved.
+  function dropFor(asked: Asked, ids: string[]) {
+    const gone = ids.filter((id) => {
+      const place = places.value.get(id)
+      return !outdated(id, asked) && !(place && isNewer(place, asked.time))
+    })
+    if (gone.length === 0) return
+    forget(gone)
+    if (asked.userId) void storage.removeSavedRecipes(asked.userId, gone, asked.time)
   }
 
   /** The user saved `recipe` here: the version they see is on the device at once. */
@@ -229,7 +312,7 @@ export function createSavedRecipes(
     // Left a household meanwhile: it may be readable no more. The next
     // collection knows.
     if (asked.at < clearedAt || !asked.userId) return
-    const copy: SavedCopy = { id: recipe.id, savedAt, recipe: asCopy(recipe) }
+    const copy: SavedCopy = { id: recipe.id, savedAt, asOf: Date.now(), recipe: asCopy(recipe) }
     places.value = new Map(places.value).set(copy.id, copy)
     touched.set(copy.id, host.tick())
     void storage.addSavedRecipe(asked.userId, copy)
@@ -243,14 +326,14 @@ export function createSavedRecipes(
    */
   async function opened(recipe: Recipe, asked: Asked): Promise<boolean> {
     if (!asked.userId || outdated(recipe.id, asked)) return true
-    if (recipe.saved) return renew([recipe], asked.userId)
-    drop([recipe.id], asked.userId)
+    if (recipe.saved) return renew([recipe], asked)
+    dropFor(asked, [recipe.id])
     return true
   }
 
   /** The server says that this recipe is gone, or not for this user to read. */
   function gone(id: string, asked: Asked) {
-    if (!outdated(id, asked)) drop([id], asked.userId)
+    dropFor(asked, [id])
   }
 
   /**
@@ -261,6 +344,7 @@ export function createSavedRecipes(
   function clear() {
     const userId = host.currentUserId()
     round++
+    era++
     clearedAt = host.tick()
     places.value = new Map()
     touched.clear()
@@ -273,7 +357,10 @@ export function createSavedRecipes(
    * what happened since the start. May run twice.
    */
   async function openedLate() {
-    if (latest) return update(latest.summaries, latest.asked)
+    if (latest) {
+      adopt(latest.summaries, latest.asked)
+      return load()
+    }
     const userId = host.currentUserId()
     if (!userId) return
     const dropped = [...touched.keys()].filter((id) => !places.value.has(id))
@@ -293,7 +380,8 @@ export function createSavedRecipes(
     copies,
     get: (id: string): Recipe | null => places.value.get(id)?.recipe ?? null,
     restore,
-    update,
+    adopt,
+    load,
     add,
     drop,
     opened,
