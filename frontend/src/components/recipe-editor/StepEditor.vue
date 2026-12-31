@@ -200,13 +200,16 @@ async function split(event: MouseEvent) {
   const { parts } = pasted.value
   const count = ingredients.value.length
   const { content, unnamed } = splitStep(draft.content.value, props.index, parts)
-  pasting.end()
+  const offerAgain = pasting.take()
   undoable.change(content, {
     text: t('recipes.editor.split.done', { count: parts.length }),
     detail: splitDetail(count, unnamed),
     stays: true,
     focusAction: isKeyClick(event),
-    onUndone: () => void focusAfterUndo(),
+    onUndone: () => {
+      offerAgain()
+      void focusAfterUndo()
+    },
     focusAfter: () => textarea.value,
   })
   if (!isKeyClick(event)) await focusHeading()

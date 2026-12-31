@@ -300,6 +300,38 @@ describe('RecipeEditor, pasting more than a step holds', () => {
     expect(await stored(wrapper)).toEqual(before)
   })
 
+  it.each([
+    ['a finger', 1],
+    ['a key', 0],
+  ])('says it again after "Rückgängig" with %s, and brings the end back', async (_, detail) => {
+    const wrapper = await mountSteps()
+    await paste(wrapper, LONG.join('\n\n'))
+    const said = says(wrapper)
+    // The region holds the same text before: only a change is spoken.
+    const region = wrapper.get('.step p.sr-only[aria-live]').element
+    let spoken: (string | null)[] = []
+    const observer = new MutationObserver(() => spoken.push(region.textContent))
+    observer.observe(region, { childList: true, characterData: true, subtree: true })
+    // Twice, as the card that came back can be used and undone as well.
+    for (let round = 0; round < 2; round++) {
+      await pressIn(wrapper, 'In 3 Schritte teilen', detail)
+      expect(card(wrapper).exists()).toBe(false)
+      spoken = []
+
+      await press(undoButton(wrapper)!.element, detail)
+      await settle()
+
+      expect(field(wrapper).value).toHaveLength(STEP_TEXT_MAX)
+      expect(says(wrapper)).toEqual(said)
+      expect(spoken.at(-1)).toBe(said.slice(0, 2).join('. '))
+      expect(document.activeElement).toBe(detail === 0 ? field(wrapper) : heading(wrapper))
+    }
+    observer.disconnect()
+
+    await pressIn(wrapper, 'In 3 Schritte teilen')
+    expect((await stored(wrapper)).steps).toEqual([...LONG, 'Backen'])
+  })
+
   it('keeps what stands around the pasted text', async () => {
     const wrapper = await mountSteps({ title: 'x', steps: ['Anfang\n\nalt\n\nSchluss'] })
     field(wrapper).setSelectionRange(8, 11)

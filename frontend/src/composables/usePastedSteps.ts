@@ -184,6 +184,19 @@ export function usePastedSteps(index: () => number, text: Readonly<Ref<string>>)
     offer.value = null
   }
 
+  /**
+   * The offer ends, as its steps are made. Returns what to call once that is
+   * undone: the end of a cut text is missing again then, so its offer comes
+   * back. The others do not.
+   */
+  function take(): () => void {
+    const taken = offer.value
+    end()
+    return () => {
+      if (taken?.cut) show(taken)
+    }
+  }
+
   watch([index, text], ([at, now], [before]) => {
     // The same text at another place: the step was moved.
     if (!offer.value || now === offer.value.text) return
@@ -192,7 +205,7 @@ export function usePastedSteps(index: () => number, text: Readonly<Ref<string>>)
   })
   onScopeDispose(() => clearTimeout(timer))
 
-  return { pasted, offers, onPaste, onBeforeInput, onChange, end }
+  return { pasted, offers, onPaste, onBeforeInput, onChange, end, take }
 }
 
 /** What `now` has in the middle that `before` does not. */
