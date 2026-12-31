@@ -198,8 +198,8 @@ function saveAndClose() {
 // A change closes to the recipe's read page; a new recipe, and a change of
 // one deleted elsewhere (#409), to the recipes. A copy closes to its original
 // if it was started there just now, not when it was opened from the recipes.
-// Offline it closes to the recipes as well: someone else's recipe is not on
-// this device, so its page would be empty.
+// Offline only if the original is on this device (saved, #652): without it
+// its page would be empty, so the copy closes to the recipes.
 function close() {
   const recipe = closesToRecipe()
   if (recipe) void backOrReplace(router, recipe)
@@ -209,7 +209,7 @@ function close() {
 function closesToRecipe(): RouteLocationRaw | null {
   if (editing && !draft.gone.value) return { name: 'recipe', params: { id: draft.id } }
   const { copiedFromId } = props.draft
-  if (copiedFromId && online.value) {
+  if (copiedFromId && (online.value || recipes.savedRecipe(copiedFromId))) {
     const original = { name: 'recipe', params: { id: copiedFromId } }
     if (cameFrom(router, original)) return original
   }

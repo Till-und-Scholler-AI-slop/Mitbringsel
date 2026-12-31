@@ -1010,6 +1010,10 @@
       "loading": "Rezept wird geladen …",
       "gone": "Dieses Rezept gibt es nicht mehr",
       "unavailable": "Dieses Rezept ist nicht auf diesem Gerät. Mit Verbindung lädt es.",
+      "noLongerShared": {
+        "title": "Nicht mehr mit dir geteilt",
+        "text": "Das Rezept bleibt hier stehen, bis du die Seite verlässt."
+      },
       "loadFailed": "Das Rezept konnte nicht geladen werden.",
       "toList": "Zu den Rezepten",
       "draft": "Ungespeicherte Änderungen auf diesem Gerät",

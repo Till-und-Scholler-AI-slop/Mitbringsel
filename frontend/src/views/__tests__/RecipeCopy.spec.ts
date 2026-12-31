@@ -4,6 +4,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createWebHistory, RouterView, type Router, type RouterHistory } from 'vue-router'
 
 import { createAppI18n } from '@/i18n'
+import { ApiError, ERROR_CODE_NETWORK } from '@/services/api/client'
+import { asCopy } from '@/services/savedRecipes'
 import { makeRecipe, makeRecipeImage, makeUser } from '@/test/fixtures'
 import { createTestRouter, stubMatchMedia } from '@/test/helpers'
 import { createFakeStores, type FakeStoresContext } from '@/test/stores'
@@ -304,7 +306,28 @@ describe('leaving a copy', () => {
     expect(drafts().map((d) => d.id)).toEqual([id])
   })
 
-  // Someone else's recipe is not on this device: its page would be empty.
+  it('closes to the original offline if that is on this device', async () => {
+    fake.storage.readSavedRecipes.mockResolvedValue([
+      { id: 'r1', savedAt: '2026-02-01T10:00:00Z', asOf: 1, recipe: asCopy(lasagne()) },
+    ])
+    fake.services.recipes.get.mockRejectedValue(new ApiError(ERROR_CODE_NETWORK))
+    await goOffline()
+    const { wrapper, router } = await open('/recipes', '/recipes/r1')
+    const at = window.history.state.position
+    await copy(wrapper)
+
+    await click('Schließen')
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    await click('Als Entwurf behalten')
+
+    await isAt(router, '/recipes/r1')
+    await flushPromises()
+    expect(window.history.state.position).toBe(at)
+    expect(wrapper.get('h1').text()).toBe('Lasagne')
+    expect(drafts()).toHaveLength(1)
+  })
+
+  // Not saved, so not on this device: its page would be empty.
   it.each([
     ['Als Entwurf behalten', 1],
     ['Entwurf verwerfen', 0],

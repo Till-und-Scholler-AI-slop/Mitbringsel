@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseLoadError from '@/components/base/BaseLoadError.vue'
@@ -13,6 +13,7 @@ import RecipeDraftHint from '@/components/recipes/RecipeDraftHint.vue'
 import RecipeFacts from '@/components/recipes/RecipeFacts.vue'
 import RecipeImageMark from '@/components/recipes/RecipeImageMark.vue'
 import RecipeImageWaiting from '@/components/recipes/RecipeImageWaiting.vue'
+import RecipeNoLongerShared from '@/components/recipes/RecipeNoLongerShared.vue'
 import RecipePicture from '@/components/recipes/RecipePicture.vue'
 import RecipeSaveButton from '@/components/recipes/RecipeSaveButton.vue'
 import RecipeSlip from '@/components/recipes/RecipeSlip.vue'
@@ -28,10 +29,10 @@ import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { usePageReplace } from '@/composables/usePageReplace'
 import { draftChanges } from '@/composables/useRecipeDraft'
 import { useScrollRestore } from '@/composables/useScrollRestore'
+import { useShownRecipe } from '@/composables/useShownRecipe'
 import { useWaitingImage, useWaitingImageFocus } from '@/composables/useWaitingImage'
-import { apiErrorCode, ERROR_CODE_NETWORK } from '@/services/api/client'
+import { ERROR_CODE_NETWORK } from '@/services/api/client'
 import { rememberDeletedRecipe, wasDeletedHere } from '@/services/deletedRecipes'
-import { useAuthStore } from '@/stores/auth'
 import { useRecipesStore } from '@/stores/recipes'
 import type { Recipe } from '@/types/api'
 
@@ -43,18 +44,18 @@ import type { Recipe } from '@/types/api'
 // (#460). One column on the phone and beside the
 // sidebar; from 68.75rem (1100px) on the slip stands right of the rest.
 // Every part exists once in all of them, so the chosen servings survive a
-// change of the window's width. It loads the
-// recipe fresh and shows the copy on this device meanwhile and offline. A
-// draft that was never saved has no page: it opens in the editor. The ID
-// comes as a prop, not from useRoute(), as the page may stay behind a
-// window (App.vue). The router keeps this page for another ID of the same
-// route (back from one recipe to another): it starts over then. A recipe
-// deleted in this tab has no page either: back or forward to it skips it,
-// also offline and after a reload (#374).
+// change of the window's width. It loads the recipe fresh and shows the copy
+// on this device meanwhile and offline, of an own or a saved one. Someone
+// else's that is taken back while it is open stays until the page is left,
+// with a hint (useShownRecipe, #652). A draft that was never saved has no
+// page: it opens in the editor. The ID comes as a prop, not from useRoute(),
+// as the page may stay behind a window (App.vue). The router keeps this page
+// for another ID of the same route (back from one recipe to another): it
+// starts over then. A recipe deleted in this tab has no page either: back or
+// forward to it skips it, also offline and after a reload (#374).
 const props = defineProps<{ id: string }>()
 
 const { t } = useI18n()
-const auth = useAuthStore()
 const recipes = useRecipesStore()
 const replacePage = usePageReplace()
 const leaveDeleted = useLeaveDeletedRecipe()
@@ -62,11 +63,10 @@ const toRecipes = useBackToRecipes()
 const recipesHref = toRecipes.href
 const { online } = useOnlineStatus()
 
-const fetched = shallowRef<Recipe | null>(null)
-const done = ref(false)
-// Why the recipe could not be loaded: NETWORK loads again with the
-// connection, anything else offers to try again.
-const failedCode = ref<string | null>(null)
+// `failedCode`: why the recipe could not be loaded. NETWORK loads again with
+// the connection, anything else offers to try again.
+const shown = useShownRecipe(() => props.id)
+const { recipe, own, foreign, noLongerShared, done, failedCode, load } = shown
 const failedText = useErrorMessage(failedCode)
 const deleting = ref(false)
 // Deleted in this tab: the page steps on and shows nothing meanwhile, also
@@ -90,9 +90,7 @@ watch(() => props.id, open)
 
 async function open() {
   const id = props.id
-  fetched.value = null
-  done.value = false
-  failedCode.value = null
+  shown.reset()
   deleting.value = false
   toDelete.value = null
   leaving.value = wasDeletedHere(id)
@@ -109,58 +107,20 @@ async function open() {
   await load()
 }
 
-// An answer for an ID the page no longer shows is dropped.
-async function load() {
-  const id = props.id
-  let result: Recipe | null = null
-  let code: string | null = null
-  // Again after a failure: loading, until the answer says otherwise.
-  done.value = false
-  try {
-    result = await recipes.fetch(id)
-  } catch (err) {
-    code = apiErrorCode(err)
-  }
-  if (id !== props.id) return
-  fetched.value = result
-  failedCode.value = code
-  done.value = true
-}
-
 // Not loaded for want of a connection: again once it is back.
 watch(online, (now) => {
   if (now && failedCode.value === ERROR_CODE_NETWORK) void load()
 })
 
-// The own copy follows the store (e.g. saved from another tab); someone
-// else's recipe is only what was fetched.
-const recipe = computed(() => {
-  const own = recipes.get(props.id)
-  if (own) return own
-  return fetched.value?.id === props.id ? fetched.value : null
-})
 // How many servings the amounts are shown for. The choice stays with this
 // entry of the browser's history: coming back brings it back, opening the
 // recipe again starts from what the recipe says (#538).
 const servings = useChosenServings(() => props.id, recipe)
-// Back to where the page was: only once there is a recipe to scroll. Someone
-// else's always loads first, an own one after a reload.
+// Back to where the page was: only once there is a recipe to scroll. One
+// that is not on this device loads first, any after a reload.
 useScrollRestore(
   () => props.id,
   () => recipe.value !== null,
-)
-// Only an own recipe can be changed; the store holds only those.
-const own = computed(() => recipes.get(props.id) !== null)
-// Only someone else's recipe can be bookmarked and copied. Not just "not
-// own": an own one deleted here leaves the store a moment before the page
-// moves on, and after signing out the store is empty before the login page
-// is there.
-const foreign = computed(
-  () =>
-    !own.value &&
-    auth.user !== null &&
-    recipe.value !== null &&
-    recipe.value.author.id !== auth.user.id,
 )
 // What can go on a list; own, saved or not does not matter.
 const addable = computed(() =>
@@ -188,10 +148,15 @@ useWaitingImageFocus(
   () => waitingParts.value?.firstButton() ?? head.value?.querySelector('h1') ?? null,
 )
 
-// Kept in what was fetched, so the page stays as it is.
-function onBookmark(saved: boolean) {
-  if (fetched.value) fetched.value = { ...fetched.value, saved }
-}
+// The bookmark goes away with the sharing. If it had the focus, the hint
+// takes it.
+const sharingHint = ref<InstanceType<typeof RecipeNoLongerShared> | null>(null)
+watch(noLongerShared, async (now) => {
+  if (!now) return
+  const focused = document.activeElement
+  await nextTick()
+  if (focused && !focused.isConnected) sharingHint.value?.focus()
+})
 
 function askDelete() {
   toDelete.value = recipe.value
@@ -227,10 +192,11 @@ function toList() {
         />
         <template v-else-if="recipe && foreign">
           <RecipeSaveButton
+            v-if="!noLongerShared"
             :key="recipe.id"
             :recipe="recipe"
             :place="desktop ? actionsPlace : null"
-            @change="onBookmark"
+            @change="shown.setBookmark"
           />
           <RecipeCopyButton :recipe="recipe" :place="desktop ? actionsPlace : null" />
         </template>
@@ -273,6 +239,7 @@ function toList() {
               </div>
             </template>
 
+            <RecipeNoLongerShared v-if="foreign" ref="sharingHint" :shown="noLongerShared" />
             <RecipeImageWaiting
               v-if="own && recipe"
               ref="waitingParts"
