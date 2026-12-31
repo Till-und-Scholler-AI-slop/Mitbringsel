@@ -79,11 +79,11 @@ async function press() {
     reasonAsked.value = true
     return
   }
-  const { id, title } = props.recipe
-  const saved = !props.recipe.saved
+  const { recipe } = props
+  const saved = !recipe.saved
   busy.value = true
   try {
-    if (!(await recipes.setSaved(id, saved))) return
+    if (!(await recipes.setSaved(recipe, saved))) return
     emit('change', saved)
     result.value = t(saved ? 'recipes.bookmark.added' : 'recipes.bookmark.removed')
   } catch (err) {
@@ -91,7 +91,11 @@ async function press() {
     if (onPage) {
       errorCode.value = code
     } else {
-      toasts.show({ kind: 'error', text: failedText(code, saved, title), detail: errorText(code) })
+      toasts.show({
+        kind: 'error',
+        text: failedText(code, saved, recipe.title),
+        detail: errorText(code),
+      })
     }
   } finally {
     busy.value = false

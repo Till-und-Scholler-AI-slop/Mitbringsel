@@ -27,6 +27,7 @@ import {
   type RecipeImagesLocal,
   type ShownImage,
 } from '@/stores/recipeImages'
+import { createSavedRecipes, type Asked, type SavedRecipesLocal } from '@/stores/savedRecipes'
 import { newerByServerSeq, unsubscribeOnDispose, type LoadStatus } from '@/stores/storeHelpers'
 import type {
   ApiErrorCode,
@@ -109,6 +110,7 @@ export type RecipesLocal = Pick<
   | 'writeRecipeTitles'
 > &
   RecipeImagesLocal &
+  SavedRecipesLocal &
   Partial<Pick<LocalData, 'onOpenedLate'>>
 
 /** The live connection. The part about its status is optional, for tests. */
@@ -190,9 +192,10 @@ function changedAt(entry: MineEntry): number {
  * writes not done yet and late answers.
  *
  * sync() also keeps the summaries of the whole collection (own, households'
- * and saved recipes) as `collection`, in memory only: only the own recipes
- * live on the device. Of the others it keeps the names there and nothing
- * else, so an item can say offline which recipe it comes from (originOf).
+ * and saved recipes) as `collection`, in memory only. On the device live the
+ * own recipes and copies of the saved ones (savedRecipes.ts, a part of its
+ * own). Of the others it keeps the names there and nothing else, so an item
+ * can say offline which recipe it comes from (originOf).
  * Membership and bookmarks decide what the collection
  * holds, so `groupChanged` and `groupRemoved` (from `events`) and setSaved()
  * sync again.
@@ -281,6 +284,12 @@ export function defineRecipesStore(
     // Told how sending an image went (onImageResult).
     const imageListeners = new Set<(id: string, result: ImageResult) => void>()
 
+    // The saved recipes of others on this device.
+    const savedCopies = createSavedRecipes(service, storage, {
+      currentUserId,
+      tick: () => ++clock,
+    })
+
     const persistQueue = createPersistQueue()
     // Recipes whose stored copy has to be written or removed.
     const dirtyRecipes = new Set<string>()
@@ -333,6 +342,7 @@ export function defineRecipesStore(
     function reset() {
       generation++
       images.reset()
+      savedCopies.reset()
       recipes.value = {}
       drafts.value = {}
       status.value = 'idle'
@@ -571,6 +581,7 @@ export function defineRecipesStore(
     const stopListening = storage.onOpenedLate?.(() => {
       void mergeStoredDrafts()
       void mergeStoredTitles()
+      void savedCopies.openedLate()
     })
     if (stopListening) unsubscribeOnDispose([stopListening])
 
@@ -632,7 +643,8 @@ export function defineRecipesStore(
      * Reads the recipes and drafts stored on this device, once per user,
      * without the network; later calls get the same promise. They only fill
      * in what this store does not hold and did not change. The recipe list
-     * uses it to show the stored state at once, before sync() answers.
+     * uses it to show the stored state at once, before sync() answers. The
+     * same goes for the copies of saved recipes.
      */
     function loadLocal(): Promise<void> {
       restoring ??= (async () => {
@@ -644,6 +656,7 @@ export function defineRecipesStore(
           storage.readRecipeDrafts(userId),
           images.refresh(),
           mergeStoredTitles(),
+          savedCopies.restore(),
         ])
         if (started !== generation) return
         for (const recipe of storedRecipes ?? []) {
@@ -678,6 +691,14 @@ export function defineRecipesStore(
     /** The own recipe with this ID as stored on the server, or null. */
     function get(id: string): Recipe | null {
       return recipes.value[id] ?? null
+    }
+
+    /**
+     * The copy of someone else's saved recipe on this device, or null (#652).
+     * It has no `copiedFrom`. Never an own recipe, those are in get().
+     */
+    function savedRecipe(id: string): Recipe | null {
+      return savedCopies.get(id)
     }
 
     /** The draft of this recipe on this device, or null. */
@@ -769,7 +790,10 @@ export function defineRecipesStore(
      * here while it ran does not come back. A draft of a recipe that changed
      * or was removed goes with the old version if it loses nothing and no
      * editor shows it (replaceOwnRecipe); any other draft stays.
-     * Keeps the summaries of the answer as `collection`, in memory only.
+     * Keeps the summaries of the answer as `collection`, in memory only. The
+     * saved recipes among them are then brought up to date on the device
+     * (savedRecipes.ts); this does not wait for it, and a failure there
+     * changes no status, the own recipes are up to date all the same.
      * Never throws: a failure sets `status` and `collectionStatus` 'error'
      * and `errorCode`; the stored state and the last collection stay. A sync
      * while one runs joins it.
@@ -788,6 +812,7 @@ export function defineRecipesStore(
     async function runSync() {
       const started = generation
       const startedAt = ++clock
+      const asked: Asked = { at: startedAt, userId: currentUserId() }
       const startedTime = Date.now()
       const withImages = images.ids()
       const restored = loadLocal()
@@ -872,6 +897,7 @@ export function defineRecipesStore(
         status.value = 'ready'
         collectionStatus.value = 'ready'
         syncedAt = Date.now()
+        void savedCopies.update(current, asked)
       } catch (err) {
         await restored
         if (started !== generation) return
@@ -919,9 +945,11 @@ export function defineRecipesStore(
       events.on('groupChanged', syncAfterChange),
       events.on('groupRemoved', () => {
         // The recipes of that household are not for this device any more. The
-        // sync brings back the names of the others; if it fails, none stay.
+        // sync brings back the names and the copies of the others; if it
+        // fails, none stay.
         householdLeftAt = ++clock
         persistTitles()
+        savedCopies.clear()
         syncAfterChange()
       }),
     ])
@@ -935,8 +963,9 @@ export function defineRecipesStore(
     /**
      * Loads one recipe fresh, e.g. when it is opened. An own recipe is kept
      * (and stored), its draft judged by the rule of sync(); someone else's is
-     * only returned. null if it is gone or not readable: an own copy here is
-     * removed then, with its draft by the same rule. Throws an ApiError on
+     * returned, and renews its copy if it is saved. null if it is gone or not
+     * readable: the copy here is removed then, of an own one with its draft
+     * by the same rule. Throws an ApiError on
      * any other failure, e.g. offline. Waits for a change of its bookmark
      * that is running (setSaved), so the answer has it.
      */
@@ -944,12 +973,19 @@ export function defineRecipesStore(
       const started = generation
       const restored = loadLocal()
       if (bookmarking.has(id)) await bookmarking.get(id)
+      const asked: Asked = { at: ++clock, userId: currentUserId() }
       try {
         const recipe = await service.get(id)
         // The stored state first, as in sync(): judged without it, a draft
         // would lose its base and stay (a cold start on the read page).
         await restored
-        if (started !== generation || recipe.author.id !== currentUserId()) return recipe
+        if (started !== generation) return recipe
+        if (recipe.author.id !== currentUserId()) {
+          void savedCopies.opened(recipe, asked).then((settled) => {
+            if (!settled && started === generation) syncAfterChange()
+          })
+          return recipe
+        }
         // Only with a draft here: then it is judged as stored on the device.
         const stored = drafts.value[id] ? await readStoredDraft(id) : undefined
         if (started === generation) replaceOwnRecipe(id, recipe, stored)
@@ -960,7 +996,8 @@ export function defineRecipesStore(
         if (started !== generation) return null
         if (!recipes.value[id]) {
           // Someone else's, private or deleted by now: its name goes too.
-          if (foreignTitleById.value.has(id)) syncAfterChange()
+          if (foreignTitleById.value.has(id) || savedCopies.get(id)) syncAfterChange()
+          savedCopies.gone(id, asked)
           return null
         }
         const stored = await readStoredDraft(id)
@@ -973,18 +1010,23 @@ export function defineRecipesStore(
 
     /**
      * Bookmarks someone else's recipe ("Merken") or takes the bookmark away.
-     * Not the saving of a draft (saveDraft). Online only, nothing is sent
-     * later on its own (ADR 0016): throws an ApiError if it fails. The
-     * collection has the change at once and syncs again after it. Requests
-     * for the same recipe run one after the other, so the last call wins.
-     * Resolves to false, without an error, if the user changed meanwhile.
+     * Not the saving of a draft (saveDraft). `recipe` is the version the user
+     * sees: it is on this device at once, to be read offline. Online only,
+     * nothing is sent later on its own (ADR 0016): throws an ApiError if it
+     * fails. The collection has the change at once and syncs again after it.
+     * Requests for the same recipe run one after the other, so the last call
+     * wins. Resolves to false, without an error, if the user changed
+     * meanwhile.
      */
-    async function setSaved(id: string, saved: boolean): Promise<boolean> {
+    async function setSaved(recipe: Recipe, saved: boolean): Promise<boolean> {
+      const { id } = recipe
       const started = generation
+      const asked: Asked = { at: 0, userId: currentUserId() }
       const previous = bookmarking.get(id)
       const request = (async () => {
         await previous
         if (started !== generation) return
+        asked.at = ++clock
         await (saved ? service.save(id) : service.unsave(id))
       })()
       const done = request.catch(() => {})
@@ -994,7 +1036,10 @@ export function defineRecipesStore(
       } catch (err) {
         if (started !== generation) return false
         // Gone or no longer readable: the collection still names it.
-        if (isNotFound(err)) syncAfterChange()
+        if (isNotFound(err)) {
+          savedCopies.gone(id, asked)
+          syncAfterChange()
+        }
         // It may have arrived although the answer did not: ask again when
         // the recipes area opens next. A running sync may have asked before
         // it arrived and would count as fresh, so one more follows it.
@@ -1010,6 +1055,8 @@ export function defineRecipesStore(
       const bookmark = { saved, savedAt: new Date().toISOString(), clock: ++clock }
       bookmarks.set(id, bookmark)
       collection.value = withBookmark(collection.value, id, bookmark)
+      if (saved) savedCopies.add(recipe, bookmark.savedAt, asked)
+      else savedCopies.drop([id])
       syncAfterChange()
       return true
     }
@@ -1545,6 +1592,9 @@ export function defineRecipesStore(
       collectionStatus,
       mine,
       get,
+      savedRecipe,
+      /** The saved recipes on this device, last saved first. */
+      savedOnDevice: savedCopies.copies,
       draft,
       wasDeletedElsewhere,
       originOf,
