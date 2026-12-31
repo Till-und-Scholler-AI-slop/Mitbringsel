@@ -39,3 +39,4 @@ Status: vorgeschlagen | akzeptiert | ersetzt durch NNNN
 - [0017](0017-auf-die-liste.md): „Auf die Liste“: Zutaten eines Rezepts in einem Stapel
 - [0018](0018-bilder-fuer-rezepte.md): Bilder für Rezepte
 - [0020](0020-kategorien-aus-dem-namen.md): Kategorien aus dem Namen, Zuordnungen in der Historie (0019 ist für den öffentlichen Rezept-Katalog vorgemerkt)
+- [0021](0021-rezept-per-link.md): Rezept per Link übernehmen (vorgeschlagen)
