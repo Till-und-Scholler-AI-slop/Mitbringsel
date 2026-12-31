@@ -387,6 +387,27 @@ describe('loading the saved recipes', () => {
     next.resolve()
   })
 
+  it('does not lose with such a batch what the newer sync named', async () => {
+    const tab = await syncedTab()
+    server.edit(A, 'New')
+    const collection = server.hold('collection')
+    const syncing = tab.store.sync()
+    server.entries.get(A)!.readable = false
+    const loading = server.hold('getMany')
+    collection.resolve()
+    await syncing
+    await settle()
+    server.entries.get(A)!.readable = true
+    const next = server.hold('getMany')
+    await tab.synced()
+
+    loading.resolve()
+    await settle()
+    next.resolve()
+    await settle()
+    expect(await savedIn(tab)).toEqual(everywhere(A, B))
+  })
+
   it('does not bring back with such a batch what the newer sync removed', async () => {
     const tab = await syncedTab()
     server.edit(A, 'New')
@@ -880,6 +901,43 @@ describe('two tabs', () => {
     expect(tab.store.savedRecipe(A)?.title).toBe('Newer')
   })
 
+  it('an older collection of one does not hide the text the other opened', async () => {
+    const tab = await syncedTab()
+    const other = await syncedTab()
+    const collection = server.hold('collection')
+    const syncing = tab.store.sync()
+    await settle()
+    server.edit(A, 'New')
+    await other.store.fetch(A)
+    await settle()
+
+    server.fail('getMany')
+    collection.resolve()
+    await syncing
+    await settle()
+    expect(tab.store.savedRecipe(A)?.title).toBe('New')
+  })
+
+  it('a batch of one does not remove what the other opened since', async () => {
+    const tab = await syncedTab()
+    const other = await syncedTab()
+    server.edit(A, 'New')
+    const collection = server.hold('collection')
+    const syncing = tab.store.sync()
+    server.entries.get(A)!.readable = false
+    const loading = server.hold('getMany')
+    collection.resolve()
+    await syncing
+    await settle()
+    server.entries.get(A)!.readable = true
+    await other.store.fetch(A)
+    await settle()
+
+    loading.resolve()
+    await settle()
+    expect(await idsOnDevice()).toEqual([A, B])
+  })
+
   it('one takes over what the other stored, without loading it', async () => {
     const tab = await syncedTab()
     const other = await syncedTab()
@@ -936,6 +994,49 @@ it('the same user gets nothing asked for before they signed out', async () => {
   expect(await savedIn(tab)).toEqual(everywhere())
 })
 
+it('a text from before signing out does not fill the place it has afterwards', async () => {
+  const user = ref<string | null>(ME)
+  const gate = deferred<void>()
+  const storage = createLocalData()
+  let slow = true
+  const tab = openTab({
+    user: () => user.value,
+    storage: {
+      ...storage,
+      async renewSavedRecipes(...args) {
+        const wait = slow
+        slow = false
+        const places = await storage.renewSavedRecipes(...args)
+        if (wait) await gate.promise
+        return places
+      },
+    },
+  })
+  // One text has arrived and is being stored, the other is on its way.
+  server.entries.get(B)!.savedAt = null
+  await tab.synced()
+  server.add('c')
+  const loading = server.hold('getMany')
+  await tab.synced()
+
+  user.value = null
+  await device.clear()
+  await settle()
+  user.value = ME
+  await device.claim(makeUser({ id: ME }))
+  server.hold('getMany').resolve() // the own recipe
+  const next = server.hold('getMany')
+  await tab.synced()
+  loading.resolve()
+  gate.resolve()
+  await settle()
+  expect(tab.shown()).toEqual([])
+
+  next.resolve()
+  await settle()
+  expect(await savedIn(tab)).toEqual(everywhere(A, 'c'))
+})
+
 describe('on a full device', () => {
   // Nothing fits any more: the browser undoes the whole transaction.
   function fill() {
@@ -965,6 +1066,34 @@ describe('on a full device', () => {
     happens()
     await tab.synced()
     expect(tab.shown()).not.toContain(A)
+    expect(await idsOnDevice()).toEqual([B])
+  })
+
+  it('a text being stored does not bring back one that went meanwhile', async () => {
+    await syncedTab()
+    const gate = deferred<void>()
+    const storage = createLocalData()
+    const tab = openTab({
+      storage: {
+        ...storage,
+        async renewSavedRecipes(...args) {
+          const places = await storage.renewSavedRecipes(...args)
+          await gate.promise
+          return places
+        },
+      },
+    })
+    server.edit(A, 'New')
+    await tab.synced()
+
+    fill()
+    server.entries.get(A)!.readable = false
+    server.add('c')
+    server.fail('getMany')
+    await tab.synced()
+    gate.resolve()
+    await settle()
+    expect(tab.shown()).toEqual([B])
     expect(await idsOnDevice()).toEqual([B])
   })
 
@@ -1097,6 +1226,20 @@ describe('when the storage opens late', () => {
     await tab.tell()
     await tab.open()
     expect(await savedIn(tab)).toEqual(everywhere(B, 'c'))
+  })
+
+  it('loads each only once if that happens while the own recipes load', async () => {
+    const late = lateDevice()
+    const tab = openTab({ storage: late.storage })
+    const own = server.hold('getMany')
+    const syncing = tab.store.sync()
+    await settle()
+    await late.open()
+    own.resolve()
+    await syncing
+    await settle()
+    expect(server.asked('getMany')).toHaveLength(2)
+    expect(await savedIn(tab)).toEqual(everywhere(A, B))
   })
 
   it('removes all if the user left a household meanwhile, also without an answer', async () => {
