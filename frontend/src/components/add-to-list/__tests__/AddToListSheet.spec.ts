@@ -288,6 +288,19 @@ describe('AddToListSheet: rows', () => {
     })
   })
 
+  it('says an eighth as the note on the list will, not as the recipe view (#668)', async () => {
+    serve([makeItem({ id: 'i1', name: 'Milch', quantity: 1, unit: 'l' })])
+    const { wrapper } = await openSheet(
+      lasagne(
+        ingredient('Milch', { quantity: 0.125, unit: 'l' }),
+        ingredient('Milch', { quantity: 0.125, unit: 'tsp' }),
+      ),
+    )
+    const milk = row(wrapper, 'Milch')
+    expect(milk.get('.pill').text()).toBe('0,125 l')
+    expect(hints(milk)).toEqual(['+0,125 l → 1,125 l', 'Notiz: 0,125 l + 0,125 TL für Lasagne'])
+  })
+
   it('follows the list while it is open', async () => {
     const { wrapper } = await openSheet()
     expect(row(wrapper, 'Mehl').find('.new').exists()).toBe(true)

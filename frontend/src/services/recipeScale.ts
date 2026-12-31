@@ -4,12 +4,18 @@
 // itself is never saved with them.
 //
 // The thirds of a scaled quantity are written here and not in formatQuantity,
-// which only sees the rounded number: 0.33 is no third, 1 / 3 is one. An
-// eighth stays "0,125" here, unlike in the editor (docs/design.md).
+// which only sees the rounded number: 0.33 is no third, 1 / 3 is one.
+//
+// A single eighth is "⅛" where a recipe is read (scaledAmount, rangeText) and
+// "0,125" in the notes on the shopping list (scaledQuantityText): the app adds
+// up only amounts that it would write the same way today (readQuantityText),
+// so another spelling would leave the notes there are behind.
 
 import type { IngredientUnit, Recipe, RecipeIngredientInput } from '@/types/api'
 
 import {
+  EIGHTH,
+  EIGHTH_GLYPH,
   formatQuantity,
   type LineFormat,
   noteRange,
@@ -36,8 +42,9 @@ const COUNTED_UNITS: ReadonlySet<IngredientUnit> = new Set<IngredientUnit>([
   'bunch',
   'pinch',
 ])
-// "1/3" is stored as 0.333, so this close to a third is a third.
-const THIRD_TOLERANCE = 0.5 / 10 ** QUANTITY_DECIMALS
+// "1/3" is stored as 0.333, so this close to a third is a third. The same for
+// an eighth: ¾ of a stored 0.167 is one.
+const FRACTION_TOLERANCE = 0.5 / 10 ** QUANTITY_DECIMALS
 // Digits that count before rounding. Fewer than a double has, which drops
 // its noise: 1.005 * 100 is 100.49999999999999.
 const SIGNIFICANT_DIGITS = 12
@@ -64,7 +71,8 @@ export function scaleQuantity(
  * The text of an ingredient's quantity for `to` servings, like quantityText
  * ("1½ Dosen", "2 EL", "3") and with thirds: "⅓ Dose", "1⅔ Dosen". With the
  * same servings it reads as entered, a stored 0.333 as the "⅓" it was typed
- * as; "" without a quantity.
+ * as; "" without a quantity. For the shopping list and its notes, where an
+ * eighth stays "0,125"; a recipe is read with scaledAmount.
  */
 export function scaledQuantityText(
   ingredient: Pick<RecipeIngredientInput, 'quantity' | 'unit'>,
@@ -172,7 +180,8 @@ export interface ScaledAmount {
  * takes the place of the quantity ("2–3", for twice the servings "4–6") and
  * leaves the note, so the two never contradict each other. A range is only
  * a rough amount, so its scaled ends are whole numbers for what one counts,
- * from 1 on: "3–5" and not "3⅓–5". A single amount keeps its thirds.
+ * from 1 on: "3–5" and not "3⅓–5". A single amount keeps its thirds. An
+ * eighth is "⅛", alone and as an end of a range.
  *
  * The range is read in the language of the recipe (`recipeLocale`) and
  * written in that of the app (`format`).
@@ -188,16 +197,19 @@ export function scaledAmount(
   const note = ingredient.note || null
   if (quantity === null || quantity === undefined) return { text: '', note }
   const range = noteRange(note, quantity, decimalSeparatorFor(recipeLocale))
-  if (!range) return { text: scaledQuantityText(ingredient, from, to, format), note }
+  if (!range) {
+    const { number, value } = recipeNumber(quantity, unit, from, to, format)
+    return { text: withUnitWord(number, value, unit, format), note }
+  }
 
-  const start = scaledNumber(quantity, unit, from, to, format, isWholeInRange)
-  const end = scaledNumber(range.end, unit, from, to, format, isWholeInRange)
+  const start = recipeNumber(quantity, unit, from, to, format, isWholeInRange)
+  const end = recipeNumber(range.end, unit, from, to, format, isWholeInRange)
   return { text: rangeOf(start, end, unit, format), note: range.rest }
 }
 
 /**
  * A range for the servings it was entered for, written like the one of
- * scaledAmount: "4–6 EL", "⅓–⅔ l".
+ * scaledAmount: "4–6 EL", "⅓–⅔ l", or "⅛ l" if both ends are the same.
  */
 export function rangeText(
   start: number,
@@ -205,7 +217,12 @@ export function rangeText(
   unit: IngredientUnit | null | undefined,
   format: LineFormat,
 ): string {
-  return rangeOf(enteredNumber(start, format), enteredNumber(end, format), unit, format)
+  return rangeOf(
+    recipeNumber(start, unit, 1, 1, format),
+    recipeNumber(end, unit, 1, 1, format),
+    unit,
+    format,
+  )
 }
 
 function rangeOf(
@@ -224,6 +241,18 @@ interface ScaledNumber {
   number: string
   /** What `number` says; it picks singular or plural of the unit. */
   value: number
+}
+
+// The number as a recipe is read: like scaledNumber, but a single eighth is
+// "⅛". Looked for before rounding, like the thirds: half of ¼ is one, 0.13 is
+// none. "1⅛" stays "1,125", as in the editor.
+function recipeNumber(...args: Parameters<typeof scaledNumber>): ScaledNumber {
+  const [quantity, , from, to] = args
+  const exact =
+    from === to ? roundAboveZero(quantity, QUANTITY_DECIMALS) : scaleExactly(quantity, from, to)
+  return Math.abs(exact - EIGHTH) < FRACTION_TOLERANCE
+    ? { number: EIGHTH_GLYPH, value: EIGHTH }
+    : scaledNumber(...args)
 }
 
 function scaledNumber(
@@ -287,7 +316,7 @@ export function exactQuantity(quantity: number): number {
 function countThirds(value: number): number | null {
   const thirds = Math.round(value * 3)
   if (thirds % 3 === 0) return null
-  return Math.abs(value - thirds / 3) < THIRD_TOLERANCE ? thirds : null
+  return Math.abs(value - thirds / 3) < FRACTION_TOLERANCE ? thirds : null
 }
 
 /** Whether so much of the unit is measured in whole numbers: g and ml from 10 on. */

@@ -36,7 +36,8 @@ const format = useLineFormat()
 const quantityText = useQuantityText()
 const hintsId = useId()
 
-// As on the slip of the recipe, with thirds and "Dosen".
+// With thirds and "Dosen" as on the slip of the recipe, but an eighth as
+// "0,125": the note below and the total on the list say it like that.
 const amountText = (need: Need) => scaledQuantityText(need, 1, 1, format.value)
 
 const amount = computed(() => amountText(props.row.wanted))
