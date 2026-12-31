@@ -4,6 +4,14 @@ import type { RecipeDraft } from '@/services/recipeContent'
 import { withImageDefaults } from '@/services/recipeImage'
 import type { ImageEntry } from '@/services/recipeImageChange'
 import type { RecipeTitle } from '@/services/recipeOrigin'
+import {
+  isNewer,
+  reconciled,
+  renewed,
+  type SavedCopy,
+  type SavedPlace,
+  type WantedCopy,
+} from '@/services/savedRecipes'
 import { keyBetween } from '@/services/sortKey'
 import {
   addPendingWipe,
@@ -38,7 +46,9 @@ import type {
  * one by one (updateLists), as another tab may know more of them. Next to
  * them it keeps the outbox: the item changes not sent yet, in the order they
  * were made. The user's own recipes and their drafts are kept one entry per
- * recipe instead, so saving one recipe does not write all of them again.
+ * recipe instead, so saving one recipe does not write all of them again. So
+ * are the recipes of others the user saved, in a store of their own: what is
+ * in `recipes` counts as the user's own.
  *
  * Like the signed-in marker, it never throws: without IndexedDB (blocked
  * site data, some private windows) the app keeps working online, it just
@@ -125,6 +135,34 @@ export interface LocalData {
   readRecipeTitles(userId: string): Promise<RecipeTitle[] | null>
   writeRecipeTitles(userId: string, titles: RecipeTitle[]): Promise<void>
 
+  // The recipes of others the user saved (#652), also those that wait to be
+  // loaded, in no particular order.
+  readSavedRecipes(userId: string): Promise<SavedPlace[] | null>
+  // Brings them to what the server named when asked at `askedTime` (`wanted`,
+  // all of them): removes the others, takes over what changed without the
+  // text, and makes a place for new ones. In one transaction on what is
+  // stored, so it does not matter what this tab knew. Places newer than the
+  // question stay (isNewer). Answers the places after it, null if they could
+  // not be written, e.g. on a full device: the others are removed even then.
+  syncSavedRecipes(
+    userId: string,
+    wanted: WantedCopy[],
+    askedTime: number,
+  ): Promise<SavedPlace[] | null>
+  // Stores a recipe the user just saved, whether it had a place or not.
+  addSavedRecipe(userId: string, copy: SavedCopy): Promise<void>
+  // Stores recipes loaded with a request sent at `askedTime`, where they still
+  // have a place without a newer text. Answers the places they have after it:
+  // the others were removed since they were asked for, maybe by another tab.
+  renewSavedRecipes(
+    userId: string,
+    loaded: Recipe[],
+    askedTime: number,
+  ): Promise<SavedPlace[] | null>
+  // With `askedTime` because of an answer to a question from then: newer
+  // places stay. Without it (the user did it) they go in any case.
+  removeSavedRecipes(userId: string, ids: string[] | 'all', askedTime?: number): Promise<void>
+
   // The changes of recipe images not sent yet, one entry per recipe.
   readRecipeImages(userId: string, options?: ReadOptions): Promise<ImageEntry[] | null>
   // Replaces the entry of a recipe with what `change` makes of it (undefined:
@@ -169,7 +207,8 @@ export const LOCAL_DATA_DB_NAME = 'mitbringsel'
 // 6: no new store either: the outbox may hold a setCategory (ADR 0020).
 // 7: added the recipeImages store.
 // 8: added the recipeTitles store.
-export const LOCAL_DATA_DB_VERSION = 8
+// 9: added the savedRecipes store.
+export const LOCAL_DATA_DB_VERSION = 9
 // How long a call waits for the database to open. Opening takes a few
 // milliseconds; only if another tab blocks an upgrade, or holds a transaction
 // that does not end, it may take for ever.
@@ -198,6 +237,7 @@ interface Schema extends DBSchema {
   recipeDrafts: { key: string; value: RecipeDraft } // by recipe ID
   recipeImages: { key: string; value: ImageEntry } // by recipe ID
   recipeTitles: { key: typeof TITLES_KEY; value: RecipeTitle[] }
+  savedRecipes: { key: string; value: SavedPlace } // by recipe ID
 }
 
 // An item as stored on the device: older app versions lacked updatedBy and
@@ -252,7 +292,7 @@ type StoredChange = Omit<OutboxEntry, 'seq'>
 type DataStore =
   'groups' | 'lists' | 'items' | 'outbox' | 'suggestions' | 'recipeTitles' | RecipeStore
 // The stores with one value per recipe.
-type RecipeStore = 'recipes' | 'recipeDrafts' | 'recipeImages'
+type RecipeStore = 'recipes' | 'recipeDrafts' | 'recipeImages' | 'savedRecipes'
 
 type DB = IDBPDatabase<Schema>
 type OutboxStore<Mode extends 'readonly' | 'readwrite'> = IDBPObjectStore<
@@ -282,6 +322,13 @@ function warn(action: string, err: unknown) {
 // proxies (DataCloneError); the data came as JSON, so JSON copies it fully.
 function plain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
+}
+
+// Whether nothing changed but maybe the text, which only comes loaded.
+function sameDetails(a: SavedPlace, b: SavedPlace): boolean {
+  const details = ({ savedAt, recipe }: SavedPlace) =>
+    JSON.stringify([savedAt, recipe?.author, recipe?.image, recipe?.imageSeq])
+  return details(a) === details(b)
 }
 
 // Settles like p, but rejects if that takes longer than ms or giveUp() is
@@ -356,7 +403,10 @@ export function createLocalData(
       // Runs for a new database (oldVersion 0) and for one of an older app
       // version. Each step adds what its version brought, so an upgrade
       // keeps the data of the steps before.
-      upgrade(database, oldVersion) {
+      upgrade(database, oldVersion, _newVersion, transaction) {
+        // An aborted upgrade rejects openDB. Unhandled here, it would be an
+        // uncaught error on top of that.
+        transaction.done.catch(() => {})
         if (oldVersion < 1) {
           database.createObjectStore('meta')
           database.createObjectStore('groups')
@@ -379,6 +429,9 @@ export function createLocalData(
         }
         if (oldVersion < 8 && version >= 8) {
           database.createObjectStore('recipeTitles')
+        }
+        if (oldVersion < 9 && version >= 9) {
+          database.createObjectStore('savedRecipes', { keyPath: 'id' })
         }
       },
       // Another tab was asked to close its connection and did not. Our own
@@ -585,6 +638,31 @@ export function createLocalData(
     return safely(action, fallback, run, options)
   }
 
+  // Removes the saved recipes that `goes` picks, except those newer than the
+  // question (`askedTime`) whose answer says so. Without a question, all.
+  function removeSaved(
+    userId: string,
+    goes: (id: string) => boolean,
+    askedTime = Infinity,
+  ): Promise<void> {
+    return onRecipeStore(
+      'savedRecipes',
+      'remove saved recipes',
+      userId,
+      'readwrite',
+      undefined,
+      async (target) => {
+        const ids = (await target.getAllKeys()).filter(goes)
+        await Promise.all(
+          ids.map(async (id) => {
+            const place = await target.get(id)
+            if (place && !isNewer(place, askedTime)) await target.delete(id)
+          }),
+        )
+      },
+    )
+  }
+
   return {
     readMe: (options) =>
       safely('read me', null, async (d) => (await d.get('meta', ME_KEY)) ?? null, options),
@@ -731,6 +809,77 @@ export function createLocalData(
 
     readRecipeTitles: (userId) => read('recipeTitles', userId, TITLES_KEY),
     writeRecipeTitles: (userId, titles) => write('recipeTitles', userId, TITLES_KEY, titles),
+
+    readSavedRecipes: (userId) =>
+      onRecipeStore('savedRecipes', 'read saved recipes', userId, 'readonly', null, (target) =>
+        target.getAll(),
+      ),
+    async syncSavedRecipes(userId, wanted, askedTime) {
+      const copies = plain(wanted)
+      const places = await onRecipeStore<'savedRecipes', SavedPlace[] | null, 'readwrite'>(
+        'savedRecipes',
+        'sync saved recipes',
+        userId,
+        'readwrite',
+        null,
+        async (target) => {
+          const stored = new Map((await target.getAll()).map((place) => [place.id, place]))
+          const next = reconciled([...stored.values()], copies, askedTime)
+          const kept = new Set(next.map(({ id }) => id))
+          // Most syncs change nothing: only what differs is written.
+          const changed = next.filter((place) => {
+            const before = stored.get(place.id)
+            return !before || !sameDetails(before, place)
+          })
+          await Promise.all([
+            ...[...stored.keys()].filter((id) => !kept.has(id)).map((id) => target.delete(id)),
+            ...changed.map((place) => target.put(place)),
+          ])
+          return next
+        },
+      )
+      if (places) return places
+      // If a full device refuses what is new, the whole transaction is undone,
+      // the removals too. A recipe the user may no longer read goes all the
+      // same, so once more without writing anything.
+      const named = new Set(copies.map(({ id }) => id))
+      await removeSaved(userId, (id) => !named.has(id), askedTime)
+      return null
+    },
+    addSavedRecipe(userId, saved) {
+      const copy = plain(saved)
+      return onRecipeStore(
+        'savedRecipes',
+        'add saved recipe',
+        userId,
+        'readwrite',
+        undefined,
+        async (target) => {
+          await target.put(copy)
+        },
+      )
+    },
+    renewSavedRecipes(userId, loaded, askedTime) {
+      const recipes = plain(loaded)
+      return onRecipeStore<'savedRecipes', SavedPlace[] | null, 'readwrite'>(
+        'savedRecipes',
+        'renew saved recipes',
+        userId,
+        'readwrite',
+        null,
+        async (target) => {
+          const found = await Promise.all(recipes.map(({ id }) => target.get(id)))
+          const before = found.filter((place) => place !== undefined)
+          const places = renewed(before, recipes, askedTime)
+          await Promise.all(
+            places.filter((place) => !before.includes(place)).map((place) => target.put(place)),
+          )
+          return places
+        },
+      )
+    },
+    removeSavedRecipes: (userId, ids, askedTime) =>
+      removeSaved(userId, (id) => ids === 'all' || ids.includes(id), askedTime),
 
     readRecipeImages: (userId, options) =>
       onRecipeStore(
