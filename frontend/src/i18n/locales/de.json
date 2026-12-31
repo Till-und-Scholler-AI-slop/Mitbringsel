@@ -958,7 +958,7 @@
       "note": {
         "mine": "Deine eigenen Rezepte liegen auch offline auf diesem Gerät.",
         "households": "Von allen, mit denen du gerade in einem Haushalt bist. Zum Behalten: kopieren.",
-        "saved": "Gemerktes folgt dem Original. Ändert der Autor es, ändert es sich auch hier."
+        "saved": "Gemerktes folgt dem Original. Ändert der Autor es, ändert es sich auch hier. Ohne Netz siehst du, was zuletzt auf dieses Gerät geladen wurde, ohne Bilder."
       },
       "empty": {
         "all": "Noch keine Rezepte",
@@ -971,7 +971,7 @@
         "households": "Noch keine Rezepte aus deinen Haushalten",
         "householdsText": "Teilt jemand aus deinen Haushalten ein Rezept, steht es hier.",
         "saved": "Noch nichts gemerkt",
-        "savedText": "Öffne ein Rezept aus deinen Haushalten und tippe auf das Lesezeichen."
+        "savedText": "Öffne ein Rezept aus deinen Haushalten und tippe auf das Lesezeichen. Dann hast du es in der Regel auch ohne Netz da."
       },
       "loadingOthers": {
         "households": "Eigene da · Haushalte laden …",
@@ -980,7 +980,8 @@
       "unreachable": {
         "households": "Haushalts-Rezepte brauchen Netz",
         "saved": "Gemerktes braucht Netz",
-        "text": "Ohne Verbindung liegen nur deine eigenen Rezepte auf diesem Gerät. Alles andere ist wieder da, sobald du online bist.",
+        "householdsText": "Ohne Verbindung siehst du deine eigenen Rezepte und die gemerkten, die auf diesem Gerät liegen. Alles andere ist wieder da, sobald du online bist.",
+        "savedText": "Auf diesem Gerät liegt kein gemerktes Rezept. Sobald du online bist, siehst du hier, was du gemerkt hast.",
         "toMine": "Zu meinen Rezepten"
       },
       "loadFailed": {
@@ -1235,7 +1236,7 @@
     },
     "delete": {
       "title": "„{title}“ löschen?",
-      "households": "Auch weg für alle in {names}, auch wenn sie es gemerkt haben. Kopien von anderen bleiben. Das lässt sich nicht rückgängig machen.",
+      "households": "Auch weg für alle in {names}, auch wenn sie es gemerkt haben. Auf Geräten ohne Verbindung verschwindet es erst mit der nächsten Verbindung. Kopien von anderen bleiben. Das lässt sich nicht rückgängig machen.",
       "final": "Das lässt sich nicht rückgängig machen.",
       "keep": "Behalten",
       "confirm": "Löschen",
@@ -1627,7 +1628,7 @@
       "accountOnly": "Dein Konto und dein Profil werden gelöscht.",
       "leaveAll": "Du verlässt alle Haushalte.",
       "activity": "Deine Artikel, Häkchen und Aktivitäten in den Listen bleiben für die anderen sichtbar, erscheinen aber als „Gelöschtes Konto“.",
-      "recipes": "Deine Rezepte werden gelöscht, auch für alle anderen, die sie sehen können oder gemerkt haben. Kopien, die andere davon gemacht haben, bleiben.",
+      "recipes": "Deine Rezepte werden gelöscht, auch für alle anderen, die sie sehen können oder gemerkt haben. Auf Geräten ohne Verbindung verschwinden sie erst mit der nächsten Verbindung. Kopien, die andere davon gemacht haben, bleiben.",
       "irreversible": "Das lässt sich nicht rückgängig machen. Meldest du dich später wieder mit Google an, entsteht ein neues, leeres Konto."
     },
     "transfers": {

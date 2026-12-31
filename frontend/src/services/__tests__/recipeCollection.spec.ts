@@ -15,6 +15,7 @@ import {
   type RecipeSort,
 } from '../recipeCollection'
 import { emptyRecipeContent, type RecipeDraft } from '../recipeContent'
+import { asCopy, type SavedCopy } from '../savedRecipes'
 import { draftChanges as editorDraftChanges } from '@/composables/useRecipeDraft'
 import type { MineEntry } from '@/stores/recipes'
 import { createFakeStores } from '@/test/stores'
@@ -94,8 +95,12 @@ function own(r: Recipe | null, d: RecipeDraft | null = null): MineEntry {
 // tell both cases apart without the editor's rules.
 const draftChanges: CollectionSources['draftChanges'] = (d, r) => !r || d.content.title !== r.title
 
-function areas(mine: MineEntry[] = [], collection: RecipeSummary[] = []) {
-  return collectionAreas({ mine, collection, draftChanges })
+function areas(
+  mine: MineEntry[] = [],
+  collection: RecipeSummary[] = [],
+  savedCopies: SavedCopy[] | null = null,
+) {
+  return collectionAreas({ mine, collection, savedCopies, draftChanges })
 }
 
 function entry(overrides: Partial<CollectionEntry> = {}): CollectionEntry {
@@ -303,6 +308,78 @@ describe('collectionAreas', () => {
       durationMinutes: null,
       cuisine: 'german',
       folded: { title: 'kasespatzle', ingredients: ['bergkase'] },
+    })
+  })
+
+  describe('with the copies on this device', () => {
+    // The same recipe as the server names it and as the device keeps it.
+    const full = recipe({
+      id: 's1',
+      author: SOPHIE,
+      visibility: 'households',
+      title: 'Käsespätzle',
+      servings: 3,
+      durationMinutes: 40,
+      course: 'main',
+      diets: ['vegetarian'],
+      difficulty: 'easy',
+      seasons: ['winter'],
+      cuisine: 'german',
+      image: makeRecipeImage(),
+      imageSeq: 2,
+      ingredients: [ingredient('Bergkäse'), ingredient('Mehl')],
+      createdAt: '2026-01-02T10:00:00Z',
+    })
+    const copy: SavedCopy = { id: 's1', savedAt: BOOKMARKED, recipe: asCopy(full) }
+
+    it('shows a copy exactly as the collection shows the recipe', () => {
+      const { ingredients, title, servings, durationMinutes, createdAt } = full
+      const { course, diets, difficulty, seasons, cuisine, image, imageSeq } = full
+      const named = summary(
+        {
+          ...{ title, servings, durationMinutes, createdAt, image, imageSeq },
+          ...{ course, diets, difficulty, seasons, cuisine },
+          relations: [],
+          ingredientNames: ingredients.map((i) => i.name),
+        },
+        BOOKMARKED,
+      )
+
+      const fromDevice = areas([], [], [copy]).saved
+
+      expect(fromDevice).toEqual(areas([], [named]).saved)
+      expect(fromDevice).toHaveLength(1)
+      expect(fromDevice[0]).toMatchObject({ mine: false, saved: true, bookmarkedAt: BOOKMARKED })
+    })
+
+    it('takes "saved" only from the copies, the other areas as before', () => {
+      const mine = own(recipe({ id: 'm1' }))
+      const collection = [
+        summary({ id: 'h1', relations: ['household'] }, BOOKMARKED),
+        summary({ id: 's2', relations: [] }, BOOKMARKED),
+      ]
+
+      const a = areas([mine], collection, [copy])
+
+      expect(ids(a.mine)).toEqual(['m1'])
+      expect(ids(a.households)).toEqual(['h1'])
+      expect(ids(a.saved)).toEqual(['s1'])
+      // Given but empty: nothing is on the device, whatever the server named.
+      expect(areas([mine], collection, []).saved).toEqual([])
+    })
+
+    it('searches, sorts and counts the copies', () => {
+      const second: SavedCopy = {
+        id: 's2',
+        savedAt: '2026-05-01T10:00:00Z',
+        recipe: asCopy(recipe({ id: 's2', title: 'Apfelkuchen', author: SOPHIE })),
+      }
+      const a = areas([], [], [copy, second])
+
+      expect(ids(sortEntries(a.saved, 'lastSaved', 'de'))).toEqual(['s2', 's1'])
+      expect(searchEntries(a.saved, 'bergkase').map((r) => r.entry.id)).toEqual(['s1'])
+      expect(otherAreasWithHits(a, 'mine', 'spatzle')).toEqual([{ area: 'saved', count: 1 }])
+      expect(areaCounts(a)).toEqual({ mine: 0, households: 0, saved: 2 })
     })
   })
 

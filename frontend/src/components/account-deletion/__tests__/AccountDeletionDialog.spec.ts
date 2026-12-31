@@ -154,6 +154,8 @@ describe('AccountDeletionDialog', () => {
 
     const { wrapper } = await openDialog()
     expect(wrapper.text()).toContain(recipesLine)
+    // Not at once everywhere: others may have saved them on their device.
+    expect(wrapper.text()).toContain('they only disappear with the next connection')
     expect(wrapper.text()).toContain('activity in the lists stay visible')
     wrapper.unmount()
 
