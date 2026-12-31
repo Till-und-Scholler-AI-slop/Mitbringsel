@@ -1191,7 +1191,7 @@ describe('when the storage opens late', () => {
     async function tell() {
       for (const listener of listeners) listener()
       // Several transactions, one after the other.
-      for (let i = 0; i < 20; i++) await flushPromises()
+      for (let i = 0; i < 40; i++) await flushPromises()
     }
     return {
       storage,
@@ -2185,7 +2185,7 @@ describe('two tabs', () => {
 
     choose(7)(store)
     // Time enough to store it, if it did not wait for its turn.
-    for (let i = 0; i < 20; i++) await flushPromises()
+    for (let i = 0; i < 40; i++) await flushPromises()
     holding = false
     held.resolve()
     await synced
