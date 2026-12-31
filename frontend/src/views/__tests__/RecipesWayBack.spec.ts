@@ -490,7 +490,9 @@ describe('a recipe deleted elsewhere while its editor is open', () => {
   })
 })
 
-describe('closing a copy offline', () => {
+// Its original is neither saved nor among the recipes opened last, e.g. after
+// a reload. With it, the copy closes to the original (RecipeCopy.spec.ts).
+describe('closing a copy offline without its original', () => {
   async function copying(area: string) {
     await fake.stores.auth.load()
     const router = await open('/', area, '/recipes/r2')
@@ -498,6 +500,7 @@ describe('closing a copy offline', () => {
     await click(document.querySelector<HTMLElement>('[aria-haspopup="menu"]')!)
     await click(document.querySelector<HTMLElement>('[role="menuitem"]')!)
     expect(router.currentRoute.value.name).toBe('recipe-edit')
+    vi.spyOn(fake.stores.recipes, 'heldRecipe').mockReturnValue(null)
     return router
   }
 
