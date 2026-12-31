@@ -1304,6 +1304,22 @@
         "textMissing": "This step still needs a text.",
         "addLast": "New step at the end"
       },
+      "split": {
+        "count": "Pasted {count} paragraphs",
+        "hint": "Ingredients go to the step that names them.",
+        "action": "Split into {count} steps",
+        "keep": "Keep as is",
+        "ok": "OK",
+        "cutTitle": "Too long for one step",
+        "cutText": "The end is missing here. Split into {count} steps, everything fits.",
+        "cutFullText": "The end is missing here. There is not enough room to split it: a recipe has at most {max} steps.",
+        "cutLongText": "The end is missing here. A step has at most {max} characters.",
+        "full": "{count} paragraphs, but not enough room",
+        "fullText": "A recipe has at most {max} steps. The text stays together. | A recipe has at most {max} steps, {free} is left. The text stays together. | A recipe has at most {max} steps, {free} are left. The text stays together.",
+        "done": "Split into {count} steps",
+        "doneAll": "Check whether the ingredients fit.",
+        "doneSome": "1 ingredient is not in the text, it is at step {n}. | {count} ingredients are not in the text, they are at step {n}."
+      },
       "move": {
         "label": "To another step",
         "to": "To step {n}",

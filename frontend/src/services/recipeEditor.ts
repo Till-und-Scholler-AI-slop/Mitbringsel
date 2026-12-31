@@ -18,6 +18,7 @@
 import type { Recipe, RecipeContent, RecipeIngredientInput } from '@/types/api'
 
 import { type IngredientLineFields, noteRange } from './ingredientLine'
+import { namedIn, NOT_NAMED, textWords } from './ingredientWords'
 import { QUANTITY_DECIMALS } from './itemForm'
 import { decimalSeparatorFor } from './quickAdd'
 import { contentOf, normalizeRecipeContent, trimSpace, type RecipeDraft } from './recipeContent'
@@ -69,6 +70,7 @@ export function addStep(content: RecipeContent): RecipeContent {
 /** Sets the text of the step at `index` (0-based). */
 export function setStepText(content: RecipeContent, index: number, text: string): RecipeContent {
   const steps = [...(content.steps ?? [])]
+  if (steps[index] === text) return content
   steps[index] = text
   return { ...content, steps }
 }
@@ -161,6 +163,149 @@ export function dropEmptySteps(content: RecipeContent): RecipeContent {
     }
   }
   return result
+}
+
+const LINE_BREAK = /\r\n?|\u2028|\u2029/g
+// The number of a step at the start of a line: "1.", "1)", "1.)", "1:", "1 -",
+// "Schritt 1:", "Schritt 1 Ofen vorheizen", or a line of only "1" or "Schritt 1".
+// Not "180 Grad", "1.5 l", "1 - 2 Eier", nor "Schritt 1-2 Stunden vorher".
+const STEP_NUMBER = new RegExp(
+  '^\\s*(?:' +
+    '(?:[Ss]chritt|SCHRITT|[Ss]tep|STEP)\\s+(\\d{1,2})' +
+    '(?:\\s*(?:\\.?\\)|[.:]|[–-](?!\\d))|\\s*$|(?=\\s+\\p{Lu}))|' +
+    '(\\d{1,2})' +
+    '(?:(?:\\.?\\)|\\.)(?=\\s|\\p{L}|$)|:(?=\\s|$)|\\s*[–-](?=\\s+[^\\s\\d])|\\s*$)' +
+    ')',
+  'u',
+)
+// What the number before it belongs to: "1. Tag", "2. Mai".
+const COUNTED =
+  /^\s*(?:tag|woche|stunde|januar|jänner|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)(?!\p{L})/iu
+// The end of a sentence, also inside quotes or brackets.
+const SENTENCE_END = /[.!?][)\]"'“”’»«]*$/
+
+/** The text with "\n" as its only line break, as a text field holds it. */
+export function withPlainBreaks(text: string): string {
+  return text.replace(LINE_BREAK, '\n')
+}
+
+/**
+ * The steps a pasted text consists of, by the first rule that fits: numbers at
+ * the start of lines that count from 1 without a gap, where blank lines split
+ * as well; blank lines alone; every line ends a sentence, as a list copied
+ * from a web page does. One part, the whole text, if none fits.
+ *
+ * Behind such numbers can be headings ("1. Teig", a blank line, "Mehl
+ * mischen."): then each keeps the paragraph below it.
+ *
+ * The numbers go, but only if they count like that and none belongs to the
+ * word after it ("1. Tag"). Nothing else is left out but white space around
+ * the parts.
+ */
+export function splitText(text: string): string[] {
+  const whole = [trimSpace(text)]
+  const lines = withPlainBreaks(text).split('\n')
+  // The numbered lines, in order: the length of their number and what it says.
+  const numbered = lines.flatMap((line, at) => {
+    const match = STEP_NUMBER.exec(line)
+    return match ? [{ at, length: match[0].length, n: Number(match[1] ?? match[2]) }] : []
+  })
+  const hasNumber = new Set(numbered.map(({ at }) => at))
+  const isCount = numbered.length > 1 && numbered.every(({ n }, i) => n === i + 1)
+  const isCounted = numbered.some(({ at, length }) => COUNTED.test(lines[at]!.slice(length)))
+  const drops = isCount && !isCounted
+
+  // The parts that begin at these lines.
+  const partsFrom = (starts: number[]): string[] => {
+    return starts
+      .map((start, i) => {
+        const part = lines.slice(start, starts[i + 1])
+        const number = drops ? numbered.find(({ at }) => at === start) : undefined
+        return trimSpace([part[0]!.slice(number?.length ?? 0), ...part.slice(1)].join('\n'))
+      })
+      .filter((part) => part !== '')
+  }
+
+  const written = lines.flatMap((line, at) => (isBlank(line) ? [] : [at]))
+  const paragraphs = written.filter((at) => at === 0 || isBlank(lines[at - 1]!))
+
+  // The paragraphs below the headings behind the numbers. Only if every number
+  // has one: in "3. Backen", a blank line, "Guten Appetit" the last step is no
+  // heading, and the numbers before it show that.
+  const belowHeadings = (): number[] => {
+    const below = numbered.map(({ at, length }) => {
+      const heading = lines[at]!.slice(length)
+      const next = written[written.indexOf(at) + 1]
+      const isHeading = !SENTENCE_END.test(trimSpace(heading))
+      const isText = next !== undefined && paragraphs.includes(next) && !hasNumber.has(next)
+      return isHeading && isText ? [next] : []
+    })
+    return below.every((found) => found.length > 0) ? below.flat() : []
+  }
+
+  let starts = paragraphs
+  if (isCount) {
+    const below = belowHeadings()
+    starts = written.filter(
+      (at) => hasNumber.has(at) || (paragraphs.includes(at) && !below.includes(at)),
+    )
+  } else if (
+    paragraphs.length < 2 &&
+    written.every((at) => SENTENCE_END.test(trimSpace(lines[at]!)))
+  ) {
+    starts = written
+  }
+  const parts = partsFrom(starts)
+  return parts.length > 1 ? parts : whole
+}
+
+/**
+ * For each ingredient the index of the text that names it best (namedIn), the
+ * first one if several do so equally well; null if none names it.
+ */
+export function assignByText(names: string[], texts: string[]): (number | null)[] {
+  const prepared = texts.map(textWords)
+  return names.map((name) => {
+    const found = prepared.map((text) => namedIn(text, name))
+    const best = Math.max(NOT_NAMED, ...found)
+    return best === NOT_NAMED ? null : found.indexOf(best)
+  })
+}
+
+/**
+ * Puts the texts `parts` as steps of their own in place of the step at `index`
+ * (0-based); later steps move down. Its ingredients go to the step that names
+ * them (assignByText), the others stay at the first one: `unnamed` says how
+ * many. If the steps do not all fit (STEPS_MAX), the content stays as it is.
+ */
+export function splitStep(
+  content: RecipeContent,
+  index: number,
+  parts: string[],
+): { content: RecipeContent; unnamed: number } {
+  const steps = [...(content.steps ?? [])]
+  const added = parts.length - 1
+  if (added < 1 || added > stepRoom(content)) return { content, unnamed: 0 }
+  steps.splice(index, 1, ...parts)
+  const step = index + 1
+  const own = stepIngredients(content, index).map((e) => e.ingredient)
+  const targets = assignByText(
+    own.map((i) => i.name),
+    parts,
+  )
+  const ingredients = content.ingredients.map((i) => {
+    if (i.step == null || i.step < step) return i
+    return { ...i, step: i.step + (i.step > step ? added : (targets[own.indexOf(i)] ?? 0)) }
+  })
+  return {
+    content: { ...content, steps, ingredients: byStep(ingredients) },
+    unnamed: targets.filter((target) => target === null).length,
+  }
+}
+
+/** How many more steps the recipe takes. */
+export function stepRoom(content: RecipeContent): number {
+  return Math.max(0, STEPS_MAX - (content.steps ?? []).length)
 }
 
 /** The ingredients of the step at `index` (0-based), each with its index in `content.ingredients`. */
